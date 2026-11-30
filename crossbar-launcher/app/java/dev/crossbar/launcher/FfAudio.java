@@ -10,7 +10,8 @@ import java.util.List;
 
 /**
  * A video's sound through FFmpeg (libcbaudio.so, app/jni/cbaudio.c). The Thor's MediaExtractor drops
- * E-AC3, DTS and TrueHD tracks from MKV files, and Android has no decoders for them either.
+ * E-AC3, DTS and TrueHD tracks from MKV files, and Android has no decoders for them either. The same
+ * read hands over one text subtitle track's packets, which MediaExtractor doesn't give out at all.
  */
 final class FfAudio implements VideoEngine.Audio {
     private static Boolean loaded;
@@ -85,12 +86,44 @@ final class FfAudio implements VideoEngine.Audio {
     }
 
     @Override
+    public synchronized List<Subs.Track> subTracks() {
+        List<Subs.Track> out = new ArrayList<>();
+        if (h == 0) return out;
+        byte[] b = subTracks(h);
+        if (b == null) return out;
+        for (String line : new String(b, StandardCharsets.UTF_8).split("\n")) {
+            String[] f = line.split("\t", -1);
+            if (f.length < 6) continue;
+            try {
+                int stream = Integer.parseInt(f[0]);
+                out.add(new Subs.Track(stream, f[1], f[2], f[5], "1".equals(f[3]), "1".equals(f[4]), subHeader(h, stream)));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return out;
+    }
+
+    @Override
+    public synchronized int selectSub(int stream) {
+        return h == 0 ? -1 : setSub(h, stream);
+    }
+
+    @Override
+    public synchronized byte[] takeSubs() {
+        return h == 0 ? null : takeSubs(h);
+    }
+
+    @Override
     public synchronized void close() {
         if (h != 0) close(h);
         h = 0;
     }
 
     private static native long open(int fd, int stream);
+    private static native byte[] subTracks(long h);
+    private static native byte[] subHeader(long h, int stream);
+    private static native int setSub(long h, int stream);
+    private static native byte[] takeSubs(long h);
     private static native byte[] tracks(long h);
     private static native long duration(long h);
     private static native int rate(long h);
