@@ -390,7 +390,8 @@ final class VideoEngine {
             reportShape(fmt, dispW, dispH, rotation);
 
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-            int gen = -1, late = 0;
+            List<ByteBuffer> csd = codecData(fmt);
+            int gen = -1, late = 0, csdSent = csd.size();
             long dropBefore = 0;
             boolean inEos = false, outEos = false, first = true, resync = false;
             while (!released) {
@@ -435,6 +436,10 @@ final class VideoEngine {
                     gen = sg;
                     resync = false;
                     codec.flush();
+                    // A flush can lose the codec-specific data given at configure (MediaCodec's docs say to send it
+                    // again). The Thor's HEVC decoder does when it draws to a surface, and a file that keeps its
+                    // VPS/SPS/PPS only in the header (sxales' G Gundam encodes) then decodes nothing at all.
+                    csdSent = 0;
                     ex.seekTo(to, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
                     dropBefore = to;
                     inEos = outEos = false;
@@ -445,6 +450,14 @@ final class VideoEngine {
                     int ii = codec.dequeueInputBuffer(0);
                     if (ii < 0) break;
                     ByteBuffer in = codec.getInputBuffer(ii);
+                    if (in != null && csdSent < csd.size()) {
+                        ByteBuffer c = csd.get(csdSent++).duplicate();
+                        int len = c.remaining();
+                        in.clear();
+                        in.put(c);
+                        codec.queueInputBuffer(ii, 0, len, 0, MediaCodec.BUFFER_FLAG_CODEC_CONFIG);
+                        continue;
+                    }
                     int n = in == null ? -1 : ex.readSampleData(in, 0);
                     if (n < 0) {
                         codec.queueInputBuffer(ii, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
@@ -572,6 +585,16 @@ final class VideoEngine {
         main.post(() -> {
             if (!released) listener.onReady();
         });
+    }
+
+    /** The track's codec-specific data (csd-0, csd-1, csd-2), copied before configure can touch the buffers. */
+    private static List<ByteBuffer> codecData(MediaFormat f) {
+        List<ByteBuffer> out = new ArrayList<>();
+        for (int k = 0; k < 3; k++) {
+            ByteBuffer b = f.containsKey("csd-" + k) ? f.getByteBuffer("csd-" + k) : null;
+            if (b != null && b.remaining() > 0) out.add(b.duplicate());
+        }
+        return out;
     }
 
     private static MediaCodec createCodec(MediaFormat fmt, Surface s) throws IOException {
