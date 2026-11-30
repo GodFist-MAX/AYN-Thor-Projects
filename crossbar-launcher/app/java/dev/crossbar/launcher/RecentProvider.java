@@ -22,7 +22,8 @@ import java.util.List;
  * What was watched lately in CrossBar's player, for Coronamon's TV on the bottom screen.
  * call("recent") returns {"v":1,"items":[{key, title, sub, path, uri, pos, dur, at, playing}]}, newest
  * first, with pos and dur in ms; playing marks the video in the player now. call("open", id) returns
- * a PendingIntent ("intent") that plays that video in the player. Only Coronamon and adb may call it.
+ * a PendingIntent ("intent") that plays that video in the player. call("organize", name or path) runs
+ * Organizer on a finished download now and returns {moved, scanned} as "json". Only Coronamon and adb may call it.
  */
 public final class RecentProvider extends ContentProvider {
     private static final String CORONAMON = "dev.grokbuild.coronamon";
@@ -51,6 +52,8 @@ public final class RecentProvider extends ContentProvider {
             PendingIntent pi = open(arg);
             if (pi == null) return null;
             b.putParcelable("intent", pi);
+        } else if ("organize".equals(method) && arg != null) {
+            b.putString("json", Organizer.now(arg).toString());
         } else {
             return null;
         }

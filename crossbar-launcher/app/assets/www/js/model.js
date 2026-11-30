@@ -385,7 +385,10 @@ function videoDirName(name) {
 }
 /* A file's title without release details, episodes as "S01E07 · Title". */
 function videoTitle(v) {
-  const raw = String(v.title || v.file || 'Video').trim();
+  // A file named with its episode ("Show - S01E02 - Title.mkv") wins over the stored title, which can be the
+  // release's own tag or the name from before the download was organized ("[Group] Show E02 [1080p]").
+  const file = String(v.file || '').replace(/\.[A-Za-z0-9]{2,4}$/, '');
+  const raw = String((/\bS\d{1,2}[ ._-]?E\d{1,3}\b/i.test(file) && file) || v.title || file || 'Video').trim();
   let t = raw;
   const dotted = !/\s/.test(t) && /[._]/.test(t);
   if (dotted) t = t.replace(/[._]+/g, ' ');
@@ -789,10 +792,11 @@ function settingsCat() {
   });
   const lights = (H.device || {}).joystickLights;
   const music = folderItem('Media Settings', 'music', {
-    id: 'set:music', sub: lights ? 'Music folders, music during games, joystick lights' : 'Music folders and music during games', children: [
+    id: 'set:music', sub: lights ? 'Music folders, music during games, joystick lights, downloads' : 'Music folders, music during games, downloads', children: [
       setting('Include All Audio Folders', 'musicAllFolders', ONOFF, 'music'),
       setting('Music During Games', 'musicDuringGames', ONOFF, 'game'),
       ...(lights ? [setting('Joystick Lights Match Media', 'mediaLights', ONOFF, 'stick')] : []),
+      setting('Organize Downloaded Episodes', 'organizeEpisodes', ONOFF, 'video'),
       actionItem('Clear Recently Played Media', 'trash', () => { Native.clearMediaHistory(); Panels.toast('Cleared what media apps played', 'trash'); },
         { id: 'set:mediahist', sub: 'Shown on media apps\' pages on the bottom screen' }),
     ],
