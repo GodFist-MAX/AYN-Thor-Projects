@@ -29,7 +29,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Set;
 
-/** Social notifications and other apps' media sessions ("now playing"). */
+/** Social notifications, other apps' media sessions ("now playing"), and LibreTorrent's finished downloads (Organizer). */
 public class NotifListener extends NotificationListenerService {
     static volatile NotifListener I;
     private static final LinkedHashMap<String, JSONObject> recent = new LinkedHashMap<>();
@@ -55,7 +55,11 @@ public class NotifListener extends NotificationListenerService {
         I = this;
         try {
             StatusBarNotification[] active = getActiveNotifications();
-            if (active != null) for (StatusBarNotification sbn : active) add(sbn);
+            if (active != null) for (StatusBarNotification sbn : active) {
+                add(sbn);
+                // Downloads that finished while CrossBar wasn't listening, as long as LibreTorrent's notice is still up.
+                Organizer.notification(sbn);
+            }
         } catch (Exception ignored) {
         }
         try {
@@ -110,6 +114,7 @@ public class NotifListener extends NotificationListenerService {
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
         add(sbn);
+        Organizer.notification(sbn);
     }
 
     @Override

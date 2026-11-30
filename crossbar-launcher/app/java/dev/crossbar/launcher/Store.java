@@ -55,6 +55,7 @@ final class Store {
                 "musicDuringGames", false,
                 "mediaLights", false,
                 "musicAllFolders", false,
+                "organizeEpisodes", true,
                 "customBg", "",
                 "romRoot", new File(Environment.getExternalStorageDirectory(), "Roms").getAbsolutePath(),
                 "romTree", "",
@@ -185,6 +186,15 @@ final class Store {
             Util.put(h, "sub", sub);
         }
         Util.put(history, key, h);
+        Util.writeText(historyFile, history.toString());
+    }
+
+    /** A played video moved and renamed (Organizer): the name kept for Coronamon's TV follows it. */
+    synchronized void videoRenamed(long id, String title, String sub) {
+        JSONObject h = history.optJSONObject("video:" + id);
+        if (h == null || !h.has("title")) return;
+        Util.put(h, "title", title);
+        Util.put(h, "sub", sub);
         Util.writeText(historyFile, history.toString());
     }
 
