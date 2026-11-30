@@ -99,6 +99,10 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
 
     private Fit fit;
     private SurfaceView video;
+    private SubtitleView subsView;
+    /** The subtitle choice the next video in this player starts with: "off", a Subs.Track key, or null for each file's default. */
+    private String subChoice;
+    private boolean subsFramePosted;
     private View controls;
     private TextView title, sub, pos, dur, note;
     private Bar bar;
@@ -117,7 +121,21 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
         @Override
         public void run() {
             progress();
+            subsFrames();
             h.postDelayed(this, 250);
+        }
+    };
+    /** Moves the subtitles along every frame while a video plays with them on; tick covers the paused case. */
+    private final Runnable subsFrame = new Runnable() {
+        @Override
+        public void run() {
+            subsFramePosted = false;
+            if (engine == null) return;
+            subsView.at(engine.positionUs());
+            if (engine.playing() && engine.subtitleStream() >= 0) {
+                subsFramePosted = true;
+                subsView.postOnAnimation(this);
+            }
         }
     };
 
@@ -242,6 +260,8 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
         App.I.store.videoOpened(it.id, it.title, it.sub);
         long resume = App.I.store.videoPosition(it.id);
         engine = new VideoEngine(this, uri(it), resume * 1000, this);
+        engine.setSubtitleChoice(subChoice);
+        subsView.bind(engine.subs);
         if (surface != null) engine.setSurface(surface);
         am.requestAudioFocus(focus);
         engine.start(true);
@@ -320,7 +340,14 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
     private void afterSeek() {
         progress();
         updateSession();
+        subsFrames();
         poke();
+    }
+
+    private void subsFrames() {
+        if (subsFramePosted || engine == null) return;
+        subsFramePosted = true;
+        subsView.postOnAnimation(subsFrame);
     }
 
     private void go(int d) {
@@ -353,6 +380,7 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
         App.I.lights.video(on && !items.isEmpty() ? uri(items.get(index)) : null);
         updateSession();
         updatePip();
+        subsFrames();
         poke();
     }
 
@@ -395,6 +423,7 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
     public void onVideoSize(int width, int height) {
         aspect = width / (float) height;
         fit.setAspect(aspect);
+        subsView.setVideoHeight(height);
         updatePip();
     }
 
@@ -544,6 +573,7 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
     @Override
     protected void onDestroy() {
         h.removeCallbacksAndMessages(null);
+        subsView.removeCallbacks(subsFrame);
         saveSpot();
         playingId = -1;
         if (engine != null) engine.release();
@@ -621,11 +651,32 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
                 });
             }
         }
+        List<Subs.Track> subs = engine.subtitleTracks();
+        if (!subs.isEmpty()) {
+            int showing = engine.subtitleStream();
+            labels.add((showing < 0 ? "✓  " : "      ") + "Subtitles: Off");
+            acts.add(() -> setSubtitles(null));
+            for (Subs.Track t : subs) {
+                labels.add((t.stream == showing ? "✓  " : "      ") + "Subtitles: " + t.label());
+                acts.add(() -> setSubtitles(t));
+            }
+        }
         poke();
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(items.get(index).title)
                 .setItems(labels.toArray(new String[0]), (d, which) -> acts.get(which).run())
                 .show();
+    }
+
+    /** Shows a subtitle track (null for none); the next videos in this player start with the same choice. */
+    private void setSubtitles(Subs.Track t) {
+        if (engine == null) return;
+        int showing = engine.subtitleStream();
+        if (t == null ? showing < 0 : t.stream == showing) return;
+        subChoice = t == null ? "off" : t.key();
+        engine.selectSubtitle(t == null ? -1 : t.stream);
+        showNote(t == null ? "Subtitles off" : "Subtitles: " + t.label());
+        subsFrames();
     }
 
     // ---------- the screen ----------
@@ -640,6 +691,8 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
         fit = new Fit(this);
         video = new SurfaceView(this);
         fit.addView(video);
+        subsView = new SubtitleView(this);
+        fit.addView(subsView);
         root.addView(fit, new FrameLayout.LayoutParams(-1, -1));
         video.getHolder().addCallback(new SurfaceHolder.Callback() {
             @Override

@@ -2,7 +2,9 @@
  * The native player's sound: FFmpeg demuxes and decodes the audio track of a video file. The Thor's
  * firmware drops E-AC3, DTS and TrueHD tracks from MKV files and has no decoders for them, so Android's
  * MediaExtractor never sees them. Hands back interleaved float PCM (mono, or downmixed to stereo) with
- * timestamps. Built by tools/build_audio.sh; used by FfAudio.java.
+ * timestamps. The same read also collects the packets of one text subtitle track (ASS, SubRip, WebVTT,
+ * MP4 text), which Android's extractor doesn't give out either. Built by tools/build_audio.sh; used by
+ * FfAudio.java.
  */
 #include <errno.h>
 #include <jni.h>
@@ -36,7 +38,13 @@ typedef struct {
     int inRate, inFmt;
     AVChannelLayout inLayout;
     int rate, channels;     /* of what read() returns */
+    int sub;                /* the text subtitle stream read along with the sound, or -1 */
+    uint8_t *subBuf;        /* its packets since the last takeSubs(), as keep_sub() writes them */
+    size_t subLen, subCap;
 } Ctx;
+
+/* With subtitles on, a seek starts reading this much before its target, so the line already showing there is read too. */
+#define SUB_PREROLL_US 10000000
 
 static void log_cb(void *avcl, int level, const char *fmt, va_list vl) {
     (void) avcl;
@@ -66,6 +74,58 @@ static int64_t io_seek(void *op, int64_t off, int whence) {
 
 static int playable(const AVStream *s) {
     return s->codecpar->codec_type == AVMEDIA_TYPE_AUDIO && avcodec_find_decoder(s->codecpar->codec_id) != NULL;
+}
+
+/* Subtitles the player can draw from their text. Bitmap ones (PGS, VobSub) would need decoders this build leaves out. */
+static int text_sub(const AVStream *s) {
+    if (s->codecpar->codec_type != AVMEDIA_TYPE_SUBTITLE) return 0;
+    switch (s->codecpar->codec_id) {
+    case AV_CODEC_ID_ASS:
+    case AV_CODEC_ID_SSA:
+    case AV_CODEC_ID_SUBRIP:
+    case AV_CODEC_ID_TEXT:
+    case AV_CODEC_ID_WEBVTT:
+    case AV_CODEC_ID_MOV_TEXT:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+/* Keeps a subtitle packet for takeSubs(): start (us), duration (us, -1 if unknown), size, then the bytes. */
+static void keep_sub(Ctx *c, const AVPacket *p) {
+    const AVStream *s = c->fmt->streams[c->sub];
+    int64_t ts = p->pts != AV_NOPTS_VALUE ? p->pts : p->dts;
+    if (ts == AV_NOPTS_VALUE || p->size <= 0 || p->size > (1 << 16)) return;
+    int64_t times[2] = {av_rescale_q(ts, s->time_base, AV_TIME_BASE_Q),
+                        p->duration > 0 ? av_rescale_q(p->duration, s->time_base, AV_TIME_BASE_Q) : -1};
+    int32_t n = p->size;
+    size_t need = c->subLen + sizeof times + sizeof n + (size_t) n;
+    if (need > (4u << 20)) return; /* nobody is taking them */
+    if (need > c->subCap) {
+        size_t cap = c->subCap ? c->subCap : 8192;
+        while (cap < need) cap *= 2;
+        uint8_t *b = realloc(c->subBuf, cap);
+        if (!b) return;
+        c->subBuf = b;
+        c->subCap = cap;
+    }
+    uint8_t *o = c->subBuf + c->subLen;
+    memcpy(o, times, sizeof times);
+    memcpy(o + sizeof times, &n, sizeof n);
+    memcpy(o + sizeof times + sizeof n, p->data, (size_t) n);
+    c->subLen = need;
+}
+
+static void clean(char *t) {
+    for (char *p = t; *p; p++)
+        if (*p == '\t' || *p == '\n' || *p == '\r') *p = ' ';
+}
+
+static jbyteArray bytes(JNIEnv *env, const void *b, size_t n) {
+    jbyteArray arr = (*env)->NewByteArray(env, (jsize) n);
+    if (arr && n) (*env)->SetByteArrayRegion(env, arr, 0, (jsize) n, (const jbyte *) b);
+    return arr;
 }
 
 /* The track to play: the one asked for, else the default one, else the first; commentaries last. */
@@ -109,6 +169,7 @@ static void release(Ctx *c) {
     }
     av_channel_layout_uninit(&c->inLayout);
     if (c->fd >= 0) close(c->fd);
+    free(c->subBuf);
     free(c);
 }
 
@@ -129,6 +190,7 @@ JNIEXPORT jlong JNICALL Java_dev_crossbar_launcher_FfAudio_open(JNIEnv *env, jcl
     uint8_t *buf;
     int r;
     c->fd = dup(fd);
+    c->sub = -1;
     c->dropUntil = AV_NOPTS_VALUE;
     if (c->fd < 0) goto fail;
     lseek(c->fd, 0, SEEK_SET);
@@ -181,14 +243,67 @@ JNIEXPORT jbyteArray JNICALL Java_dev_crossbar_launcher_FfAudio_tracks(JNIEnv *e
         const AVDictionaryEntry *title = av_dict_get(s->metadata, "title", NULL, 0);
         char t[160];
         snprintf(t, sizeof t, "%s", title ? title->value : "");
-        for (char *p = t; *p; p++)
-            if (*p == '\t' || *p == '\n' || *p == '\r') *p = ' ';
+        clean(t);
         n += (size_t) snprintf(out + n, sizeof out - n, "%u\t%s\t%s\t%d\t%d\t%s\n", i,
                                avcodec_get_name(s->codecpar->codec_id), lang ? lang->value : "",
                                s->codecpar->ch_layout.nb_channels, (int) i == c->stream, t);
     }
-    jbyteArray arr = (*env)->NewByteArray(env, (jsize) n);
-    if (arr) (*env)->SetByteArrayRegion(env, arr, 0, (jsize) n, (const jbyte *) out);
+    return bytes(env, out, n);
+}
+
+/* One line per text subtitle track: index, codec, language, default (0/1), forced (0/1), title; tab-separated. */
+JNIEXPORT jbyteArray JNICALL Java_dev_crossbar_launcher_FfAudio_subTracks(JNIEnv *env, jclass cls, jlong h) {
+    (void) cls;
+    Ctx *c = (Ctx *) (intptr_t) h;
+    char out[4096];
+    size_t n = 0;
+    out[0] = 0;
+    for (unsigned i = 0; i < c->fmt->nb_streams && n < sizeof out - 320; i++) {
+        const AVStream *s = c->fmt->streams[i];
+        if (!text_sub(s)) continue;
+        const AVDictionaryEntry *lang = av_dict_get(s->metadata, "language", NULL, 0);
+        const AVDictionaryEntry *title = av_dict_get(s->metadata, "title", NULL, 0);
+        char l[40], t[160];
+        snprintf(l, sizeof l, "%s", lang ? lang->value : "");
+        snprintf(t, sizeof t, "%s", title ? title->value : "");
+        clean(l);
+        clean(t);
+        n += (size_t) snprintf(out + n, sizeof out - n, "%u\t%s\t%s\t%d\t%d\t%s\n", i,
+                               avcodec_get_name(s->codecpar->codec_id), l,
+                               !!(s->disposition & AV_DISPOSITION_DEFAULT), !!(s->disposition & AV_DISPOSITION_FORCED), t);
+    }
+    return bytes(env, out, n);
+}
+
+/* A subtitle track's header: for ASS and SSA, the script's [Script Info] and styles. Null when there is none. */
+JNIEXPORT jbyteArray JNICALL Java_dev_crossbar_launcher_FfAudio_subHeader(JNIEnv *env, jclass cls, jlong h, jint stream) {
+    (void) cls;
+    Ctx *c = (Ctx *) (intptr_t) h;
+    if (stream < 0 || stream >= (int) c->fmt->nb_streams) return NULL;
+    const AVCodecParameters *p = c->fmt->streams[stream]->codecpar;
+    return p->extradata && p->extradata_size > 0 ? bytes(env, p->extradata, (size_t) p->extradata_size) : NULL;
+}
+
+/* Reads a text subtitle track along with the sound from now on (-1 for none); returns the one it took. */
+JNIEXPORT jint JNICALL Java_dev_crossbar_launcher_FfAudio_setSub(JNIEnv *env, jclass cls, jlong h, jint want) {
+    (void) env;
+    (void) cls;
+    Ctx *c = (Ctx *) (intptr_t) h;
+    if (want >= (int) c->fmt->nb_streams || (want >= 0 && !text_sub(c->fmt->streams[want]))) want = -1;
+    if (c->sub >= 0) c->fmt->streams[c->sub]->discard = AVDISCARD_ALL;
+    c->sub = want;
+    if (want >= 0) c->fmt->streams[want]->discard = AVDISCARD_DEFAULT;
+    c->subLen = 0;
+    return want;
+}
+
+/* The subtitle packets read since the last call (records as keep_sub() writes them), or null. */
+JNIEXPORT jbyteArray JNICALL Java_dev_crossbar_launcher_FfAudio_takeSubs(JNIEnv *env, jclass cls, jlong h) {
+    (void) cls;
+    Ctx *c = (Ctx *) (intptr_t) h;
+    if (!c->subLen) return NULL;
+    jbyteArray arr = bytes(env, c->subBuf, c->subLen);
+    c->subLen = 0;
     return arr;
 }
 
@@ -279,6 +394,7 @@ JNIEXPORT jint JNICALL Java_dev_crossbar_launcher_FfAudio_read(JNIEnv *env, jcla
                 } else {
                     /* A damaged packet is refused here and skipped. */
                     if (c->pkt->stream_index == c->stream) avcodec_send_packet(c->dec, c->pkt);
+                    else if (c->pkt->stream_index == c->sub) keep_sub(c, c->pkt);
                     av_packet_unref(c->pkt);
                 }
                 continue;
@@ -308,18 +424,19 @@ JNIEXPORT jint JNICALL Java_dev_crossbar_launcher_FfAudio_read(JNIEnv *env, jcla
     }
 }
 
-/* Goes to a time (us); the next read() starts there exactly. */
+/* Goes to a time (us); the next read() starts there exactly. Subtitle packets from a little before it are read too. */
 JNIEXPORT jint JNICALL Java_dev_crossbar_launcher_FfAudio_seek(JNIEnv *env, jclass cls, jlong h, jlong us) {
     (void) env;
     (void) cls;
     Ctx *c = (Ctx *) (intptr_t) h;
+    int64_t at = c->sub >= 0 ? FFMAX(0, us - SUB_PREROLL_US) : us;
     const AVStream *s = c->fmt->streams[c->seekStream];
-    int r = av_seek_frame(c->fmt, c->seekStream, av_rescale_q(us, AV_TIME_BASE_Q, s->time_base), AVSEEK_FLAG_BACKWARD);
+    int r = av_seek_frame(c->fmt, c->seekStream, av_rescale_q(at, AV_TIME_BASE_Q, s->time_base), AVSEEK_FLAG_BACKWARD);
     if (r < 0 && c->seekStream != c->stream) {
         s = c->fmt->streams[c->stream];
-        r = av_seek_frame(c->fmt, c->stream, av_rescale_q(us, AV_TIME_BASE_Q, s->time_base), AVSEEK_FLAG_BACKWARD);
+        r = av_seek_frame(c->fmt, c->stream, av_rescale_q(at, AV_TIME_BASE_Q, s->time_base), AVSEEK_FLAG_BACKWARD);
     }
-    if (r < 0) r = avformat_seek_file(c->fmt, -1, INT64_MIN, us, us, 0);
+    if (r < 0) r = avformat_seek_file(c->fmt, -1, INT64_MIN, at, at, 0);
     avcodec_flush_buffers(c->dec);
     swr_free(&c->swr);
     c->draining = 0;

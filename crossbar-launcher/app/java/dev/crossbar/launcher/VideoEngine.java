@@ -29,7 +29,8 @@ import java.util.Locale;
  * Plays one video file. MediaCodec decodes the picture straight onto a Surface; the sound goes to an
  * AudioTrack, and the track's playback position is the clock each picture waits for. The sound comes
  * from FFmpeg (FfAudio), so tracks Android's own extractor skips still play, else from Android's own
- * decoders (PlatformAudio). Without sound, the system clock runs the picture.
+ * decoders (PlatformAudio). Without sound, the system clock runs the picture. FFmpeg's read also brings
+ * the chosen text subtitle track's lines, which collect in subs for SubtitleView.
  */
 final class VideoEngine {
     interface Listener {
@@ -51,6 +52,21 @@ final class VideoEngine {
         long durationUs();
         List<Track> tracks();
         void close();
+
+        /** Text subtitle tracks whose lines read() can collect. */
+        default List<Subs.Track> subTracks() {
+            return Collections.emptyList();
+        }
+
+        /** Collects that subtitle stream's lines from now on (-1 for none); returns the stream it took. */
+        default int selectSub(int stream) {
+            return -1;
+        }
+
+        /** Subtitle packets read since the last call, for Subs.Store.add; null when there are none. */
+        default byte[] takeSubs() {
+            return null;
+        }
     }
 
     static final class Track {
@@ -91,6 +107,8 @@ final class VideoEngine {
 
     private static final String TAG = "CrossBarVideo";
     private static final int FROZEN = 0, AUDIO = 1, WALL = 2;
+    /** For subWant: the carried-over choice, else the file's forced or default track (Subs.pick). */
+    private static final int SUBS_AUTO = -2;
     /** A picture this far behind the clock is skipped, unless several in a row were. */
     private static final long LATE_US = 70_000;
 
@@ -103,13 +121,19 @@ final class VideoEngine {
     private volatile boolean released;
     private volatile long durationUs;
     private volatile List<Track> tracks = Collections.emptyList();
+    private volatile List<Subs.Track> subTracks = Collections.emptyList();
+    private volatile int subStream = -1;
     private boolean failed;
+    /** The shown subtitle track's lines, as the sound thread reads them. */
+    final Subs.Store subs = new Subs.Store();
 
     // What the player asked for; all guarded by lock, like the clock below.
     private boolean playing;
     private long seekUs;
     private int seekGen;
     private int audioStream = -1, audioGen;
+    private int subWant = SUBS_AUTO, subGen;
+    private String subChoice;
     private Surface surface;
     /** The surface the decoder draws on now. */
     private Surface attached;
@@ -237,6 +261,35 @@ final class VideoEngine {
             audioStream = stream;
             audioGen++;
             seekTo(positionLocked());
+        }
+    }
+
+    /** The subtitle choice the last video left ("off", a Subs.Track key, or null for the file's own default). Call before start(). */
+    void setSubtitleChoice(String choice) {
+        synchronized (lock) {
+            subChoice = choice;
+        }
+    }
+
+    List<Subs.Track> subtitleTracks() {
+        return subTracks;
+    }
+
+    /** The subtitle stream showing, or -1. */
+    int subtitleStream() {
+        return subStream;
+    }
+
+    /** Shows a subtitle track, or none (-1). A new track is read again from a little before here, for the line already up. */
+    void selectSubtitle(int stream) {
+        Subs.Track t = Subs.find(subTracks, stream);
+        synchronized (lock) {
+            subWant = t == null ? -1 : stream;
+            subGen++;
+            subStream = subWant;
+            subs.reset(t);
+            if (t != null) seekTo(positionLocked());
+            lock.notifyAll();
         }
     }
 
@@ -579,12 +632,13 @@ final class VideoEngine {
         ByteBuffer buf = ByteBuffer.allocateDirect(16384 * 2 * 4).order(ByteOrder.nativeOrder());
         buf.limit(0);
         long[] pts = new long[1];
-        int gen = -1, opened = -1;
+        int gen = -1, opened = -1, subApplied = Integer.MIN_VALUE, subIn = -1;
         boolean eos = false;
         long fullSince = 0, stalledSince = 0, lastHead = -1;
         try {
             while (!released) {
-                int sg, ag, stream;
+                int sg, ag, stream, subG, subW;
+                String choice;
                 long target;
                 boolean want;
                 synchronized (lock) {
@@ -593,6 +647,9 @@ final class VideoEngine {
                     stream = audioStream;
                     target = seekUs;
                     want = playing;
+                    subG = subGen;
+                    subW = subWant;
+                    choice = subChoice;
                 }
                 if (ag != opened) {
                     opened = ag;
@@ -603,8 +660,19 @@ final class VideoEngine {
                         return;
                     }
                     tracks = src.tracks();
+                    subTracks = src.subTracks();
                     durationUs = Math.max(durationUs, src.durationUs());
                     gen = -1;
+                    subApplied = Integer.MIN_VALUE;
+                }
+                // Before the seek below, so its head start collects the new track's lines.
+                if (subG != subApplied) {
+                    subApplied = subG;
+                    subIn = src.selectSub(subW == SUBS_AUTO ? Subs.pick(subTracks, choice) : subW);
+                    synchronized (lock) {
+                        if (subGen == subG) subStream = subIn;
+                    }
+                    if (subs.stream() != subIn) subs.reset(Subs.find(subTracks, subIn));
                 }
                 if (sg != gen) {
                     gen = sg;
@@ -620,6 +688,7 @@ final class VideoEngine {
                 if (!buf.hasRemaining() && !eos) {
                     buf.clear();
                     int n = src.read(buf, pts);
+                    subs.add(subIn, src.takeSubs());
                     if (n <= 0) {
                         eos = true;
                         buf.limit(0);
