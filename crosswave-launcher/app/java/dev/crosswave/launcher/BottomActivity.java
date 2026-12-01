@@ -42,11 +42,6 @@ public class BottomActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        if (!"dual".equals(App.I.store.str("screenMode"))) {
-            // Single-screen mode: the system's own launcher belongs on this screen.
-            finish();
-            return;
-        }
         getWindow().setDecorFitsSystemWindows(false);
         root = new FramePacer(this);
         root.setBackgroundColor(Color.BLACK);
@@ -207,7 +202,7 @@ public class BottomActivity extends Activity {
         if (i == null || !i.hasCategory(Intent.CATEGORY_SECONDARY_HOME)) return;
         js("window.Bottom&&Bottom.onHome()");
         MainActivity m = App.I.top;
-        if (m != null && App.I.topVisible) m.js("window.CW&&CW.onHome()");
+        if (m != null && App.I.topVisible) m.js("window.CB&&CB.onHome()");
     }
 
     @Override

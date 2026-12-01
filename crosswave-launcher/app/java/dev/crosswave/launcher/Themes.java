@@ -35,11 +35,19 @@ import java.util.Set;
 /**
  * Themes in Cocoon's format: the built-in Crosswave (assets/themes/crosswave), the user's own in
  * /sdcard/Crosswave/themes, and every theme Cocoon has downloaded (/sdcard/Cocoon/themes, read-only,
- * with the sound, music and platform-art packs their asset_refs name in /sdcard/Cocoon/assets).
+ * with the sound, music and platform-art packs their asset_refs name in /sdcard/Cocoon/assets), plus
+ * "CrossBar Classic" (no files: CrossBar's own wallpapers, symbols and sounds).
  * Also draws the theme's glass orbs: its own art where it has some, else a symbol on its empty orb.
  */
 final class Themes {
     static final String BUILTIN = "crosswave";
+    static final String CLASSIC = "classic";
+    private static final JSONObject CLASSIC_JSON = Util.obj("name", "CrossBar Classic", "author", "Crosswave",
+            "description", "CrossBar's own look: its wallpapers for each category, the light wave, white symbols and synthesized sounds.",
+            "theme_mode", "OLED", "classic", true, "color_scheme", Util.obj("accent_gradient_start", "#2F6BFF",
+                    "accent_gradient_end", "#7AA2FF", "accent_glow", "#662F6BFF", "selection_gradient_start", "#FFFFFF",
+                    "selection_gradient_end", "#D7E0EF", "card_gradient_start", "#F0141A2E", "card_gradient_end", "#F8080C18",
+                    "text_secondary", "#B4BFD6", "tile_border", "#66FFFFFF"));
     static final File OWN = new File(Store.EXT_DIR, "themes");
     static final File COCOON = new File(Environment.getExternalStorageDirectory(), "Cocoon/themes");
     static final File COCOON_PACKS = new File(Environment.getExternalStorageDirectory(), "Cocoon/assets");
@@ -103,6 +111,7 @@ final class Themes {
         /** Whether a relative path exists, in the theme or in the pack for its first folder. */
         boolean has(String rel) {
             if (asset != null) return assetExists(asset + "/" + rel);
+            if (dir == null) return false;
             if (new File(dir, rel).isFile()) return true;
             File pack = pack(rel);
             return pack != null && new File(pack, rel).isFile();
@@ -114,7 +123,7 @@ final class Themes {
         }
 
         File file(String rel) {
-            if (asset != null) return null;
+            if (asset != null || dir == null) return null;
             File f = new File(dir, rel);
             if (f.isFile()) return f;
             File pack = pack(rel);
@@ -138,7 +147,7 @@ final class Themes {
             List<String> out = new ArrayList<>();
             if (asset != null) {
                 for (String n : assetList(asset + "/" + folder)) out.add(folder + "/" + n);
-            } else {
+            } else if (dir != null) {
                 File[] fs = new File(dir, folder).listFiles();
                 if ((fs == null || fs.length == 0) && packs.get(folder) != null) fs = new File(packs.get(folder), folder).listFiles();
                 if (fs != null) for (File f : fs) if (f.isFile() && !f.getName().startsWith(".")) out.add(folder + "/" + f.getName());
@@ -215,6 +224,7 @@ final class Themes {
         }
         scan(OWN, "cw:", out);
         scan(COCOON, "cocoon:", out);
+        out.add(new Theme(CLASSIC, null, null, CLASSIC_JSON, 1));
         cache = out;
         cacheAt = now;
         return out;
@@ -251,9 +261,10 @@ final class Themes {
             JSONObject w = wallpapers(t);
             String url = preview != null ? t.url(preview) : "image".equals(w.optString("mainType")) ? w.optString("main")
                     : "/img/themeprev?id=" + Util.enc(t.id) + "&v=" + t.stamp;
+            if (t.dir == null && t.asset == null) url = "";
             arr.put(Util.obj("id", t.id, "name", t.name(), "author", t.json.optString("author"),
                     "description", t.json.optString("description"), "source",
-                    t.asset != null ? "built-in" : t.id.startsWith("cocoon:") ? "Cocoon" : "Crosswave",
+                    t.asset != null || t.dir == null ? "built-in" : t.id.startsWith("cocoon:") ? "Cocoon" : "Crosswave",
                     "preview", url, "previewType", "image",
                     "accent", Colors.css(t.json.optJSONObject("color_scheme"), "accent_gradient_start", "#1AA7FF")));
         }
@@ -280,7 +291,7 @@ final class Themes {
         JSONObject o = Util.obj("id", t.id, "name", t.name(), "author", j.optString("author"),
                 "description", j.optString("description"), "credits", j.optString("credits"),
                 "mode", j.optString("theme_mode", "OLED").toUpperCase(Locale.ROOT), "stamp", t.stamp,
-                "builtIn", t.asset != null);
+                "builtIn", t.asset != null || t.dir == null, "classic", j.optBoolean("classic"));
         Util.put(o, "colors", Colors.scheme(j.optJSONObject("color_scheme")));
         JSONObject settings = j.optJSONObject("settings");
         Util.put(o, "settings", settings == null ? new JSONObject() : settings);
@@ -442,6 +453,11 @@ final class Themes {
         String ck = t.id + "@" + t.stamp + "|" + key + "|" + s;
         byte[] b = orbs.get(ck);
         if (b != null) return b;
+        if (key.equals("base")) {
+            b = Util.png(Bitmap.createScaledBitmap(base(t), s, s, true));
+            orbs.put(ck, b);
+            return b;
+        }
         int c = key.indexOf(':');
         String kind = c > 0 ? key.substring(0, c) : "glyph", name = c > 0 ? key.substring(c + 1) : key;
         String art = null, glyph = name;

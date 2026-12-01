@@ -32,9 +32,9 @@ final class PlayLog {
     private PlayLog() {
     }
 
-    /** Apps by time in front over the last year (Android's usage stats), plus emulator games Crosswave started. */
+    /** Apps by time in front over the last 90 days (as the menu shows elsewhere) (Android's usage stats), plus emulator games Crosswave started. */
     static JSONArray ranking(App app) {
-        Map<String, UsageStats> usage = app.apps.usage(365);
+        Map<String, UsageStats> usage = app.apps.usage(90);
         JSONObject history = app.store.history();
         JSONArray apps = app.apps.json();
         List<JSONObject> out = new ArrayList<>();

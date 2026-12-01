@@ -5,13 +5,15 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.provider.DocumentsContract;
 import android.provider.Settings;
 import android.view.Display;
 import android.webkit.JavascriptInterface;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Methods the top page calls through window.Native. Launchers return "" on success or a message. */
+/** Methods the web UI calls through window.Native. Each returns "" on success or a message. */
 final class Bridge {
     private final MainActivity act;
     private final App app = App.I;
@@ -26,10 +28,10 @@ final class Bridge {
 
     @JavascriptInterface
     public String launchApp(String pkg) {
-        app.opening(true, app.apps.isGame(pkg), pkg);
+        app.opening(true, app.apps.isGame(pkg));
         if (!app.apps.launch(pkg)) {
             app.back(true);
-            CoroBugs.launchFailed(act, "Couldn't open an app from the home screen", "package " + pkg);
+            CoroBugs.launchFailed(act, "Couldn't open an app from the menu", "package " + pkg);
             return "Couldn't open that app";
         }
         app.store.launched("app:" + pkg);
@@ -37,15 +39,38 @@ final class Bridge {
     }
 
     @JavascriptInterface
-    public String launchAppOnBottom(String pkg) {
-        Display d = Screens.bottom(act);
-        if (d == null) return "There is no second screen";
-        app.opening(false, app.apps.isGame(pkg), pkg);
-        if (!app.apps.launch(pkg, d.getDisplayId())) {
-            app.back(false);
-            return "Couldn't open that app on the bottom screen";
+    public void clearMediaHistory() {
+        app.mediaHistory.clear();
+    }
+
+    /** An item from an app's feed (see Feeds): the app's launch intent, with the extras the app gave for it. */
+    @JavascriptInterface
+    public String openFeed(String pkg, String extras) {
+        Intent i = act.getPackageManager().getLaunchIntentForPackage(pkg);
+        if (i == null) return "That app isn't installed";
+        try {
+            JSONObject o = new JSONObject(extras);
+            for (java.util.Iterator<String> it = o.keys(); it.hasNext(); ) {
+                String k = it.next();
+                Object v = o.get(k);
+                if (v instanceof Integer) i.putExtra(k, (int) (Integer) v);
+                else if (v instanceof Long) i.putExtra(k, (long) (Long) v);
+                else if (v instanceof Boolean) i.putExtra(k, (boolean) (Boolean) v);
+                else if (v instanceof String) i.putExtra(k, (String) v);
+            }
+        } catch (Exception e) {
+            return "Couldn't open that";
         }
-        app.store.opened("app:" + pkg);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        app.opening(true, app.apps.isGame(pkg));
+        try {
+            act.startActivity(i, Screens.on(android.view.Display.DEFAULT_DISPLAY));
+        } catch (Exception e) {
+            app.back(true);
+            CoroBugs.launchFailed(act, "Couldn't open a bottom-screen feed item", "package " + pkg + ": " + e);
+            return "Couldn't open that app";
+        }
+        app.store.launched("app:" + pkg);
         return "";
     }
 
@@ -53,10 +78,7 @@ final class Bridge {
     public String launchGame(String id, String player) {
         JSONObject g = app.games.byId(id);
         if (g == null) return "Game not found. Try Rescan Games.";
-        Platforms.Platform p = Platforms.byId(g.optString("platform"));
-        Platforms.Player pl = p == null ? null : Platforms.resolve(act, p,
-                player == null || player.isEmpty() ? app.store.preferredPlayer(p.id) : player);
-        app.opening(true, true, pl == null ? null : pl.pkg);
+        app.opening(true, true);
         String err = Platforms.launch(act, g, player);
         if (err == null) app.store.launched("game:" + id);
         else {
@@ -67,14 +89,10 @@ final class Bridge {
     }
 
     @JavascriptInterface
-    public String shortcuts(String pkg) {
-        return app.apps.shortcuts(pkg).toString();
-    }
-
-    @JavascriptInterface
     public String startShortcut(String pkg, String id) {
-        app.opening(true, app.apps.isGame(pkg), pkg);
+        app.opening(true, app.apps.isGame(pkg));
         String err = app.apps.startShortcut(pkg, id);
+        if (err != null && app.apps.launch(pkg)) return "";
         if (err != null) {
             app.back(true);
             CoroBugs.launchFailed(act, "Couldn't open an app shortcut", "package " + pkg + ", shortcut " + id + ": " + err);
@@ -83,14 +101,28 @@ final class Bridge {
     }
 
     @JavascriptInterface
-    public void closeApp(String pkg) {
-        app.apps.close(pkg);
+    public String openUrl(String url, String pkg) {
+        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (pkg != null && !pkg.isEmpty() && Platforms.installed(act, pkg)) i.setPackage(pkg);
+        app.opening(true, app.apps.isGame(i.getPackage()));
+        try {
+            act.startActivity(i);
+            return "";
+        } catch (Exception e) {
+            try {
+                i.setPackage(null);
+                act.startActivity(i);
+                return "";
+            } catch (Exception e2) {
+                app.back(true);
+                return "Nothing can open that link";
+            }
+        }
     }
 
     @JavascriptInterface
     public String openSettings(String which) {
         String action;
-        Uri data = null;
         switch (which) {
             case "wifi": action = Settings.ACTION_WIFI_SETTINGS; break;
             case "bluetooth": action = Settings.ACTION_BLUETOOTH_SETTINGS; break;
@@ -99,45 +131,61 @@ final class Bridge {
             case "battery": action = Intent.ACTION_POWER_USAGE_SUMMARY; break;
             case "storage": action = Settings.ACTION_INTERNAL_STORAGE_SETTINGS; break;
             case "apps": action = Settings.ACTION_APPLICATION_SETTINGS; break;
+            case "date": action = Settings.ACTION_DATE_SETTINGS; break;
             case "home": action = Settings.ACTION_HOME_SETTINGS; break;
             case "notifications": action = Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS; break;
+            case "allfiles": action = Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION; break;
             case "usage": action = Settings.ACTION_USAGE_ACCESS_SETTINGS; break;
-            case "write": action = Settings.ACTION_MANAGE_WRITE_SETTINGS; data = Uri.parse("package:" + act.getPackageName()); break;
-            case "allfiles": action = Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION; data = Uri.parse("package:" + act.getPackageName()); break;
-            case "app": action = Settings.ACTION_APPLICATION_DETAILS_SETTINGS; data = Uri.parse("package:" + act.getPackageName()); break;
-            case "thor": {
-                Intent i = act.getPackageManager().getLaunchIntentForPackage("com.odin.settings");
-                if (i != null) return start(i);
-                action = Settings.ACTION_SETTINGS;
-                break;
-            }
             default: action = Settings.ACTION_SETTINGS; break;
         }
-        Intent i = new Intent(action);
-        if (data != null) i.setData(data);
-        String err = start(i);
-        return err.isEmpty() ? "" : start(new Intent(Settings.ACTION_SETTINGS));
-    }
-
-    private String start(Intent i) {
+        Intent i = new Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if ("allfiles".equals(which)) i.setData(Uri.parse("package:" + act.getPackageName()));
         try {
-            app.opening(true, false, null);
-            act.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), Screens.top());
+            act.startActivity(i);
             return "";
         } catch (Exception e) {
-            app.back(true);
-            return "Settings unavailable";
+            try {
+                act.startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                return "";
+            } catch (Exception e2) {
+                return "Settings unavailable";
+            }
         }
     }
 
     @JavascriptInterface
     public void appInfo(String pkg) {
-        start(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg)));
+        try {
+            act.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Exception ignored) {
+        }
     }
 
     @JavascriptInterface
     public void uninstall(String pkg) {
-        start(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + pkg)));
+        try {
+            act.startActivity(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Exception ignored) {
+        }
+    }
+
+    @JavascriptInterface
+    public void requestRomAccess() {
+        act.runOnUiThread(() -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            String root = app.store.str("romRoot");
+            String sd = "/storage/emulated/0/";
+            String rel = root.startsWith(sd) ? root.substring(sd.length()) : "Roms";
+            i.putExtra(DocumentsContract.EXTRA_INITIAL_URI,
+                    DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:" + rel));
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            try {
+                act.startActivityForResult(i, MainActivity.REQ_TREE);
+            } catch (Exception ignored) {
+            }
+        });
     }
 
     @JavascriptInterface
@@ -155,15 +203,47 @@ final class Bridge {
         });
     }
 
-    /** A quick-panel switch (see Quick); returns the panel's new state as JSON. */
     @JavascriptInterface
-    public String quick(String what, String value) {
-        return app.quick.act(what, value).toString();
+    public void music(String cmd, String arg) {
+        MusicService.command(act, cmd, arg);
     }
 
     @JavascriptInterface
-    public String mediaControl(String cmd) {
-        return ok(NotifListener.control(act, cmd));
+    public String mediaControl(String pkg, String cmd) {
+        return ok(NotifListener.control(act, pkg, cmd));
+    }
+
+    /** Plays in Crosswave's own player: {"i": index, "items": [{id, title, sub}]}, or one video's id. */
+    @JavascriptInterface
+    public void playVideoNative(String arg) {
+        Intent i = new Intent(act, PlayerActivity.class);
+        try {
+            if (arg != null && arg.startsWith("{")) {
+                JSONObject o = new JSONObject(arg);
+                JSONArray items = o.getJSONArray("items");
+                int at = Math.max(0, Math.min(o.optInt("i"), items.length() - 1));
+                i.setData(MediaRepo.uri("video", items.getJSONObject(at).getLong("id")))
+                        .putExtra(PlayerActivity.EXTRA_LIST, items.toString())
+                        .putExtra(PlayerActivity.EXTRA_INDEX, at);
+            } else {
+                i.setData(MediaRepo.uri("video", Long.parseLong(arg)));
+            }
+        } catch (Exception e) {
+            return;
+        }
+        app.opening(true, false);
+        if (MusicService.playing()) MusicService.command(act, "pause", null);
+        act.startActivity(i);
+    }
+
+    /** The web video player started ("" when it paused or closed), for the joystick lights. */
+    @JavascriptInterface
+    public void videoPlaying(String id) {
+        try {
+            app.lights.video(id == null || id.isEmpty() ? null : MediaRepo.uri("video", Long.parseLong(id)));
+        } catch (NumberFormatException e) {
+            app.lights.video(null);
+        }
     }
 
     @JavascriptInterface
@@ -172,32 +252,23 @@ final class Bridge {
     }
 
     @JavascriptInterface
-    public String notificationAction(String key, int index) {
-        return ok(NotifListener.action(key, index));
-    }
-
-    @JavascriptInterface
-    public void dismissNotification(String key) {
-        NotifListener.cancel(key);
-    }
-
-    @JavascriptInterface
-    public void clearNotifications() {
-        NotifListener.cancelAll();
-    }
-
-    /** The page applied a theme or changed a setting the native side follows (lights, music, frame rate). */
-    @JavascriptInterface
-    public void settingsChanged() {
-        app.settingsChanged();
-    }
-
-    @JavascriptInterface
     public void rescan() {
         app.io.execute(() -> {
             app.games.scan(true);
-            act.js("window.CW&&CW.reload(true)");
+            act.js("window.CB&&CB.reload()");
         });
+    }
+
+    @JavascriptInterface
+    public void refreshSocial() {
+        app.social.refreshAsync();
+    }
+
+    @JavascriptInterface
+    public boolean reloadConfig() {
+        boolean changed = app.store.mergeExternalConfig(true);
+        app.social.refreshAsync();
+        return changed;
     }
 
     @JavascriptInterface
@@ -217,16 +288,15 @@ final class Bridge {
         act.runOnUiThread(act::load);
     }
 
+    @JavascriptInterface
+    public String serverUrl() {
+        return app.server.url("");
+    }
+
     /** The view model for the bottom screen (JSON), sent whenever the selection changes. */
     @JavascriptInterface
     public void bottom(String json) {
         app.toBottom(json);
-    }
-
-    /** A message for the bottom page that isn't the selection (theme changed, quick panel, a forwarded key). */
-    @JavascriptInterface
-    public void bottomEvent(String json) {
-        app.bottomEvent(json);
     }
 
     @JavascriptInterface
@@ -235,17 +305,72 @@ final class Bridge {
     }
 
     @JavascriptInterface
-    public void setScreenMode(String mode) {
-        act.runOnUiThread(() -> act.setScreenMode(mode));
+    public String launchAppOnBottom(String pkg) {
+        Display d = Screens.bottom(act);
+        if (d == null) return "There is no second screen";
+        app.opening(false, app.apps.isGame(pkg));
+        if (!app.apps.launch(pkg, d.getDisplayId())) {
+            app.back(false);
+            return "Couldn't open that app on the bottom screen";
+        }
+        app.store.opened("app:" + pkg);
+        return "";
+    }
+
+    @JavascriptInterface
+    public void setBottomScreen(boolean on) {
+        act.runOnUiThread(() -> act.setBottomScreen(on));
+    }
+
+    @JavascriptInterface
+    public void closeApp(String pkg) {
+        app.apps.close(pkg);
+    }
+
+    /** A quick menu switch or slider (Quick.act); returns the new state as JSON. */
+    @JavascriptInterface
+    public String quick(String what, String value) {
+        return app.quick.act(what, value).toString();
+    }
+
+    @JavascriptInterface
+    public String notificationAction(String key, int index) {
+        return ok(NotifListener.action(key, index));
+    }
+
+    @JavascriptInterface
+    public void dismissNotification(String key) {
+        NotifListener.cancel(key);
+    }
+
+    @JavascriptInterface
+    public void clearNotifications() {
+        NotifListener.cancelAll();
+    }
+
+    /** The page applied a theme or changed a setting the native side follows (lights, theme music, frame rate). */
+    @JavascriptInterface
+    public void settingsChanged() {
+        app.settingsChanged();
+    }
+
+    /** Something for the bottom page besides the selection (the quick menu opening, a key while it's open). */
+    @JavascriptInterface
+    public boolean bottomEvent(String json) {
+        if (app.bottom == null) return false;
+        app.bottomEvent(json);
+        return true;
     }
 
     @JavascriptInterface
     public void openShot(String id) {
         try {
             Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(PlayLog.shotUri(Long.parseLong(id)), "image/*")
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            start(i);
-        } catch (NumberFormatException ignored) {
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            app.opening(true, false);
+            act.startActivity(i, Screens.top());
+        } catch (Exception e) {
+            app.back(true);
         }
     }
 }

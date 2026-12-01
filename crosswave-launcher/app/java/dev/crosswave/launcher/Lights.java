@@ -19,6 +19,7 @@ import android.os.HandlerThread;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.util.Log;
+import android.util.Size;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -34,10 +35,11 @@ import java.util.Map;
 /**
  * The Thor's joystick lights in the theme's colors. Each ring is an SN3112 LED driver that the Thor's
  * settings app keeps in step with three system settings (a color and an on/off per stick, and one
- * brightness). Settings › Theme › Stick Lights: "theme" writes the theme's two accent colors to the same
- * sysfs nodes, "media" shows the colors of what's playing on top of that, and "off" leaves the user's
- * own colors. The user's brightness and per-stick switches are always kept. Crosswave only touches the
- * lights while it is the home app (or on screen), so another home keeps the user's colors.
+ * brightness). Settings › Theme Settings › Stick Lights: "theme" writes the theme's two accent colors to
+ * the same sysfs nodes, "media" shows the colors of what's playing (or of a video in Crosswave's player)
+ * on top of that, and "off" leaves the user's own colors. The user's brightness and per-stick switches
+ * are always kept. Crosswave only touches the lights while it is the home app (or on screen), so another
+ * home keeps the user's colors.
  */
 final class Lights {
     private static final String[] NODES = {"/sys/class/sn3112l/led/brightness", "/sys/class/sn3112r/led/brightness"};
@@ -70,6 +72,10 @@ final class Lights {
     private int[] cur, from, to;
     private int step, failures;
     private float brightness = 1f;
+    private volatile Uri video;
+    private String artKey, front;
+    private int[] artColors;
+    private long eventsFrom;
     /** Whether Crosswave's colors are on the sticks, so turning the setting off puts the user's back. */
     private boolean ours;
     private Boolean wasOwner;
@@ -81,9 +87,6 @@ final class Lights {
             h.postDelayed(this, 20_000);
         }
     };
-    private String artKey, front;
-    private int[] artColors;
-    private long eventsFrom;
 
     Lights(App app) {
         this.app = app;
@@ -115,14 +118,9 @@ final class Lights {
         h.postDelayed(keep, 20_000);
     }
 
-    /** Crosswave is the home app, or its home is on the top screen. */
+    /** Crosswave is the home app, or its menu is on the top screen. */
     private boolean owner() {
         return app.topVisible || Api.isDefaultHome(app);
-    }
-
-    static boolean supported() {
-        if (supported == null) supported = new File(NODES[0]).canWrite() && new File(NODES[1]).canWrite();
-        return supported;
     }
 
     private String mode() {
@@ -139,12 +137,23 @@ final class Lights {
         refresh();
     }
 
+    static boolean supported() {
+        if (supported == null) supported = new File(NODES[0]).canWrite() && new File(NODES[1]).canWrite();
+        return supported;
+    }
+
     /** Looks again at what's playing. */
     void refresh() {
         h.removeCallbacks(update);
         h.postDelayed(update, 150);
         h.removeCallbacks(recheck);
         h.postDelayed(recheck, 1500); // usage events trail a switch of apps
+    }
+
+    /** Crosswave's own player is showing this video; null when it stops. */
+    void video(Uri u) {
+        video = u;
+        refresh();
     }
 
     /** The colors the sticks rest at: the theme's, or the user's own with the setting off. */
@@ -157,6 +166,7 @@ final class Lights {
     private int[] themeColors() {
         try {
             Themes.Theme t = app.themes.current();
+            if (t == null) return null;
             JSONArray l = t.json.optJSONArray("lights");
             JSONObject cs = t.json.optJSONObject("color_scheme");
             String a = l != null && l.length() > 0 ? l.optString(0) : Themes.Colors.css(cs, "accent_gradient_start", "#1AA7FF");
@@ -207,12 +217,14 @@ final class Lights {
             return;
         }
         boolean game = gameInFront();
-        MediaController mc = playingSession();
-        if (mc == null) {
+        Uri v = video;
+        MediaController mc = v == null ? playingSession() : null;
+        if (v == null && mc == null) {
             // Track changes and seeks stop playback for a moment; don't flash the resting colors for those.
             if (shown != null && !h.hasCallbacks(endMedia)) h.postDelayed(endMedia, 2500);
             return;
         }
+        // Sessions don't report another app coming to the front.
         if (!h.hasCallbacks(recheck)) h.postDelayed(recheck, 5000);
         h.removeCallbacks(endMedia);
         if (game) {
@@ -222,7 +234,7 @@ final class Lights {
             }
             return;
         }
-        int[] want = sessionColors(mc);
+        int[] want = v != null ? videoColors(v) : sessionColors(mc);
         if (!Arrays.equals(want, shown)) {
             shown = want;
             ours = true;
@@ -246,6 +258,7 @@ final class Lights {
         return pkg != null ? app.apps.isGame(pkg) : app.gameTop;
     }
 
+    /** The app whose screen came up last, from usage events; null without usage access. */
     private String frontApp() {
         if (!app.apps.usageAllowed()) return null;
         long now = System.currentTimeMillis();
@@ -259,12 +272,13 @@ final class Lights {
                         && !BottomActivity.class.getName().equals(e.getClassName())
                         && !FocusActivity.class.getName().equals(e.getClassName())) front = e.getPackageName();
             }
-            eventsFrom = now - 2000;
+            eventsFrom = now - 2000; // events can be recorded a moment late
         } catch (Exception ignored) {
         }
         return front;
     }
 
+    /** The session to follow: one that's playing, the front app's first; never a game's. */
     private MediaController playingSession() {
         MediaController first = null;
         for (MediaController mc : NotifListener.sessions(app)) {
@@ -295,13 +309,30 @@ final class Lights {
         String key = pkg + "|" + title + "|" + (art != null ? art.getWidth() + "x" + art.getHeight() : uri);
         if (!key.equals(artKey)) {
             if (art == null && uri != null) art = load(Uri.parse(uri));
-            int[] c = art == null ? null : colorsOf(art);
-            artKey = key;
-            artColors = c != null ? c : iconColors(pkg);
+            remember(key, colorsOrIcon(art, pkg));
         }
         return artColors;
     }
 
+    private int[] videoColors(Uri v) {
+        String key = "video|" + v;
+        if (!key.equals(artKey)) {
+            Bitmap thumb = null;
+            try {
+                thumb = app.getContentResolver().loadThumbnail(v, new Size(160, 160), null);
+            } catch (Exception ignored) {
+            }
+            remember(key, colorsOrIcon(thumb, app.getPackageName()));
+        }
+        return artColors;
+    }
+
+    private void remember(String key, int[] colors) {
+        artKey = key;
+        artColors = colors;
+    }
+
+    /** Artwork another app shares by content URI; web addresses are left alone. */
     private Bitmap load(Uri u) {
         if (!"content".equals(u.getScheme()) && !"android.resource".equals(u.getScheme())) return null;
         try {
@@ -312,6 +343,11 @@ final class Lights {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    private int[] colorsOrIcon(Bitmap art, String pkg) {
+        int[] c = art == null ? null : colorsOf(art);
+        return c != null ? c : iconColors(pkg);
     }
 
     private int[] iconColors(String pkg) {
@@ -388,6 +424,7 @@ final class Lights {
         float t = step / (float) FADE_STEPS;
         write(new int[]{mix(from[0], to[0], t), mix(from[1], to[1], t)});
         if (step < FADE_STEPS) h.postDelayed(fade, 40);
+        else if (!ours) cur = null; // the settings app's colors again
     }
 
     private static int mix(int a, int b, float t) {
@@ -411,7 +448,7 @@ final class Lights {
                 if (failures++ == 0) Log.w(App.TAG, "joystick lights: " + e.getMessage());
                 return;
             }
-            if (Log.isLoggable(LOG_TAG, Log.DEBUG)) Log.d(LOG_TAG, (i == 0 ? "left " : "right ") + v + " (" + mode() + ")");
+            if (Log.isLoggable(LOG_TAG, Log.DEBUG)) Log.d(LOG_TAG, (i == 0 ? "left " : "right ") + v + " (" + (ours ? shown != null ? "media" : mode() : "user") + ")");
         }
     }
 

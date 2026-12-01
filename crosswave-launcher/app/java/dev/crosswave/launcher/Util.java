@@ -305,11 +305,6 @@ final class Util {
         return o;
     }
 
-    /** A string as a JSON (and JavaScript) literal. */
-    static String quote(String s) {
-        return JSONObject.quote(s == null ? "" : s);
-    }
-
     static JSONObject copy(JSONObject o) {
         try {
             return new JSONObject(o.toString());
@@ -340,5 +335,10 @@ final class Util {
         int end = o;
         while (end + 1 < o + len && (b[end] != 0 || b[end + 1] != 0)) end += 2;
         return new String(b, o, end - o, StandardCharsets.UTF_16LE).trim();
+    }
+
+    /** A string as a JSON (and JavaScript) literal. */
+    static String quote(String s) {
+        return JSONObject.quote(s == null ? "" : s);
     }
 }

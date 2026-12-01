@@ -1,24 +1,22 @@
 #!/usr/bin/env python3
 """Desktop preview of Crosswave's two pages with made-up data (no Thor needed).
 
-  python3 dev/preview.py [port] [--apps FILE]
+  python3 dev/preview.py [port]
 
-Serves app/assets/www at /app/ and fakes the device's /api, /img and /theme routes: apps from FILE
-(a JSON list of {pkg, cls, label, kind}; default: a built-in sample), a few ROM folders, notifications
-from social apps, and the built-in Crosswave theme. Icons and orbs are drawn with Pillow the way the app
-draws them. dev/shoot.py drives it in headless Chrome.
+Serves app/assets/www at /app/ and fakes the device's /api, /img and /theme routes: sample apps, a few ROM
+folders, songs, videos, photos, social notifications, and the built-in Crosswave theme (or CrossBar Classic).
+Icons and orbs are drawn with Pillow the way the app draws them. dev/shoot.py drives it in headless Chrome.
 """
 import io
 import json
 import os
 import sys
-import threading
 import time
 import http.server
 import socketserver
 from urllib.parse import urlsplit, parse_qs
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WWW = os.path.join(ROOT, 'app', 'assets', 'www')
@@ -28,47 +26,50 @@ import make_glyphs  # noqa: E402
 
 SAMPLE = [
     ('com.android.chrome', 'Chrome', 'network'), ('com.google.android.youtube', 'YouTube', 'video'),
-    ('com.twitter.android', 'X', 'social'), ('com.discord', 'Discord', 'social'), ('com.reddit.frontpage', 'Reddit', 'social'),
-    ('com.android.vending', 'Google Play Store', 'network'), ('dev.anideck.app', 'AniDeck', 'video'), ('dev.crossbar.launcher', 'CrossBar', 'video'),
-    ('com.spotify.music', 'Spotify', 'music'), ('com.google.android.apps.photos', 'Photos', 'photo'), ('com.android.settings', 'Settings', 'app'),
-    ('com.odin.settings', 'Thor Settings', 'app'), ('pl.solidexplorer2', 'Solid Explorer', 'app'), ('com.termux', 'Termux', 'network'),
+    ('com.google.android.videos', 'Google TV', 'video'), ('com.twitter.android', 'X', 'social'), ('com.discord', 'Discord', 'social'),
+    ('com.reddit.frontpage', 'Reddit', 'social'), ('com.android.vending', 'Google Play Store', 'network'),
+    ('com.spotify.music', 'Spotify', 'music'), ('com.google.android.apps.photos', 'Photos', 'photo'),
+    ('com.android.settings', 'Settings', 'app'), ('pl.solidexplorer2', 'Solid Explorer', 'app'), ('com.termux', 'Termux', 'app'),
     ('com.example.companion', 'Companion', 'app'), ('com.android.deskclock', 'Clock', 'app'), ('com.google.android.calendar', 'Calendar', 'app'),
-    ('com.example.screens', 'Screen Tools', 'app'), ('moe.shizuku.privileged.api', 'Shizuku', 'app'),
     ('com.example.racer', 'Sky Racer', 'game'), ('com.example.brawler', 'Pixel Brawler', 'game'), ('com.example.rpg', 'Moon Quest', 'game'),
-    ('com.example.fighter', 'Arena Fighter', 'game'), ('com.example.puzzle', 'Block Garden', 'game'),
-    ('com.example.moba', 'Lane Heroes', 'game'), ('com.droiddeck.launcher', 'DroidDeck', 'game'),
+    ('com.example.puzzle', 'Block Garden', 'game'),
     ('org.ppsspp.ppsspp', 'PPSSPP', 'emulator'), ('me.magnum.melonds', 'melonDS', 'emulator'), ('org.azahar_emu.azahar', 'Azahar', 'emulator'),
-    ('xyz.aethersx2.android', 'NetherSX2', 'emulator'), ('dev.igawa6.edenduo', 'Eden Duo', 'emulator'), ('com.retroarch.aarch64', 'RetroArch', 'emulator'),
-    ('cyou.joiplay.joiplay', 'JoiPlay', 'emulator'), ('org.proninyaroslav.libretorrent', 'LibreTorrent', 'network'),
+    ('xyz.aethersx2.android', 'NetherSX2', 'emulator'), ('com.retroarch.aarch64', 'RetroArch', 'emulator'),
 ]
-GLYPHS = {'com.android.settings': 'settings', 'com.odin.settings': 'thor', 'com.android.chrome': 'web', 'com.google.android.youtube': 'media',
+GLYPHS = {'com.android.settings': 'settings', 'com.android.chrome': 'web', 'com.google.android.youtube': 'media',
           'com.twitter.android': 'social', 'com.discord': 'chat', 'org.ppsspp.ppsspp': 'ppsspp', 'me.magnum.melonds': 'melonds',
           'org.azahar_emu.azahar': 'azahar', 'com.retroarch.aarch64': 'retroarch', 'com.example.companion': 'flame',
           'com.android.vending': 'store', 'com.termux': 'terminal', 'pl.solidexplorer2': 'files', 'com.android.deskclock': 'clock'}
-STATE = {'settings': None, 'started': time.time()}
 COLORS = [(232, 67, 60), (60, 140, 232), (40, 180, 120), (240, 180, 40), (150, 90, 220), (30, 30, 30), (230, 120, 40), (240, 240, 240)]
+STATE = {'settings': None}
 
 
 def defaults():
-    return {'theme': 'crosswave', 'themedIcons': False, 'stickLights': 'theme', 'music': True, 'musicVol': 1.0, 'sounds': True, 'soundVol': 1.0,
-            'screenMode': 'dual', 'oneTap': False, 'rowLabels': True, 'badges': True, 'banners': True, 'notifApps': {}, 'labels': {}, 'hidden': [],
-            'clock24': False, 'romRoot': '/storage/emulated/0/Roms', 'downloadArt': True, 'onlineGameInfo': True, 'players': {}, 'perfPreset': 'smooth60'}
+    return {'theme': 'crosswave', 'themeIcons': True, 'themedIcons': False, 'themeSounds': True, 'themeMusic': True, 'themeMusicVol': 1.0,
+            'stickLights': 'theme', 'banners': True, 'notifApps': {}, 'catApps': {}, 'hidden': [], 'bgMode': 'theme', 'waveColor': 'auto',
+            'waveOverlay': True, 'rotateSec': 15, 'heroArt': True, 'sounds': True, 'soundVol': 0.6, 'clock24': False, 'showDate': True,
+            'downloadArt': True, 'onlineGameInfo': True, 'musicDuringGames': False, 'musicAllFolders': False, 'organizeEpisodes': True,
+            'customBg': '', 'romRoot': '/storage/emulated/0/Roms', 'userName': 'Player', 'players': {}, 'perfPreset': 'smooth60', 'devMode': False}
+
+
+def rgba(v):
+    v = v.lstrip('#')
+    a = 255
+    if len(v) == 8:
+        a, v = int(v[:2], 16), v[2:]
+    return 'rgba(%d,%d,%d,%.3f)' % (int(v[0:2], 16), int(v[2:4], 16), int(v[4:6], 16), a / 255)
 
 
 def theme_json():
+    if STATE['settings']['theme'] == 'classic':
+        cs = {'accent_gradient_start': '#2F6BFF', 'accent_gradient_end': '#7AA2FF'}
+        return {'id': 'classic', 'name': 'CrossBar Classic', 'classic': True, 'stamp': 1, 'builtIn': True, 'colors': {k: rgba(v) for k, v in cs.items()},
+                'settings': {}, 'wall': {}, 'sounds': {}, 'music': [], 'lights': ['#2F6BFF', '#7AA2FF']}
     t = json.load(open(os.path.join(THEMES, 'crosswave', 'theme.json')))
     url = lambda rel: '/theme/file?id=crosswave&p=' + rel + '&v=1'
     find = lambda base: next((base + e for e in ('.webp', '.png', '.jpg') if os.path.isfile(os.path.join(THEMES, 'crosswave', base + e))), None)
-    cs = t['color_scheme']
-
-    def rgba(v):
-        v = v.lstrip('#')
-        a = 255
-        if len(v) == 8:
-            a, v = int(v[:2], 16), v[2:]
-        return 'rgba(%d,%d,%d,%.3f)' % (int(v[0:2], 16), int(v[2:4], 16), int(v[4:6], 16), a / 255)
-    out = {'id': 'crosswave', 'name': t['name'], 'author': t['author'], 'mode': 'OLED', 'stamp': 1, 'builtIn': True,
-           'colors': {k: rgba(v) for k, v in cs.items()}, 'settings': t['settings'],
+    out = {'id': 'crosswave', 'name': t['name'], 'author': t['author'], 'mode': 'OLED', 'stamp': 1, 'builtIn': True, 'classic': False,
+           'colors': {k: rgba(v) for k, v in t['color_scheme'].items()}, 'settings': t['settings'],
            'wall': {'main': url('wallpapers/main.jpg'), 'mainType': 'image', 'external': url('wallpapers/external.jpg'), 'externalType': 'image'},
            'folderArt': {}, 'heroes': {}, 'icons': {}, 'smart': {}, 'overlays': {}, 'sounds': {}, 'music': [],
            'musicVolume': 0.32, 'sfxVolume': 0.55, 'lights': ['#1AA7FF', '#7CDBFF']}
@@ -76,76 +77,83 @@ def theme_json():
         a, h = find('folder_art/' + f), find('folder_art/' + f + '-hero')
         if a: out['folderArt'][f] = url(a)
         if h: out['heroes'][f] = url(h)
-    for p in ('psp', 'nds', 'n3ds', 'ps2'):
-        out['smart'][p] = {'icon': url(find('smart_folders/by_platform/' + p + '/icon')), 'hero': url(find('smart_folders/by_platform/' + p + '/hero'))}
-    out['smart']['emulators'] = {'icon': url(find('smart_folders/emulators/icon')), 'hero': url(find('smart_folders/emulators/hero'))}
     for s in os.listdir(os.path.join(THEMES, 'crosswave', 'sounds')):
         out['sounds'][os.path.splitext(s)[0]] = url('sounds/' + s)
     return out
 
 
+def themes():
+    return [{'id': 'crosswave', 'name': 'Crosswave', 'author': 'Grok', 'description': 'Glass orbs on a cyan wave.', 'source': 'built-in',
+             'preview': '/theme/file?id=crosswave&p=preview.jpg&v=1', 'previewType': 'image'},
+            {'id': 'classic', 'name': 'CrossBar Classic', 'author': 'Crosswave', 'description': "CrossBar's own look.", 'source': 'built-in', 'preview': ''}]
+
+
 def apps():
-    path = None
-    if '--apps' in sys.argv:
-        path = sys.argv[sys.argv.index('--apps') + 1]
-    rows = json.load(open(path)) if path else [{'pkg': p, 'cls': p + '.Main', 'label': l, 'kind': k} for p, l, k in SAMPLE]
     now = int(time.time() * 1000)
     out = []
-    for i, a in enumerate(sorted(rows, key=lambda x: x['label'].lower())):
-        a = dict(a)
-        a.setdefault('system', a['pkg'].startswith('com.android'))
-        a['updated'] = 1700000000000 + i
-        a['mono'] = a['pkg'] in ('com.google.android.youtube', 'com.android.chrome')
-        a['glyph'] = GLYPHS.get(a['pkg'], '')
-        a['lastUsed'] = now - i * 3600_000
-        a['fgTime'] = (37 - i) * 600_000 if a['kind'] == 'game' else 0
-        out.append(a)
+    for i, (p, l, k) in enumerate(sorted(SAMPLE, key=lambda x: x[1].lower())):
+        out.append({'pkg': p, 'cls': p + '.Main', 'label': l, 'kind': k, 'system': p.startswith('com.android'), 'updated': 1700000000000 + i,
+                    'mono': p in ('com.google.android.youtube', 'com.android.chrome'), 'glyph': GLYPHS.get(p, ''),
+                    'lastUsed': now - i * 3600_000, 'fgTime': (30 - i) * 600_000 if k == 'game' else 0})
     return out
 
 
-GAMES = [('psp', 'Homebrew Racer'), ('psp', 'Demo Disc'), ('nds', 'Puzzle Garden DS'),
-         ('n3ds', 'Sample Adventure 3D'), ('ps2', 'Test Drive Demo'), ('switch', 'Homebrew Party')]
-PLATS = [('psp', 'PlayStation Portable', 'PPSSPP'), ('ps2', 'PlayStation 2', 'NetherSX2'), ('nds', 'Nintendo DS', 'melonDS'),
-         ('n3ds', 'Nintendo 3DS', 'Azahar'), ('switch', 'Nintendo Switch', 'Eden Duo')]
+GAMES = [('psp', 'Homebrew Racer'), ('psp', 'Demo Disc'), ('nds', 'Puzzle Garden DS'), ('n3ds', 'Sample Adventure 3D'), ('ps2', 'Test Drive Demo')]
+PLATS = [('psp', 'PlayStation Portable', 'PSP', 'psp', '#3a6df0', 'PPSSPP', 'org.ppsspp.ppsspp'),
+         ('ps2', 'PlayStation 2', 'PS2', 'ps2', '#2f4fd8', 'NetherSX2', 'xyz.aethersx2.android'),
+         ('nds', 'Nintendo DS', 'DS', 'nds', '#c94a4a', 'melonDS', 'me.magnum.melonds'),
+         ('n3ds', 'Nintendo 3DS', '3DS', 'n3ds', '#d0503c', 'Azahar', 'org.azahar_emu.azahar'),
+         ('retroarch', 'RetroArch', 'RetroArch', 'retroarch', '#6b6b6b', 'RetroArch', 'com.retroarch.aarch64')]
 
 
 def home():
     s = STATE['settings']
+    now = int(time.time() * 1000)
     return {'settings': s, 'apps': apps(),
-            'platforms': [{'id': p, 'name': n, 'short': p.upper(), 'emulator': e, 'players': [{'key': 'x.' + p, 'name': e, 'pkg': 'x'}]} for p, n, e in PLATS],
-            'games': [{'id': 'g%d' % i, 'platform': p, 'title': t, 'file': t + '.iso', 'art': {}} for i, (p, t) in enumerate(GAMES)],
-            'history': {'game:g0': {'last': int(time.time() * 1000) - 7200_000, 'count': 4, 'time': 1260000}},
-            'theme': theme_json(), 'badges': {'com.twitter.android': 3, 'com.discord': 1},
-            'perms': {'storage': True, 'listener': True, 'home': False, 'shortcuts': False, 'usage': True, 'write': False, 'bottomScreen': True},
+            'platforms': [{'id': i, 'name': n, 'short': sh, 'glyph': g, 'accent': ac, 'emulator': e, 'emulatorPkg': pk, 'appPkg': pk,
+                           'players': [{'key': pk, 'name': e}]} for i, n, sh, g, ac, e, pk in PLATS],
+            'games': [{'id': 'g%d' % i, 'platform': p, 'title': t, 'file': t + '.iso', 'size': 700_000_000, 'art': {}} for i, (p, t) in enumerate(GAMES)],
+            'history': {'game:g0': {'last': now - 7200_000, 'count': 4, 'time': 1260000}},
+            'googleTv': [], 'shortcuts': {}, 'media': {'music': 3, 'videos': 2, 'photos': 4}, 'wallpapers': {'custom': []},
+            'theme': theme_json(),
+            'perms': {'media': True, 'allFiles': True, 'listener': True, 'romTree': True, 'home': False, 'shortcuts': False, 'usage': True,
+                      'bottomScreen': True, 'shizuku': 'running', 'canWrite': False},
             'device': {'model': 'AYN Thor', 'android': '13', 'version': '1.0.preview', 'dualScreen': True, 'joystickLights': True, 'thorSettings': True}}
 
 
 NOTIFS = [
     {'key': 'n1', 'pkg': 'com.twitter.android', 'app': 'X', 'title': 'Grok', 'text': 'Your post is getting attention: 120 likes', 'social': True},
-    {'key': 'n2', 'pkg': 'com.twitter.android', 'app': 'X', 'title': 'New follower', 'text': 'Someone followed you', 'social': True},
-    {'key': 'n3', 'pkg': 'com.discord', 'app': 'Discord', 'title': '#handhelds', 'text': 'Who is up for a match tonight?', 'social': True,
+    {'key': 'n2', 'pkg': 'com.discord', 'app': 'Discord', 'title': '#handhelds', 'text': 'Who is up for a match tonight?', 'social': True,
      'actions': [{'i': 0, 'title': 'Mark as read'}]},
-    {'key': 'n4', 'pkg': 'com.google.android.youtube', 'app': 'YouTube', 'title': 'New video from a channel you follow', 'text': 'Dual-screen handhelds, one year later', 'social': True},
-    {'key': 'n5', 'pkg': 'com.example.companion', 'app': 'Companion', 'title': 'An update is installed', 'text': 'Sky Racer 1.2 is ready'},
+    {'key': 'n3', 'pkg': 'com.google.android.youtube', 'app': 'YouTube', 'title': 'New video from a channel you follow', 'text': 'Dual-screen handhelds, one year later', 'social': True},
+    {'key': 'n4', 'pkg': 'com.example.companion', 'app': 'Companion', 'title': 'An update is installed', 'text': 'Sky Racer 1.2 is ready'},
 ]
 
 
-def notifs():
+def notif_list():
     now = int(time.time() * 1000)
     allowed = lambda p: STATE['settings']['notifApps'].get(p, True)
-    lst = [dict(n, time=now - i * 900_000, clearable=True, active=True, actions=n.get('actions', [])) for i, n in enumerate(NOTIFS) if allowed(n['pkg'])]
-    counts = {}
-    for n in lst:
-        counts[n['pkg']] = counts.get(n['pkg'], 0) + 1
-    return {'list': lst, 'feed': [n for n in lst if n.get('social')], 'counts': counts, 'granted': True}
+    return [dict(n, time=now - i * 900_000, clearable=True, active=True, actions=n.get('actions', []), category='')
+            for i, n in enumerate(NOTIFS) if allowed(n['pkg'])]
+
+
+def quick():
+    s = STATE['settings']
+    return {'wifi': True, 'wifiConnected': True, 'online': True, 'wifiLevel': 3, 'wifiMax': 4, 'bt': False, 'shizuku': 'running', 'dnd': False,
+            'canWrite': False, 'brightness': 0.62, 'autoBrightness': False, 'volume': 0.27, 'lights': s['stickLights'], 'lightsSupported': True,
+            'music': s['themeMusic'], 'screenMode': 'dual', 'listener': True, 'thor': True}
 
 
 def status():
-    return {'wifi': True, 'wifiConnected': True, 'online': True, 'wifiLevel': 3, 'wifiMax': 4, 'bt': False, 'dnd': False, 'canWrite': False,
-            'brightness': 0.62, 'autoBrightness': False, 'volume': 0.27, 'lights': STATE['settings']['stickLights'], 'lightsSupported': True,
-            'music': STATE['settings']['music'], 'screenMode': STATE['settings']['screenMode'], 'listener': True, 'battery': 88, 'charging': True,
-            'time': int(time.time() * 1000), 'notifs': len(notifs()['list']),
-            'np': {'active': True, 'pkg': 'com.spotify.music', 'app': 'Spotify', 'title': 'Night Drive', 'artist': 'Sample Artist', 'playing': True}}
+    return {'battery': 88, 'charging': True, 'wifi': True, 'online': True, 'wifiLevel': 3, 'wifiMax': 4, 'friends': 2,
+            'notifs': len(notif_list()),
+            'np': {'local': {'active': False}, 'external': {'active': True, 'pkg': 'com.spotify.music', 'app': 'Spotify', 'title': 'Night Drive',
+                                                            'artist': 'Sample Artist', 'playing': True, 'position': 61000, 'duration': 214000}}}
+
+
+def social():
+    return {'steam': {'configured': False}, 'discord': {'configured': False}, 'youtube': {'configured': False, 'videos': []},
+            'notifications': [n for n in notif_list() if n.get('social')], 'listener': True, 'updated': int(time.time() * 1000)}
 
 
 _cache = {}
@@ -154,6 +162,12 @@ _cache = {}
 def png(img):
     b = io.BytesIO()
     img.save(b, 'PNG')
+    return b.getvalue()
+
+
+def jpg(img):
+    b = io.BytesIO()
+    img.convert('RGB').save(b, 'JPEG', quality=85)
     return b.getvalue()
 
 
@@ -166,9 +180,18 @@ def app_icon(pkg):
     d = ImageDraw.Draw(im)
     fg = (20, 20, 20) if sum(c) > 600 else (255, 255, 255)
     d.ellipse([46, 46, 146, 146], outline=fg, width=10)
-    d.text((80, 80), label[:1], fill=fg)
+    d.text((88, 86), label[:1], fill=fg)
     _cache[pkg] = png(im)
     return _cache[pkg]
+
+
+def thumb(i, w, h):
+    c = COLORS[i % len(COLORS)]
+    im = Image.new('RGB', (w, h), c)
+    d = ImageDraw.Draw(im)
+    for k in range(0, w, 40):
+        d.line([(k, 0), (k - h, h)], fill=tuple(min(255, x + 30) for x in c), width=14)
+    return jpg(im)
 
 
 BASE = None
@@ -178,33 +201,33 @@ def orb(key, size):
     global BASE
     if BASE is None:
         BASE = Image.open(os.path.join(THEMES, 'crosswave', 'orb.png')).convert('RGBA')
+    if key == 'base':
+        return png(BASE.resize((size, size), Image.LANCZOS))
     kind, _, name = key.partition(':')
-    rel = {'folder': ['folder_art/' + name], 'plat': ['smart_folders/by_platform/%s/icon' % name], 'smart': ['smart_folders/%s/icon' % name],
-           'glyph': ['icons/' + name, 'folder_art/' + name]}.get(kind, [])
+    rel = {'folder': ['folder_art/' + name, 'icons/' + name], 'plat': ['smart_folders/by_platform/%s/icon' % name],
+           'smart': ['smart_folders/%s/icon' % name], 'glyph': ['icons/' + name, 'folder_art/' + name]}.get(kind, [])
     for r in rel:
         for e in ('.webp', '.png'):
             f = os.path.join(THEMES, 'crosswave', r + e)
             if os.path.isfile(f):
                 return png(Image.open(f).convert('RGBA').resize((size, size), Image.LANCZOS))
-    g = {'plat': {'switch': 'switch', 'psx': 'disc'}.get(name, 'game'), 'smart': 'retroarch'}.get(kind, name)
+    g = {'plat': {'switch': 'switch', 'psx': 'disc', 'gba': 'ppsspp', 'gb': 'ppsspp', 'gbc': 'ppsspp'}.get(name, 'game'), 'smart': 'retroarch'}.get(kind, name)
     gp = os.path.join(WWW, 'glyphs', g + '.png')
     if not os.path.isfile(gp):
         gp = os.path.join(WWW, 'glyphs', 'apps.png')
-    gl = Image.open(gp).convert('RGBA')
-    return png(make_glyphs.compose(BASE, gl).resize((size, size), Image.LANCZOS))
+    return png(make_glyphs.compose(BASE, Image.open(gp).convert('RGBA')).resize((size, size), Image.LANCZOS))
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
+    vm = '{}'
 
     def log_message(self, *a):
         pass
 
     def send(self, data, ctype='application/json', code=200):
-        if isinstance(data, (dict, list)):
+        if not isinstance(data, (bytes, bytearray)):
             data = json.dumps(data).encode()
-        elif isinstance(data, str):
-            data = data.encode()
         self.send_response(code)
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(len(data)))
@@ -213,58 +236,69 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_POST(self):
-        n = int(self.headers.get('Content-Length') or 0)
-        body = self.rfile.read(n) if n else b''
-        u = urlsplit(self.path)
-        if u.path == '/api/settings':
-            STATE['settings'].update(json.loads(body or b'{}'))
+        p = urlsplit(self.path).path
+        body = self.rfile.read(int(self.headers.get('Content-Length') or 0)).decode('utf-8', 'replace')
+        if p == '/api/settings':
+            STATE['settings'].update(json.loads(body or '{}'))
             return self.send(STATE['settings'])
-        if u.path == '/api/log':
-            print('ui:', body.decode(errors='replace'), flush=True)
-            return self.send('ok', 'text/plain')
-        if u.path == '/dev/vm':
-            STATE['vm'] = body.decode()
-            return self.send('ok', 'text/plain')
-        self.send('not found', 'text/plain', 404)
+        if p == '/dev/vm':
+            Handler.vm = body
+            return self.send({'ok': True})
+        if p == '/api/log':
+            print('page:', body[:300])
+            return self.send(b'ok', 'text/plain')
+        self.send({'error': 'not found'}, code=404)
 
     def do_GET(self):
         u = urlsplit(self.path)
-        q = {k: v[0] for k, v in parse_qs(u.query).items()}
-        p = u.path
+        p, q = u.path, {k: v[0] for k, v in parse_qs(u.query).items()}
         if p.startswith('/app/'):
             f = os.path.normpath(os.path.join(WWW, p[5:]))
             if not f.startswith(WWW) or not os.path.isfile(f):
-                return self.send('not found', 'text/plain', 404)
+                return self.send(b'', 'text/plain', 404)
             ext = os.path.splitext(f)[1]
-            t = {'.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png', '.ttf': 'font/ttf'}.get(ext, 'application/octet-stream')
-            return self.send(open(f, 'rb').read(), t)
-        routes = {'/api/home': home, '/api/status': status, '/api/notifs': notifs, '/api/theme': theme_json,
-                  '/api/settings': lambda: STATE['settings'], '/api/quick': status,
-                  '/api/themes': lambda: [{'id': 'crosswave', 'name': 'Crosswave', 'author': 'Grok', 'source': 'built-in',
-                                           'preview': '/theme/file?id=crosswave&p=preview.jpg', 'previewType': 'image', 'accent': '#1AA7FF'}],
-                  '/api/notifapps': lambda: [{'pkg': n['pkg'], 'label': n['app'], 'allowed': STATE['settings']['notifApps'].get(n['pkg'], True), 'social': True, 'updated': 1}
-                                             for n in {x['pkg']: x for x in NOTIFS}.values()],
-                  '/api/playlog': lambda: [{'id': 'app:' + a['pkg'], 'pkg': a['pkg'], 'cls': a['cls'], 'label': a['label'], 'time': a['fgTime'], 'count': 3, 'last': a['lastUsed']}
-                                           for a in sorted(apps(), key=lambda a: -a['fgTime']) if a['fgTime']],
-                  '/api/shots': lambda: [], '/api/shortcuts': lambda: [], '/dev/vm': lambda: STATE.get('vm', '')}
+            types = {'.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png',
+                     '.jpg': 'image/jpeg', '.webp': 'image/webp', '.json': 'application/json', '.woff2': 'font/woff2', '.svg': 'image/svg+xml'}
+            return self.send(open(f, 'rb').read(), types.get(ext, 'application/octet-stream'))
+        routes = {
+            '/api/home': home, '/api/status': status, '/api/theme': theme_json, '/api/themes': themes, '/api/quick': quick,
+            '/api/social': social, '/api/notifs': lambda: {'list': notif_list(), 'feed': [n for n in notif_list() if n.get('social')], 'granted': True},
+            '/api/notifapps': lambda: [{'pkg': pk, 'label': l, 'allowed': STATE['settings']['notifApps'].get(pk, True), 'social': k == 'social' or pk == 'com.google.android.youtube', 'updated': 1}
+                                       for pk, l, k in SAMPLE if k in ('social', 'video', 'music', 'network')],
+            '/api/music': lambda: [{'id': i, 'title': t, 'artist': 'Sample Artist', 'album': 'Samples', 'duration': 200000} for i, t in enumerate(['Night Drive', 'Glass Hour', 'Wave Drift'])],
+            '/api/videos': lambda: [{'id': 1, 'title': 'Sample Show - S01E01', 'path': 'Movies/Sample Show/Season 1/', 'duration': 1300000, 'size': 1}, {'id': 2, 'title': 'Trip', 'path': 'Movies/', 'duration': 60000, 'size': 1}],
+            '/api/photos': lambda: [{'id': i, 'title': 'Screenshot %d' % i, 'folder': 'Screenshots', 'added': int(time.time()) - i * 86400} for i in range(4)],
+            '/api/playlog': lambda: [{'id': 'app:com.example.racer', 'pkg': 'com.example.racer', 'label': 'Sky Racer', 'kind': 'game', 'time': 18_000_000, 'count': 12, 'last': 0},
+                                     {'id': 'game:g0', 'game': 'g0', 'label': 'Homebrew Racer', 'kind': 'rom', 'time': 1_260_000, 'count': 4, 'last': 0}],
+            '/api/shots': lambda: [{'app': 'Sky Racer', 'pkg': 'com.example.racer', 'count': 2, 'latest': int(time.time() * 1000) - 3600_000,
+                                    'items': [{'id': 0, 'time': int(time.time() * 1000) - 3600_000, 'w': 1920, 'h': 1080}, {'id': 1, 'time': int(time.time() * 1000) - 7200_000, 'w': 1920, 'h': 1080}]}],
+            '/api/nowplaying': lambda: status()['np'], '/api/queue': lambda: {'ids': [], 'index': 0}, '/api/googletv': lambda: [],
+            '/api/appfeed': lambda: {'pkg': q.get('pkg', ''), 'sections': []}, '/api/gameinfo': lambda: {}, '/api/sysinfo': lambda: {},
+            '/api/settings': lambda: STATE['settings'], '/api/rescan': lambda: [],
+        }
         if p in routes:
-            r = routes[p]()
-            return self.send(r if not isinstance(r, str) else r.encode(), 'application/json')
+            return self.send(routes[p]())
+        if p == '/dev/vm':
+            return self.send(Handler.vm.encode())
         if p == '/theme/file':
-            f = os.path.normpath(os.path.join(THEMES, q.get('id', ''), q.get('p', '')))
+            f = os.path.normpath(os.path.join(THEMES, 'crosswave', q.get('p', '')))
             if not f.startswith(THEMES) or not os.path.isfile(f):
-                return self.send('nf', 'text/plain', 404)
-            ext = os.path.splitext(f)[1]
-            t = {'.jpg': 'image/jpeg', '.webp': 'image/webp', '.png': 'image/png', '.wav': 'audio/wav', '.m4a': 'audio/mp4'}.get(ext, 'application/octet-stream')
-            return self.send(open(f, 'rb').read(), t)
+                return self.send(b'', 'text/plain', 404)
+            types = {'.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.wav': 'audio/wav', '.m4a': 'audio/mp4'}
+            return self.send(open(f, 'rb').read(), types.get(os.path.splitext(f)[1], 'application/octet-stream'))
         if p == '/img/app':
             return self.send(app_icon(q.get('pkg', '')), 'image/png')
         if p == '/img/orb':
-            return self.send(orb(q.get('k', 'glyph:apps'), int(q.get('s', 256))), 'image/png')
+            return self.send(orb(q.get('k', 'glyph:apps'), int(q.get('s', '256'))), 'image/png')
         if p == '/img/apporb':
-            g = GLYPHS.get(q.get('pkg', ''), 'apps')
-            return self.send(orb('glyph:' + g, int(q.get('s', 256))), 'image/png')
-        self.send('not found', 'text/plain', 404)
+            g = GLYPHS.get(q.get('pkg', ''))
+            return self.send(orb('glyph:' + g, int(q.get('s', '256'))) if g else app_icon(q.get('pkg', '')), 'image/png')
+        if p in ('/img/thumb', '/img/shot', '/img/file'):
+            s = int(q.get('s', q.get('w', '320')))
+            return self.send(thumb(int(q.get('id', '0') or 0), s, s * 9 // 16), 'image/jpeg')
+        if p in ('/img/np', '/img/notif'):
+            return self.send(app_icon('com.spotify.music' if p == '/img/np' else 'com.twitter.android'), 'image/png')
+        self.send({'error': 'not found'}, code=404)
 
 
 class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
@@ -275,7 +309,7 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
 def main():
     port = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 8765
     STATE['settings'] = defaults()
-    print('http://127.0.0.1:%d/app/index.html' % port, flush=True)
+    print('preview on http://127.0.0.1:%d/app/index.html (bottom: /app/bottom.html)' % port, flush=True)
     Server(('127.0.0.1', port), Handler).serve_forever()
 
 

@@ -36,7 +36,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Installed apps: what kind each is (which row it starts in), icons, themed-icon glyphs and launcher shortcuts. */
+/** Installed apps, their icons and launcher shortcuts. */
 final class AppsRepo {
     static final Set<String> EMULATORS = set(
             "org.ppsspp.ppsspp", "org.ppsspp.ppssppgold", "xyz.aethersx2.android", "me.magnum.melonds",
@@ -50,29 +50,26 @@ final class AppsRepo {
             "com.sonofskywalker3.khdays358", "io.github.p5rrecomp", "com.naruto.stormgenerations", "com.pokebrawl.game",
             "com.sdt.port", "com.x.aniimos", "jp.pokemon.pokemonunite", "jp.pokemon.pokemonchampions",
             "com.kurogame.wutheringwaves.global", "com.sega.persona5.the.phantomx.en", "com.tencent.mhadv",
-            "com.droiddeck.launcher", "com.valvesoftware.android.steam.community");
+            "com.droiddeck.launcher");
     static final Set<String> VIDEO = set(
             "com.google.android.videos", "com.google.android.youtube", "com.tubitv", "com.netflix.mediaclient",
             "com.disney.disneyplus", "com.hulu.plus", "com.amazon.avod.thirdpartyclient", "com.crunchyroll.crunchyroid",
-            "com.plexapp.android", "org.jellyfin.mobile", "com.wbd.stream", "com.peacocktv.peacockandroid",
-            "org.videolan.vlc", "is.xyz.mpv", "com.mxtech.videoplayer.ad", "dev.anideck.app", "dev.crossbar.launcher");
+            "com.plexapp.android", "org.jellyfin.mobile", "tv.twitch.android.app", "com.tiktok.lite.go",
+            "com.zhiliaoapp.musically", "com.wbd.stream", "com.peacocktv.peacockandroid", "org.videolan.vlc",
+            "is.xyz.mpv", "com.mxtech.videoplayer.ad");
     static final Set<String> MUSIC = set(
             "com.google.android.apps.youtube.music", "com.spotify.music", "com.apple.android.music",
             "com.soundcloud.android", "com.pandora.android", "com.amazon.mp3", "deezer.android.app", "james.dsp");
-    static final Set<String> PHOTO = set(
-            "com.google.android.apps.photos", "com.android.gallery3d", "com.android.camera2", "org.codeaurora.snapcam",
-            "com.google.android.GoogleCamera");
     static final Set<String> SOCIAL = set(
-            "com.twitter.android", "com.discord",
+            "com.twitter.android", "com.discord", "com.valvesoftware.android.steam.community",
             "com.valvesoftware.steamlink", "com.reddit.frontpage", "org.telegram.messenger", "com.whatsapp",
             "com.instagram.android", "com.facebook.katana", "com.facebook.orca", "com.snapchat.android",
-            "com.bsky.app", "com.google.android.apps.messaging", "tv.twitch.android.app", "com.zhiliaoapp.musically",
-            "com.tiktok.lite.go", "com.google.android.gm", "com.threads.android", "com.linkedin.android");
+            "com.bsky.app", "com.google.android.apps.messaging");
     static final Set<String> NETWORK = set(
             "com.opera.browser", "com.android.chrome", "org.mozilla.firefox", "com.brave.browser",
             "com.microsoft.emmx", "com.duckduckgo.mobile.android", "com.google.android.apps.chromecast.app",
-            "com.android.vending", "dev.imranr.obtainium", "com.google.android.googlequicksearchbox",
-            "org.proninyaroslav.libretorrent", "com.termux");
+            "com.google.android.apps.docs", "dev.imranr.obtainium", "com.android.vending", "com.google.android.gm",
+            "com.google.android.googlequicksearchbox");
 
     /** Symbols for apps that have no monochrome icon of their own, when themed icons are on. */
     static final Map<String, String> GLYPHS = new HashMap<>();
@@ -157,6 +154,7 @@ final class AppsRepo {
         Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         List<ResolveInfo> list = pm.queryIntentActivities(main, 0);
         Map<String, UsageStats> usage = usage(90);
+        Set<String> feeds = app.feeds.withSections();
         List<JSONObject> out = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         for (ResolveInfo ri : list) {
@@ -173,20 +171,13 @@ final class AppsRepo {
                 Util.put(o, "lastUsed", u.getLastTimeUsed());
                 Util.put(o, "fgTime", u.getTotalTimeInForeground());
             }
+            if (feeds.contains(pkg)) Util.put(o, "feed", true);
             out.add(o);
         }
         Collections.sort(out, (a, b) -> a.optString("label").compareToIgnoreCase(b.optString("label")));
         JSONArray arr = new JSONArray();
         for (JSONObject o : out) arr.put(o);
         return arr;
-    }
-
-    String label(String pkg) {
-        try {
-            return String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)));
-        } catch (Exception e) {
-            return pkg;
-        }
     }
 
     /** Whether a package is a game or an emulator. */
@@ -201,7 +192,7 @@ final class AppsRepo {
         return g;
     }
 
-    /** What classify() makes of an installed package. */
+    /** What classify() makes of an installed package: game, emulator, video, music, ... or "app". */
     String kind(String pkg) {
         try {
             return classify(pm.getApplicationInfo(pkg, 0), pkg);
@@ -210,13 +201,11 @@ final class AppsRepo {
         }
     }
 
-    /** game, emulator, video, music, photo, social, network or app: which row an app starts in. */
     static String classify(ApplicationInfo ai, String pkg) {
         if (EMULATORS.contains(pkg)) return "emulator";
         if (GAMES.contains(pkg)) return "game";
         if (VIDEO.contains(pkg)) return "video";
         if (MUSIC.contains(pkg)) return "music";
-        if (PHOTO.contains(pkg)) return "photo";
         if (SOCIAL.contains(pkg)) return "social";
         if (NETWORK.contains(pkg)) return "network";
         if (ai.category == ApplicationInfo.CATEGORY_GAME || (ai.flags & ApplicationInfo.FLAG_IS_GAME) != 0) return "game";
@@ -225,7 +214,6 @@ final class AppsRepo {
             case ApplicationInfo.CATEGORY_AUDIO: return "music";
             case ApplicationInfo.CATEGORY_SOCIAL: return "social";
             case ApplicationInfo.CATEGORY_IMAGE: return "photo";
-            case ApplicationInfo.CATEGORY_NEWS: return "network";
             default: return "app";
         }
     }
@@ -304,6 +292,20 @@ final class AppsRepo {
         }
     }
 
+    String label(String pkg) {
+        try {
+            return String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)));
+        } catch (Exception e) {
+            return pkg;
+        }
+    }
+
+    /** Stops an app that is in the background (Options › Close App). The system won't stop the app on screen. */
+    void close(String pkg) {
+        ActivityManager am = app.getSystemService(ActivityManager.class);
+        if (am != null) am.killBackgroundProcesses(pkg);
+    }
+
     boolean launch(String pkg) {
         return launch(pkg, Display.DEFAULT_DISPLAY);
     }
@@ -320,12 +322,6 @@ final class AppsRepo {
         }
     }
 
-    /** Stops an app that is in the background (Options › Close). The system won't stop the app on screen. */
-    void close(String pkg) {
-        ActivityManager am = app.getSystemService(ActivityManager.class);
-        if (am != null) am.killBackgroundProcesses(pkg);
-    }
-
     boolean shortcutsAvailable() {
         try {
             return launcherApps.hasShortcutHostPermission();
@@ -334,27 +330,31 @@ final class AppsRepo {
         }
     }
 
-    /** An app's launcher shortcuts; only the default home may read them. */
-    JSONArray shortcuts(String pkg) {
-        JSONArray arr = new JSONArray();
-        if (!shortcutsAvailable()) return arr;
-        try {
-            LauncherApps.ShortcutQuery q = new LauncherApps.ShortcutQuery();
-            q.setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC
-                    | LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST
-                    | LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED);
-            q.setPackage(pkg);
-            List<ShortcutInfo> list = launcherApps.getShortcuts(q, Process.myUserHandle());
-            if (list == null) return arr;
-            for (ShortcutInfo si : list) {
-                if (!si.isEnabled()) continue;
-                CharSequence label = si.getShortLabel();
-                arr.put(Util.obj("id", si.getId(), "label", label == null ? si.getId() : label.toString()));
-                if (arr.length() >= 6) break;
+    JSONObject shortcuts(String... pkgs) {
+        JSONObject out = new JSONObject();
+        if (!shortcutsAvailable()) return out;
+        for (String pkg : pkgs) {
+            try {
+                LauncherApps.ShortcutQuery q = new LauncherApps.ShortcutQuery();
+                q.setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC
+                        | LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST
+                        | LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED);
+                q.setPackage(pkg);
+                List<ShortcutInfo> list = launcherApps.getShortcuts(q, Process.myUserHandle());
+                if (list == null || list.isEmpty()) continue;
+                JSONArray arr = new JSONArray();
+                for (ShortcutInfo si : list) {
+                    if (!si.isEnabled()) continue;
+                    CharSequence label = si.getShortLabel();
+                    CharSequence longLabel = si.getLongLabel();
+                    arr.put(Util.obj("id", si.getId(), "label", label == null ? si.getId() : label.toString(),
+                            "long", longLabel == null ? "" : longLabel.toString()));
+                }
+                Util.put(out, pkg, arr);
+            } catch (Exception ignored) {
             }
-        } catch (Exception ignored) {
         }
-        return arr;
+        return out;
     }
 
     byte[] shortcutIcon(String pkg, String id) {
