@@ -52,6 +52,10 @@ public class MainActivity extends Activity {
     private final Runnable videosChanged = () -> {
         if (resumed) js("window.CB&&CB.reload(true)");
     };
+    /** Same for apps installed, updated or removed while the menu is up (Coronamon updates them in the background). */
+    private final Runnable appsChanged = () -> {
+        if (resumed) js("window.CB&&CB.reload(true)");
+    };
     /** Videos came or went (an SD card mounted, files copied over USB); the media scan sends a burst of these. */
     private final ContentObserver videoObserver = new ContentObserver(h) {
         @Override
@@ -85,6 +89,10 @@ public class MainActivity extends Activity {
         hideSystemUi();
         requestRuntimePermissions();
         getContentResolver().registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, videoObserver);
+        App.I.apps.onPackagesChanged = () -> {
+            h.removeCallbacks(appsChanged);
+            h.postDelayed(appsChanged, 1500);
+        };
     }
 
     void applyPerf() {
@@ -432,7 +440,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         getContentResolver().unregisterContentObserver(videoObserver);
-        if (App.I.top == this) App.I.top = null;
+        if (App.I.top == this) {
+            App.I.top = null;
+            App.I.apps.onPackagesChanged = null;
+        }
         if (web != null) web.destroy();
         super.onDestroy();
     }

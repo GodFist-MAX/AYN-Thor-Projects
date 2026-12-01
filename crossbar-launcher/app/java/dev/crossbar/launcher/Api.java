@@ -78,7 +78,13 @@ final class Api {
                 CoroBugs.scriptError(app, msg);
                 return Resp.text(200, "ok");
             }
-            case "/img/app": return image(app.apps.icon(r.q("pkg"), r.q("cls")), "image/png");
+            case "/img/app": {
+                // Versioned URLs (&v=lastUpdateTime) change with each update and can be kept; bare ones mustn't be.
+                Resp res = image(app.apps.icon(r.q("pkg"), r.q("cls")), "image/png");
+                String v = r.q("v");
+                if (v == null || v.isEmpty()) res.header("Cache-Control", "no-cache");
+                return res;
+            }
             case "/img/shortcut": return image(app.apps.shortcutIcon(r.q("pkg"), r.q("id")), "image/png");
             case "/img/file": return imageFile(r);
             case "/img/feed": return image(app.feeds.image(r.q("pkg"), r.q("p")), "image/jpeg");
