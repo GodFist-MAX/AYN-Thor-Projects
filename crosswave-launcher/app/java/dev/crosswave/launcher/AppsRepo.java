@@ -1,0 +1,391 @@
+package dev.crosswave.launcher;
+
+import android.app.ActivityManager;
+import android.app.AppOpsManager;
+import android.app.usage.UsageStats;
+import android.app.usage.UsageStatsManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.LauncherApps;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.content.pm.ShortcutInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
+import android.graphics.drawable.AdaptiveIconDrawable;
+import android.graphics.drawable.Drawable;
+import android.os.Process;
+import android.util.LruCache;
+import android.view.Display;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+/** Installed apps: what kind each is (which row it starts in), icons, themed-icon glyphs and launcher shortcuts. */
+final class AppsRepo {
+    static final Set<String> EMULATORS = set(
+            "org.ppsspp.ppsspp", "org.ppsspp.ppssppgold", "xyz.aethersx2.android", "me.magnum.melonds",
+            "org.azahar_emu.azahar", "io.github.lime3ds.android", "dev.igawa6.edenduo", "dev.eden.eden_emulator",
+            "com.retroarch.aarch64", "com.retroarch", "cyou.joiplay.joiplay", "com.dsemu.drastic",
+            "com.github.stenzek.duckstation", "org.dolphinemu.dolphinemu", "io.recompiled.redream",
+            "org.citron.citron_emu", "com.armsx2", "xyz.aethersx2.tturnip", "org.vita3k.emulator",
+            "com.winlator");
+    /** Games that don't say so in their manifest: Android ports, fan games and some store games. */
+    static final Set<String> GAMES = set(
+            "com.sonofskywalker3.khdays358", "io.github.p5rrecomp", "com.naruto.stormgenerations", "com.pokebrawl.game",
+            "com.sdt.port", "com.x.aniimos", "jp.pokemon.pokemonunite", "jp.pokemon.pokemonchampions",
+            "com.kurogame.wutheringwaves.global", "com.sega.persona5.the.phantomx.en", "com.tencent.mhadv",
+            "com.droiddeck.launcher", "com.valvesoftware.android.steam.community");
+    static final Set<String> VIDEO = set(
+            "com.google.android.videos", "com.google.android.youtube", "com.tubitv", "com.netflix.mediaclient",
+            "com.disney.disneyplus", "com.hulu.plus", "com.amazon.avod.thirdpartyclient", "com.crunchyroll.crunchyroid",
+            "com.plexapp.android", "org.jellyfin.mobile", "com.wbd.stream", "com.peacocktv.peacockandroid",
+            "org.videolan.vlc", "is.xyz.mpv", "com.mxtech.videoplayer.ad", "dev.anideck.app", "dev.crossbar.launcher");
+    static final Set<String> MUSIC = set(
+            "com.google.android.apps.youtube.music", "com.spotify.music", "com.apple.android.music",
+            "com.soundcloud.android", "com.pandora.android", "com.amazon.mp3", "deezer.android.app", "james.dsp");
+    static final Set<String> PHOTO = set(
+            "com.google.android.apps.photos", "com.android.gallery3d", "com.android.camera2", "org.codeaurora.snapcam",
+            "com.google.android.GoogleCamera");
+    static final Set<String> SOCIAL = set(
+            "com.twitter.android", "com.discord",
+            "com.valvesoftware.steamlink", "com.reddit.frontpage", "org.telegram.messenger", "com.whatsapp",
+            "com.instagram.android", "com.facebook.katana", "com.facebook.orca", "com.snapchat.android",
+            "com.bsky.app", "com.google.android.apps.messaging", "tv.twitch.android.app", "com.zhiliaoapp.musically",
+            "com.tiktok.lite.go", "com.google.android.gm", "com.threads.android", "com.linkedin.android");
+    static final Set<String> NETWORK = set(
+            "com.opera.browser", "com.android.chrome", "org.mozilla.firefox", "com.brave.browser",
+            "com.microsoft.emmx", "com.duckduckgo.mobile.android", "com.google.android.apps.chromecast.app",
+            "com.android.vending", "dev.imranr.obtainium", "com.google.android.googlequicksearchbox",
+            "org.proninyaroslav.libretorrent", "com.termux");
+
+    /** Symbols for apps that have no monochrome icon of their own, when themed icons are on. */
+    static final Map<String, String> GLYPHS = new HashMap<>();
+
+    static {
+        String[][] g = {
+                {"com.android.settings", "settings"}, {"com.odin.settings", "thor"}, {"com.thorpathfinder.app", "thor"},
+                {"com.odin.gameassistant", "thor"}, {"com.google.android.documentsui", "files"},
+                {"com.android.documentsui", "files"}, {"pl.solidexplorer2", "files"}, {"com.android.vending", "store"},
+                {"com.android.camera2", "camera"}, {"org.codeaurora.snapcam", "camera"}, {"com.android.deskclock", "clock"},
+                {"com.google.android.deskclock", "clock"}, {"com.android.calendar", "calendar"},
+                {"com.google.android.calendar", "calendar"}, {"com.google.android.gm", "mail"}, {"com.android.email", "mail"},
+                {"com.google.android.apps.messaging", "chat"}, {"com.discord", "chat"}, {"org.telegram.messenger", "chat"},
+                {"com.whatsapp", "chat"}, {"com.termux", "terminal"}, {"com.android.chrome", "web"},
+                {"org.mozilla.firefox", "web"}, {"com.opera.browser", "web"}, {"com.brave.browser", "web"},
+                {"com.google.android.youtube", "media"}, {"com.google.android.videos", "media"},
+                {"com.google.android.apps.photos", "photos"}, {"com.android.gallery3d", "photos"},
+                {"com.google.android.apps.youtube.music", "music"}, {"com.spotify.music", "music"}, {"james.dsp", "music"},
+                {"org.videolan.vlc", "video"}, {"is.xyz.mpv", "video"}, {"dev.crossbar.launcher", "video"},
+                {"dev.anideck.app", "tv"}, {"org.ppsspp.ppsspp", "ppsspp"}, {"org.ppsspp.ppssppgold", "ppsspp"},
+                {"me.magnum.melonds", "melonds"}, {"org.azahar_emu.azahar", "azahar"}, {"xyz.aethersx2.android", "nethersx2"},
+                {"com.retroarch.aarch64", "retroarch"}, {"com.retroarch", "retroarch"}, {"cyou.joiplay.joiplay", "joiplay"},
+                {"dev.igawa6.edenduo", "switch"}, {"dev.eden.eden_emulator", "switch"}, {"org.vita3k.emulator", "vita"},
+                {"com.droiddeck.launcher", "deck"}, {"com.github.stenzek.duckstation", "disc"},
+                {"dev.grokbuild.coronamon", "flame"}, {"org.proninyaroslav.libretorrent", "download"},
+                {"dev.imranr.obtainium", "download"}, {"moe.shizuku.privileged.api", "terminal"},
+                {"com.twitter.android", "social"}, {"com.reddit.frontpage", "social"}, {"com.bsky.app", "social"},
+                {"com.instagram.android", "camera"}, {"tv.twitch.android.app", "media"},
+                {"com.valvesoftware.android.steam.community", "game"}, {"com.google.android.googlequicksearchbox", "search"},
+        };
+        for (String[] e : g) GLYPHS.put(e[0], e[1]);
+    }
+
+    private final App app;
+    private final PackageManager pm;
+    private final LauncherApps launcherApps;
+    private final Map<String, Boolean> games = new ConcurrentHashMap<>();
+    private final Map<String, Boolean> mono = new ConcurrentHashMap<>();
+    private final LruCache<String, byte[]> icons = new LruCache<String, byte[]>(12 * 1024 * 1024) {
+        @Override
+        protected int sizeOf(String key, byte[] value) {
+            return value.length;
+        }
+    };
+
+    /** Called on the main thread when an app is installed, updated or removed. */
+    volatile Runnable onPackagesChanged;
+
+    AppsRepo(App app) {
+        this.app = app;
+        pm = app.getPackageManager();
+        launcherApps = (LauncherApps) app.getSystemService(Context.LAUNCHER_APPS_SERVICE);
+        launcherApps.registerCallback(new LauncherApps.Callback() {
+            @Override public void onPackageRemoved(String pkg, android.os.UserHandle u) { changed(); }
+            @Override public void onPackageAdded(String pkg, android.os.UserHandle u) { changed(); }
+            @Override public void onPackageChanged(String pkg, android.os.UserHandle u) { changed(); }
+            @Override public void onPackagesAvailable(String[] pkgs, android.os.UserHandle u, boolean replacing) { changed(); }
+            @Override public void onPackagesUnavailable(String[] pkgs, android.os.UserHandle u, boolean replacing) { changed(); }
+        }, app.main);
+    }
+
+    private void changed() {
+        games.clear();
+        Runnable r = onPackagesChanged;
+        if (r != null) r.run();
+    }
+
+    /** When the app was last installed or updated: part of its icon's cache key and URL, so updates show their new icon. */
+    long updated(String pkg) {
+        try {
+            return pm.getPackageInfo(pkg, 0).lastUpdateTime;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private static Set<String> set(String... s) {
+        return new HashSet<>(Arrays.asList(s));
+    }
+
+    JSONArray json() {
+        Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        List<ResolveInfo> list = pm.queryIntentActivities(main, 0);
+        Map<String, UsageStats> usage = usage(90);
+        List<JSONObject> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (ResolveInfo ri : list) {
+            String pkg = ri.activityInfo.packageName;
+            if (pkg.equals(app.getPackageName()) || !seen.add(pkg)) continue;
+            ApplicationInfo ai = ri.activityInfo.applicationInfo;
+            long up = updated(pkg);
+            JSONObject o = Util.obj("pkg", pkg, "cls", ri.activityInfo.name,
+                    "label", String.valueOf(ri.loadLabel(pm)), "kind", classify(ai, pkg),
+                    "system", (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0, "updated", up,
+                    "mono", hasMonochrome(pkg, ri.activityInfo.name, up), "glyph", GLYPHS.containsKey(pkg) ? GLYPHS.get(pkg) : "");
+            UsageStats u = usage.get(pkg);
+            if (u != null) {
+                Util.put(o, "lastUsed", u.getLastTimeUsed());
+                Util.put(o, "fgTime", u.getTotalTimeInForeground());
+            }
+            out.add(o);
+        }
+        Collections.sort(out, (a, b) -> a.optString("label").compareToIgnoreCase(b.optString("label")));
+        JSONArray arr = new JSONArray();
+        for (JSONObject o : out) arr.put(o);
+        return arr;
+    }
+
+    String label(String pkg) {
+        try {
+            return String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)));
+        } catch (Exception e) {
+            return pkg;
+        }
+    }
+
+    /** Whether a package is a game or an emulator. */
+    boolean isGame(String pkg) {
+        if (pkg == null) return false;
+        Boolean g = games.get(pkg);
+        if (g == null) {
+            String kind = kind(pkg);
+            g = "game".equals(kind) || "emulator".equals(kind);
+            games.put(pkg, g);
+        }
+        return g;
+    }
+
+    /** What classify() makes of an installed package. */
+    String kind(String pkg) {
+        try {
+            return classify(pm.getApplicationInfo(pkg, 0), pkg);
+        } catch (PackageManager.NameNotFoundException e) {
+            return "app";
+        }
+    }
+
+    /** game, emulator, video, music, photo, social, network or app: which row an app starts in. */
+    static String classify(ApplicationInfo ai, String pkg) {
+        if (EMULATORS.contains(pkg)) return "emulator";
+        if (GAMES.contains(pkg)) return "game";
+        if (VIDEO.contains(pkg)) return "video";
+        if (MUSIC.contains(pkg)) return "music";
+        if (PHOTO.contains(pkg)) return "photo";
+        if (SOCIAL.contains(pkg)) return "social";
+        if (NETWORK.contains(pkg)) return "network";
+        if (ai.category == ApplicationInfo.CATEGORY_GAME || (ai.flags & ApplicationInfo.FLAG_IS_GAME) != 0) return "game";
+        switch (ai.category) {
+            case ApplicationInfo.CATEGORY_VIDEO: return "video";
+            case ApplicationInfo.CATEGORY_AUDIO: return "music";
+            case ApplicationInfo.CATEGORY_SOCIAL: return "social";
+            case ApplicationInfo.CATEGORY_IMAGE: return "photo";
+            case ApplicationInfo.CATEGORY_NEWS: return "network";
+            default: return "app";
+        }
+    }
+
+    Map<String, UsageStats> usage(int days) {
+        if (!usageAllowed()) return new HashMap<>();
+        try {
+            UsageStatsManager usm = (UsageStatsManager) app.getSystemService(Context.USAGE_STATS_SERVICE);
+            long now = System.currentTimeMillis();
+            Map<String, UsageStats> m = usm.queryAndAggregateUsageStats(now - days * 86400_000L, now);
+            return m != null ? m : new HashMap<>();
+        } catch (Exception e) {
+            return new HashMap<>();
+        }
+    }
+
+    boolean usageAllowed() {
+        AppOpsManager ops = (AppOpsManager) app.getSystemService(Context.APP_OPS_SERVICE);
+        int mode = ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), app.getPackageName());
+        return mode == AppOpsManager.MODE_ALLOWED;
+    }
+
+    private Drawable drawable(String pkg, String cls) throws PackageManager.NameNotFoundException {
+        return cls != null && !cls.isEmpty() ? pm.getActivityIcon(new ComponentName(pkg, cls)) : pm.getApplicationIcon(pkg);
+    }
+
+    byte[] icon(String pkg, String cls) {
+        String key = pkg + "/" + cls + "@" + updated(pkg);
+        byte[] b = icons.get(key);
+        if (b != null) return b;
+        try {
+            b = Util.png(Util.toBitmap(drawable(pkg, cls), 192));
+            icons.put(key, b);
+            return b;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private boolean hasMonochrome(String pkg, String cls, long updated) {
+        String key = pkg + "/" + cls + "@" + updated;
+        Boolean m = mono.get(key);
+        if (m == null) {
+            try {
+                Drawable d = drawable(pkg, cls);
+                m = d instanceof AdaptiveIconDrawable && ((AdaptiveIconDrawable) d).getMonochrome() != null;
+            } catch (Exception e) {
+                m = false;
+            }
+            mono.put(key, m);
+        }
+        return m;
+    }
+
+    /**
+     * The app's own monochrome icon (Android 13's themed icons) drawn white on a 512 px square, sized
+     * like Crosswave's symbols: its 66 dp safe zone spans 300 px. Null when the app has none.
+     */
+    Bitmap monochrome(String pkg, String cls) {
+        try {
+            Drawable d = drawable(pkg, cls);
+            if (!(d instanceof AdaptiveIconDrawable)) return null;
+            Drawable m = ((AdaptiveIconDrawable) d).getMonochrome();
+            if (m == null) return null;
+            m = m.mutate();
+            Bitmap b = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(b);
+            int full = Math.round(300f * 108f / 66f);
+            int off = (512 - full) / 2;
+            m.setBounds(off, off, off + full, off + full);
+            m.setColorFilter(new PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN));
+            m.draw(c);
+            return b;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    boolean launch(String pkg) {
+        return launch(pkg, Display.DEFAULT_DISPLAY);
+    }
+
+    boolean launch(String pkg, int displayId) {
+        Intent i = pm.getLaunchIntentForPackage(pkg);
+        if (i == null) return false;
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+        try {
+            app.startActivity(i, Screens.on(displayId));
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Stops an app that is in the background (Options › Close). The system won't stop the app on screen. */
+    void close(String pkg) {
+        ActivityManager am = app.getSystemService(ActivityManager.class);
+        if (am != null) am.killBackgroundProcesses(pkg);
+    }
+
+    boolean shortcutsAvailable() {
+        try {
+            return launcherApps.hasShortcutHostPermission();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** An app's launcher shortcuts; only the default home may read them. */
+    JSONArray shortcuts(String pkg) {
+        JSONArray arr = new JSONArray();
+        if (!shortcutsAvailable()) return arr;
+        try {
+            LauncherApps.ShortcutQuery q = new LauncherApps.ShortcutQuery();
+            q.setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC
+                    | LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST
+                    | LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED);
+            q.setPackage(pkg);
+            List<ShortcutInfo> list = launcherApps.getShortcuts(q, Process.myUserHandle());
+            if (list == null) return arr;
+            for (ShortcutInfo si : list) {
+                if (!si.isEnabled()) continue;
+                CharSequence label = si.getShortLabel();
+                arr.put(Util.obj("id", si.getId(), "label", label == null ? si.getId() : label.toString()));
+                if (arr.length() >= 6) break;
+            }
+        } catch (Exception ignored) {
+        }
+        return arr;
+    }
+
+    byte[] shortcutIcon(String pkg, String id) {
+        String key = "sc:" + pkg + "/" + id;
+        byte[] b = icons.get(key);
+        if (b != null) return b;
+        try {
+            LauncherApps.ShortcutQuery q = new LauncherApps.ShortcutQuery();
+            q.setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC
+                    | LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST
+                    | LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED);
+            q.setPackage(pkg);
+            q.setShortcutIds(Collections.singletonList(id));
+            List<ShortcutInfo> list = launcherApps.getShortcuts(q, Process.myUserHandle());
+            if (list == null || list.isEmpty()) return null;
+            Drawable d = launcherApps.getShortcutIconDrawable(list.get(0), app.getResources().getDisplayMetrics().densityDpi);
+            if (d == null) return null;
+            b = Util.png(Util.toBitmap(d, 160));
+            icons.put(key, b);
+            return b;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    String startShortcut(String pkg, String id) {
+        try {
+            launcherApps.startShortcut(pkg, id, null, Screens.top(), Process.myUserHandle());
+            return null;
+        } catch (Exception e) {
+            return e.getMessage() == null ? "Shortcut unavailable" : e.getMessage();
+        }
+    }
+}

@@ -1,0 +1,56 @@
+#!/bin/bash
+# Builds Crosswave.apk without Gradle: aapt2 -> javac -> d8 -> zipalign -> apksigner.
+# Tools: a JDK 17 (JAVA_HOME_17, default CrossBar's), android.jar for API 35 (ANDROID_JAR) and
+# Android build-tools with aapt2/d8/zipalign/apksigner (BUILD_TOOLS).
+set -euo pipefail
+cd "$(dirname "$0")"
+ROOT=$PWD
+export JAVA_HOME="${JAVA_HOME_17:-$HOME/xmb-launcher/tools/jdk/Contents/Home}"
+export PATH="$JAVA_HOME/bin:$PATH"
+BT="${BUILD_TOOLS:-$HOME/thor-naruto/tools/android-37.0}"
+AJAR="${ANDROID_JAR:-$HOME/xmb-launcher/tools/android-35/android.jar}"
+OUT="$ROOT/build"
+KS="$ROOT/keys/crosswave.jks"
+# Shizuku's client (libs/fetch_shizuku.sh downloads it): the quick panel's Wi-Fi and Bluetooth switches run through it.
+LIBS=(libs/shizuku/shizuku-api.jar libs/shizuku/shizuku-aidl.jar libs/shizuku/shizuku-provider.jar libs/shizuku/shizuku-shared.jar)
+[ -f "${LIBS[0]}" ] || bash libs/fetch_shizuku.sh >/dev/null
+KSPASS="$ROOT/keys/crosswave.pass"
+
+VERSION_CODE=$(date +%y%m%d%H)
+VERSION_NAME="1.0.$(date +%m%d.%H%M)"
+
+if [ ! -f "$KS" ]; then
+  mkdir -p "$ROOT/keys"
+  chmod 700 "$ROOT/keys"
+  ( umask 077; openssl rand -hex 24 > "$KSPASS" )
+  keytool -genkeypair -keystore "$KS" -alias crosswave -keyalg RSA -keysize 2048 -validity 10000 \
+    -dname "CN=Crosswave Launcher" -storepass:file "$KSPASS" -keypass:file "$KSPASS" >/dev/null
+  chmod 600 "$KS"
+fi
+
+rm -rf "$OUT"
+mkdir -p "$OUT/gen" "$OUT/classes" "$OUT/dex"
+
+"$BT/aapt2" compile --dir app/res -o "$OUT/res.zip"
+"$BT/aapt2" link -o "$OUT/unsigned.apk" -I "$AJAR" \
+  --manifest app/AndroidManifest.xml --java "$OUT/gen" \
+  --min-sdk-version 33 --target-sdk-version 33 \
+  --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
+  -0 jpg -0 png -0 webp -0 mp3 -0 ogg -0 m4a -0 wav \
+  -A app/assets "$OUT/res.zip" --auto-add-overlay
+
+find app/java "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
+CP="$AJAR$(printf ':%s' "${LIBS[@]}")"
+javac --release 17 -encoding UTF-8 -nowarn -Xlint:-options -classpath "$CP" \
+  -d "$OUT/classes" @"$OUT/sources.txt"
+
+find "$OUT/classes" -name '*.class' > "$OUT/classes.txt"
+"$BT/d8" --release --min-api 33 --lib "$AJAR" --output "$OUT/dex" @"$OUT/classes.txt" "${LIBS[@]}"
+( cd "$OUT/dex" && zip -q -j "$OUT/unsigned.apk" classes.dex )
+
+"$BT/zipalign" -f -p 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
+"$BT/apksigner" sign --ks "$KS" --ks-pass "file:$KSPASS" \
+  --out "$OUT/Crosswave.apk" "$OUT/aligned.apk"
+"$BT/apksigner" verify "$OUT/Crosswave.apk"
+ls -la "$OUT/Crosswave.apk"
+echo "version $VERSION_NAME ($VERSION_CODE)"

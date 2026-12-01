@@ -5,6 +5,7 @@ Software I made for my AYN Thor with [Grok Build](https://x.ai/cli). The Thor is
 | Project | What it is |
 |---|---|
 | [CrossBar](crossbar-launcher/) | A PSP/PS3 XMB-style home launcher for both screens, with a game library, emulator launching, and 30/60 FPS presets |
+| [Crosswave](crosswave-launcher/) | A home launcher in the Crosswave theme's style for both screens, with rows you arrange, themes that restyle the icons and stick lights, and a single-screen mode |
 | [AniDeck](anideck/) | A two-screen anime app built on Aniyomi extensions, with its own player, offline downloads, controller support and AniList lists |
 | [Coronamon](coronamon/) | An on-screen companion that installs, updates and watches over the apps made for the Thor |
 | [Turnip drivers](turnip-drivers/) | Thor-tuned Mesa Turnip v39 Vulkan drivers, packaged for AdrenoTools |
@@ -27,7 +28,7 @@ Commits are in the order the projects were last updated, and each is dated to wh
 - **2026-11-22:** Recently watched videos for Coronamon's TV; Played downloads for Coronamon's TV; Coronamon's home, house button and messages
 - **2026-11-25:** Coronamon: coronamon has a new personality and can talk out loud
 - **2026-11-29:** CrossBar: subtitles in the video player, with ASS styling
-- **2026-11-30:** CrossBar: finished LibreTorrent downloads sorted into show and season folders; CrossBar: fixes videos that played with sound but no picture (G Gundam); Coronamon: Update button rebuilds Thor builds like PokeBrawl on the Mac; CrossBar: app icons update with the app
+- **2026-11-30:** CrossBar: finished LibreTorrent downloads sorted into show and season folders; CrossBar: fixes videos that played with sound but no picture (G Gundam); Coronamon: Update button rebuilds Thor builds like PokeBrawl on the Mac; CrossBar: app icons update with the app; Crosswave: a new home launcher built on the Crosswave theme, for one or both screens
 
 ## Building
 
