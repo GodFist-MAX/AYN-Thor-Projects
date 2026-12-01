@@ -1279,6 +1279,10 @@ public final class PetService extends Service implements Brain.Host, PetView.Tou
         boolean ok = !"failed".equals(r.optString("state"));
         if ("diagnostics".equals(action)) {
             diag.macDone(r.optString("id"), result);
+        } else if ("update".equals(action)) {
+            // On success the Mac has already installed the new build, which the package watcher reports as usual.
+            String pkg = r.optString("arg");
+            if (!ok) updateListener.failed(pkg, r.optString("msg"));
         } else if (!"status".equals(action)) {
             history.add("mac_control", null, null, ok, Mac.label(action, r.optString("arg")) + ": " + r.optString("msg"), null);
         }

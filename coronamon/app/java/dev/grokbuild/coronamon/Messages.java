@@ -185,8 +185,11 @@ final class Messages {
             if (up == null || up.optString("version").isEmpty()) continue;
             String label = svc.registry.label(pkg), version = up.optString("version");
             boolean canInstall = !up.optString("url").isEmpty() && !"notify".equals(e.optString("updateMode"));
+            boolean onMac = "mac".equals(e.optString("updateMode"));
             Msg m = new Msg("update:" + pkg + ":" + version, UPDATE, label + " " + version + " is out",
-                    canInstall ? "Tap Update and I'll download and install it." : "There's no APK I can install for this one. Grok can make a build.",
+                    !canInstall ? "There's no APK I can install for this one. Grok can make a build."
+                            : onMac ? "Tap Update with the Thor plugged into the Mac: the Mac rebuilds it for the Thor and I install it."
+                            : "Tap Update and I'll download and install it.",
                     up.optLong("found"));
             m.pkg = pkg;
             m.update = canInstall;
