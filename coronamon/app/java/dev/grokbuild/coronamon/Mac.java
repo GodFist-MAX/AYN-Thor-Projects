@@ -20,7 +20,7 @@ import java.util.List;
 final class Mac {
     static final File REV = new File(Paths.ROOT, "control.rev");
     private static final List<String> ACTIONS = Arrays.asList("status", "hold", "resume", "off", "on", "stop-run",
-            "watch-stop", "diagnostics");
+            "watch-stop", "diagnostics", "update");
     /** A request the watcher hasn't taken in this long is dropped, and so is one it took but never answered. */
     private static final long TAKE_WITHIN = 60_000, ANSWER_WITHIN = 180_000;
     private static final int KEEP = 20;
@@ -52,6 +52,7 @@ final class Mac {
             case "stop-run": return "Stop current run";
             case "watch-stop": return "Stop watcher";
             case "diagnostics": return "Mac diagnostics";
+            case "update": return "Rebuild " + arg + " for the Thor";
             default: return action;
         }
     }
@@ -62,7 +63,9 @@ final class Mac {
         if (arg != null && arg.isEmpty()) arg = null;
         expire();
         for (JSONObject r : requests) {
-            if (action.equals(r.optString("action")) && open(r)) return copy(r);
+            // Updates are per app; the other buttons do one thing however often they're pressed.
+            boolean same = !"update".equals(action) || String.valueOf(arg).equals(r.optString("arg"));
+            if (action.equals(r.optString("action")) && same && open(r)) return copy(r);
         }
         long now = System.currentTimeMillis();
         JSONObject r = Util.obj("id", Long.toString(now, 36) + "-" + (++seq), "action", action, "arg", arg, "t", now,

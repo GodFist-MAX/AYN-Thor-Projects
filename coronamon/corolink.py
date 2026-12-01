@@ -1781,7 +1781,7 @@ def grok_tick(fresh=False):
 CONTROL_REV = "/sdcard/Coronamon/control.rev"
 CONTROL_NAMES = {"status": "check status", "hold": "pause runs", "resume": "resume runs", "off": "turn runs off",
                  "on": "turn runs on", "stop-run": "stop the current run", "watch-stop": "stop the watcher",
-                 "diagnostics": "run diagnostics"}
+                 "diagnostics": "run diagnostics", "update": "rebuild an app"}
 _watch = {"connected": False, "pushed": None, "pushedAt": 0.0, "pushError": None}
 
 
@@ -1866,7 +1866,36 @@ def run_control(action, arg=None):
         look = [c["name"] for c in checks if c["state"] in ("warn", "bad")]
         return {"ok": True, "checks": checks, "msg": "%s to look at: %s." % (plural(len(look), "thing"), ", ".join(look))
                 if look else "Everything on the Mac looks good."}
+    if action == "update":
+        return mac_update(arg or "")
     return {"ok": False, "msg": "The Mac doesn't know how to do that (%s)." % action}
+
+
+def mac_update(pkg):
+    """Update for a Thor build of someone else's app (registry updateMode "mac", like PokeBrawl). It's re-signed, so
+    the developer's APK can't go over it: the project's update.sh gets the release Coronamon found, checks its SHA-256,
+    rebuilds it and installs it with coro install. The Thor waits 180 s for the answer."""
+    apps = C.need(C.bridge("registry", retries=3)).get("apps") or []
+    e = next((a for a in apps if a.get("pkg") == pkg), None)
+    if not e:
+        return {"ok": False, "msg": "%s isn't in Coronamon's list." % pkg}
+    label = e.get("label") or pkg
+    up = e.get("update") or {}
+    if not up.get("url"):
+        return {"ok": False, "msg": "There's no new %s release to rebuild." % label}
+    proj = os.path.expanduser(e.get("project") or "")
+    script = os.path.join(proj, "update.sh")
+    if not proj or not os.access(script, os.X_OK):
+        return {"ok": False, "msg": "%s has no update.sh on the Mac, so Grok has to build this one." % label}
+    try:
+        p = subprocess.run([script, up["url"], up.get("sha256") or "", up.get("version") or ""], cwd=proj,
+                           capture_output=True, text=True, timeout=170)
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "msg": "Rebuilding %s took too long on the Mac." % label}
+    if p.returncode != 0:
+        lines = [l for l in (p.stderr or p.stdout or "").strip().splitlines() if l.strip()]
+        return {"ok": False, "msg": "Rebuilding %s failed: %s" % (label, one_line(lines[-1] if lines else "no output", 200))}
+    return {"ok": True, "msg": "%s %s is rebuilt for the Thor and installed." % (label, up.get("version") or "")}
 
 
 def stop_watching():

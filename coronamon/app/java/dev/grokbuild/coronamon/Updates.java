@@ -12,6 +12,8 @@ import java.util.Locale;
 /**
  * Release checks for registry entries with a GitHub repo, plus fetching and installing them.
  * Grok-built apps update from the Mac instead, so only third-party installs have a repo.
+ * updateMode "mac" is for Thor builds of someone else's app (PokeBrawl): they're re-signed, so the
+ * developer's APK can't install over them, and Update asks the Mac to rebuild the release instead.
  */
 final class Updates {
     interface Listener {
@@ -113,6 +115,30 @@ final class Updates {
         return newer;
     }
 
+    /**
+     * Leaves an "update" request for the Mac's watcher, which runs the project's update.sh: download the release,
+     * check its SHA-256, rebuild the Thor version and install it like any other build (PetService.macAnswered).
+     */
+    private void rebuildOnMac(String pkg, String version) {
+        if (!svc.mac.reachable()) {
+            listener.failed(pkg, "it's a Thor build the Mac has to rebuild. Plug the Thor into the Mac and tap Update again");
+            return;
+        }
+        JSONObject r = svc.mac.request("update", pkg);
+        listener.progress(pkg, "downloading " + version + " on the Mac to rebuild it for the Thor");
+        watchRequest(pkg, r.optString("id"), 65_000);
+    }
+
+    /** A request the Mac never took, or took and never answered, expires without an answer; say so. */
+    private void watchRequest(String pkg, String id, long after) {
+        main.postDelayed(() -> {
+            JSONObject now = svc.mac.get(id);
+            String st = now == null ? "expired" : now.optString("state");
+            if ("expired".equals(st)) listener.failed(pkg, now != null ? now.optString("msg") : "the Mac didn't answer");
+            else if ("working".equals(st) || "waiting".equals(st)) watchRequest(pkg, id, 30_000);
+        }, after);
+    }
+
     static JSONObject pickAsset(JSONArray assets, String regex) {
         if (assets == null) return null;
         JSONObject best = null;
@@ -144,6 +170,10 @@ final class Updates {
             JSONObject up = e == null ? null : e.optJSONObject("update");
             if (up == null || up.optString("url").isEmpty()) {
                 main.post(() -> listener.failed(pkg, "there's no downloadable update"));
+                return;
+            }
+            if ("mac".equals(e.optString("updateMode"))) {
+                main.post(() -> rebuildOnMac(pkg, up.optString("version")));
                 return;
             }
             String version = up.optString("version");
