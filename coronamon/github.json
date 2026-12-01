@@ -60,6 +60,16 @@
         "tools/walls.py", "tools/make_icon.py", "tools/sync_googletv.sh", "tools/build_audio.sh"
       ],
       "issues": "all"
+    },
+    "crosswave-launcher": {
+      "label": "Crosswave",
+      "pkg": "dev.crosswave.launcher",
+      "src": "~/crosswave-launcher",
+      "files": [
+        "build.sh", "app/", "dev/preview.py", "dev/shoot.py",
+        "tools/make_glyphs.py", "tools/import_theme.py", "tools/make_icon.py", "tools/src/", "libs/fetch_shizuku.sh"
+      ],
+      "issues": "all"
     }
   },
   "exclude": ["keys/", "build/", "__pycache__/", "*.pyc", "*.jks", "*.keystore", "*.pass", "*.idsig", "*.apk", "*.log", "home.json"],
@@ -67,6 +77,7 @@
     "~/thor-coronamon/keys/*.pass",
     "~/xmb-launcher/keys/*.pass",
     "~/anideck/keys/*.pass",
+    "~/crosswave-launcher/keys/*.pass",
     "~/thor-naruto/translate/*.pass",
     "~/xmb-launcher/dev/.token"
   ]

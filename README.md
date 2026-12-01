@@ -28,7 +28,7 @@ Commits are in the order the projects were last updated, and each is dated to wh
 - **2026-11-22:** Recently watched videos for Coronamon's TV; Played downloads for Coronamon's TV; Coronamon's home, house button and messages
 - **2026-11-25:** Coronamon: coronamon has a new personality and can talk out loud
 - **2026-11-29:** CrossBar: subtitles in the video player, with ASS styling
-- **2026-11-30:** CrossBar: finished LibreTorrent downloads sorted into show and season folders; CrossBar: fixes videos that played with sound but no picture (G Gundam); Coronamon: Update button rebuilds Thor builds like PokeBrawl on the Mac; CrossBar: app icons update with the app; Crosswave: a new home launcher built on the Crosswave theme, for one or both screens
+- **2026-11-30:** CrossBar: finished LibreTorrent downloads sorted into show and season folders; CrossBar: fixes videos that played with sound but no picture (G Gundam); Coronamon: Update button rebuilds Thor builds like PokeBrawl on the Mac; CrossBar: app icons update with the app; Crosswave: a new home launcher built on the Crosswave theme, for one or both screens; Coronamon: publishes Crosswave too
 
 ## Building
 
