@@ -1,243 +1,314 @@
 'use strict';
-/* The top page: loads everything, routes the controller to whatever is in front, and keeps the bottom
-   screen in step (or, in single-screen mode, shows the details and the quick panel up here). */
+/* Boot sequence, key routing, status bar and background polling. */
 
-const Settings = {
-  s: {},
-  get(k) { return this.s[k]; },
-  async set(patch) {
-    Object.assign(this.s, patch);
-    try { await Api.post('/api/settings', patch); } catch (e) { Toast.show('Could not save that setting'); }
-    Native.settingsChanged();
+const Stage = {
+  scale: 1,
+  /* The stage clips with overflow:hidden, which still lets focus and scrollIntoView shift it. */
+  pin() {
+    const st = $('#stage');
+    st.addEventListener('scroll', () => { if (st.scrollLeft || st.scrollTop) st.scrollTo(0, 0); });
+    addEventListener('scroll', () => { if (scrollX || scrollY) scrollTo(0, 0); });
   },
-  single() { return this.s.screenMode === 'single' || !App.hasBottom; },
-};
-
-const UI = {
-  stack: [],
-  top() { return this.stack.length ? this.stack[this.stack.length - 1] : Home; },
-  push(v) {
-    this.stack.push(v);
-    $('#overlays').appendChild(v.el);
-    requestAnimationFrame(() => v.el.classList.add('show'));
-    document.documentElement.classList.add('ovl');
-    this.mark();
-    App.changed();
-  },
-  mark() { document.documentElement.classList.toggle('full', this.stack.some(v => v.el.classList.contains('grid') || v.el.classList.contains('viewer'))); },
-  pop(v) {
-    const i = this.stack.indexOf(v);
-    if (i < 0) return;
-    this.stack.splice(i, 1);
-    v.el.classList.remove('show');
-    setTimeout(() => v.el.remove(), 220);
-    document.documentElement.classList.toggle('ovl', this.stack.length > 0);
-    this.mark();
-    App.changed();
-  },
-  closeAll() { while (this.stack.length) this.pop(this.stack[this.stack.length - 1]); },
-  /* Apps were hidden or shown: open grids rebuild their items. */
-  refreshGrids() {
-    for (const v of this.stack) if (v instanceof GridView && v.o.title === 'All Apps') v.setItems(Views.appItems());
+  fit() {
+    const s = Math.min(innerWidth / 1920, innerHeight / 1080);
+    this.scale = s;
+    $('#stage').style.transform = `translate(${(innerWidth - 1920 * s) / 2}px,${(innerHeight - 1080 * s) / 2}px) scale(${s})`;
   },
 };
 
-const App = {
-  hasBottom: false,
-  quickBottom: false,
-  timer: 0,
-  lastVm: '',
+function batterySvg(level, charging) {
+  const w = Math.round(38 * clamp(level, 0, 100) / 100);
+  const low = level <= 15 && !charging;
+  return `<svg viewBox="0 0 64 64"><rect x="4" y="19" width="51" height="27" rx="6" fill="none" stroke="#fff" stroke-width="4"/>` +
+    `<rect x="57" y="27" width="5" height="11" rx="2" fill="#fff"/><rect x="10" y="25" width="${w}" height="15" rx="2" fill="${low ? '#ff5a5a' : '#fff'}"/>` +
+    (charging ? '<path d="M34 9 20 35h11l-4 20 17-28H33z" fill="#ffd34d" stroke="#000" stroke-opacity=".6" stroke-width="2"/>' : '') + '</svg>';
+}
 
-  async boot() {
-    Sound.init();
-    Home.init();
-    window.CW = {
-      key: (k, rep) => this.key(k, rep),
-      fromBottom: cmd => this.fromBottom(cmd),
-      onResume: () => this.onResume(),
-      onPause: () => this.onPause(),
-      onHome: () => this.onHome(),
-      reload: keep => this.reload(keep),
-      onNotif: n => this.onNotif(n),
-    };
-    try { this.hasBottom = !!Native.hasBottomScreen(); } catch (_) {}
-    await this.reload(false);
-    $('#boot').classList.add('gone');
-    setInterval(() => this.tick(), 5000);
-    this.tick();
-    if (!ON_DEVICE) this.desktopKeys();
-  },
+function wifiSvg(on, level, max) {
+  const n = on ? Math.max(1, Math.round(3 * (level + 1) / Math.max(1, max + 1))) : 0;
+  const a = i => (on && i <= n ? 1 : 0.28);
+  return `<svg viewBox="0 0 64 64" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round">` +
+    `<path d="M8 25a34 34 0 0 1 48 0" opacity="${a(3)}"/><path d="M17 35a21 21 0 0 1 30 0" opacity="${a(2)}"/>` +
+    `<path d="M26 45a8.5 8.5 0 0 1 12 0" opacity="${a(1)}"/><circle cx="32" cy="53" r="3" fill="#fff" stroke="none" opacity="${on ? 1 : 0.28}"/>` +
+    (on ? '' : '<path d="M12 12 52 56" stroke="#ff6b6b"/>') + '</svg>';
+}
 
-  async reload(keep) {
-    let d;
-    try { d = await Api.get('/api/home'); } catch (e) { Toast.show('Could not load the home screen'); return; }
-    Settings.s = d.settings || {};
-    Data.set(d);
-    if (d.device) this.hasBottom = !!d.device.dualScreen;
-    Theme.apply(d.theme);
-    Theme.wall($('#wall'), d.theme.wall.main, d.theme.wall.mainType);
-    Sound.on = Settings.get('sounds') !== false;
-    Sound.userVol = Settings.get('soundVol') || 1;
-    Sound.setVol((Sound.themeVol || 0.55) * Sound.userVol);
-    Clock.h24 = !!Settings.get('clock24');
-    document.documentElement.classList.toggle('single', Settings.single());
-    document.documentElement.classList.toggle('square', parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--round')) < 30);
-    this.perf();
-    Layout.load(Settings.get('home'));
-    Home.build();
-    this.bottomEvent({ type: 'theme', stamp: Theme.stamp });
-    this.changed(true);
+const Status = {
+  h24: false,
+  showDate: true,
+  init() {
+    this.np = $('#st-np');
+    this.npText = $('#np-mini');
+    this.friends = $('#st-friends');
+    this.notifs = $('#st-notif');
+    this.wifi = $('#st-wifi');
+    this.bat = $('#st-bat');
+    this.clock = $('#clock');
+    $('.sti', this.np).innerHTML = miniGlyph('music');
+    $('.sti', this.friends).innerHTML = miniGlyph('friends');
+    $('.sti', this.notifs).innerHTML = miniGlyph('bell');
     this.tick();
   },
-  perf() {
-    const p = Settings.get('perfPreset') || 'smooth60';
-    document.documentElement.classList.toggle('lite', p.startsWith('battery'));
+  /* Redraws the clock and sleeps until the next minute starts. */
+  tick() {
+    clearTimeout(this.tt);
+    const d = new Date();
+    setText(this.clock, (this.showDate ? Fmt.date(d) + '  ' : '') + Fmt.clock(d, this.h24));
+    this.tt = setTimeout(() => this.tick(), 60500 - d.getSeconds() * 1000 - d.getMilliseconds());
   },
-  dual() { return !Settings.single(); },
+  update(s) {
+    const bat = `<span class="sti">${batterySvg(s.battery, s.charging)}</span><span class="n">${s.battery}%</span>`;
+    if (bat !== this.batHtml) this.bat.innerHTML = this.batHtml = bat;
+    const wifi = `<span class="sti">${wifiSvg(s.wifi, s.wifiLevel || 0, s.wifiMax || 4)}</span>`;
+    if (wifi !== this.wifiHtml) this.wifi.innerHTML = this.wifiHtml = wifi;
+    this.wifi.classList.toggle('dim', !s.online);
+    this.setCount(this.friends, s.friends);
+    this.setCount(this.notifs, s.notifs);
+    if (s.np) Media.setNp(s.np);
+  },
+  setCount(e, n) {
+    e.classList.toggle('hide', !n);
+    setText($('.n', e), String(n || ''));
+  },
+  setNp(text, src) {
+    this.np.classList.toggle('hide', !text || !(src && src.playing));
+    setText(this.npText, text);
+  },
+};
 
-  /* The selection changed somewhere: tell the bottom screen (or the single-screen caption) shortly. */
-  changed(now) {
-    clearTimeout(this.timer);
-    const send = () => {
-      const v = UI.top().vm ? UI.top().vm() : Home.vm();
-      if (Settings.single()) { Single.show(v); return; }
-      const j = JSON.stringify(v);
-      if (j === this.lastVm) return;
-      this.lastVm = j;
-      Native.bottom(j);
-    };
-    if (now) send(); else this.timer = setTimeout(send, 40);
-  },
-  bottomEvent(o) {
-    if (Settings.single()) return;
-    try { Native.bottomEvent(JSON.stringify(o)); } catch (_) {}
-  },
+function applySettings(s) {
+  Theme.apply(Model.H && Model.H.theme, s);
+  if (Perf.set(s.perfPreset)) startPolling();
+  Sound.on = s.sounds !== false;
+  Sound.setVol(Number(s.soundVol) || 0.6);
+  Bg.configure(s);
+  Status.h24 = !!s.clock24;
+  Status.showDate = s.showDate !== false;
+  Status.tick();
+  $('#avatar').textContent = ((s.userName || '').trim().charAt(0) || 'P').toUpperCase();
+  if (XMB.cats.length) XMB.focusChanged(true);
+}
 
-  key(k, rep) {
-    Home.wake();
-    if (Single.quickOpen()) { QuickPanel.key(k); return; }
-    if (this.quickBottom) {
-      this.bottomEvent({ type: 'key', k });
+async function pollStatus() {
+  if (CB.paused) return;
+  try {
+    Status.update(await Api.get('/api/status'));
+  } catch (e) { /* server restarting */ }
+}
+
+let pollTimer = 0;
+function startPolling() {
+  clearInterval(pollTimer);
+  if (CB.ready) pollTimer = setInterval(pollStatus, Perf.battery ? 15000 : 5000);
+}
+
+let socialKey = '';
+async function loadSocial(force) {
+  if (CB.paused && !force) return;
+  try {
+    const S = await Api.get('/api/social' + (force ? '?refresh=1' : ''));
+    const key = JSON.stringify(S);
+    if (key === socialKey) return;
+    socialKey = key;
+    Model.social = S;
+    XMB.replaceCategory(friendsCat());
+    XMB.replaceCategory(tvCat());
+    Companion.sync();
+  } catch (e) { /* offline */ }
+}
+
+/* The quick menu: on the bottom screen with two screens (the controller still drives it from up here),
+   on the top screen with one. */
+const Quick = {
+  bottom: false,
+  isOpen() { return this.bottom || QuickPanel.open; },
+  dual() { return !!(Model.H && (Model.H.device || {}).dualScreen && (Model.H.perms || {}).bottomScreen !== false); },
+  open() {
+    if (this.isOpen()) return this.close(true);
+    Overlay.closeAll();
+    if (this.dual() && Native.bottomEvent(JSON.stringify({ type: 'quick', open: true })) !== false) {
+      this.bottom = true;
+      Sound.play('open');
       return;
     }
-    // R1 is the quick menu everywhere, as the status pill's hint says.
-    if (k === 'r1') { this.quick(); return; }
-    const v = UI.top();
-    v.key(k, rep);
+    QuickPanel.show($('#quick'), Native, () => Companion.sync());
+  },
+  close(sound) {
+    if (this.bottom) {
+      this.bottom = false;
+      Native.bottomEvent(JSON.stringify({ type: 'quick', open: false }));
+      if (sound) Sound.play('back');
+    }
+    if (QuickPanel.open) QuickPanel.hide(!sound);
+  },
+  key(k) {
+    if (this.bottom) {
+      if (k === 'select' || k === 'home') return this.close(true), true;
+      Native.bottomEvent(JSON.stringify({ type: 'key', k }));
+      return true;
+    }
+    if (QuickPanel.open) return QuickPanel.key(k), true;
+    return false;
+  },
+};
+
+const CB = window.CB = {
+  ready: false,
+  paused: false,
+  settingsKey: '',
+
+  key(k, rep) {
+    if (!this.ready) return;
+    Bg.poke();
+    if (Quick.key(k)) return;
+    if (k === 'select' && !Overlay.top()) return this.quickMenu();
+    const ov = Overlay.top();
+    if (ov) return ov.key(k, rep);
+    XMB.key(k, rep);
   },
 
-  quick() {
-    if (Settings.single()) { Single.openQuick(); return; }
-    this.quickBottom = true;
-    this.bottomEvent({ type: 'quick', open: true });
-  },
+  quickMenu() { Quick.open(); },
 
-  fromBottom(c) {
-    if (!c) return;
+  /* A switch in the quick menu needs the top screen: settings it changed, the screens, or a place to go. */
+  fromQuick(c) {
     switch (c.cmd) {
-      case 'ok': UI.top().key('ok'); break;
-      case 'options': UI.top().key('options'); break;
-      case 'move': UI.top().key(c.dir); break;
-      case 'quickClosed': this.quickBottom = false; break;
-      case 'settings': this.quickBottom = false; UI.closeAll(); SettingsView.open(); break;
-      case 'mode': this.quickBottom = false; this.setMode(c.mode); break;
+      case 'closed': Quick.bottom = false; break;
       case 'settingsChanged': this.reload(true); break;
-      case 'home': this.onHome(); break;
-      case 'search': Views.search(); break;
-      case 'drawer': Views.drawer(); break;
-      case 'need': this.lastVm = ''; this.changed(true); break;
+      case 'screens':
+        Model.H.perms.bottomScreen = !!c.on;
+        Native.setBottomScreen(!!c.on);
+        Quick.bottom = false;
+        XMB.refresh();
+        Panels.toast(c.on ? 'Two screens: Crosswave is on the bottom screen too' : 'One screen: the quick menu and banners show up here', 'nds');
+        break;
+      case 'goto': Quick.close(); XMB.goto(c.cat); break;
+      case 'music': Media.control(c.what); break;
       default:
     }
   },
 
-  async setMode(m) {
-    Sound.play('swap');
-    await Settings.set({ screenMode: m });
-    Native.setScreenMode(m);
-    document.documentElement.classList.toggle('single', Settings.single());
-    Home.build();
-    this.lastVm = '';
-    this.changed(true);
-    this.tick();
-    Toast.show(m === 'single' ? 'Single screen: details and the quick menu are on this screen' : 'Dual screen: the bottom screen follows your selection');
+  /* A new notification (n), or the list changed (null): banners up here with one screen, and fresh counts. */
+  onNotif(n) {
+    if (!this.ready) return;
+    if (n && !Quick.dual() && Model.settings().banners !== false && !this.paused) {
+      Panels.toast(`${n.app}: ${n.title || n.text || 'New notification'}`, 'bell');
+    }
+    clearTimeout(this.notifT);
+    this.notifT = setTimeout(() => { pollStatus(); loadSocial(true); }, 600);
   },
 
   onResume() {
-    this.quickBottom = false;
+    this.paused = false;
+    Bg.resume();
+    Status.tick();
+    $('#stage').classList.remove('launching');
+    if (!this.ready) return;
+    Companion.launched(null);
+    pollStatus();
     this.reload(true);
   },
+
   onPause() {
-    Single.closeQuick(true);
-    Native.setTextMode(false);
+    this.paused = true;
+    Bg.pause();
+    VideoOv.pause();
   },
-  /* Home pressed while the home is already up: back to the first row, as Cocoon does. */
+
   onHome() {
-    Single.closeQuick(true);
-    if (this.quickBottom) { this.quickBottom = false; this.bottomEvent({ type: 'quick', open: false }); }
-    if (UI.stack.length) { UI.closeAll(); Sound.play('back'); return; }
-    if (Home.moving) Home.endMove();
-    if (Home.rows.length) Home.setFocus(0, Math.min(1, Home.rows[0].list.length - 1));
+    if (!this.ready) return;
+    Quick.close();
+    XMB.home();
   },
 
-  async onNotif(n) {
-    this.notifs(n);
+  fromBottom(c) {
+    if (!this.ready || !c) return;
+    Bg.poke();
+    if (c.t === 'quick') return this.fromQuick(c);
+    Companion.command(c);
   },
-  async notifs(posted) {
+
+  async reload(quiet) {
     try {
-      const d = await Api.get('/api/notifs');
-      Home.badges(d.counts);
-      if (posted && posted.fresh && Settings.get('banners') && Settings.single()) Single.banner(posted);
-    } catch (_) {}
+      const H = await Api.get('/api/home');
+      Model.setHome(H);
+      Model.cache = {};
+      const sk = JSON.stringify(H.settings);
+      if (sk !== this.settingsKey) {
+        this.settingsKey = sk;
+        applySettings(H.settings);
+      }
+      XMB.setCategories(Model.build());
+      return H;
+    } catch (e) {
+      if (!quiet) Panels.error('Crosswave could not reload: ' + e.message);
+    }
   },
 
-  tick() {
-    if (Settings.single()) Single.status();
-  },
-
-  /* Arrow keys and letters stand in for the controller in a desktop browser. */
-  desktopKeys() {
-    const map = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', Escape: 'back',
-      Backspace: 'back', y: 'options', x: 'x', s: 'start', r: 'r1', l: 'l1', q: 'l2', e: 'r2' };
-    window.addEventListener('keydown', e => {
-      if (e.target.tagName === 'INPUT' && !['Escape', 'ArrowDown', 'Enter'].includes(e.key)) return;
-      const k = map[e.key];
-      if (!k) return;
-      e.preventDefault();
-      this.key(k, e.repeat);
-    });
-  },
+  toast(msg, g) { Panels.toast(msg, g); },
 };
 
-/* Single-screen mode: the selected item's name and details, the status pill, banners and the quick panel, up here. */
-const Single = {
-  show(v) {
-    const c = $('#caption');
-    if (!v || v.kind === 'none') { c.innerHTML = ''; return; }
-    const chips = (v.chips || []).map(x => `<span class="chip">${glyph(x.glyph)}${esc(x.text)}</span>`).join('');
-    c.innerHTML = `<b>${esc(v.title || '')}</b><span>${esc(v.sub || '')}</span>${chips}`;
-  },
-  async status() {
-    try {
-      const s = await Api.get('/api/status');
-      $('#status').innerHTML = `<span class="hint">R1</span>${s.notifs ? `<span class="bell">${glyph('bell')}<em>${s.notifs}</em></span>` : ''}`
-        + `${STATUS.wifi(s.wifiLevel, s.wifiMax, s.wifi && s.wifiConnected)}${STATUS.battery(s.battery || 0, s.charging)}<span class="time">${Clock.text()}</span>`;
-    } catch (_) {}
-  },
-  quickOpen() { return QuickPanel.open && PAGE === 'top'; },
-  openQuick() {
-    const host = $('#quick');
-    QuickPanel.show(host, Native, () => App.changed());
-  },
-  closeQuick(quiet) { if (QuickPanel.open) QuickPanel.hide(quiet); },
-  banner(n) {
-    const b = $('#banner');
-    b.innerHTML = `<img src="/img/notif?key=${enc(n.key)}" onerror="this.onerror=null;this.src='/img/app?pkg=${enc(n.pkg)}'"><div><em>${esc(n.app)}</em><b>${esc(n.title)}</b><span>${esc(n.text)}</span></div>`;
-    b.classList.add('on');
-    b.onclick = () => { Native.openNotification(n.key); b.classList.remove('on'); };
-    Sound.play('notify');
-    clearTimeout(this.bt);
-    this.bt = setTimeout(() => b.classList.remove('on'), 5200);
-  },
-};
+/* Keyboard controls for testing in a desktop browser; on the Thor the native layer sends keys. */
+function initKeyboard() {
+  if (ON_DEVICE) return;
+  const map = {
+    ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', ' ': 'ok',
+    Escape: 'back', Backspace: 'back', y: 'options', t: 'options', x: 'x', q: 'l1', e: 'r1', '1': 'l2', '3': 'r2',
+    m: 'start', Tab: 'select',
+  };
+  addEventListener('keydown', ev => {
+    const typing = ev.target && ev.target.tagName === 'INPUT';
+    if (typing && ev.key !== 'Escape') return;
+    const k = map[ev.key];
+    if (!k) return;
+    ev.preventDefault();
+    CB.key(k, ev.repeat);
+  });
+}
 
-window.addEventListener('DOMContentLoaded', () => App.boot());
+/* Google TV titles are looked up in the background on first sight, so refresh until they arrive. */
+function awaitMovieTitles(H, tries) {
+  if (tries > 0 && H && (H.googleTv || []).some(m => !m.title))
+    setTimeout(async () => awaitMovieTitles(await CB.reload(true), tries - 1), 10000);
+}
+
+async function boot() {
+  Stage.fit();
+  Stage.pin();
+  addEventListener('resize', () => Stage.fit());
+  Sound.init();
+  Bg.init();
+  Panels.init();
+  Media.init();
+  XMB.init();
+  Status.init();
+  initKeyboard();
+  const t0 = Date.now();
+  Sound.play('boot');
+  try { WALLS = await Api.get('wallpapers/index.json'); } catch (e) { WALLS = {}; }
+  let H = null;
+  for (let i = 0; i < 30 && !H; i++) {
+    try { H = await Api.get('/api/home'); } catch (e) { await sleep(400); }
+  }
+  if (!H) {
+    $('#boot .bs').textContent = 'COULD NOT START - PRESS A TO RETRY';
+    CB.ready = true;
+    CB.key = k => { if (k === 'ok') location.reload(); };
+    return;
+  }
+  Model.setHome(H);
+  CB.settingsKey = JSON.stringify(H.settings);
+  applySettings(H.settings);
+  XMB.setCategories(Model.build());
+  CB.ready = true;
+  Companion.init();
+  Companion.sync(true);
+  pollStatus();
+  startPolling();
+  loadSocial(true);
+  setTimeout(() => loadSocial(false), 6000);
+  awaitMovieTitles(H, 4);
+  setInterval(() => loadSocial(false), 60000);
+  setTimeout(() => $('#boot').classList.add('out'), Math.max(0, 2400 - (Date.now() - t0)));
+}
+
+boot();

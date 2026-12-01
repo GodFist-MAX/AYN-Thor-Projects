@@ -5,12 +5,14 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.database.ContentObserver;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.MediaStore;
 import android.util.Log;
 import android.view.Display;
 import android.view.InputDevice;
@@ -33,8 +35,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
-/** The top screen's home: a full-screen WebView showing Crosswave's rows (app/assets/www/index.html). */
 public class MainActivity extends Activity {
+    static final int REQ_TREE = 41;
     static final int REQ_PERMS = 42;
     static final int REQ_HOME = 43;
 
@@ -47,9 +49,20 @@ public class MainActivity extends Activity {
     private long refocusAt;
     private boolean refocusing;
     private final Handler h = new Handler(Looper.getMainLooper());
-    /** Apps installed, updated or removed while the home is up (Coronamon updates them in the background). */
+    private final Runnable videosChanged = () -> {
+        if (resumed) js("window.CB&&CB.reload(true)");
+    };
+    /** Same for apps installed, updated or removed while the menu is up (Coronamon updates them in the background). */
     private final Runnable appsChanged = () -> {
-        if (resumed) js("window.CW&&CW.reload(true)");
+        if (resumed) js("window.CB&&CB.reload(true)");
+    };
+    /** Videos came or went (an SD card mounted, files copied over USB); the media scan sends a burst of these. */
+    private final ContentObserver videoObserver = new ContentObserver(h) {
+        @Override
+        public void onChange(boolean self) {
+            h.removeCallbacks(videosChanged);
+            h.postDelayed(videosChanged, 3000);
+        }
     };
     private String stickDir;
     private long lastDpadKey;
@@ -75,6 +88,7 @@ public class MainActivity extends Activity {
         createWebView();
         hideSystemUi();
         requestRuntimePermissions();
+        getContentResolver().registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, videoObserver);
         App.I.apps.onPackagesChanged = () -> {
             h.removeCallbacks(appsChanged);
             h.postDelayed(appsChanged, 1500);
@@ -154,7 +168,7 @@ public class MainActivity extends Activity {
     }
 
     private void key(String k, boolean repeat) {
-        js("window.CW&&CW.key('" + k + "'," + repeat + ")");
+        js("window.CB&&CB.key('" + k + "'," + repeat + ")");
     }
 
     static String map(int code) {
@@ -196,7 +210,7 @@ public class MainActivity extends Activity {
         return handleKey(e) || super.dispatchKeyEvent(e);
     }
 
-    /** Home keys, from this window or forwarded by the bottom screen. False for keys the system handles. */
+    /** Menu keys, from this window or forwarded by the bottom screen. False for keys the system handles. */
     boolean handleKey(KeyEvent e) {
         int code = e.getKeyCode();
         String k = map(code);
@@ -221,7 +235,6 @@ public class MainActivity extends Activity {
         return handleMotion(e) || super.dispatchGenericMotionEvent(e);
     }
 
-    /** The left stick and the d-pad's hat axes move the selection like the d-pad, repeating while held. */
     boolean handleMotion(MotionEvent e) {
         if ((e.getSource() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK && e.getAction() == MotionEvent.ACTION_MOVE) {
             float x = e.getAxisValue(MotionEvent.AXIS_X), y = e.getAxisValue(MotionEvent.AXIS_Y);
@@ -263,13 +276,12 @@ public class MainActivity extends Activity {
         }
         App.I.store.returned();
         App.I.back(true);
-        App.I.music.homeVisible(true);
         applyPerf();
         if (web != null) {
             web.resumeTimers();
             web.onResume();
         }
-        js("window.CW&&CW.onResume()");
+        js("window.CB&&CB.onResume()");
         ensureBottom();
     }
 
@@ -281,8 +293,7 @@ public class MainActivity extends Activity {
         h.removeCallbacks(stickRepeat);
         if (SystemClock.uptimeMillis() - refocusAt < 1000) return;
         App.I.topPaused();
-        App.I.music.homeVisible(false);
-        js("window.CW&&CW.onPause()");
+        js("window.CB&&CB.onPause()");
         // onNewIntent runs between a pause and a resume; skip if we're already back. No
         // pauseTimers(): it is global and would also stop the bottom screen's page.
         h.post(() -> {
@@ -298,16 +309,17 @@ public class MainActivity extends Activity {
 
     private void setTopVisible(boolean on) {
         App.I.topVisible = on;
+        App.I.themeMusic.homeVisible(on);
         App.I.lights.refresh();
         BottomActivity b = App.I.bottom;
         if (b == null) return;
         b.updateFocusable();
-        b.js("window.Bottom&&Bottom.setTopVisible(" + on + "," + Util.quote(App.I.lastOpened) + ")");
+        b.js("window.Bottom&&Bottom.setTopVisible(" + on + ")");
     }
 
     /** Opens the bottom-screen companion if the system hasn't (it does at boot and on Home there). */
-    void ensureBottom() {
-        if (App.I.bottom != null || !Screens.bottomEnabled(this) || !"dual".equals(App.I.store.str("screenMode"))) return;
+    private void ensureBottom() {
+        if (App.I.bottom != null || !Screens.bottomEnabled(this)) return;
         Display d = Screens.bottom(this);
         if (d == null) return;
         try {
@@ -317,12 +329,10 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Dual: Crosswave's companion on the bottom screen. Single: the system's launcher there, and everything up here. */
-    void setScreenMode(String mode) {
-        boolean dual = "dual".equals(mode);
-        App.I.store.put("screenMode", dual ? "dual" : "single");
-        Screens.setBottomEnabled(this, dual);
-        if (dual) {
+    /** Switches the bottom screen between the companion and the system's launcher, keeping the controller here. */
+    void setBottomScreen(boolean on) {
+        Screens.setBottomEnabled(this, on);
+        if (on) {
             ensureBottom();
             return;
         }
@@ -375,7 +385,7 @@ public class MainActivity extends Activity {
             refocusing = !resumed;
             return;
         }
-        if (i != null && i.hasCategory(Intent.CATEGORY_HOME)) js("window.CW&&CW.onHome()");
+        if (i != null && i.hasCategory(Intent.CATEGORY_HOME)) js("window.CB&&CB.onHome()");
     }
 
     @Override
@@ -397,10 +407,10 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Screenshots need photo access; themes and ROM folders need All files access (asked for in Settings › System). */
     private void requestRuntimePermissions() {
         List<String> need = new ArrayList<>();
-        for (String p : new String[]{Manifest.permission.READ_MEDIA_IMAGES}) {
+        for (String p : new String[]{Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.POST_NOTIFICATIONS}) {
             if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) need.add(p);
         }
         if (!need.isEmpty()) requestPermissions(need.toArray(new String[0]), REQ_PERMS);
@@ -409,20 +419,29 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int req, String[] perms, int[] results) {
         super.onRequestPermissionsResult(req, perms, results);
-        App.I.io.execute(() -> {
-            App.I.games.scan(false);
-            js("window.CW&&CW.reload()");
-        });
+        js("window.CB&&CB.reload()");
     }
 
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
-        js("window.CW&&CW.reload()");
+        if (req == REQ_TREE && res == RESULT_OK && data != null && data.getData() != null) {
+            Uri u = data.getData();
+            try {
+                getContentResolver().takePersistableUriPermission(u,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                App.I.store.put("romTree", u.toString());
+                js("window.CB&&CB.toast('ROM folder access granted')");
+            } catch (Exception e) {
+                js("window.CB&&CB.toast('Could not keep access to that folder')");
+            }
+        }
+        js("window.CB&&CB.reload()");
     }
 
     @Override
     protected void onDestroy() {
+        getContentResolver().unregisterContentObserver(videoObserver);
         if (App.I.top == this) {
             App.I.top = null;
             App.I.apps.onPackagesChanged = null;

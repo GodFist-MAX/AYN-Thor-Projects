@@ -65,9 +65,10 @@ final class Quick {
         }
         Util.put(o, "lights", app.store.str("stickLights"));
         Util.put(o, "lightsSupported", Lights.supported());
-        Util.put(o, "music", app.store.bool("music"));
-        Util.put(o, "screenMode", app.store.str("screenMode"));
+        Util.put(o, "music", app.store.bool("themeMusic"));
+        Util.put(o, "screenMode", Screens.bottomEnabled(app) ? "dual" : "single");
         Util.put(o, "listener", NotifListener.granted(app));
+        Util.put(o, "thor", has(app, "com.odin.settings"));
         return o;
     }
 
@@ -143,8 +144,8 @@ final class Quick {
                     break;
                 }
                 case "music":
-                    app.store.put("music", !app.store.bool("music"));
-                    app.music.settingsChanged();
+                    app.store.put("themeMusic", !app.store.bool("themeMusic"));
+                    app.themeMusic.settingsChanged();
                     break;
                 case "android":
                     opened = open(new Intent(Settings.ACTION_SETTINGS));
@@ -206,7 +207,7 @@ final class Quick {
     private String open(Intent i) {
         if (i == null) return null;
         try {
-            app.opening(true, false, null);
+            app.opening(true, false);
             app.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), Screens.top());
             return i.getAction() == null ? "settings" : i.getAction();
         } catch (Exception e) {

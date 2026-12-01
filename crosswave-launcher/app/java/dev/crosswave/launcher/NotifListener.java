@@ -5,6 +5,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.Icon;
@@ -24,6 +25,7 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -32,15 +34,16 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Other apps' notifications for the quick panel, icon badges and bottom-screen banners (each app can
- * be switched off in Settings › Notifications, or from the Network row), and their media sessions:
- * what's playing, for the stick lights and so the theme music steps aside.
+ * Other apps' notifications for the quick menu, Friends and bottom-screen banners (each app can be
+ * switched off in Settings › Notification Settings, or from Friends › Notification Controls), their
+ * media sessions ("now playing", for the stick lights and so the theme music steps aside), and
+ * LibreTorrent's finished downloads (Organizer).
  */
 public class NotifListener extends NotificationListenerService {
     static volatile NotifListener I;
     /** Active notifications by key, oldest first. */
     private static final LinkedHashMap<String, JSONObject> active = new LinkedHashMap<>();
-    /** Recent messages from social apps, kept after they're dismissed, for the Network row's feed. */
+    /** Recent messages from social apps, kept after they're dismissed, for Friends. */
     private static final LinkedHashMap<String, JSONObject> social = new LinkedHashMap<>();
     static final Set<String> SOCIAL = new HashSet<>(Arrays.asList(
             "com.twitter.android", "com.discord", "com.valvesoftware.android.steam.community",
@@ -60,7 +63,7 @@ public class NotifListener extends NotificationListenerService {
     };
     private static final Runnable changed = () -> App.I.notifsChanged(null);
     /** What each notification last said, so an update with the same text (or marked alert-once) doesn't pop up again. */
-    private final java.util.Map<String, String> said = new java.util.HashMap<>();
+    private final Map<String, String> said = new HashMap<>();
 
     @Override
     public void onListenerConnected() {
@@ -70,7 +73,11 @@ public class NotifListener extends NotificationListenerService {
             synchronized (active) {
                 active.clear();
             }
-            if (list != null) for (StatusBarNotification sbn : list) add(sbn, false);
+            if (list != null) for (StatusBarNotification sbn : list) {
+                add(sbn, false);
+                // Downloads that finished while Crosswave wasn't listening, as long as LibreTorrent's notice is still up.
+                Organizer.notification(sbn);
+            }
         } catch (Exception ignored) {
         }
         listChanged();
@@ -94,6 +101,7 @@ public class NotifListener extends NotificationListenerService {
         watch(null);
     }
 
+    /** Follows every active media session, for the joystick lights, the theme music and music playing alongside a game. */
     private void watch(List<MediaController> list) {
         for (MediaController mc : watched) mc.unregisterCallback(sessionCallback);
         watched.clear();
@@ -108,15 +116,20 @@ public class NotifListener extends NotificationListenerService {
 
     private void mediaChanged() {
         Set<String> now = new HashSet<>();
+        boolean any = false;
         for (MediaController mc : watched) {
             PlaybackState st = mc.getPlaybackState();
             String pkg = mc.getPackageName();
             if (st == null || st.getState() != PlaybackState.STATE_PLAYING || pkg.equals(getPackageName())) continue;
-            now.add(pkg);
+            App.I.mediaHistory.playing(pkg, mc.getMetadata());
+            any = true;
+            if (!App.I.apps.isGame(pkg)) now.add(pkg);
         }
+        boolean started = !othersPlaying.containsAll(now);
         othersPlaying.clear();
         othersPlaying.addAll(now);
-        App.I.music.othersPlaying(!now.isEmpty());
+        if (started) MusicService.otherMediaStarted();
+        App.I.themeMusic.othersPlaying(any);
         App.I.lights.refresh();
     }
 
@@ -125,6 +138,7 @@ public class NotifListener extends NotificationListenerService {
         JSONObject o = add(sbn, true);
         if (o != null && o.optBoolean("fresh") && App.I.store.notifAllowed(o.optString("pkg"))) App.I.notifsChanged(o.toString());
         else listChanged();
+        Organizer.notification(sbn);
     }
 
     /**
@@ -157,7 +171,7 @@ public class NotifListener extends NotificationListenerService {
         listChanged();
     }
 
-    /** Several removals come at once (Clear all); tell the pages once. */
+    /** Several removals come at once (Clear All); tell the pages once. */
     private static void listChanged() {
         App.I.main.removeCallbacks(changed);
         App.I.main.postDelayed(changed, 250);
@@ -205,7 +219,7 @@ public class NotifListener extends NotificationListenerService {
             synchronized (social) {
                 social.remove(sbn.getKey());
                 social.put(sbn.getKey(), Util.copy(o));
-                trim(social, 60);
+                trim(social, 80);
             }
         }
         return o;
@@ -243,23 +257,11 @@ public class NotifListener extends NotificationListenerService {
         return arr;
     }
 
-    /** Badge counts: allowed active notifications per app. */
-    static JSONObject counts() {
-        JSONObject out = new JSONObject();
-        synchronized (active) {
-            for (JSONObject o : active.values()) {
-                String p = o.optString("pkg");
-                if (App.I.store.notifAllowed(p)) Util.put(out, p, out.optInt(p) + 1);
-            }
-        }
-        return out;
-    }
-
     static int count() {
         return list().length();
     }
 
-    /** Every app that has posted something, for Settings › Notifications. */
+    /** Every app that has posted something, for Settings › Notification Settings. */
     static Set<String> posters() {
         Set<String> s = new HashSet<>();
         synchronized (active) {
@@ -289,11 +291,12 @@ public class NotifListener extends NotificationListenerService {
 
     /** Opens what the notification points at, on the top screen. */
     static String open(String key) {
+        if (I == null) return "Notification access is off";
         StatusBarNotification sbn = find(key);
         if (sbn == null) return "That notification is no longer available";
         PendingIntent pi = sbn.getNotification().contentIntent;
         try {
-            App.I.opening(true, App.I.apps.isGame(sbn.getPackageName()), sbn.getPackageName());
+            App.I.opening(true, App.I.apps.isGame(sbn.getPackageName()));
             if (pi != null) {
                 pi.send(App.I, 0, null, null, null, null, Screens.top());
             } else if (!App.I.apps.launch(sbn.getPackageName())) {
@@ -347,7 +350,7 @@ public class NotifListener extends NotificationListenerService {
         }
     }
 
-    /** The notification's own picture (large icon), else its small icon, for the quick panel. */
+    /** The notification's own picture (large icon), for the quick menu. */
     static Bitmap icon(String key) {
         StatusBarNotification sbn = find(key);
         if (sbn == null) return null;
@@ -387,25 +390,44 @@ public class NotifListener extends NotificationListenerService {
     }
 
     static JSONObject nowPlaying(Context c) {
-        MediaController mc = current(c);
+        return info(c, current(c));
+    }
+
+    /** One app's session, playing or not, for a screen that follows that app. */
+    static JSONObject nowPlaying(Context c, String pkg) {
+        return info(c, session(c, pkg));
+    }
+
+    private static JSONObject info(Context c, MediaController mc) {
         if (mc == null || mc.getMetadata() == null) return Util.obj("active", false);
         MediaMetadata md = mc.getMetadata();
         PlaybackState st = mc.getPlaybackState();
+        String label = mc.getPackageName();
+        try {
+            PackageManager pm = c.getPackageManager();
+            label = String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(label, 0)));
+        } catch (Exception ignored) {
+        }
         String title = md.getString(MediaMetadata.METADATA_KEY_TITLE);
         if (title == null) title = md.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
         String artist = md.getString(MediaMetadata.METADATA_KEY_ARTIST);
         if (artist == null) artist = md.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE);
         long duration = md.getLong(MediaMetadata.METADATA_KEY_DURATION);
         long actions = st == null ? 0 : st.getActions();
-        return Util.obj("active", true, "pkg", mc.getPackageName(), "app", App.I.apps.label(mc.getPackageName()),
+        String kind = App.I.apps.kind(mc.getPackageName());
+        return Util.obj("active", true, "pkg", mc.getPackageName(), "app", label,
                 "title", title == null ? "" : title, "artist", artist == null ? "" : artist,
                 "playing", st != null && st.getState() == PlaybackState.STATE_PLAYING,
-                "position", position(st, duration), "duration", duration,
+                "position", positionOf(mc.getPackageName(), st, duration), "duration", duration,
+                "speed", st == null ? 0 : st.getPlaybackSpeed(),
+                "kind", kind, "video", "video".equals(kind),
+                "canSeek", (actions & PlaybackState.ACTION_SEEK_TO) != 0,
                 "canPrev", (actions & PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0,
                 "canNext", (actions & PlaybackState.ACTION_SKIP_TO_NEXT) != 0,
-                "art", art(mc) != null);
+                "canShow", canShow(c, mc));
     }
 
+    /** PlaybackState holds the position at its last update; while playing it has moved on since, at the playback speed. */
     static long position(PlaybackState st, long duration) {
         if (st == null) return 0;
         long p = st.getPosition();
@@ -420,6 +442,10 @@ public class NotifListener extends NotificationListenerService {
         return art(current(c));
     }
 
+    static Bitmap art(Context c, String pkg) {
+        return art(session(c, pkg));
+    }
+
     private static Bitmap art(MediaController mc) {
         if (mc == null || mc.getMetadata() == null) return null;
         MediaMetadata md = mc.getMetadata();
@@ -429,8 +455,20 @@ public class NotifListener extends NotificationListenerService {
         return b;
     }
 
-    static String control(Context c, String cmd) {
-        MediaController mc = current(c);
+    /** An app's session: the playing one if it has several, else one with something loaded. */
+    private static MediaController session(Context c, String pkg) {
+        MediaController best = null;
+        for (MediaController mc : sessions(c)) {
+            if (!mc.getPackageName().equals(pkg)) continue;
+            PlaybackState st = mc.getPlaybackState();
+            if (mc.getMetadata() != null && st != null && st.getState() == PlaybackState.STATE_PLAYING) return mc;
+            if (best == null || best.getMetadata() == null && mc.getMetadata() != null) best = mc;
+        }
+        return best;
+    }
+
+    static String control(Context c, String pkg, String cmd) {
+        MediaController mc = session(c, pkg);
         if (mc == null) return "Nothing is playing";
         MediaController.TransportControls t = mc.getTransportControls();
         PlaybackState st = mc.getPlaybackState();
@@ -441,8 +479,63 @@ public class NotifListener extends NotificationListenerService {
                 break;
             case "next": t.skipToNext(); break;
             case "prev": t.skipToPrevious(); break;
+            case "pause": t.pause(); break;
+            case "play": t.play(); break;
+            case "back10":
+            case "fwd10":
+                MediaMetadata md = mc.getMetadata();
+                long duration = md == null ? 0 : md.getLong(MediaMetadata.METADATA_KEY_DURATION);
+                long to = Math.max(0, positionOf(mc.getPackageName(), st, duration) + ("fwd10".equals(cmd) ? 10_000 : -10_000));
+                if (duration > 0) to = Math.min(duration, to);
+                t.seekTo(to);
+                seekPkg = mc.getPackageName();
+                seekTarget = to;
+                seekAt = SystemClock.elapsedRealtime();
+                break;
             default: break;
         }
         return null;
+    }
+
+    /**
+     * The last ±10 s jump. Apps report where it went only once they've loaded it, which can take
+     * seconds, and a second tap before then goes on from the jump, not from the old position.
+     */
+    private static String seekPkg;
+    private static long seekTarget, seekAt;
+
+    /** Where an app's playback is: until it reports the last jump, where the jump went. */
+    private static long positionOf(String pkg, PlaybackState st, long duration) {
+        long reported = position(st, duration);
+        long since = SystemClock.elapsedRealtime() - seekAt;
+        if (since >= 15000 || !pkg.equals(seekPkg)) return reported;
+        long p = seekTarget + (st != null && st.getState() == PlaybackState.STATE_PLAYING ? (long) (since * st.getPlaybackSpeed()) : 0);
+        if (duration > 0) p = Math.min(duration, p);
+        return Math.abs(reported - p) < 1500 ? reported : p;
+    }
+
+    /** Whether the app behind a session can be brought up on another screen: it has a screen of its own to open. */
+    private static boolean canShow(Context c, MediaController mc) {
+        PendingIntent pi = mc.getSessionActivity();
+        return pi != null && pi.isActivity() || c.getPackageManager().getLaunchIntentForPackage(mc.getPackageName()) != null;
+    }
+
+    /**
+     * Opens the app behind a media session on a screen: the screen its session names (YouTube's is the
+     * watch page), else its launcher activity. A running app moves there with its task, so its video
+     * carries on where it was.
+     */
+    static boolean show(Context c, String pkg, int displayId) {
+        MediaController mc = session(c, pkg);
+        PendingIntent pi = mc == null ? null : mc.getSessionActivity();
+        if (pi != null && pi.isActivity()) {
+            try {
+                pi.send(c, 0, null, null, null, null, Screens.on(displayId));
+                return true;
+            } catch (PendingIntent.CanceledException e) {
+                Log.w(App.TAG, "session activity of " + pkg + " is gone: " + e);
+            }
+        }
+        return App.I.apps.launch(pkg, displayId);
     }
 }

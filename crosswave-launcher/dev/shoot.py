@@ -3,7 +3,7 @@
 
   python3 dev/shoot.py top|bottom OUT.png [STEP ...]
 
-Steps run in order: key:NAME (as the controller: up, down, left, right, ok, back, options, x, start, r1, l1),
+Steps run in order: key:NAME (as the controller: up, down, left, right, ok, back, options, select, start, l1, r1),
 tap:X,Y, drag:X1,Y1,X2,Y2[,MS], long:X,Y, eval:JS, wait:SECONDS. Page errors and console lines are printed.
 The top page's bottom-screen messages are posted to the preview server, where the bottom page reads them.
 """
@@ -26,7 +26,8 @@ MOCK_TOP = r"""
 window.__calls = [];
 window.Native = new Proxy({}, { get: (_, fn) => (...a) => {
   window.__calls.push([fn, ...a]);
-  if (fn === 'bottom' || fn === 'bottomEvent') { const x = new XMLHttpRequest(); x.open('POST', '/dev/vm', false); x.send(a[0]); return ''; }
+  if (fn === 'bottom') { const x = new XMLHttpRequest(); x.open('POST', '/dev/vm', false); x.send(a[0]); return ''; }
+  if (fn === 'bottomEvent') return true;
   if (fn === 'hasBottomScreen') return true;
   if (fn === 'quick') { const x = new XMLHttpRequest(); x.open('GET', '/api/quick', false); x.send(); return x.responseText; }
   if (fn === 'shortcuts') return '[]';
@@ -103,7 +104,7 @@ def main():
         for s in steps:
             kind, _, arg = s.partition(':')
             if kind == 'key':
-                c.call('Runtime.evaluate', expression="CW.key(%s,false)" % json.dumps(arg))
+                c.call('Runtime.evaluate', expression="CB.key(%s,false)" % json.dumps(arg))
                 time.sleep(0.35)
             elif kind == 'wait':
                 time.sleep(float(arg))

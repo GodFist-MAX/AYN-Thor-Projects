@@ -15,9 +15,9 @@ import java.util.List;
 import java.util.Random;
 
 /**
- * The theme's background music, while the home is on the top screen (as in Cocoon). It never asks
+ * The theme's background music, while the menu is on the top screen (as in Cocoon). It never asks
  * for audio focus, so it can't stop what another app plays; instead it pauses while another app's
- * media is playing, and when the home is covered or the screen goes off.
+ * media or Crosswave's own music player is playing, and when the menu is covered or the screen goes off.
  */
 final class ThemeMusic {
     private final App app;
@@ -61,7 +61,7 @@ final class ThemeMusic {
 
     private boolean wanted() {
         PowerManager pm = app.getSystemService(PowerManager.class);
-        return home && !othersPlaying && app.store.bool("music") && pm != null && pm.isInteractive();
+        return home && !othersPlaying && !MusicService.playing() && app.store.bool("themeMusic") && pm != null && pm.isInteractive();
     }
 
     private void update() {
@@ -76,7 +76,7 @@ final class ThemeMusic {
             index = 0;
             release();
         }
-        volume = (float) Math.max(0, Math.min(1, t.json.optDouble("music_volume", 0.32) * app.store.num("musicVol", 1.0)));
+        volume = (float) Math.max(0, Math.min(1, t.json.optDouble("music_volume", 0.32) * app.store.num("themeMusicVol", 1.0)));
         if (wanted() && !tracks.isEmpty()) {
             if (mp == null && !preparing) start(index);
             else if (mp != null && !preparing && !mp.isPlaying()) {
