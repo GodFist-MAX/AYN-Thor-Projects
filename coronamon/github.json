@@ -66,8 +66,9 @@
       "pkg": "dev.crosswave.launcher",
       "src": "~/crosswave-launcher",
       "files": [
-        "build.sh", "app/", "dev/preview.py", "dev/shoot.py",
-        "tools/make_glyphs.py", "tools/import_theme.py", "tools/make_icon.py", "tools/src/", "libs/fetch_shizuku.sh"
+        "build.sh", "app/", "dev/preview.py", "dev/shoot.py", "dev/cdp.py", "dev/connect.sh", "dev/devserver.py",
+        "dev/dual.sh", "dev/perf.py", "dev/shot.sh", "tools/make_glyphs.py", "tools/import_theme.py", "tools/make_icon.py",
+        "tools/src/", "tools/walls.py", "tools/build_audio.sh", "tools/sync_googletv.sh", "libs/fetch_shizuku.sh"
       ],
       "issues": "all"
     }
