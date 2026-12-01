@@ -58,7 +58,8 @@ function wallsFor(key) {
   const custom = Model.H && Model.H.wallpapers && Model.H.wallpapers[key];
   return custom && custom.length ? custom : (WALLS[key] || []);
 }
-function appIconUrl(a) { return `/img/app?pkg=${encodeURIComponent(a.pkg)}&cls=${encodeURIComponent(a.cls || '')}`; }
+/* The version (last update time) makes an updated app's icon a new URL, so neither cache keeps the old one. */
+function appIconUrl(a) { return `/img/app?pkg=${encodeURIComponent(a.pkg)}&cls=${encodeURIComponent(a.cls || '')}&v=${a.updated || 0}`; }
 function wide(u) { return u ? u + (u.includes('?') ? '&' : '?') + 'w=1920' : null; }
 
 function report(err) { if (err) Panels.error(err); }

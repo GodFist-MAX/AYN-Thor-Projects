@@ -68,10 +68,34 @@ final class AppsRepo {
         }
     };
 
+    /** Called on the main thread when an app is installed, updated or removed. */
+    volatile Runnable onPackagesChanged;
+
     AppsRepo(App app) {
         this.app = app;
         pm = app.getPackageManager();
         launcherApps = (LauncherApps) app.getSystemService(Context.LAUNCHER_APPS_SERVICE);
+        launcherApps.registerCallback(new LauncherApps.Callback() {
+            @Override public void onPackageRemoved(String pkg, android.os.UserHandle u) { changed(); }
+            @Override public void onPackageAdded(String pkg, android.os.UserHandle u) { changed(); }
+            @Override public void onPackageChanged(String pkg, android.os.UserHandle u) { changed(); }
+            @Override public void onPackagesAvailable(String[] pkgs, android.os.UserHandle u, boolean replacing) { changed(); }
+            @Override public void onPackagesUnavailable(String[] pkgs, android.os.UserHandle u, boolean replacing) { changed(); }
+        }, app.main);
+    }
+
+    private void changed() {
+        Runnable r = onPackagesChanged;
+        if (r != null) r.run();
+    }
+
+    /** When the app was last installed or updated: part of its icon's cache key and URL, so updates show their new icon. */
+    long updated(String pkg) {
+        try {
+            return pm.getPackageInfo(pkg, 0).lastUpdateTime;
+        } catch (Exception e) {
+            return 0;
+        }
     }
 
     private static Set<String> set(String... s) {
@@ -91,7 +115,7 @@ final class AppsRepo {
             ApplicationInfo ai = ri.activityInfo.applicationInfo;
             JSONObject o = Util.obj("pkg", pkg, "cls", ri.activityInfo.name,
                     "label", String.valueOf(ri.loadLabel(pm)), "kind", classify(ai, pkg),
-                    "system", (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0);
+                    "system", (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0, "updated", updated(pkg));
             UsageStats u = usage.get(pkg);
             if (u != null) {
                 Util.put(o, "lastUsed", u.getLastTimeUsed());
@@ -162,7 +186,7 @@ final class AppsRepo {
     }
 
     byte[] icon(String pkg, String cls) {
-        String key = pkg + "/" + cls;
+        String key = pkg + "/" + cls + "@" + updated(pkg);
         byte[] b = icons.get(key);
         if (b != null) return b;
         try {
