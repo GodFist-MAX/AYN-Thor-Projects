@@ -25,10 +25,10 @@ import java.util.Set;
  * returns {"v":1,"sections":[{title, style, items:[{title, sub, img, progress, at, open}]}]}, where "open" holds
  * the extras for AniDeck's launch intent. Covers are at content://dev.anideck.app.feed/cover/{name}.
  * call("recent") lists the downloads you've played for Coronamon's TV (see recent()). Only CrossBar,
- * Coronamon and adb (for testing) may read it.
+ * Crosswave (CrossBar's themed fork), Coronamon and adb (for testing) may read it.
  */
 public final class Feed extends ContentProvider {
-    private static final Set<String> CALLERS = Set.of("dev.crossbar.launcher", "dev.grokbuild.coronamon");
+    private static final Set<String> CALLERS = Set.of("dev.crossbar.launcher", "dev.crosswave.launcher", "dev.grokbuild.coronamon");
     private static final int SHELL_UID = 2000;
 
     @Override
@@ -41,7 +41,7 @@ public final class Feed extends ContentProvider {
         if (uid == SHELL_UID || uid == Process.myUid()) return;
         String[] pkgs = getContext().getPackageManager().getPackagesForUid(uid);
         if (pkgs != null) for (String p : pkgs) if (CALLERS.contains(p)) return;
-        throw new SecurityException("AniDeck's feed is only for CrossBar and Coronamon");
+        throw new SecurityException("AniDeck's feed is only for CrossBar, Crosswave and Coronamon");
     }
 
     @Override
