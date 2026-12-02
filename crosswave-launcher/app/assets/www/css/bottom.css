@@ -493,6 +493,11 @@ svg.g { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 5p
 /* ---------- Crosswave: themes in Cocoon's format (Theme in core.js) ---------- */
 video.bgimg { width: 100%; height: 100%; object-fit: cover; }
 #stage.themebg #bg-base { background-color: #000; background-size: cover; background-position: center; }
+/* A video or GIF wallpaper plays natively behind the page (NativeWall in core.js). */
+html.nativewall, html.nativewall body, html.nativewall #stage.themebg #bg-base { background: transparent !important; }
+/* A theme's own fonts (Theme.applyFonts). */
+html.themefont body { font-family: CWTheme, Inter, Roboto, 'Segoe UI', Helvetica, Arial, sans-serif; }
+html.themefont button, html.themefont input, html.themefont textarea { font-family: inherit; }
 #stage.themebg #bg-glow { opacity: 0; }
 #stage.themebg #bg-shade { background: linear-gradient(180deg, rgba(0, 0, 0, .35), rgba(0, 0, 0, 0) 22%, rgba(0, 0, 0, 0) 74%, rgba(0, 0, 0, .45)); }
 /* The theme's glass orbs, drawn larger than the symbol box: the orb fills about 77% of its picture. */

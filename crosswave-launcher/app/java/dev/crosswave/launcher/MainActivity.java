@@ -31,6 +31,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -41,6 +42,7 @@ public class MainActivity extends Activity {
     static final int REQ_HOME = 43;
 
     private FramePacer root;
+    private WallLayer wall;
     WebView web;
     volatile boolean textMode;
     private boolean resumed;
@@ -84,6 +86,7 @@ public class MainActivity extends Activity {
         root = new FramePacer(this);
         root.setBackgroundColor(Color.BLACK);
         setContentView(root);
+        wall = new WallLayer(this, root);
         applyPerf();
         createWebView();
         hideSystemUi();
@@ -106,7 +109,7 @@ public class MainActivity extends Activity {
             web.destroy();
         }
         web = new WebView(this);
-        web.setBackgroundColor(Color.BLACK);
+        web.setBackgroundColor(wall.active() ? Color.TRANSPARENT : Color.BLACK);
         web.setDefaultFocusHighlightEnabled(false);
         web.setVerticalScrollBarEnabled(false);
         web.setHorizontalScrollBarEnabled(false);
@@ -262,8 +265,26 @@ public class MainActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        h.removeCallbacks(yieldBottom);
         setTopVisible(true);
+        wall.resume();
     }
+
+    /** The theme's moving wallpaper (a video or GIF file) behind the page, or null; from the page through Bridge.wall. */
+    void setWall(File f, boolean video) {
+        wall.show(f, video);
+        if (web != null) web.setBackgroundColor(wall.active() ? Color.TRANSPARENT : Color.BLACK);
+    }
+
+    /**
+     * Back in another launcher (Home while Crosswave isn't the default home): that launcher's companion belongs on
+     * the bottom screen, not this one's Now Playing. Something Crosswave opened keeps the companion in front.
+     */
+    private final Runnable yieldBottom = () -> {
+        if (resumed || App.I.topVisible || App.I.gameTop || App.I.appTop || !Screens.homeInFront(this)) return;
+        BottomActivity b = App.I.bottom;
+        if (b != null && b.isShowing()) b.moveTaskToBack(true);
+    };
 
     @Override
     protected void onResume() {
@@ -305,6 +326,9 @@ public class MainActivity extends Activity {
     protected void onStop() {
         super.onStop();
         setTopVisible(false);
+        wall.pause();
+        h.removeCallbacks(yieldBottom);
+        h.postDelayed(yieldBottom, 700);
     }
 
     private void setTopVisible(boolean on) {
@@ -317,13 +341,20 @@ public class MainActivity extends Activity {
         b.js("window.Bottom&&Bottom.setTopVisible(" + on + ")");
     }
 
-    /** Opens the bottom-screen companion if the system hasn't (it does at boot and on Home there). */
-    private void ensureBottom() {
-        if (App.I.bottom != null || !Screens.bottomEnabled(this)) return;
+    /**
+     * Opens the bottom-screen companion if the system hasn't (it does at boot and on Home there), or brings it back
+     * in front of another launcher's: while Crosswave isn't the default home, Home on the bottom screen or the Thor's
+     * dual-screen panel shows that launcher's companion, which doesn't follow this menu or answer touches for it.
+     */
+    void ensureBottom() {
+        if (!Screens.bottomEnabled(this)) return;
+        BottomActivity b = App.I.bottom;
+        if (b != null && b.isShowing()) return;
         Display d = Screens.bottom(this);
         if (d == null) return;
         try {
-            startActivity(new Intent(this, BottomActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), Screens.on(d.getDisplayId()));
+            startActivity(new Intent(this, BottomActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT), Screens.on(d.getDisplayId()));
         } catch (Exception e) {
             Log.w(App.TAG, "could not open the bottom screen: " + e);
         }
@@ -441,6 +472,8 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        h.removeCallbacks(yieldBottom);
+        wall.clear();
         getContentResolver().unregisterContentObserver(videoObserver);
         if (App.I.top == this) {
             App.I.top = null;

@@ -53,6 +53,7 @@ final class Themes {
     static final File COCOON_PACKS = new File(Environment.getExternalStorageDirectory(), "Cocoon/assets");
     static final String[] IMG = {".png", ".webp", ".jpg", ".jpeg", ".gif"};
     static final String[] WALL = {".png", ".webp", ".jpg", ".jpeg", ".gif", ".mp4", ".webm", ".mov", ".mkv"};
+    static final String[] FONT = {".ttf", ".otf", ".woff2", ".woff"};
     static final String[] AUDIO = {".wav", ".ogg", ".mp3", ".m4a", ".aac", ".flac"};
     /** Crosswave's 12 orbs. A theme with most of them (a Crosswave variant) gives up its empty orb (see lift). */
     static final String[] ORB_ICONS = {"azahar", "game", "joiplay", "melonds", "music", "nethersx2", "photos", "ppsspp",
@@ -296,6 +297,7 @@ final class Themes {
         JSONObject settings = j.optJSONObject("settings");
         Util.put(o, "settings", settings == null ? new JSONObject() : settings);
         Util.put(o, "wall", wallpapers(t));
+        Util.put(o, "fonts", fonts(t));
         JSONObject folder = new JSONObject(), heroes = new JSONObject(), icons = new JSONObject(), smart = new JSONObject();
         for (String f : FOLDERS) {
             String a = t.find("folder_art/" + f, IMG);
@@ -412,6 +414,33 @@ final class Themes {
         }
         for (String f : files) if (!out.contains(f)) out.add(f);
         return out;
+    }
+
+    /**
+     * theme.json "fonts" (Crosswave's own key; Cocoon ignores it): [{file, unicode_range, weight}], up to four, as
+     * file URLs for the pages' @font-face rules. All of them make one family, so a display face can take part of
+     * the characters (say the capitals, "U+0041-005A") while a text face takes the rest.
+     */
+    private JSONArray fonts(Theme t) {
+        JSONArray out = new JSONArray(), in = t.json.optJSONArray("fonts");
+        for (int i = 0; in != null && i < in.length() && out.length() < 4; i++) {
+            JSONObject f = in.optJSONObject(i);
+            String rel = f == null ? null : t.find(f.optString("file"), FONT);
+            if (rel == null || rel.contains("..")) continue;
+            JSONObject o = Util.obj("url", t.url(rel));
+            String range = f.optString("unicode_range"), weight = f.optString("weight");
+            if (range.matches("[Uu+0-9A-Fa-f?, -]{1,200}")) Util.put(o, "range", range);
+            if (weight.matches("[0-9 ]{1,9}")) Util.put(o, "weight", weight);
+            out.put(o);
+        }
+        return out;
+    }
+
+    /** A theme's wallpaper file for WallLayer, or null when the theme ships inside the app or the file is missing. */
+    File wallFile(String id, String rel) {
+        Theme t = byId(id);
+        if (t == null || t.asset != null || rel == null || !rel.startsWith("wallpapers/") || rel.contains("..")) return null;
+        return t.file(rel);
     }
 
     /** A theme file for the pages: /theme/file?id=&p= (byte ranges for video wallpapers). */

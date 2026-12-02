@@ -1,6 +1,8 @@
 package dev.crosswave.launcher;
 
 import android.app.ActivityOptions;
+import android.app.usage.UsageEvents;
+import android.app.usage.UsageStatsManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -42,6 +44,33 @@ final class Screens {
         DisplayManager dm = c.getSystemService(DisplayManager.class);
         Display d = dm != null ? dm.getDisplay(Display.DEFAULT_DISPLAY) : null;
         return d != null && d.getState() == Display.STATE_ON;
+    }
+
+    /**
+     * Whether the activity that came to the front last belongs to another launcher: CrossBar, or the system's
+     * home or bottom-screen home. Read from usage events, which Crosswave may see; false when unsure.
+     */
+    static boolean homeInFront(Context c) {
+        try {
+            UsageStatsManager um = c.getSystemService(UsageStatsManager.class);
+            long now = System.currentTimeMillis();
+            UsageEvents events = um.queryEvents(now - 10_000, now + 1_000);
+            UsageEvents.Event e = new UsageEvents.Event();
+            String pkg = null;
+            while (events.hasNextEvent()) {
+                events.getNextEvent(e);
+                if (e.getEventType() == UsageEvents.Event.ACTIVITY_RESUMED) pkg = e.getPackageName();
+            }
+            if (pkg == null || pkg.equals(c.getPackageName())) return false;
+            PackageManager pm = c.getPackageManager();
+            for (String cat : new String[]{Intent.CATEGORY_HOME, Intent.CATEGORY_SECONDARY_HOME}) {
+                for (ResolveInfo r : pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(cat), 0)) {
+                    if (pkg.equals(r.activityInfo.packageName)) return true;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
     }
 
     static boolean bottomEnabled(Context c) {

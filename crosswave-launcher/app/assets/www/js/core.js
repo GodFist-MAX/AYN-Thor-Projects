@@ -348,7 +348,21 @@ const Theme = {
     }
     html.classList.toggle('themed', this.on);
     html.classList.toggle('orbs', this.orbs);
+    this.applyFonts(this.on && t.fonts ? t.fonts : []);
     Sound.useTheme(this.on && this.s.themeSounds !== false ? t.sounds : null, t && t.sfxVolume);
+  },
+  /* A theme's fonts become one family, CWTheme. For a character in more than one font's range, the font listed
+     later wins, so a display face can take the capitals and a text face everything else. */
+  applyFonts(fonts) {
+    let st = document.getElementById('theme-fonts');
+    if (!st) {
+      st = document.createElement('style');
+      st.id = 'theme-fonts';
+      document.head.appendChild(st);
+    }
+    st.textContent = fonts.map(f => '@font-face{font-family:CWTheme;font-display:block;src:url("' + f.url.replace(/"/g, '%22') + '");'
+      + (f.range ? 'unicode-range:' + f.range + ';' : '') + (f.weight ? 'font-weight:' + f.weight + ';' : '') + '}').join('\n');
+    document.documentElement.classList.toggle('themefont', fonts.length > 0);
   },
   /* The theme's accent as #rrggbb, for the wave and the avatar. */
   accent() {
@@ -368,6 +382,40 @@ const Theme = {
     return w && w[which] ? { url: w[which], type: w[which + 'Type'] || 'image' } : null;
   },
 };
+
+/* A theme's moving wallpaper (a video or GIF file in a Cocoon theme) is drawn natively behind the page, which leaves
+   its own background transparent meanwhile: decoded in both screens' WebViews, these kept the graphics threads the
+   screens share busy, and a stalled frame froze the bottom screen. set(url) says whether the native layer took it;
+   '' takes it away. */
+const NativeWall = {
+  on: false,
+  set(url) {
+    const bridge = window.NativeB || window.Native;
+    let ok = false;
+    if (url && bridge && bridge.wall) {
+      try {
+        const u = new URL(url, location.href);
+        if (u.pathname === '/theme/file') ok = !!bridge.wall(u.searchParams.get('id') || '', u.searchParams.get('p') || '');
+      } catch (e) { ok = false; }
+    } else if (this.on && bridge && bridge.wall) {
+      bridge.wall('', '');
+    }
+    this.on = ok;
+    document.documentElement.classList.toggle('nativewall', ok);
+    return ok;
+  },
+  /* Whether a wallpaper is one the native layer draws: a video, or a GIF. */
+  moving(url, type) {
+    if (!url) return false;
+    if (type === 'video') return true;
+    try { return /\.gif$/i.test(new URL(url, location.href).searchParams.get('p') || ''); } catch (e) { return false; }
+  },
+};
+// A page that loads again (a renderer restart) starts without the layer its last load set up.
+try {
+  const b = window.NativeB || window.Native;
+  if (b && b.wall) b.wall('', '');
+} catch (e) { /* not on the Thor */ }
 
 /* A system symbol for the menus: the theme's glass orb, or CrossBar's white symbol. */
 function iconGlyph(name, size = 256) {

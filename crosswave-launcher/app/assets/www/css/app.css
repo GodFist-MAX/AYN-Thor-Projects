@@ -28,6 +28,11 @@ html, body {
 
 /* ---------- background ---------- */
 #bg-base { background: radial-gradient(ellipse at 70% 80%, #10306e 0%, #071330 45%, #020611 100%); transition: background 1s; }
+/* A video or GIF wallpaper plays natively behind the page (NativeWall in core.js). */
+html.nativewall, html.nativewall body, html.nativewall #bg-base { background: transparent !important; }
+/* A theme's own fonts (Theme.applyFonts). */
+html.themefont body { font-family: CWTheme, Inter, Roboto, 'Segoe UI', Helvetica, Arial, sans-serif; }
+html.themefont button, html.themefont input, html.themefont textarea { font-family: inherit; }
 .wall, .hero {
   position: absolute; inset: 0; background-size: cover; background-position: center;
   opacity: 0; transition: opacity 1.6s ease; will-change: opacity;
