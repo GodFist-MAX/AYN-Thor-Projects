@@ -24,6 +24,8 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
+import java.io.File;
+
 /**
  * The bottom screen's home: a touch companion that follows the selection on the top screen.
  * Registered as SECONDARY_HOME, so the system starts it on the second display while Crosswave
@@ -32,12 +34,25 @@ import android.widget.FrameLayout;
  */
 public class BottomActivity extends Activity {
     private FramePacer root;
+    private WallLayer wall;
     private WebView web;
     private final Handler h = new Handler(Looper.getMainLooper());
     /** Whether this is the system's top resumed activity: this screen holds the system-wide key focus. */
     private boolean topResumed;
+    /** Started and not stopped: this companion, not another launcher's, is what the bottom screen shows. */
+    private volatile boolean showing;
     private long focusReturnedAt;
     private final Runnable refocus = this::returnFocus;
+    /**
+     * Another launcher's companion took this screen while Crosswave's menu is up (Home down here while Crosswave
+     * isn't the default home, or the Thor's dual-screen panel): take it back. Not when something Crosswave or
+     * the user opened down here covers it.
+     */
+    private final Runnable reclaim = () -> {
+        MainActivity m = App.I.top;
+        if (showing || m == null || !App.I.topVisible || App.I.gameBottom || isFinishing()) return;
+        if (Screens.homeInFront(this)) m.ensureBottom();
+    };
 
     @Override
     protected void onCreate(Bundle b) {
@@ -46,6 +61,7 @@ public class BottomActivity extends Activity {
         root = new FramePacer(this);
         root.setBackgroundColor(Color.BLACK);
         setContentView(root);
+        wall = new WallLayer(this, root);
         applyPerf();
         createWebView();
         hideSystemUi();
@@ -68,7 +84,7 @@ public class BottomActivity extends Activity {
             web.destroy();
         }
         web = new WebView(this);
-        web.setBackgroundColor(Color.BLACK);
+        web.setBackgroundColor(wall.active() ? Color.TRANSPARENT : Color.BLACK);
         web.setDefaultFocusHighlightEnabled(false);
         web.setVerticalScrollBarEnabled(false);
         web.setHorizontalScrollBarEnabled(false);
@@ -122,6 +138,16 @@ public class BottomActivity extends Activity {
 
     void push(String json) {
         js("window.Bottom&&Bottom.update(" + json + ")");
+    }
+
+    boolean isShowing() {
+        return showing;
+    }
+
+    /** The theme's moving wallpaper (a video or GIF file) behind the page, or null; from the page through BottomBridge.wall. */
+    void setWall(File f, boolean video) {
+        wall.show(f, video);
+        if (web != null) web.setBackgroundColor(wall.active() ? Color.TRANSPARENT : Color.BLACK);
     }
 
     /**
@@ -208,7 +234,10 @@ public class BottomActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        showing = true;
+        h.removeCallbacks(reclaim);
         if (web != null) web.onResume();
+        wall.resume();
     }
 
     @Override
@@ -228,7 +257,11 @@ public class BottomActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
+        showing = false;
         if (web != null) web.onPause();
+        wall.pause();
+        h.removeCallbacks(reclaim);
+        h.postDelayed(reclaim, 700);
     }
 
     @Override
@@ -250,6 +283,8 @@ public class BottomActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        h.removeCallbacks(reclaim);
+        wall.clear();
         if (App.I.bottom == this) App.I.bottom = null;
         if (web != null) web.destroy();
         super.onDestroy();

@@ -13,6 +13,8 @@ import android.webkit.JavascriptInterface;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.File;
+
 /** Methods the web UI calls through window.Native. Each returns "" on success or a message. */
 final class Bridge {
     private final MainActivity act;
@@ -24,6 +26,15 @@ final class Bridge {
 
     private static String ok(String err) {
         return err == null ? "" : err;
+    }
+
+    /** The theme's moving wallpaper for the native layer behind the page (WallLayer); false when the page draws it itself. */
+    @JavascriptInterface
+    public boolean wall(String themeId, String rel) {
+        File f = WallLayer.file(themeId, rel);
+        boolean video = WallLayer.isVideo(rel);
+        act.runOnUiThread(() -> act.setWall(f, video));
+        return f != null;
     }
 
     @JavascriptInterface

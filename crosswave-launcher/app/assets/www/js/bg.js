@@ -86,9 +86,15 @@ const Bg = {
       this.wallKey = key;
       this.walls = list;
       this.wallIdx = 0;
-      this.setVideo(video && list.length ? list[0] : '');
-      if (list.length && !video) this.show('wall', list[0]);
-      else this.hideLayer('wall');
+      const first = list[0] || '';
+      if (NativeWall.set(NativeWall.moving(first, video ? 'video' : 'image') ? first : '')) {
+        this.setVideo('');
+        this.hideLayer('wall');
+      } else {
+        this.setVideo(video && first ? first : '');
+        if (first && !video) this.show('wall', first);
+        else this.hideLayer('wall');
+      }
       this.restartTimer();
     }
 

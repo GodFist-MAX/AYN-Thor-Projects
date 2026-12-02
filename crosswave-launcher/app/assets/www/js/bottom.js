@@ -707,7 +707,11 @@ const Bottom = window.Bottom = {
     if (this.themeKey === key) return;
     this.themeKey = key;
     this.stage.classList.toggle('themebg', !!w);
-    if (w && w.type === 'video') {
+    if (NativeWall.set(w && NativeWall.moving(w.url, w.type) ? w.url : '')) {
+      img.style.backgroundImage = '';
+      v.classList.remove('on');
+      if (v.getAttribute('src')) { v.removeAttribute('src'); v.load(); }
+    } else if (w && w.type === 'video') {
       img.style.backgroundImage = '';
       v.src = w.url;
       v.oncanplay = () => v.classList.add('on');

@@ -8,6 +8,8 @@ import android.webkit.JavascriptInterface;
 
 import org.json.JSONObject;
 
+import java.io.File;
+
 /** Methods the bottom-screen page calls through window.NativeB. */
 final class BottomBridge {
     private final BottomActivity act;
@@ -26,6 +28,15 @@ final class BottomBridge {
     @JavascriptInterface
     public boolean topVisible() {
         return app.topVisible;
+    }
+
+    /** The theme's moving wallpaper for the native layer behind the page (WallLayer); false when the page draws it itself. */
+    @JavascriptInterface
+    public boolean wall(String themeId, String rel) {
+        File f = WallLayer.file(themeId, rel);
+        boolean video = WallLayer.isVideo(rel);
+        act.runOnUiThread(() -> act.setWall(f, video));
+        return f != null;
     }
 
     /** Sends a command (a JSON object) to the top screen's menu. */

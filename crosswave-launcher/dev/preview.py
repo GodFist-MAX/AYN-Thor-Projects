@@ -21,6 +21,9 @@ from PIL import Image, ImageDraw
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WWW = os.path.join(ROOT, 'app', 'assets', 'www')
 THEMES = os.path.join(ROOT, 'app', 'assets', 'themes')
+# PREVIEW_THEME=/path/to/a/theme/folder previews another Cocoon-format theme instead of the built-in one.
+THEME_DIR = os.path.abspath(os.environ.get('PREVIEW_THEME') or os.path.join(THEMES, 'crosswave'))
+THEME_ID = os.path.basename(THEME_DIR)
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import make_glyphs  # noqa: E402
 
@@ -65,19 +68,25 @@ def theme_json():
         cs = {'accent_gradient_start': '#2F6BFF', 'accent_gradient_end': '#7AA2FF'}
         return {'id': 'classic', 'name': 'CrossBar Classic', 'classic': True, 'stamp': 1, 'builtIn': True, 'colors': {k: rgba(v) for k, v in cs.items()},
                 'settings': {}, 'wall': {}, 'sounds': {}, 'music': [], 'lights': ['#2F6BFF', '#7AA2FF']}
-    t = json.load(open(os.path.join(THEMES, 'crosswave', 'theme.json')))
-    url = lambda rel: '/theme/file?id=crosswave&p=' + rel + '&v=1'
-    find = lambda base: next((base + e for e in ('.webp', '.png', '.jpg') if os.path.isfile(os.path.join(THEMES, 'crosswave', base + e))), None)
-    out = {'id': 'crosswave', 'name': t['name'], 'author': t['author'], 'mode': 'OLED', 'stamp': 1, 'builtIn': True, 'classic': False,
+    t = json.load(open(os.path.join(THEME_DIR, 'theme.json')))
+    url = lambda rel: '/theme/file?id=' + THEME_ID + '&p=' + rel + '&v=1'
+    find = lambda base: next((base + e for e in ('.webp', '.png', '.jpg') if os.path.isfile(os.path.join(THEME_DIR, base + e))), None)
+    wall = lambda name: next(('wallpapers/' + name + e for e in ('.jpg', '.png', '.webp', '.mp4') if os.path.isfile(os.path.join(THEME_DIR, 'wallpapers', name + e))), None)
+    main, ext = wall(t.get('wallpaper_main', 'main')), wall(t.get('wallpaper_external', 'external'))
+    out = {'id': THEME_ID, 'name': t['name'], 'author': t['author'], 'mode': 'OLED', 'stamp': 1, 'builtIn': True, 'classic': False,
            'colors': {k: rgba(v) for k, v in t['color_scheme'].items()}, 'settings': t['settings'],
-           'wall': {'main': url('wallpapers/main.jpg'), 'mainType': 'image', 'external': url('wallpapers/external.jpg'), 'externalType': 'image'},
+           'wall': {'main': url(main), 'mainType': 'video' if main.endswith('.mp4') else 'image',
+                    'external': url(ext), 'externalType': 'video' if ext.endswith('.mp4') else 'image'},
            'folderArt': {}, 'heroes': {}, 'icons': {}, 'smart': {}, 'overlays': {}, 'sounds': {}, 'music': [],
+           'fonts': [dict({'url': url(f['file'])}, **({'range': f['unicode_range']} if f.get('unicode_range') else {}),
+                          **({'weight': f['weight']} if f.get('weight') else {})) for f in t.get('fonts', [])],
            'musicVolume': 0.32, 'sfxVolume': 0.55, 'lights': ['#1AA7FF', '#7CDBFF']}
     for f in ('game', 'joiplay', 'music', 'photos', 'retroarch', 'settings', 'video', 'web'):
         a, h = find('folder_art/' + f), find('folder_art/' + f + '-hero')
         if a: out['folderArt'][f] = url(a)
         if h: out['heroes'][f] = url(h)
-    for s in os.listdir(os.path.join(THEMES, 'crosswave', 'sounds')):
+    sounds = os.path.join(THEME_DIR, 'sounds')
+    for s in (os.listdir(sounds) if os.path.isdir(sounds) else []):
         out['sounds'][os.path.splitext(s)[0]] = url('sounds/' + s)
     return out
 
@@ -200,7 +209,7 @@ BASE = None
 def orb(key, size):
     global BASE
     if BASE is None:
-        BASE = Image.open(os.path.join(THEMES, 'crosswave', 'orb.png')).convert('RGBA')
+        BASE = Image.open(os.path.join(THEME_DIR, 'orb.png')).convert('RGBA')
     if key == 'base':
         return png(BASE.resize((size, size), Image.LANCZOS))
     kind, _, name = key.partition(':')
@@ -208,7 +217,7 @@ def orb(key, size):
            'smart': ['smart_folders/%s/icon' % name], 'glyph': ['icons/' + name, 'folder_art/' + name]}.get(kind, [])
     for r in rel:
         for e in ('.webp', '.png'):
-            f = os.path.join(THEMES, 'crosswave', r + e)
+            f = os.path.join(THEME_DIR, r + e)
             if os.path.isfile(f):
                 return png(Image.open(f).convert('RGBA').resize((size, size), Image.LANCZOS))
     g = {'plat': {'switch': 'switch', 'psx': 'disc', 'gba': 'ppsspp', 'gb': 'ppsspp', 'gbc': 'ppsspp'}.get(name, 'game'), 'smart': 'retroarch'}.get(kind, name)
@@ -281,10 +290,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if p == '/dev/vm':
             return self.send(Handler.vm.encode())
         if p == '/theme/file':
-            f = os.path.normpath(os.path.join(THEMES, 'crosswave', q.get('p', '')))
-            if not f.startswith(THEMES) or not os.path.isfile(f):
+            f = os.path.normpath(os.path.join(THEME_DIR, q.get('p', '')))
+            if not f.startswith(THEME_DIR + os.sep) or not os.path.isfile(f):
                 return self.send(b'', 'text/plain', 404)
-            types = {'.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.wav': 'audio/wav', '.m4a': 'audio/mp4'}
+            types = {'.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.wav': 'audio/wav', '.m4a': 'audio/mp4',
+                     '.ttf': 'font/ttf', '.otf': 'font/otf', '.woff2': 'font/woff2'}
             return self.send(open(f, 'rb').read(), types.get(os.path.splitext(f)[1], 'application/octet-stream'))
         if p == '/img/app':
             return self.send(app_icon(q.get('pkg', '')), 'image/png')
