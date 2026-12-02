@@ -18,6 +18,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+    <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
 
     <application
         android:allowBackup="false"
@@ -71,6 +72,10 @@
 
         <receiver
             android:name=".Installer$Receiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".Acp$Done"
             android:exported="false" />
 
         <provider

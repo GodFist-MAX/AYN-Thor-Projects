@@ -462,6 +462,15 @@ public final class DenActivity extends Activity {
             return call(s -> s.mind.refreshLines());
         }
 
+        /** Termux on the top screen with Grok Build running, signed in like the Mac's (Claude and the other models). */
+        @JavascriptInterface
+        public String grokBuild() {
+            return call(s -> {
+                s.mind.openGrokBuild();
+                return true;
+            });
+        }
+
         // ---- bugs and problem reports ----
 
         @JavascriptInterface

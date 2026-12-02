@@ -1,0 +1,13 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Signs in the Debian copy of Grok Build (unified channel, Claude models), shown in Termux. If your company's
+# Okta asks to set up Okta Verify on the Thor, open the link on the Mac instead; this window still shows when
+# it's done. It calls that copy directly: in Termux, `grok` may be another install (~/.bashrc, ~/.grok/bin).
+grok=(proot-distro login debian --shared-tmp -- /root/.grok/bin/grok)
+pkill -f "[g]rok login --device-auth" 2>/dev/null && sleep 1
+"${grok[@]}" login --device-auth 2>&1 | tee ~/grok-login.log
+if proot-distro login debian -- test -s /root/.grok/auth.json; then
+  printf '\n\033[1;32mSigned in.\033[0m Claude models on this account:\n'
+  "${grok[@]}" models 2>/dev/null | grep -i claude || printf 'none listed\n'
+else
+  printf '\nNot signed in. Run grok-signin to try again.\n'
+fi

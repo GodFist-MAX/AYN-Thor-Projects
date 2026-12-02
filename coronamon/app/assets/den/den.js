@@ -515,9 +515,15 @@
 
   // ---- talk: his Grok brain ----
 
-  const MODELS = [['grok-4.7', 'Smartest'], ['grok-4.20-0309-non-reasoning', 'Fastest']];
+  const CLAUDE = 'claude-opus-5-5';
+  const MODELS = [['grok-4.7', 'Smartest'], ['grok-4.20-0309-non-reasoning', 'Fastest'], [CLAUDE, 'Claude Opus']];
+  const EFFORTS = [['low', 'Quick'], ['medium', 'Normal'], ['high', 'Deep'], ['max', 'Max']];
+  const CLAUDE_STATE = {
+    off: 'connects when we talk', starting: 'connecting to Grok Build...', ready: 'Grok Build connected',
+    unplugged: 'plug me into the Mac', failed: 'Grok Build had a problem',
+  };
   const VOICES = [['kepler', 'Kepler'], ['sal', 'Sal'], ['naksh', 'Naksh'], ['helix', 'Helix'], ['rex', 'Rex']];
-  const ACTED = { done: 'done', doing: 'working on it...', declined: 'you said no', failed: "that didn't work" };
+  const ACTED = { done: 'done', doing: 'working on it...', declined: 'you said no', failed: "that didn't work", expired: 'too late' };
   const ALOUD = { listening: 'Listening...', thinking: 'Thinking...', speaking: 'Talking...' };
   let talkDraft = '', talkRev = -1, voiceRev = -1, talkPoll = 0, keyForm = false;
 
@@ -529,9 +535,11 @@
     const b = call('brain');
     talkRev = b.rev;
     voiceRev = b.voice ? b.voice.rev : -1;
-    if (!b.hasKey || keyForm) return keyView(b);
+    const claude = b.model === CLAUDE, cl = b.claude || {};
+    if ((!b.hasKey && !claude) || keyForm) return keyView(b);
     const out = [];
-    if (!b.on) out.push(el('div', { class: 'note' }, 'My Grok brain is switched off. Turn it back on in Settings and we can talk.'));
+    if (!b.on) out.push(el('div', { class: 'note' }, 'My brain is switched off. Turn it back on in Settings and we can talk.'));
+    if (claude && cl.blocker) out.push(el('div', { class: 'note' }, cl.blocker + '.'));
     const log = el('div', { class: 'chat' });
     if (!b.chat.length && !b.busy) log.append(el('div', { class: 'empty' }, 'Ask me about the Thor, your apps, bugs or updates... or just say hi!'));
     for (const m of b.chat) log.append(said(m));
@@ -551,8 +559,12 @@
     if (vb) out.push(vb);
     const t = b.today || {};
     const model = (MODELS.find(([id]) => id === b.model) || [b.model, b.model])[1];
+    const where = cl.state === 'ready' && cl.via ? (cl.via === 'mac' ? ' on the Mac' : ' on the Thor') : '';
+    const spend = claude
+      ? (CLAUDE_STATE[cl.state] || cl.state) + where + '  ·  today ' + (t.claude || 0) + (t.claude === 1 ? ' reply' : ' replies')
+      : 'today ' + money(t.cost) + ' of ' + money(b.cap);
     out.push(el('div', { class: 'talkfoot' },
-      el('span', {}, model + ' brain  ·  today ' + money(t.cost) + ' of ' + money(b.cap) +
+      el('span', {}, model + ' brain  ·  ' + spend +
         (b.notes.length ? '  ·  remembers ' + plural(b.notes.length, 'thing') : '')),
       el('button', { 'data-k': 'clear', disabled: !b.chat.length, onclick: () => confirmThen('Clear the chat?',
         'He forgets this conversation. Things you asked him to remember stay until you forget them in Settings.', 'Clear chat',
@@ -608,7 +620,9 @@
       el('h3', {}, b.hasKey ? 'Change my API key' : 'Give me a Grok brain!'),
       el('p', {}, 'With an xAI API key I can really talk: answer questions about the Thor, its apps, bugs and updates, and come up with new things to say every day.'),
       el('p', {}, 'Make a key at console.x.ai (it needs credits) and paste it here. It stays on this Thor, encrypted, and only goes to xAI. ' +
-        'I stop for the day when I reach the daily limit in Settings.')),
+        'I stop for the day when I reach the daily limit in Settings.'),
+      el('p', {}, "Or pick Claude Opus as my brain model in Settings: it thinks through Grok Build on your Mac while I'm plugged into it, so it needs no key and no new sign-in. " +
+        'Talking out loud still uses the xAI key for my ears and voice.')),
       el('div', { class: 'talkbar plain' }, input, el('button', { class: 'primary', onclick: () => saveKey(input.value) }, 'Save key'))];
     if (b.hasKey) out.push(el('div', { class: 'buttons' }, el('button', { onclick: () => { keyForm = false; render(); } }, 'Keep my key (' + b.hint + ')')));
     return out;
@@ -653,8 +667,9 @@
       ['Updates', 'for apps with GitHub releases', seg('updates', s.updates, [['ask', 'Ask me'], ['auto', 'Automatic'], ['off', 'Off']])],
       ['Quote sources', 'show where a quote is from', seg('showSources', s.showSources, [[true, 'On'], [false, 'Off']])],
       ['On screen', '', seg('visible', s.visible, [[true, 'Out'], [false, 'In the den']])],
-      ['Grok brain', b.hasKey ? 'key ' + b.hint : 'needs an xAI API key', seg('brain', s.brain, [[true, 'On'], [false, 'Off']])],
-      ['Brain model', 'Fastest is also cheapest', seg('brainModel', s.brainModel, MODELS)],
+      ['Brain', b.hasKey ? 'xAI key ' + b.hint : 'Grok needs an xAI API key', seg('brain', s.brain, [[true, 'On'], [false, 'Off']])],
+      ['Brain model', 'Claude Opus thinks in Grok Build on the Mac while I\'m plugged in', seg('brainModel', s.brainModel, MODELS)],
+      s.brainModel === CLAUDE && ['Claude thinking', 'deeper takes longer', seg('claudeEffort', s.claudeEffort, EFFORTS)],
       ['Daily limit', 'Grok spending per day', seg('brainCap', s.brainCap, [[0.25, '$0.25'], [1, '$1'], [3, '$3'], [10, '$10']])],
       ['Fresh lines', (b.fresh.count ? b.fresh.count + ' from Grok' : 'new things to say') + ', daily', seg('freshLines', s.freshLines, [[true, 'On'], [false, 'Off']])],
       ['Voice chat', 'double-tap me to talk out loud', seg('voice', s.voice, [[true, 'On'], [false, 'Off']])],
@@ -662,7 +677,7 @@
       ['Voice speed', 'how fast I talk', seg('voiceSpeed', s.voiceSpeed, [[0.9, 'Calm'], [1.05, 'Normal'], [1.2, 'Quick']])],
       ['Keep listening', 'a few seconds after I answer', seg('voiceFollowUp', s.voiceFollowUp, [[true, 'On'], [false, 'Off']])],
       ['Screens dim', 'when nobody touches the Thor', seg('dimHome', s.dimHome, [[true, 'I go to my room'], [false, 'I stay out']])],
-    ].map(([label, small, ctl]) => el('div', { class: 'row' }, el('div', { class: 'label' }, label, small ? el('small', {}, small) : null), ctl));
+    ].filter(Boolean).map(([label, small, ctl]) => el('div', { class: 'row' }, el('div', { class: 'label' }, label, small ? el('small', {}, small) : null), ctl));
     const p = st.permissions || {};
     const missing = Object.entries(p).filter(([, v]) => !v).map(([k]) => k);
     return rows.concat([
@@ -678,7 +693,8 @@
           const r = safe(() => call('brainLines'));
           if (r != null) toast(r ? 'Writing some new lines. They take a couple of minutes.' : 'Already writing some, or the daily limit is reached.');
         } }, 'New lines now'),
-        b.hasKey && s.voice && el('button', { 'data-k': 'voice-try', onclick: () => safe(() => call('voiceTry'), 'Listen up!') }, 'Hear my voice')),
+        b.hasKey && s.voice && el('button', { 'data-k': 'voice-try', onclick: () => safe(() => call('voiceTry'), 'Listen up!') }, 'Hear my voice'),
+        el('button', { 'data-k': 'grok-build', onclick: () => safe(() => call('grokBuild'), 'Opening Grok Build in Termux...') }, 'Open Grok Build')),
       el('div', { class: 'buttons' },
         el('button', { onclick: () => safe(() => call('summon', 'top'), 'Coming up!') }, 'Call me to the top screen'),
         el('button', { onclick: () => safe(() => call('summon', 'bottom'), 'On my way down!') }, 'Call me to the bottom screen'),
@@ -704,6 +720,7 @@
       el('p', {}, "While you watch or play something on the top screen he goes home: his room fills the bottom screen, with his bed, his computer and gaming chair, a bean bag, and a TV that replays what you've been watching (muted). Tap his furniture and he'll use it; tap the TV to skip or watch on top. If a game needs the bottom screen too, he stays home and leaves a house button there instead, with his messages about updates, crashes and anything he needs from you."),
       el('p', {}, 'With an xAI API key he gets a Grok brain: chat with him in the Talk tab (or with ', el('code', {}, 'coro brain ask'),
         ' from the Mac). He can check on apps, bugs and updates for you, and writes a fresh batch of lines about once a day. Anything that changes the Thor waits for your OK.'),
+      el('p', {}, "Or make Claude Opus his brain (Settings, Brain model). While the Thor is plugged into the Mac, he thinks through the Mac's Grok Build, already signed in: his own tools plus web search, and nothing on the Mac's files. Open Grok Build in Settings shows the Mac's full Grok Build in Termux on the Thor. If Grok Build on the Thor is ever signed in, he uses that when he's unplugged."),
       el('p', {}, "Double-tap him to talk out loud. He listens with xAI's speech-to-text, answers with his Grok brain, and talks back in his own voice with xAI's text-to-speech, then listens a few more seconds in case you answer. Tap him when you've finished talking, or while he talks to hush him. His voice counts toward the same daily limit."),
       el('p', {}, "When the screens dim because nobody's touched the Thor for a while, he heads to his room on the bottom screen, and walks back out when you're back."),
       el('h3', {}, 'Where his words come from'),

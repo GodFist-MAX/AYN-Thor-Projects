@@ -68,6 +68,12 @@ final class Settings {
         return Mind.MODELS[0];
     }
 
+    /** How hard Claude thinks before answering, as Grok Build names it (Mind.EFFORTS). */
+    String claudeEffort() {
+        String e = p.getString("claudeEffort", "medium");
+        return java.util.Arrays.asList(Mind.EFFORTS).contains(e) ? e : "medium";
+    }
+
     /** US dollars of Grok a day before he goes back to his built-in lines. */
     float brainCap() {
         return p.getFloat("brainCap", 1f);
@@ -157,6 +163,10 @@ final class Settings {
                 case "brainCap":
                     e.putFloat("brainCap", Math.max(0.1f, Math.min(50f, Float.parseFloat(value))));
                     break;
+                case "claudeEffort":
+                    if (!java.util.Arrays.asList(Mind.EFFORTS).contains(value)) return false;
+                    e.putString("claudeEffort", value);
+                    break;
                 case "screen":
                     if (!value.matches("auto|top|bottom")) return false;
                     e.putString("screen", value);
@@ -178,7 +188,7 @@ final class Settings {
     JSONObject toJson() {
         return Util.obj("size", size(), "chatter", chatter(), "games", games(), "nightSleep", nightSleep(),
                 "screen", screenPref(), "visible", visible(), "updates", updates(), "showSources", showSources(),
-                "brain", brain(), "brainModel", brainModel(), "brainCap", brainCap(), "freshLines", freshLines(),
+                "brain", brain(), "brainModel", brainModel(), "brainCap", brainCap(), "claudeEffort", claudeEffort(), "freshLines", freshLines(),
                 "voice", voice(), "voiceId", voiceId(), "voiceSpeed", voiceSpeed(), "voiceFollowUp", voiceFollowUp(),
                 "dimHome", dimHome());
     }
