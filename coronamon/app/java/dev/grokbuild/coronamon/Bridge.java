@@ -49,6 +49,7 @@ public final class Bridge extends ContentProvider {
                     : "brain-ask".equals(method) ? Mind.forBridgeAsk(getContext(), a)
                     : "voice-hear".equals(method) ? Voice.forBridgeHear(getContext(), a, "true".equals(str(in, "reply", b64)))
                     : "voice-voices".equals(method) ? Voice.forBridgeVoices(getContext())
+                    : "relay".equals(method) ? Acp.setRelay(getContext(), str(in, "port", b64), str(in, "token", b64))
                     : onMain(() -> handle(method, a, in, b64));
         } catch (Exception e) {
             Throwable c = e.getCause() != null ? e.getCause() : e;
@@ -260,6 +261,9 @@ public final class Bridge extends ContentProvider {
                 return Util.obj("ok", true, "fresh", s.mind.forDen().optJSONObject("fresh"));
             case "brain-clear":
                 s.mind.clear(arg == null ? "chat" : arg);
+                return Util.obj("ok", true);
+            case "open-grok":
+                s.mind.openGrokBuild();
                 return Util.obj("ok", true);
             case "voice": {
                 String why = null;

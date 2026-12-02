@@ -35,7 +35,9 @@ His Grok brain (xAI API; the key is kept encrypted on the Thor and never printed
   coro brain key [--file F]            give him an API key (from F, stdin, or a hidden prompt) | coro brain forget-key
   coro brain ask "TEXT"                talk to him and wait for the reply | coro brain chat [N] | coro brain clear [notes|all]
   coro brain yes|no [MSG:ACTION]       answer a button he offered (the newest one by default)
-  coro brain on|off | cap USD | model smartest|fastest|grok-4.3 | lines [refresh|show]
+  coro brain on|off | cap USD | model smartest|fastest|claude|grok-4.3 | lines [refresh|show]
+  coro brain effort low|medium|high|xhigh|max   how hard Claude thinks (model claude: the Mac's Grok Build over the cable)
+  coro brain grok-build                opens the Mac's Grok Build in Termux on the Thor's top screen (grok-mac)
 
 His voice (xAI speech-to-text and text-to-speech; double-tap him on the Thor to talk out loud):
   coro voice [status]                  on/off, which voice, what he heard last and how long each step took
@@ -474,7 +476,7 @@ def cmd_lines(args):
 
 
 KEY_RE = re.compile(r"^xai-[A-Za-z0-9_-]{20,300}$")
-BRAIN_MODELS = {"smartest": "grok-4.7", "fastest": "grok-4.20-0309-non-reasoning"}
+BRAIN_MODELS = {"smartest": "grok-4.7", "fastest": "grok-4.20-0309-non-reasoning", "claude": "claude-opus-5-5"}
 
 
 def brain_line(m):
@@ -504,8 +506,16 @@ def cmd_brain(args):
     sub = args.pop(0) if args else "status"
     if sub == "status":
         b = need(bridge("brain", "0"))
-        t, f = b.get("today") or {}, b.get("fresh") or {}
-        print("Grok brain: %s%s" % ("on" if b.get("on") else "off", "" if b.get("hasKey") else " (no API key yet: coro brain key)"))
+        t, f, c = b.get("today") or {}, b.get("fresh") or {}, b.get("claude") or {}
+        claude = b.get("model") == BRAIN_MODELS["claude"]
+        print("Brain: %s%s" % ("on" if b.get("on") else "off", "" if b.get("hasKey") or claude else " (no API key yet: coro brain key)"))
+        if claude:
+            print("Model Claude Opus 5.5 through Grok Build (the Mac's while plugged in)   thinking %s   today %d replies"
+                  % (c.get("effort"), t.get("claude", 0)))
+            print("Grok Build link: %s%s%s" % (c.get("state"), " on the " + c["via"] if c.get("via") else "",
+                                              "   " + c["error"] if c.get("error") else ""))
+            if c.get("blocker"):
+                print("Blocked: " + c["blocker"])
         if b.get("hasKey"):
             print("Key %s   model %s   today %d calls, $%.3f of $%.2f" % (b.get("hint"), b.get("model"), t.get("calls", 0), t.get("cost", 0), b.get("cap", 0)))
         made = time.strftime(", made %b %d %H:%M", time.localtime(f["at"] / 1000)) if f.get("at") else ""
@@ -543,10 +553,18 @@ def cmd_brain(args):
         print("Daily limit: $%.2f" % r["brainCap"])
     elif sub == "model":
         if not args:
-            raise CoroError("usage: coro brain model smartest|fastest|grok-4.3")
+            raise CoroError("usage: coro brain model smartest|fastest|claude|grok-4.3")
         name = BRAIN_MODELS.get(args[0].lower(), args[0])
         need(bridge("setting", "brainModel", value=name))
         print("Brain model: " + name)
+    elif sub == "effort":
+        if not args:
+            raise CoroError("usage: coro brain effort low|medium|high|xhigh|max")
+        r = need(bridge("setting", "claudeEffort", value=args[0].lower()))
+        print("Claude thinking: " + r["claudeEffort"])
+    elif sub == "grok-build":
+        need(bridge("open-grok"))
+        print("Opened Grok Build in Termux on the Thor's top screen.")
     elif sub == "lines":
         r = need(bridge("brain-lines", args[0] if args else None))
         if args and args[0] == "refresh":
@@ -725,6 +743,9 @@ def cmd_setup(args):
               "pm grant %s android.permission.READ_LOGS" % PKG, "pm grant %s android.permission.DUMP" % PKG,
               "pm grant %s android.permission.POST_NOTIFICATIONS" % PKG, "pm grant %s android.permission.RECORD_AUDIO" % PKG,
               "dumpsys deviceidle whitelist +%s >/dev/null" % PKG]
+    if "package:com.termux" in sh("pm list packages com.termux").split():
+        grants.append("pm grant %s com.termux.permission.RUN_COMMAND" % PKG)
+        grants.append("appops set com.termux SYSTEM_ALERT_WINDOW allow")
     print(sh("; ".join(grants)).strip() or "permissions granted")
     shz = [l[8:] for l in sh("pm path moe.shizuku.privileged.api").splitlines() if l.startswith("package:")]
     if shz:

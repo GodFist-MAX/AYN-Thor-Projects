@@ -1149,16 +1149,25 @@ def watch_loop(wait=False):
     with open(WATCH_PID, "w") as f:
         f.write(str(os.getpid()))
     signal.signal(signal.SIGTERM, lambda *a: (wlog("stopped"), os._exit(0)))
-    code = (os.path.getmtime(__file__), os.path.getmtime(CORO))
+    relay_py = os.path.join(os.path.dirname(os.path.abspath(__file__)), "relay.py")
+    code = (os.path.getmtime(__file__), os.path.getmtime(CORO), os.path.getmtime(relay_py))
     wlog("watching for the Thor (pid %d)" % os.getpid())
     threading.Thread(target=control_loop, name="control", daemon=True).start()
-    connected, last_rev, last_check, last_sync, last_tick = False, None, 0.0, 0.0, 0.0
+    import relay
+    link = relay.start(C.ADB, C.SERIAL, wlog)
+    connected, last_rev, last_check, last_sync, last_tick, last_relay = False, None, 0.0, 0.0, 0.0, 0.0
     while True:
         try:
-            if (os.path.getmtime(__file__), os.path.getmtime(CORO)) != code:
+            if (os.path.getmtime(__file__), os.path.getmtime(CORO), os.path.getmtime(relay_py)) != code:
                 wlog("coro changed; restarting")
                 os.execv(sys.executable, [sys.executable, CORO, "watch", "--run"] + (["--wait"] if wait else []))
             if thor_state(timeout=10) == "device":
+                if not connected or time.time() - last_relay > 30:
+                    last_relay = time.time()
+                    try:
+                        link.plugged()
+                    except Exception as e:
+                        wlog("relay: setup failed: %s" % e)
                 reason, fresh = None, False
                 if not connected:
                     connected, fresh = True, True
