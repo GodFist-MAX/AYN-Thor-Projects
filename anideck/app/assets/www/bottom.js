@@ -637,6 +637,12 @@ function renderDownloads() {
   return h + foot;
 }
 
+// "English subtitles": the track a downloaded episode shows first, inside its file or kept beside it.
+function dlSubs(r) {
+  const s = (r.subsIn && r.subsIn[0]) || (r.subs && r.subs[0]);
+  return s && s.name ? `${s.name} subtitles` : '';
+}
+
 // grouped: under its show's heading, so the row leads with the episode.
 function dlRow(r, grouped) {
   const id = esc(r.id);
@@ -649,7 +655,7 @@ function dlRow(r, grouped) {
   if (r.state === 'done') {
     const left = dlWatched(r) ? 'watched' : r.d > 0 && r.t > 5 ? `${Math.max(1, Math.round((r.d - r.t) / 60))} min left` : '';
     const on = S.state.offline && S.state.download === r.id;
-    lines = `<div class="m">${esc([r.quality, mb(r.size), left].filter(Boolean).join(' · '))}</div>
+    lines = `<div class="m">${esc([r.quality, mb(r.size), dlSubs(r), left].filter(Boolean).join(' · '))}</div>
       ${r.d > 0 && r.t > 5 ? `<div class="prog"><i style="width:${Math.min(100, Math.round((r.t / r.d) * 100))}%"></i></div>` : ''}`;
     acts = `<button class="btn primary" data-act="playDl" data-dl="${id}">${on ? 'Playing' : 'Play'}</button>
       <button class="btn ${S.confirmDl === r.id ? 'danger' : ''}" id="del-${id}" data-act="deleteDl" data-dl="${id}">${S.confirmDl === r.id ? 'Delete?' : 'Delete'}</button>`;
@@ -669,7 +675,7 @@ function dlRow(r, grouped) {
 // From onDownloads, about twice a second while episodes download.
 function dlUpdate(j) {
   if (!j || !j.items) return;
-  const shapeOf = (d) => (d.items || []).map((r) => [r.id, r.state, r.t, r.cover, r.error].join(':')).join(',');
+  const shapeOf = (d) => (d.items || []).map((r) => [r.id, r.state, r.t, r.cover, r.error, r.embed].join(':')).join(',');
   const before = shapeOf(S.dls), now = Date.now(), dt = (now - S.dlAt) / 1000;
   for (const r of j.items) {
     const old = (S.dls.items || []).find((x) => x.id === r.id);

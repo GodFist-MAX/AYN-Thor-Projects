@@ -50,7 +50,11 @@ import okhttp3.Request;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
 
-/** Downloads one queued episode: finds its video through the source, saves it to Movies/AniDeck and its subtitles next to the app. */
+/**
+ * Downloads one queued episode: finds its video through the source and saves it to Movies/AniDeck. When the
+ * source has subtitles they go inside the file (an MKV) so any player shows them; when the video can't go in an
+ * MKV, it's saved as before with the subtitles as files in the app.
+ */
 final class Downloader {
     private static final int PARALLEL = 4, ATTEMPTS = 4, MAX_CANDIDATES = 5;
     private static final long OFFLINE_WAIT_MS = 10 * 60_000L;
@@ -83,6 +87,8 @@ final class Downloader {
     private Headers headers = new Headers.Builder().build();
     private long got, size, lastNote;
     private String quality = "";
+    /** For the episode being saved: its subtitles went into the file; an MKV was tried and didn't work. */
+    private boolean embedded, mkvFailed;
     /** The opening/ending marks of the source's preferred video, for a server that has none of its own. */
     private JSONArray bestStamps;
 
@@ -273,18 +279,41 @@ final class Downloader {
         headers = hb.build();
         got = size = 0;
         quality = label(stream);
+        embedded = mkvFailed = false;
         String url = App.str(stream, "url");
+        // First, so they can go inside the file.
+        JSONArray subs = saveSubtitles(stream.optJSONArray("subtitles"));
+        Embedder.Picked picked = subs.length() > 0 ? Embedder.pick(subs) : null;
+        if (picked != null && picked.tracks.isEmpty()) picked = null;
         Uri out;
-        if (url.toLowerCase(Locale.ROOT).contains(".m3u8") || isHlsResponse(url)) out = saveHls(url, stream.optJSONArray("audios"), work);
+        if (url.toLowerCase(Locale.ROOT).contains(".m3u8") || isHlsResponse(url)) out = saveHls(url, stream.optJSONArray("audios"), work, picked);
         else out = saveDirect(url);
         if (out == null) return;
-        JSONArray subs = saveSubtitles(stream.optJSONArray("subtitles"));
+        String path = pathOf(out);
+        if (picked != null && !embedded && !mkvFailed && path != null && path.toLowerCase(Locale.ROOT).endsWith(".mp4")) {
+            note("Putting the subtitles in the file", 99);
+            try {
+                Uri mkv = Embedder.beside(cr, out, picked, f -> !dl.isCanceled(id));
+                delete(out);
+                out = mkv;
+                path = pathOf(out);
+                embedded = true;
+            } catch (IOException e) {
+                check();
+                mkvFailed = true;
+                Log.w(App.TAG, "keeping the subtitles beside the MP4: " + e.getMessage());
+            }
+        }
+        if (embedded) {
+            for (File f : picked.files) f.delete();
+            if (picked.left.length() == 0) Downloads.deleteTree(dl.subsDir(id));
+        }
         JSONArray stamps = stream.optJSONArray("timestamps");
         if (stamps == null || stamps.length() == 0) stamps = bestStamps;
-        String path = pathOf(out);
         long bytes = sizeOf(out);
         dl.update(id, true, "state", "done", "note", "", "uri", out.toString(), "file", path == null ? "" : path,
-                "size", bytes, "got", bytes, "subs", subs, "quality", quality, "server", App.str(stream, "title"),
+                "size", bytes, "got", bytes, "subs", embedded ? picked.left : subs, "subsIn", embedded ? picked.inFile : new JSONArray(),
+                "embed", embedded ? "done" : mkvFailed ? "failed" : "", "quality", quality, "server", App.str(stream, "title"),
                 "stamps", stamps == null ? new JSONArray() : stamps, "finished", System.currentTimeMillis());
         Log.i(App.TAG, "downloaded " + App.str(job, "show") + " episode " + job.optDouble("ep") + " (" + quality + ")");
         listener.progress(job, 100, "Done");
@@ -303,7 +332,7 @@ final class Downloader {
         }
     }
 
-    private Uri saveHls(String url, JSONArray audios, File work) throws IOException {
+    private Uri saveHls(String url, JSONArray audios, File work, Embedder.Picked picked) throws IOException {
         String[] text = fetchText(url);
         if (!Hls.looksLike(text[0])) throw new IOException("not a playlist");
         Hls.Playlist p = Hls.parse(text[0], text[1]);
@@ -341,6 +370,10 @@ final class Downloader {
         check();
         note("Saving the episode", 99);
         String name = Downloads.fileName(job);
+        if (picked != null) {
+            Uri mkv = saveMkv(name, inputs, picked, Math.round(p.duration() * 1_000_000));
+            if (mkv != null) return mkv;
+        }
         Uri out = create(name + ".mp4", "video/mp4");
         try (ParcelFileDescriptor fd = cr.openFileDescriptor(out, "rw")) {
             if (fd == null) throw new IOException("no file");
@@ -362,6 +395,27 @@ final class Downloader {
             }
         }
         publish(out);
+        return out;
+    }
+
+    /** The episode as an MKV holding its subtitle tracks, checked before it counts; null when it can't be made. */
+    private Uri saveMkv(String name, List<File> inputs, Embedder.Picked picked, long expectUs) throws IOException {
+        Uri out = create(name + ".mkv", "video/x-matroska");
+        try (ParcelFileDescriptor fd = cr.openFileDescriptor(out, "rw")) {
+            if (fd == null) throw new IOException("no file");
+            List<Remux.Source> in = new ArrayList<>();
+            for (File f : inputs) in.add(Remux.file(f));
+            Remux.toMkv(in, picked.tracks, fd.getFileDescriptor(), f -> !dl.isCanceled(id));
+            if (!Remux.plays(Remux.fd(fd.getFileDescriptor()), expectUs)) throw new IOException("the MKV didn't check out");
+        } catch (IOException | RuntimeException e) {
+            delete(out);
+            check();
+            mkvFailed = true;
+            Log.w(App.TAG, "saving an MP4 with the subtitles beside it: " + e.getMessage());
+            return null;
+        }
+        publish(out);
+        embedded = true;
         return out;
     }
 
@@ -520,11 +574,13 @@ final class Downloader {
         }
     }
 
-    /** Each subtitle track as a file of its own: {name, lang, path, mime}. */
+    /** Each subtitle track as a file of its own, {name, lang, path, mime}, the one to show by default first. */
     private JSONArray saveSubtitles(JSONArray tracks) {
         JSONArray out = new JSONArray();
-        if (tracks == null || tracks.length() == 0) return out;
         File dir = dl.subsDir(id);
+        // Left by a server tried before this one.
+        Downloads.deleteTree(dir);
+        if (tracks == null || tracks.length() == 0) return out;
         dir.mkdirs();
         for (int i = 0; i < tracks.length() && i < 24; i++) {
             JSONObject t = tracks.optJSONObject(i);
@@ -553,7 +609,11 @@ final class Downloader {
                 Log.w(App.TAG, "subtitle " + lang + ": " + e.getMessage());
             }
         }
-        return out;
+        List<String> labels = new ArrayList<>();
+        for (int i = 0; i < out.length(); i++) labels.add(App.str(out.optJSONObject(i), "name"));
+        JSONArray ordered = new JSONArray();
+        for (int i : SubText.order(labels, App.I.choice("subLang"))) ordered.put(out.opt(i));
+        return ordered;
     }
 
     // ---- network ----
@@ -630,11 +690,31 @@ final class Downloader {
     // ---- MediaStore ----
 
     private Uri create(String name, String mime) throws IOException {
+        return newVideo(cr, Environment.DIRECTORY_MOVIES + "/" + Downloads.FOLDER + "/" + Downloads.safe(App.str(job, "show")) + "/", name, mime);
+    }
+
+    private void publish(Uri u) {
+        publish(cr, u);
+    }
+
+    private void delete(Uri u) {
+        deleteQuietly(cr, u);
+    }
+
+    private String pathOf(Uri u) {
+        return pathOf(cr, u);
+    }
+
+    private long sizeOf(Uri u) {
+        return sizeOf(cr, u, got);
+    }
+
+    /** A new, still hidden (pending) video in a folder such as Movies/AniDeck/Show/. */
+    static Uri newVideo(ContentResolver cr, String folder, String name, String mime) throws IOException {
         ContentValues v = new ContentValues();
         v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
         v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
-        v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/" + Downloads.FOLDER + "/"
-                + Downloads.safe(App.str(job, "show")) + "/");
+        v.put(MediaStore.MediaColumns.RELATIVE_PATH, folder);
         v.put(MediaStore.MediaColumns.IS_PENDING, 1);
         Uri u;
         try {
@@ -646,20 +726,21 @@ final class Downloader {
         return u;
     }
 
-    private void publish(Uri u) {
+    /** Shows a finished file to other apps (CrossBar's videos, the Files app). */
+    static void publish(ContentResolver cr, Uri u) {
         ContentValues v = new ContentValues();
         v.put(MediaStore.MediaColumns.IS_PENDING, 0);
         cr.update(u, v, null, null);
     }
 
-    private void delete(Uri u) {
+    static void deleteQuietly(ContentResolver cr, Uri u) {
         try {
             cr.delete(u, null, null);
         } catch (RuntimeException ignored) {
         }
     }
 
-    private String pathOf(Uri u) {
+    static String pathOf(ContentResolver cr, Uri u) {
         try (Cursor c = cr.query(u, new String[] {MediaStore.MediaColumns.DATA}, null, null, null)) {
             return c != null && c.moveToFirst() ? c.getString(0) : null;
         } catch (RuntimeException e) {
@@ -667,11 +748,11 @@ final class Downloader {
         }
     }
 
-    private long sizeOf(Uri u) {
+    static long sizeOf(ContentResolver cr, Uri u, long fallback) {
         try (ParcelFileDescriptor fd = cr.openFileDescriptor(u, "r")) {
-            return fd == null ? got : fd.getStatSize();
+            return fd == null ? fallback : fd.getStatSize();
         } catch (IOException | RuntimeException e) {
-            return got;
+            return fallback;
         }
     }
 

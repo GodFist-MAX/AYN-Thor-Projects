@@ -1608,6 +1608,12 @@
 
   // ================================================================ Downloads
 
+  // "English subtitles": the track a downloaded episode shows first, inside its file or kept beside it.
+  const dlSubs = (r) => {
+    const s = (r.subsIn && r.subsIn[0]) || (r.subs && r.subs[0]);
+    return s && s.name ? `${s.name} subtitles` : '';
+  };
+
   function pageDownloads(p) {
     const draw = () => keepFocus(() => {
       const D = S.downloads, items = D.items || [];
@@ -1638,7 +1644,7 @@
         const r0 = list[0];
         h += section(esc(r0.show) + ` <small>${list.length}</small>`, `<div class="list">${list.map((r) => {
           const watched = r.d > 0 && r.t >= r.d * DONE;
-          const sub = [bareTitle(r.epTitle), r.quality, r.size ? size(r.size) : '', watched ? 'watched' : r.d > 0 && r.t > 5 ? `${mins(r.d - r.t)} min left` : ''].filter(Boolean).join(' · ');
+          const sub = [bareTitle(r.epTitle), r.quality, r.size ? size(r.size) : '', dlSubs(r), watched ? 'watched' : r.d > 0 && r.t > 5 ? `${mins(r.d - r.t)} min left` : ''].filter(Boolean).join(' · ');
           return `<div class="item"><span class="thumb">${imgTag(dlImg(r))}</span><span class="tx"><b>Episode ${esc(numLabel(r.ep))}</b><small>${esc(sub)}</small></span><span class="acts"><button class="btn sm primary" data-play="${esc(r.id)}" data-sig="play:${esc(r.id)}">${icon('play')} Play</button><button class="btn sm icon" data-del="${esc(r.id)}" data-done="1" data-sig="del:${esc(r.id)}" aria-label="Delete">${icon('trash')}</button></span></div>`;
         }).join('')}</div>`, r0.source && r0.anime ? `<button class="btn sm" data-show="${esc(r0.id)}">Show</button>` : '');
       }

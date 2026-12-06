@@ -31,10 +31,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Episodes saved on the Thor, in Movies/AniDeck/(show), with their subtitles in the app's files. The list
- * (downloads.json) feeds both screens, the {@link Player} and CrossBar ({@link Feed}); {@link DownloadService}
- * works through the queue with {@link Downloader}. Records from the site version (saved by Android's download
- * manager) stay playable.
+ * Episodes saved on the Thor, in Movies/AniDeck/(show), with their subtitles inside the file ("subsIn") or, when
+ * they couldn't go in, as files in the app ("subs"). The list (downloads.json) feeds both screens, the
+ * {@link VideoPlayer} and CrossBar ({@link Feed}); {@link DownloadService} works through the queue with
+ * {@link Downloader}, then puts older downloads' subtitles into their files with {@link Embedder}. Records from
+ * the site version (saved by Android's download manager) stay playable.
  */
 final class Downloads {
     static final String FOLDER = "AniDeck";
@@ -295,7 +296,7 @@ final class Downloads {
 
     /** Starts the download service if anything is waiting. */
     void run() {
-        if (next() == null) return;
+        if (next() == null && nextEmbed() == null) return;
         try {
             app.startForegroundService(new Intent(app, DownloadService.class));
         } catch (RuntimeException e) {
@@ -312,6 +313,22 @@ final class Downloads {
             if (r != null && "queued".equals(App.str(r, "state"))) return copy(r);
         }
         return null;
+    }
+
+    /** The oldest finished download whose subtitles are still files beside an MP4 (or TS), to put inside it. */
+    synchronized JSONObject nextEmbed() {
+        for (int i = items.length() - 1; i >= 0; i--) {
+            JSONObject r = items.optJSONObject(i);
+            if (r != null && needsEmbed(r)) return copy(r);
+        }
+        return null;
+    }
+
+    private static boolean needsEmbed(JSONObject r) {
+        if (r.optInt("v") < 2 || !"done".equals(App.str(r, "state")) || !App.str(r, "embed").isEmpty() || App.str(r, "uri").isEmpty()) return false;
+        JSONArray subs = r.optJSONArray("subs");
+        String file = App.str(r, "file").toLowerCase(Locale.ROOT);
+        return subs != null && subs.length() > 0 && (file.endsWith(".mp4") || file.endsWith(".ts"));
     }
 
     synchronized int queued() {
