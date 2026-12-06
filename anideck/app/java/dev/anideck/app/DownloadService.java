@@ -18,8 +18,12 @@ import android.util.Log;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.IOException;
 
-/** Works through the download queue in the foreground, one episode at a time, with the screen on or off. */
+/**
+ * Works through the download queue in the foreground, one episode at a time, with the screen on or off; then
+ * puts older downloads' subtitles inside their files.
+ */
 public final class DownloadService extends Service {
     private static final int NOTE_ID = 7301;
 
@@ -49,11 +53,18 @@ public final class DownloadService extends Service {
         try {
             Downloads dl = Downloads.get(this);
             JSONObject job;
-            while ((job = dl.next()) != null) {
-                String id = App.str(job, "id");
-                new Downloader(this, job, this::progress).run();
-                JSONObject r = dl.get(id);
-                if (r != null && "done".equals(App.str(r, "state"))) notifyDone(r);
+            while (true) {
+                if ((job = dl.next()) != null) {
+                    String id = App.str(job, "id");
+                    new Downloader(this, job, this::progress).run();
+                    JSONObject r = dl.get(id);
+                    if (r != null && "done".equals(App.str(r, "state"))) notifyDone(r);
+                } else if ((job = dl.nextEmbed()) != null) {
+                    embed(dl, job);
+                    if (Thread.currentThread().isInterrupted()) break;
+                } else {
+                    break;
+                }
             }
         } catch (RuntimeException e) {
             Log.w(App.TAG, "download queue stopped: " + e);
@@ -66,6 +77,24 @@ public final class DownloadService extends Service {
                 // Something queued just as the last one finished.
                 Downloads.get(this).run();
             });
+        }
+    }
+
+    /** One older download rewritten as an MKV with its subtitles inside; one that fails is marked and not tried again. */
+    private void embed(Downloads dl, JSONObject r) {
+        String id = App.str(r, "id");
+        progress(r, -1, "Putting the subtitles in the file");
+        try {
+            Embedder.convert(this, r, f -> {
+                progress(r, (int) Math.round(f * 100), null);
+                return !dl.isCanceled(id) && !Thread.currentThread().isInterrupted();
+            });
+            Log.i(App.TAG, "subtitles are now in " + App.str(r, "show") + " episode " + num(r.optDouble("ep")));
+        } catch (IOException | RuntimeException e) {
+            // Stopped (the service is going away), not failed: it's tried again next time.
+            if (Thread.currentThread().isInterrupted()) return;
+            Log.w(App.TAG, "couldn't put the subtitles in " + App.str(r, "show") + " episode " + num(r.optDouble("ep")) + ": " + e);
+            dl.update(id, true, "embed", "failed");
         }
     }
 

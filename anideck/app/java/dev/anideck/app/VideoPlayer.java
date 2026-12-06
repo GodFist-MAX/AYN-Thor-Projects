@@ -278,17 +278,16 @@ final class VideoPlayer implements Player.Listener {
         String name = cleanTitle(App.str(r, "epTitle"));
         title.setText(App.str(r, "show") + "   ·   Episode " + DownloadService.num(r.optDouble("ep")) + (name.isEmpty() ? "" : " — " + name));
         loading("Loading…");
-        List<MediaItem.SubtitleConfiguration> sc = new ArrayList<>();
+        // Subtitles that couldn't go inside the file; the ones inside come with it.
+        List<String[]> files = new ArrayList<>();
         JSONArray s = r.optJSONArray("subs");
         for (int i = 0; s != null && i < s.length(); i++) {
             JSONObject o = s.optJSONObject(i);
             String path = App.str(o, "path");
             if (path.isEmpty() || !new File(path).isFile()) continue;
-            sc.add(new MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(new File(path)))
-                    .setMimeType(subMime(App.str(o, "mime"), path)).setLanguage(langCode(App.str(o, "lang")))
-                    .setLabel(App.str(o, "name")).build());
+            files.add(new String[] {Uri.fromFile(new File(path)).toString(), subMime(App.str(o, "mime"), path), App.str(o, "name"), App.str(o, "lang")});
         }
-        MediaItem mi = new MediaItem.Builder().setUri(Downloads.get(a).uri(r)).setSubtitleConfigurations(sc).build();
+        MediaItem mi = new MediaItem.Builder().setUri(Downloads.get(a).uri(r)).setSubtitleConfigurations(subtitles(files)).build();
         DataSource.Factory ds = new DefaultDataSource.Factory(a);
         prepare(new DefaultMediaSourceFactory(ds).createMediaSource(mi));
         pushEpisodes();
@@ -390,16 +389,15 @@ final class VideoPlayer implements Player.Listener {
         if (ua != null) http.setUserAgent(ua);
         DataSource.Factory ds = new DefaultDataSource.Factory(a, http);
         DefaultMediaSourceFactory f = new DefaultMediaSourceFactory(ds);
-        List<MediaItem.SubtitleConfiguration> sc = new ArrayList<>();
+        List<String[]> tracks = new ArrayList<>();
         JSONArray st = s.optJSONArray("subtitles");
         for (int i = 0; st != null && i < st.length(); i++) {
             JSONObject t = st.optJSONObject(i);
             String url = App.str(t, "url");
             if (url.isEmpty()) continue;
-            sc.add(new MediaItem.SubtitleConfiguration.Builder(Uri.parse(url)).setMimeType(subMime("", url))
-                    .setLanguage(langCode(App.str(t, "lang"))).setLabel(App.str(t, "lang")).build());
+            tracks.add(new String[] {url, subMime("", url), App.str(t, "lang"), App.str(t, "lang")});
         }
-        MediaItem.Builder mb = new MediaItem.Builder().setUri(App.str(s, "url")).setSubtitleConfigurations(sc);
+        MediaItem.Builder mb = new MediaItem.Builder().setUri(App.str(s, "url")).setSubtitleConfigurations(subtitles(tracks));
         if (mime != null) mb.setMimeType(mime);
         MediaSource main = f.createMediaSource(mb.build());
         JSONArray au = s.optJSONArray("audios");
@@ -1178,6 +1176,24 @@ final class VideoPlayer implements Player.Listener {
         if (p.endsWith(".ass") || p.endsWith(".ssa")) return MimeTypes.TEXT_SSA;
         if (p.endsWith(".ttml") || p.endsWith(".dfxp") || p.endsWith(".xml")) return MimeTypes.APPLICATION_TTML;
         return MimeTypes.TEXT_VTT;
+    }
+
+    /**
+     * Side-loaded subtitle tracks from {uri, mime, label, language}: the one with all the dialogue in the subtitle
+     * language first and flagged default, so a signs-only track ("English - Forced") isn't picked over it.
+     */
+    private static List<MediaItem.SubtitleConfiguration> subtitles(List<String[]> tracks) {
+        List<String> labels = new ArrayList<>();
+        for (String[] t : tracks) labels.add(t[2].isEmpty() ? t[3] : t[2]);
+        String want = App.I.choice("subLang");
+        int first = SubText.pick(labels, want);
+        List<MediaItem.SubtitleConfiguration> out = new ArrayList<>();
+        for (int i : SubText.order(labels, want)) {
+            String[] t = tracks.get(i);
+            out.add(new MediaItem.SubtitleConfiguration.Builder(Uri.parse(t[0])).setMimeType(t[1]).setLanguage(langCode(t[3]))
+                    .setLabel(t[2]).setSelectionFlags(i == first ? C.SELECTION_FLAG_DEFAULT : 0).build());
+        }
+        return out;
     }
 
     /** "English" → "en", for the track's language; names AniDeck doesn't know stay as labels only. */
