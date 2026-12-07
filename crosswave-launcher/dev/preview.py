@@ -49,7 +49,8 @@ STATE = {'settings': None}
 
 def defaults():
     return {'theme': 'crosswave', 'themeIcons': True, 'themedIcons': False, 'themeSounds': True, 'themeMusic': True, 'themeMusicVol': 1.0,
-            'stickLights': 'theme', 'banners': True, 'notifApps': {}, 'catApps': {}, 'hidden': [], 'bgMode': 'theme', 'waveColor': 'auto',
+            'stickLights': 'theme', 'banners': True, 'notifApps': {}, 'catApps': {}, 'hidden': [], 'bgMode': 'theme', 'themeAnim': True,
+            'themeWave': False, 'waveColor': 'auto',
             'waveOverlay': True, 'rotateSec': 15, 'heroArt': True, 'sounds': True, 'soundVol': 0.6, 'clock24': False, 'showDate': True,
             'downloadArt': True, 'onlineGameInfo': True, 'musicDuringGames': False, 'musicAllFolders': False, 'organizeEpisodes': True,
             'customBg': '', 'romRoot': '/storage/emulated/0/Roms', 'userName': 'Player', 'players': {}, 'perfPreset': 'smooth60', 'devMode': False}
@@ -88,6 +89,15 @@ def theme_json():
     sounds = os.path.join(THEME_DIR, 'sounds')
     for s in (os.listdir(sounds) if os.path.isdir(sounds) else []):
         out['sounds'][os.path.splitext(s)[0]] = url('sounds/' + s)
+    # Like Themes.categoryWalls: wallpapers/<key>/ pictures, and the theme's own moving light.
+    out['walls'] = {}
+    for key in ('settings', 'photo', 'music', 'video', 'tv', 'game', 'apps', 'network', 'friends', 'psp', 'nds', 'n3ds', 'ps2',
+                'switch', 'retroarch', 'rpgmaker', 'android', 'all'):
+        d = os.path.join(THEME_DIR, 'wallpapers', key)
+        files = sorted(f for f in (os.listdir(d) if os.path.isdir(d) else []) if f.lower().endswith(('.jpg', '.jpeg', '.png', '.webp')))
+        if files:
+            out['walls'][key] = [url('wallpapers/%s/%s' % (key, f)) for f in files]
+    out['wave'] = t.get('wave', '')
     return out
 
 

@@ -59,6 +59,9 @@ final class Themes {
     static final String[] ORB_ICONS = {"azahar", "game", "joiplay", "melonds", "music", "nethersx2", "photos", "ppsspp",
             "retroarch", "settings", "video", "web"};
     static final String[] FOLDERS = {"game", "joiplay", "music", "photos", "retroarch", "settings", "video", "web"};
+    /** CrossBar's wallpaper keys (the categories and emulators); "all" is a theme's set for categories without their own. */
+    static final String[] WALL_KEYS = {"settings", "photo", "music", "video", "tv", "game", "apps", "network", "friends",
+            "psp", "nds", "n3ds", "ps2", "switch", "retroarch", "rpgmaker", "android", "all"};
     static final String[] SOUNDS = {"back", "discord_close", "discord_open", "error", "folder_close", "folder_open",
             "grid_zoom_in", "grid_zoom_out", "launch", "navigate", "notification", "open_edit", "pop", "reorder_pickup",
             "reorder_place", "retroachievements", "saving", "saving_end", "screen_swap", "select", "slider_decrease",
@@ -286,6 +289,17 @@ final class Themes {
         return o;
     }
 
+    /** A theme's pictures for each menu category, in wallpapers/<key>/ like CrossBar's own sets: {key: [url]}. */
+    private JSONObject categoryWalls(Theme t) {
+        JSONObject o = new JSONObject();
+        for (String key : WALL_KEYS) {
+            JSONArray a = new JSONArray();
+            for (String rel : t.list("wallpapers/" + key)) if (Util.isImage(rel) && !rel.toLowerCase(Locale.ROOT).endsWith(".gif")) a.put(t.url(rel));
+            if (a.length() > 0) Util.put(o, key, a);
+        }
+        return o;
+    }
+
     /** Everything the pages need to draw a theme, with file URLs. */
     JSONObject resolved(Theme t) {
         JSONObject j = t.json;
@@ -297,6 +311,10 @@ final class Themes {
         JSONObject settings = j.optJSONObject("settings");
         Util.put(o, "settings", settings == null ? new JSONObject() : settings);
         Util.put(o, "wall", wallpapers(t));
+        Util.put(o, "walls", categoryWalls(t));
+        // theme.json "wave" (Crosswave's own key; Cocoon ignores it): the moving light the theme draws over its
+        // pictures, "ribbon" (CrossBar's) or "vibranium".
+        Util.put(o, "wave", j.optString("wave", ""));
         Util.put(o, "fonts", fonts(t));
         JSONObject folder = new JSONObject(), heroes = new JSONObject(), icons = new JSONObject(), smart = new JSONObject();
         for (String f : FOLDERS) {

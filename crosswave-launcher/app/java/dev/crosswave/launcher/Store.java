@@ -58,6 +58,7 @@ final class Store {
                 "catApps", new JSONObject(),
                 "hidden", new org.json.JSONArray(),
                 "bgMode", "theme",
+                "themeAnim", true,
                 "themeWave", false,
                 "waveColor", "auto",
                 "waveOverlay", true,

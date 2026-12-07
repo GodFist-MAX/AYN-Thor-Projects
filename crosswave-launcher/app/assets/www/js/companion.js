@@ -11,6 +11,7 @@ const SETTING_HELP = {
   'set:themeMusic': 'Plays the theme\'s music while the menu is on screen.',
   'set:stickLights': 'Theme Colors, the colors of what\'s playing, or your own Thor colors.',
   'set:themeWave': 'Draws CrossBar\'s moving light wave over the theme\'s wallpaper.',
+  'set:themeAnim': 'Themes with their own backgrounds show one for each category, changing like CrossBar\'s, with their moving light over them.',
   'set:notifs': 'Pop-up banners, and which apps can notify you.',
   'set:banners': 'New notifications slide in on the bottom screen.',
   'set:hidden': 'Apps you hid from the menu. Press A on one to show it again.',

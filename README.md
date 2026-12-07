@@ -32,6 +32,7 @@ Commits are in the order the projects were last updated, and each is dated to wh
 - **2026-12-01:** Coronamon: Claude Opus brain and Grok Build on the Thor, through the Mac's Grok Build
 - **2026-12-02:** Fixes the freeze and the bottom screen; Crosswave can read the feed
 - **2026-12-06:** AniDeck: downloads keep their English subtitles inside the file (MKV), so they show in any player; earlier downloads are updated
+- **2026-12-07:** Crosswave: themes get a background for each category, changing like CrossBar's, under their own moving light
 
 ## Building
 

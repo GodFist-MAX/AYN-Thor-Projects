@@ -381,6 +381,17 @@ const Theme = {
     const w = this.on && this.t.wall;
     return w && w[which] ? { url: w[which], type: w[which + 'Type'] || 'image' } : null;
   },
+  /* The theme's own animated backgrounds are in use (Theme Background Animation). */
+  get animated() { return this.on && this.s.themeAnim !== false; },
+  /* The theme's pictures for the first of these wallpaper keys it has a set for, else its "all" set; null for none. */
+  walls(keys) {
+    const w = this.animated && this.t.walls;
+    if (!w) return null;
+    for (const k of keys) if (k && w[k] && w[k].length) return w[k];
+    return w.all && w.all.length ? w.all : null;
+  },
+  /* The moving light the theme draws over its pictures ('ribbon', 'vibranium'), or '' for none. */
+  get wave() { return (this.animated && this.t.wave) || ''; },
 };
 
 /* A theme's moving wallpaper (a video or GIF file in a Cocoon theme) is drawn natively behind the page, which leaves
