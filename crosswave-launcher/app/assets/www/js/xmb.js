@@ -300,15 +300,17 @@ const XMB = {
       accent = accent || f.accent;
       wallKey = wallKey || f.wallKey;
     }
-    // A theme colors everything with its accent, and its wallpaper stands behind every category.
+    // A theme colors everything with its accent, and its wallpaper stands behind every category; a theme with its
+    // own set for a category (or for all) shows those pictures there instead, rotating like CrossBar's.
     const tw = Bg.mode === 'theme' && Theme.wall('main');
+    const set = Bg.mode === 'theme' && Theme.walls([wallKey, cat.wallKey]);
     return {
       accent: (Theme.on && Theme.accent()) || accent || cat.accent,
-      walls: tw ? [tw.url] : wallsFor(wallKey || cat.wallKey),
-      wallType: tw ? tw.type : 'image',
-      themeWall: !!tw,
+      walls: set || (tw ? [tw.url] : wallsFor(wallKey || cat.wallKey)),
+      wallType: set ? 'image' : tw ? tw.type : 'image',
+      themeWall: !!(set || tw),
       // A blurred app icon stands in for art CrossBar doesn't have; with a theme its wallpaper does that job.
-      heroes: it && it.heroes && it.heroes.length && !(it.iconBlur && tw) ? it.heroes : null,
+      heroes: it && it.heroes && it.heroes.length && !(it.iconBlur && (set || tw)) ? it.heroes : null,
       iconBlur: !!(it && it.iconBlur),
     };
   },

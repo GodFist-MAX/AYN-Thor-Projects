@@ -116,8 +116,11 @@ const Bg = {
     }
     const hero = this.heroes.length > 0;
     const wallsOn = this.walls.length > 0;
-    // A theme's wallpaper often has a wave of its own: CrossBar's light wave only goes over it when asked (Light Wave).
-    const over = this.themeWall ? this.themeWave : this.waveOverlay;
+    // A theme's wallpaper often has a wave of its own: CrossBar's light wave only goes over it when asked (Light Wave),
+    // or when the theme brings its own moving light (theme.json "wave"), drawn in the theme's style.
+    const own = this.themeWall && !!Theme.wave;
+    const over = this.themeWall ? this.themeWave || own : this.waveOverlay;
+    this.waveStyle = this.themeWall && Theme.wave === 'vibranium' ? 1 : 0;
     this.waveAlpha = hero ? (this.heroIconBlur ? 0.8 : 0.32) : (wallsOn ? (over ? 0.9 : 0) : 1);
     if (this.canvas.style.opacity !== String(this.waveAlpha)) this.canvas.style.opacity = this.waveAlpha;
     this.bgOpaque = !wallsOn && !hero;
@@ -283,7 +286,7 @@ const Bg = {
     const set = {
       run: this.running && this.waveAlpha > 0.01 && fps > 0,
       fps: fps || 1, scale: b ? 0.4 : 0.5, lines: b ? 9 : 13,
-      opaque: this.bgOpaque ? 1 : 0, target: this.target,
+      opaque: this.bgOpaque ? 1 : 0, target: this.target, style: this.waveStyle || 0,
     };
     const key = JSON.stringify(set);
     if (key === this.waveKey) return;
