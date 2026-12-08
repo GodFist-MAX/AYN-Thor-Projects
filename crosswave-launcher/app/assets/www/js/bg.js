@@ -117,8 +117,8 @@ const Bg = {
     const hero = this.heroes.length > 0;
     const wallsOn = this.walls.length > 0;
     // A theme's wallpaper often has a wave of its own: CrossBar's light wave only goes over it when asked (Light Wave),
-    // or when the theme brings its own moving light (theme.json "wave"), drawn in the theme's style.
-    const own = this.themeWall && !!Theme.wave;
+    // or when the theme brings its own moving light (theme.json "wave") for its pictures, drawn in the theme's style.
+    const own = this.themeWall && !!Theme.wave && !video;
     const over = this.themeWall ? this.themeWave || own : this.waveOverlay;
     this.waveStyle = this.themeWall && Theme.wave === 'vibranium' ? 1 : 0;
     this.waveAlpha = hero ? (this.heroIconBlur ? 0.8 : 0.32) : (wallsOn ? (over ? 0.9 : 0) : 1);

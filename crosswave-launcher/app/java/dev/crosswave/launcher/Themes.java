@@ -289,15 +289,46 @@ final class Themes {
         return o;
     }
 
-    /** A theme's pictures for each menu category, in wallpapers/<key>/ like CrossBar's own sets: {key: [url]}. */
-    private JSONObject categoryWalls(Theme t) {
+    /** A theme's pictures for each menu category, in dir/<key>/ like CrossBar's own sets: {key: [url]}. */
+    private JSONObject categoryWalls(Theme t, String dir) {
         JSONObject o = new JSONObject();
         for (String key : WALL_KEYS) {
             JSONArray a = new JSONArray();
-            for (String rel : t.list("wallpapers/" + key)) if (Util.isImage(rel) && !rel.toLowerCase(Locale.ROOT).endsWith(".gif")) a.put(t.url(rel));
+            for (String rel : t.list(dir + "/" + key)) if (Util.isImage(rel) && !rel.toLowerCase(Locale.ROOT).endsWith(".gif")) a.put(t.url(rel));
             if (a.length() > 0) Util.put(o, key, a);
         }
         return o;
+    }
+
+    /** A folder a theme names for its pictures: under wallpapers/, which is all WallLayer may open. */
+    private static boolean wallDir(String rel) {
+        return rel.equals("wallpapers") || rel.startsWith("wallpapers/") && !rel.contains("..");
+    }
+
+    /** theme.json "wallpaper_sets" [{id, name, dir}]: whole sets of category pictures the user can swap between
+     *  (Theme Settings › Theme Backgrounds). dir defaults to wallpapers, the set every theme has. */
+    private JSONArray wallSets(Theme t) {
+        JSONArray out = new JSONArray(), in = t.json.optJSONArray("wallpaper_sets");
+        for (int i = 0; in != null && i < in.length(); i++) {
+            JSONObject s = in.optJSONObject(i);
+            String id = s == null ? "" : s.optString("id"), dir = s == null ? "" : s.optString("dir", "wallpapers");
+            if (id.isEmpty() || !wallDir(dir)) continue;
+            out.put(Util.obj("id", id, "name", s.optString("name", id), "walls", categoryWalls(t, dir)));
+        }
+        return out;
+    }
+
+    /** theme.json "live_wallpapers" [{id, name, file}]: videos under wallpapers/ that play behind every category when
+     *  Theme Settings › Live Wallpaper picks one. */
+    private JSONArray liveWalls(Theme t) {
+        JSONArray out = new JSONArray(), in = t.json.optJSONArray("live_wallpapers");
+        for (int i = 0; in != null && i < in.length(); i++) {
+            JSONObject l = in.optJSONObject(i);
+            String id = l == null ? "" : l.optString("id"), rel = l == null ? "" : l.optString("file");
+            if (id.isEmpty() || !wallDir(rel) || !WallLayer.isVideo(rel) || !t.has(rel)) continue;
+            out.put(Util.obj("id", id, "name", l.optString("name", id), "url", t.url(rel)));
+        }
+        return out;
     }
 
     /** Everything the pages need to draw a theme, with file URLs. */
@@ -311,7 +342,9 @@ final class Themes {
         JSONObject settings = j.optJSONObject("settings");
         Util.put(o, "settings", settings == null ? new JSONObject() : settings);
         Util.put(o, "wall", wallpapers(t));
-        Util.put(o, "walls", categoryWalls(t));
+        Util.put(o, "walls", categoryWalls(t, "wallpapers"));
+        Util.put(o, "wallSets", wallSets(t));
+        Util.put(o, "lives", liveWalls(t));
         // theme.json "wave" (Crosswave's own key; Cocoon ignores it): the moving light the theme draws over its
         // pictures, "ribbon" (CrossBar's) or "vibranium".
         Util.put(o, "wave", j.optString("wave", ""));

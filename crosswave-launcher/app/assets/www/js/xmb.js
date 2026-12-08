@@ -301,16 +301,19 @@ const XMB = {
       wallKey = wallKey || f.wallKey;
     }
     // A theme colors everything with its accent, and its wallpaper stands behind every category; a theme with its
-    // own set for a category (or for all) shows those pictures there instead, rotating like CrossBar's.
-    const tw = Bg.mode === 'theme' && Theme.wall('main');
-    const set = Bg.mode === 'theme' && Theme.walls([wallKey, cat.wallKey]);
+    // own set for a category (or for all) shows those pictures there instead, rotating like CrossBar's. A live
+    // wallpaper the user turned on plays behind every category instead of either.
+    const live = Bg.mode === 'theme' && Theme.live;
+    const tw = !live && Bg.mode === 'theme' && Theme.wall('main');
+    const set = !live && Bg.mode === 'theme' && Theme.walls([wallKey, cat.wallKey]);
+    const own = live || set || tw;
     return {
       accent: (Theme.on && Theme.accent()) || accent || cat.accent,
-      walls: set || (tw ? [tw.url] : wallsFor(wallKey || cat.wallKey)),
-      wallType: set ? 'image' : tw ? tw.type : 'image',
-      themeWall: !!(set || tw),
+      walls: live ? [live.url] : set || (tw ? [tw.url] : wallsFor(wallKey || cat.wallKey)),
+      wallType: live ? 'video' : set ? 'image' : tw ? tw.type : 'image',
+      themeWall: !!own,
       // A blurred app icon stands in for art CrossBar doesn't have; with a theme its wallpaper does that job.
-      heroes: it && it.heroes && it.heroes.length && !(it.iconBlur && (set || tw)) ? it.heroes : null,
+      heroes: it && it.heroes && it.heroes.length && !(it.iconBlur && own) ? it.heroes : null,
       iconBlur: !!(it && it.iconBlur),
     };
   },

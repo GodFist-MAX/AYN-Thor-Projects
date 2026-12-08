@@ -851,6 +851,15 @@ function setting(label, key, choices, g, o = {}) {
     run: () => Panels.choose(label, choices.map(c => ({ label: c[1], value: c[0], checked: c[0] === cur() })), v => saveSetting(key, v)),
   }, o));
 }
+/* A setting whose choices come from the current theme: a value this theme doesn't offer counts as its first choice. */
+function themeOption(label, key, choices, g, desc) {
+  const cur = () => { const v = Model.settings()[key]; return choices.some(c => c[0] === v) ? v : choices[0][0]; };
+  return mk({
+    kind: 'setting', id: 'set:' + key, label, icon: { glyph: g }, detail: { title: label, desc },
+    get sub() { return choices.find(c => c[0] === cur())[1]; },
+    run: () => Panels.choose(label, choices.map(c => ({ label: c[1], value: c[0], checked: c[0] === cur() })), v => saveSetting(key, v)),
+  });
+}
 function textSetting(label, key, g, o = {}) {
   const cur = () => String(Model.settings()[key] || '');
   return mk({
@@ -927,6 +936,7 @@ function settingsCat() {
   const H = Model.H;
   const perms = H.perms || {};
   const lightsOn = (H.device || {}).joystickLights;
+  const wallSets = (H.theme && H.theme.wallSets) || [], lives = (H.theme && H.theme.lives) || [];
   const theme = folderItem('Theme Settings', 'palette', {
     id: 'set:theme', get sub() { return ((Model.H.theme || {}).name || 'Crosswave') + ' · icons, wallpaper, sounds, music and lights'; }, children: [
       folderItem('Theme', 'palette', { id: 'set:themes', get sub() { return (Model.H.theme || {}).name || 'Crosswave'; }, load: themeItems }),
@@ -938,6 +948,10 @@ function settingsCat() {
         detail: { title: 'Stick Lights', desc: 'Theme Colors lights the joysticks in the theme\u2019s colors. Match Media follows the artwork of what\u2019s playing. My Own Colors keeps the colors from the Thor\u2019s settings. Crosswave only sets them while it\u2019s the home screen.' } })] : []),
       setting('Background', 'bgMode', [['theme', 'Theme Wallpaper'], ['wallpapers', 'CrossBar Wallpapers and Wave'], ['wave', 'Wave Only'], ['custom', 'Custom Image']], 'image'),
       setting('Theme Background Animation', 'themeAnim', ONOFF, 'display', { detail: { title: 'Theme Background Animation', desc: 'For themes with their own backgrounds: a picture for each category that changes like CrossBar\u2019s wallpapers, with the theme\u2019s moving light over it. Off keeps the theme\u2019s one wallpaper.' } }),
+      ...(wallSets.length > 1 ? [themeOption('Theme Backgrounds', 'themeWallSet', [...wallSets.map(x => [x.id, x.name]), ['all', 'All of Them']], 'image',
+        'Which of the theme\u2019s sets of category backgrounds to show. All of Them takes turns between every set.')] : []),
+      ...(lives.length ? [themeOption('Live Wallpaper', 'themeLive', [['off', 'Off'], ...lives.map(x => [x.id, x.name])], 'display',
+        'An animated wallpaper from the theme that plays behind every category in place of the backgrounds. It pauses while a game or app covers the menu.')] : []),
       setting('Wave Color', 'waveColor', [['auto', 'Match Selection'], ['month', 'Change Every Month'], ['blue', 'Blue'], ['purple', 'Purple'], ['red', 'Red'], ['green', 'Green'], ['gold', 'Gold'], ['pink', 'Pink'], ['teal', 'Teal'], ['orange', 'Orange'], ['silver', 'Silver']], 'palette'),
       setting('Light Wave Over Theme Wallpaper', 'themeWave', ONOFF, 'display', { detail: { title: 'Light Wave Over Theme Wallpaper', desc: 'Draws CrossBar\u2019s moving light wave over the theme\u2019s wallpaper too.' } }),
       setting('Wave Over Wallpapers', 'waveOverlay', ONOFF, 'display'),
