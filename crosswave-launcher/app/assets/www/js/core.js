@@ -383,12 +383,28 @@ const Theme = {
   },
   /* The theme's own animated backgrounds are in use (Theme Background Animation). */
   get animated() { return this.on && this.s.themeAnim !== false; },
-  /* The theme's pictures for the first of these wallpaper keys it has a set for, else its "all" set; null for none. */
+  /* The background sets the theme offers (theme.json wallpaper_sets): [{ id, name, walls }]. */
+  get sets() { return (this.on && this.t.wallSets) || []; },
+  /* The theme's pictures for the first of these wallpaper keys it has some for, else its "all" ones; null for none.
+     They come from the set Theme Backgrounds picks (themeWallSet), or from every set taking turns ('all'). */
   walls(keys) {
-    const w = this.animated && this.t.walls;
-    if (!w) return null;
-    for (const k of keys) if (k && w[k] && w[k].length) return w[k];
-    return w.all && w.all.length ? w.all : null;
+    if (!this.animated) return null;
+    const sets = this.sets.length ? this.sets : [{ walls: this.t.walls || {} }];
+    const id = this.s.themeWallSet;
+    const use = id === 'all' ? sets : [sets.find(x => x.id === id) || sets[0]];
+    const lists = use.map(x => {
+      const w = x.walls || {};
+      for (const k of keys) if (k && w[k] && w[k].length) return w[k];
+      return w.all || [];
+    }).filter(l => l.length);
+    const out = [];
+    for (let i = 0; lists.some(l => i < l.length); i++) for (const l of lists) if (i < l.length) out.push(l[i]);
+    return out.length ? out : null;
+  },
+  /* The video Theme Settings › Live Wallpaper picked (themeLive): { id, name, url }, or null. */
+  get live() {
+    const id = this.on && this.s.themeLive;
+    return (id && id !== 'off' && (this.t.lives || []).find(x => x.id === id)) || null;
   },
   /* The moving light the theme draws over its pictures ('ribbon', 'vibranium'), or '' for none. */
   get wave() { return (this.animated && this.t.wave) || ''; },

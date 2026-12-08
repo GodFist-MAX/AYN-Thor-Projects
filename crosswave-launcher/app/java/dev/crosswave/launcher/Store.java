@@ -59,6 +59,8 @@ final class Store {
                 "hidden", new org.json.JSONArray(),
                 "bgMode", "theme",
                 "themeAnim", true,
+                "themeWallSet", "",
+                "themeLive", "off",
                 "themeWave", false,
                 "waveColor", "auto",
                 "waveOverlay", true,

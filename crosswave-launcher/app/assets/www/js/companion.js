@@ -12,6 +12,8 @@ const SETTING_HELP = {
   'set:stickLights': 'Theme Colors, the colors of what\'s playing, or your own Thor colors.',
   'set:themeWave': 'Draws CrossBar\'s moving light wave over the theme\'s wallpaper.',
   'set:themeAnim': 'Themes with their own backgrounds show one for each category, changing like CrossBar\'s, with their moving light over them.',
+  'set:themeWallSet': 'Swap between the theme\'s sets of category backgrounds, or take turns between all of them.',
+  'set:themeLive': 'An animated wallpaper from the theme, behind every category. It pauses while a game or app covers the menu.',
   'set:notifs': 'Pop-up banners, and which apps can notify you.',
   'set:banners': 'New notifications slide in on the bottom screen.',
   'set:hidden': 'Apps you hid from the menu. Press A on one to show it again.',
