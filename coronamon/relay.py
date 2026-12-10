@@ -10,6 +10,7 @@ While the Thor is plugged in, `adb reverse` brings its 127.0.0.1:PORT here. A cl
                        the screen as raw bytes.
 A refusal is "NO reason". The token is in state/relay.token; each time the Thor is plugged in it goes to Coronamon
 (bridge method relay) and to Termux (~/.config/coronamon-relay/token), over adb's stdin so no process list shows it.
+The same plug-in brings the Thor's FILES_PORT to macfiles.py, which shares the Mac's folders with the same token.
 """
 import base64
 import fcntl
@@ -25,6 +26,7 @@ import threading
 import time
 
 PORT = 24250
+FILES_PORT = 24251
 HOME = os.path.expanduser("~")
 ROOT = os.path.dirname(os.path.abspath(__file__))
 TOKEN_FILE = os.path.join(ROOT, "state", "relay.token")
@@ -78,24 +80,26 @@ class Relay:
                               text=True, timeout=timeout)
 
     def plugged(self):
-        """While the Thor is plugged in: the reverse port exists, and Coronamon and Termux know the token.
+        """While the Thor is plugged in: the reverse ports exist, and Coronamon and Termux know the token.
         Returns True when it had to set things up (a fresh plug-in)."""
-        r = self.adb_run("reverse", "--list", timeout=15)
-        if "tcp:%d tcp:%d" % (PORT, PORT) in (r.stdout or ""):
+        have = self.adb_run("reverse", "--list", timeout=15).stdout or ""
+        missing = [p for p in (PORT, FILES_PORT) if "tcp:%d tcp:%d" % (p, p) not in have]
+        if not missing:
             return False
-        r = self.adb_run("reverse", "tcp:%d" % PORT, "tcp:%d" % PORT, timeout=15)
-        if r.returncode != 0:
-            self.log("relay: adb reverse failed: %s" % (r.stderr or r.stdout).strip()[:200])
-            return False
+        for p in missing:
+            r = self.adb_run("reverse", "tcp:%d" % p, "tcp:%d" % p, timeout=15)
+            if r.returncode != 0:
+                self.log("relay: adb reverse failed: %s" % (r.stderr or r.stdout).strip()[:200])
+                return False
         self.push()
-        self.log("relay: the Thor can reach Grok Build on the Mac (port %d)" % PORT)
+        self.log("relay: the Thor can reach Grok Build and the Mac's files (ports %d and %d)" % (PORT, FILES_PORT))
         return True
 
     def push(self):
         t = token()
         enc = lambda s: base64.b64encode(str(s).encode()).decode()
-        call = ("content call --uri %s --method relay --extra enc:s:b64 --extra port:s:%s --extra token:s:%s\n"
-                % (URI, enc(PORT), enc(t)))
+        call = ("content call --uri %s --method relay --extra enc:s:b64 --extra port:s:%s --extra files:s:%s "
+                "--extra token:s:%s\n" % (URI, enc(PORT), enc(FILES_PORT), enc(t)))
         r = self.adb_run("shell", data=call, timeout=30)
         if '"ok":true' not in (r.stdout or "").replace(" ", ""):
             self.log("relay: Coronamon didn't take the token: %s" % ((r.stdout or "") + (r.stderr or "")).strip()[-200:])

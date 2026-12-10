@@ -34,6 +34,7 @@ Commits are in the order the projects were last updated, and each is dated to wh
 - **2026-12-06:** AniDeck: downloads keep their English subtitles inside the file (MKV), so they show in any player; earlier downloads are updated
 - **2026-12-07:** Crosswave: themes get a background for each category, changing like CrossBar's, under their own moving light
 - **2026-12-08:** Crosswave: themes can bring swappable background sets and a live wallpaper, chosen in Theme Settings
+- **2026-12-09:** Coronamon: the Mac's folders in the Thor's Files app, the Thor in Finder on plug-in, and apps that update by themselves
 
 ## Building
 

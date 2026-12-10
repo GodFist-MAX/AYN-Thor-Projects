@@ -9,7 +9,7 @@
     talk: 'Type to me here, or double-tap me and talk out loud!',
     activity: "Builds, installs, crashes... I remember all of it.",
     bugs: "Anything that breaks goes to Grok next time we're plugged into the Mac.",
-    grok: 'I can ask the Mac to check on Grok Build, pause it or stop it.',
+    grok: 'I can ask the Mac to check on Grok Build, pause it or stop it, and swap files with it.',
     inbox: 'Drop APKs in Coronamon/inbox (or Download) and I can install them.',
     settings: 'How I hang out on your Thor.',
     about: "That's me! Coronamon, the little sun.",
@@ -98,6 +98,15 @@
       if (a.installer === 'dev.grokbuild.coronamon') badges.push(el('span', { class: 'badge good' }, 'Coronamon updates it'));
       else if (a.installed) badges.push(el('span', { class: 'badge' }, 'installed by ' + (a.installer === 'adb' ? 'adb' : a.installer)));
       if (a.update && a.update.version) badges.push(el('span', { class: 'badge warn' }, 'update ' + a.update.version));
+      const canAuto = a.github && a.updateMode !== 'notify' && a.updateMode !== 'off' && (a.updateMode === 'mac' || a.silentUpdates);
+      if (canAuto) {
+        badges.push(el('button', { class: 'chip' + (a.autoUpdate ? ' good' : ''), 'data-k': 'auto-' + a.pkg, onclick: () => {
+          safe(() => call('autoUpdate', a.pkg, !a.autoUpdate), a.autoUpdate ? "I'll ask before updating " + a.label + '.'
+            : a.updateMode === 'mac' ? "I'll have the Mac rebuild " + a.label + ' and install it whenever a new one comes out.'
+              : "I'll install new " + a.label + ' releases by myself.');
+          render();
+        } }, a.autoUpdate ? 'Auto-update on' : 'Auto-update off'));
+      }
       if (a.lastCrash && Date.now() - a.lastCrash < 7 * 86400e3) {
         badges.push(el('span', { class: 'badge bad' }, (a.lastCrashKind === 'anr' ? 'froze ' : 'crashed ') + ago(a.lastCrash)));
       }
@@ -327,6 +336,7 @@
   const MACDO = {
     status: 'Check status', hold: 'Pause runs 1 hour', resume: 'Resume runs', off: 'Turn runs off', on: 'Turn runs on',
     'stop-run': 'Stop current run', 'watch-stop': 'Stop watcher', diagnostics: 'Mac diagnostics',
+    finder: 'Open the Thor in Finder', update: 'Rebuild an app',
   };
   const REQ = {
     waiting: ['Waiting for the Mac...', 'info'], working: ['The Mac is on it...', 'info'], done: [null, 'good'],
@@ -491,7 +501,11 @@
         "Nothing on the Mac will check the Thor, sync bugs or start runs, and these buttons stop working, until you log in to the Mac again or run coro watch there. A run that's already going keeps going.",
         'Stop the watcher', () => askMac('watch-stop')), st && !(st.watcher || {}).pid),
       el('button', { 'data-k': 'diag', class: 'primary', onclick: runDiagnostics }, 'Run diagnostics')));
+    out.push(el('div', { class: 'buttons' },
+      el('button', { 'data-k': 'mac-files', disabled: !m.linked || !m.files, onclick: () => safe(() => call('browseMac')) }, "Browse the Mac's files"),
+      btn('finder', 'Open my files in Finder', () => askMac('finder'))));
     if (!can) out.push(el('div', { class: 'note' }, 'Plug the Thor into the Mac to use these. Run diagnostics still checks the Thor.'));
+    else if (!m.files) out.push(el('div', { class: 'note' }, "Mac files is off in Settings, so the Mac's folders stay out of Files."));
     const list = requestList(reqs);
     if (list) out.push(list);
     if (d.started) out.push(diagView(d));
@@ -665,6 +679,8 @@
       ['Screen', 'where I like to be', seg('screen', s.screen, [['auto', 'Both'], ['top', 'Top'], ['bottom', 'Bottom']])],
       ['Night sleep', '11 PM to 7 AM', seg('nightSleep', s.nightSleep, [[true, 'On'], [false, 'Off']])],
       ['Updates', 'for apps with GitHub releases', seg('updates', s.updates, [['ask', 'Ask me'], ['auto', 'Automatic'], ['off', 'Off']])],
+      ['Mac files', "the Mac's folders in Files while I'm plugged in", seg('macFiles', s.macFiles, [[true, 'On'], [false, 'Off']])],
+      ['Thor in Finder', "open my files on the Mac when I'm plugged in", seg('macFinder', s.macFinder, [[true, 'On'], [false, 'Off']])],
       ['Quote sources', 'show where a quote is from', seg('showSources', s.showSources, [[true, 'On'], [false, 'Off']])],
       ['On screen', '', seg('visible', s.visible, [[true, 'Out'], [false, 'In the den']])],
       ['Brain', b.hasKey ? 'xAI key ' + b.hint : 'Grok needs an xAI API key', seg('brain', s.brain, [[true, 'On'], [false, 'Off']])],
@@ -723,6 +739,8 @@
       el('p', {}, "Or make Claude Opus his brain (Settings, Brain model). While the Thor is plugged into the Mac, he thinks through the Mac's Grok Build, already signed in: his own tools plus web search, and nothing on the Mac's files. Open Grok Build in Settings shows the Mac's full Grok Build in Termux on the Thor. If Grok Build on the Thor is ever signed in, he uses that when he's unplugged."),
       el('p', {}, "Double-tap him to talk out loud. He listens with xAI's speech-to-text, answers with his Grok brain, and talks back in his own voice with xAI's text-to-speech, then listens a few more seconds in case you answer. Tap him when you've finished talking, or while he talks to hush him. His voice counts toward the same daily limit."),
       el('p', {}, "When the screens dim because nobody's touched the Thor for a while, he heads to his room on the bottom screen, and walks back out when you're back."),
+      el('p', {}, "Plug the Thor into the Mac and the two share files over the cable. The Mac's Desktop, Documents, Downloads, Movies, Music and Pictures show up as Mac in the Files app and in every app's file picker: open things straight from there, or copy them either way. Things deleted from the Thor go to the Mac's Trash. The Mac opens the Thor's storage in Finder too. Both are switches in Settings (Mac files, Thor in Finder)."),
+      el('p', {}, "Apps can update by themselves (Auto-update on their card in Apps). He waits until the app is closed, and for a Thor build the Mac makes, like PokeBrawl, until the Thor is plugged into the Mac."),
       el('h3', {}, 'Where his words come from'),
       src,
       el('p', {}, 'Add your own in ', el('code', {}, 'Coronamon/lines.json'), ' on the Thor\'s storage.'),

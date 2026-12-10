@@ -49,7 +49,8 @@ public final class Bridge extends ContentProvider {
                     : "brain-ask".equals(method) ? Mind.forBridgeAsk(getContext(), a)
                     : "voice-hear".equals(method) ? Voice.forBridgeHear(getContext(), a, "true".equals(str(in, "reply", b64)))
                     : "voice-voices".equals(method) ? Voice.forBridgeVoices(getContext())
-                    : "relay".equals(method) ? Acp.setRelay(getContext(), str(in, "port", b64), str(in, "token", b64))
+                    : "relay".equals(method) ? MacFiles.relay(getContext(), str(in, "port", b64), str(in, "files", b64), str(in, "token", b64))
+                    : "mac-files".equals(method) ? MacFiles.forBridge(getContext(), a, str(in, "path", b64), str(in, "name", b64), str(in, "text", b64))
                     : onMain(() -> handle(method, a, in, b64));
         } catch (Exception e) {
             Throwable c = e.getCause() != null ? e.getCause() : e;
@@ -162,6 +163,7 @@ public final class Bridge extends ContentProvider {
                 if (arg == null) return Util.obj("ok", false, "error", "register needs a package");
                 JSONObject f = Util.parse(nz(str(in, "fields", b64)));
                 boolean isNew = s.registry.upsert(arg, f);
+                if (f.optBoolean("autoUpdate")) s.autoUpdates();
                 return Util.obj("ok", true, "new", isNew, "entry", s.registry.live(arg));
             }
             case "forget":
@@ -199,8 +201,7 @@ public final class Bridge extends ContentProvider {
                 String value = str(in, "value", b64);
                 if (arg == null) return ok(s.settings.toJson());
                 if (!s.settings.set(arg, value)) return Util.obj("ok", false, "error", "bad setting or value");
-                if ("size".equals(arg)) s.sizeChanged();
-                if ("visible".equals(arg)) s.setVisible(s.settings.visible());
+                s.settingChanged(arg);
                 return ok(s.settings.toJson());
             }
             case "check":
@@ -224,6 +225,7 @@ public final class Bridge extends ContentProvider {
             }
             case "mac-status":
                 s.mac.setStatus(Util.parse(str(in, "status", b64)));
+                s.macHeard();
                 return Util.obj("ok", true);
             case "update":
                 s.updates.fetch(arg);

@@ -40,7 +40,7 @@
       "label": "Coronamon",
       "pkg": "dev.grokbuild.coronamon",
       "src": "~/thor-coronamon",
-      "files": ["build.sh", "coro", "corolink.py", "relay.py", "grok-hook.sh", "github.json", "termux/", "brain/", "app/", "preview/", "test/crashtest/"],
+      "files": ["build.sh", "coro", "corolink.py", "relay.py", "macfiles.py", "grok-hook.sh", "github.json", "termux/", "brain/", "app/", "preview/", "test/crashtest/"],
       "issues": "all"
     },
     "anideck": {

@@ -119,6 +119,8 @@ h1 { font-size: 18px; margin: 0; color: var(--gold); white-space: nowrap; }
   color: var(--muted);
 }
 
+.chip { font-size: 10.5px; padding: 1px 8px; margin: 2px 4px 0 0; color: var(--muted); }
+.chip.good { color: var(--green); border-color: #3f5c2e; }
 .badge.good { color: var(--green); border-color: #3f5c2e; }
 .badge.warn { color: var(--gold); border-color: #6b5320; }
 .badge.bad { color: var(--red); border-color: #6b2a22; }

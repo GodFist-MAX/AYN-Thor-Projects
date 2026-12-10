@@ -194,8 +194,7 @@ public final class DenActivity extends Activity {
         public String set(String key, String value) {
             return call(s -> {
                 if (!s.settings.set(key, value)) throw new IllegalArgumentException("bad value for " + key);
-                if ("size".equals(key)) s.sizeChanged();
-                if ("visible".equals(key)) s.setVisible(s.settings.visible());
+                s.settingChanged(key);
                 return s.settings.toJson();
             });
         }
@@ -379,6 +378,28 @@ public final class DenActivity extends Activity {
         @JavascriptInterface
         public String diagnostics() {
             return call(s -> s.diag.start());
+        }
+
+        /** Android's Files app on the Mac's folders. */
+        @JavascriptInterface
+        public String browseMac() {
+            return call(s -> {
+                if (!s.settings.macFiles()) throw new IllegalStateException("Turn on Mac files in Settings first");
+                if (!s.macLinked()) throw new IllegalStateException("Plug me into the Mac first");
+                startActivity(MacFiles.browseIntent());
+                return true;
+            });
+        }
+
+        /** Whether he installs this app's new releases by himself. */
+        @JavascriptInterface
+        public String autoUpdate(String pkg, boolean on) {
+            return call(s -> {
+                if (!s.registry.has(pkg)) throw new IllegalArgumentException(pkg + " isn't in my list");
+                s.registry.upsert(pkg, Util.obj("autoUpdate", on));
+                if (on) s.autoUpdates();
+                return on;
+            });
         }
 
         // ---- his Grok brain: the Talk tab ----

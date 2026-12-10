@@ -108,6 +108,16 @@ final class Settings {
         return p.getBoolean("dimHome", true);
     }
 
+    /** While the Thor is plugged into the Mac, the Mac's folders are in Android's Files app and file pickers (MacFiles). */
+    boolean macFiles() {
+        return p.getBoolean("macFiles", true);
+    }
+
+    /** Each time the Thor is plugged into the Mac, he asks the Mac to open the Thor's storage in Finder. */
+    boolean macFinder() {
+        return p.getBoolean("macFinder", true);
+    }
+
     /** Where you dragged his house button on a screen, as {x, y} in pixels, or null. */
     int[] homeIcon(int displayId) {
         String[] xy = p.getString("homeIcon" + displayId, "").split(",");
@@ -147,6 +157,8 @@ final class Settings {
                 case "voice":
                 case "voiceFollowUp":
                 case "dimHome":
+                case "macFiles":
+                case "macFinder":
                     e.putBoolean(key, Boolean.parseBoolean(value));
                     break;
                 case "voiceId":
@@ -190,6 +202,6 @@ final class Settings {
                 "screen", screenPref(), "visible", visible(), "updates", updates(), "showSources", showSources(),
                 "brain", brain(), "brainModel", brainModel(), "brainCap", brainCap(), "claudeEffort", claudeEffort(), "freshLines", freshLines(),
                 "voice", voice(), "voiceId", voiceId(), "voiceSpeed", voiceSpeed(), "voiceFollowUp", voiceFollowUp(),
-                "dimHome", dimHome());
+                "dimHome", dimHome(), "macFiles", macFiles(), "macFinder", macFinder());
     }
 }
