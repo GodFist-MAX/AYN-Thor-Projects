@@ -165,40 +165,50 @@ final class Updates {
 
     /** Downloads the update found by the last check, verifies it, and hands it to the listener. */
     void fetch(String pkg) {
+        work.post(() -> fetchNow(pkg));
+    }
+
+    /** An update he starts by himself: only once the app isn't running at all, since installing would end it. */
+    void autoFetch(String pkg, Runnable stillRunning) {
         work.post(() -> {
-            JSONObject e = registry.entry(pkg);
-            JSONObject up = e == null ? null : e.optJSONObject("update");
-            if (up == null || up.optString("url").isEmpty()) {
-                main.post(() -> listener.failed(pkg, "there's no downloadable update"));
-                return;
-            }
-            if ("mac".equals(e.optString("updateMode"))) {
-                main.post(() -> rebuildOnMac(pkg, up.optString("version")));
-                return;
-            }
-            String version = up.optString("version");
-            File out = new File(Paths.DOWNLOADS, pkg + "-" + version.replaceAll("[^\\w.-]", "_") + ".apk");
-            try {
-                main.post(() -> listener.progress(pkg, "downloading " + up.optString("asset")));
-                Util.download(up.optString("url"), out, 60000, null);
-                String sha = Util.sha256(out);
-                String want = up.optString("sha256", "");
-                if (!want.isEmpty() && !want.equalsIgnoreCase(sha)) {
-                    out.delete();
-                    throw new IllegalStateException("the download's SHA-256 doesn't match the release");
-                }
-                Installer.Apk apk = Installer.inspect(svc, out);
-                if (apk == null || !pkg.equals(apk.pkg)) {
-                    out.delete();
-                    throw new IllegalStateException("the download isn't " + pkg);
-                }
-                String sig = Installer.signatureProblem(svc, out, pkg);
-                if (sig != null) throw new IllegalStateException(sig);
-                main.post(() -> listener.ready(pkg, out, version, sha));
-            } catch (Exception ex) {
-                String why = ex.getMessage() == null ? ex.toString() : ex.getMessage();
-                main.post(() -> listener.failed(pkg, why));
-            }
+            if (svc.foreground.running(pkg)) main.post(stillRunning);
+            else fetchNow(pkg);
         });
+    }
+
+    private void fetchNow(String pkg) {
+        JSONObject e = registry.entry(pkg);
+        JSONObject up = e == null ? null : e.optJSONObject("update");
+        if (up == null || up.optString("url").isEmpty()) {
+            main.post(() -> listener.failed(pkg, "there's no downloadable update"));
+            return;
+        }
+        if ("mac".equals(e.optString("updateMode"))) {
+            main.post(() -> rebuildOnMac(pkg, up.optString("version")));
+            return;
+        }
+        String version = up.optString("version");
+        File out = new File(Paths.DOWNLOADS, pkg + "-" + version.replaceAll("[^\\w.-]", "_") + ".apk");
+        try {
+            main.post(() -> listener.progress(pkg, "downloading " + up.optString("asset")));
+            Util.download(up.optString("url"), out, 60000, null);
+            String sha = Util.sha256(out);
+            String want = up.optString("sha256", "");
+            if (!want.isEmpty() && !want.equalsIgnoreCase(sha)) {
+                out.delete();
+                throw new IllegalStateException("the download's SHA-256 doesn't match the release");
+            }
+            Installer.Apk apk = Installer.inspect(svc, out);
+            if (apk == null || !pkg.equals(apk.pkg)) {
+                out.delete();
+                throw new IllegalStateException("the download isn't " + pkg);
+            }
+            String sig = Installer.signatureProblem(svc, out, pkg);
+            if (sig != null) throw new IllegalStateException(sig);
+            main.post(() -> listener.ready(pkg, out, version, sha));
+        } catch (Exception ex) {
+            String why = ex.getMessage() == null ? ex.toString() : ex.getMessage();
+            main.post(() -> listener.failed(pkg, why));
+        }
     }
 }

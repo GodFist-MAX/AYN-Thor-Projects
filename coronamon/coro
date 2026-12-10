@@ -11,7 +11,9 @@ Talks to the Coronamon app over adb (content://dev.grokbuild.coronamon.bridge).
   coro wrap LABEL [--pkg P] -- CMD...  run a build command while he bakes; reports success or failure
   coro build-start LABEL | coro build-end LABEL ok|fail [--msg M]
   coro register PKG [--label L] [--project DIR] [--github OWNER/REPO] [--update-mode ask|auto|notify|off]
-                    [--avoid yes|no] [--kind built|installed]
+                    [--avoid yes|no] [--kind built|installed] [--auto-update yes|no]
+                                       --auto-update: he installs its new releases by himself (a Thor build the
+                                       Mac rebuilds waits until the Thor is plugged in and the app is closed)
   coro adopt PKG                       reinstall an installed app so Coronamon can update it silently
   coro forget PKG | coro registry | coro history [N]
   coro reports [PKG] | coro report PATH
@@ -27,6 +29,9 @@ Talks to the Coronamon app over adb (content://dev.grokbuild.coronamon.bridge).
                                        his TV, which replays what you watched lately (watch opens it on top)
   coro shot [top|bottom|both] [--hide] [--out DIR]
   coro setting [KEY [VALUE]] | coro lines [reload] | coro shizuku [request]
+  coro macfiles roots | ls [PATH] | read PATH | write FOLDER NAME TEXT | rename PATH NAME | delete PATH
+                                       the Mac's folders as the Thor's Files app sees them (MacFiles over the cable;
+                                       PATH starts with a shared folder, e.g. Downloads/clip.mp4; delete = Mac's Trash)
   coro setup                           grant permissions, start Shizuku, wake him
   coro log [N]                         his logcat
 
@@ -321,11 +326,11 @@ def cmd_build_end(args):
 
 def cmd_register(args):
     fields = {}
-    for k in ("label", "project", "github", "update-mode", "kind", "avoid", "asset-regex"):
+    for k in ("label", "project", "github", "update-mode", "kind", "avoid", "asset-regex", "auto-update"):
         v = opt(args, "--" + k)
         if v is not None:
-            key = {"update-mode": "updateMode", "asset-regex": "assetRegex"}.get(k, k)
-            fields[key] = (v in ("yes", "true", "1")) if k == "avoid" else v
+            key = {"update-mode": "updateMode", "asset-regex": "assetRegex", "auto-update": "autoUpdate"}.get(k, k)
+            fields[key] = (v in ("yes", "true", "1")) if k in ("avoid", "auto-update") else v
     if not args:
         raise CoroError("usage: coro register PKG [--label L] ...")
     r = need(bridge("register", args[0], fields=fields))
@@ -760,6 +765,22 @@ def cmd_setup(args):
     cmd_status([])
 
 
+def cmd_macfiles(args):
+    usage = "usage: coro macfiles roots | ls [PATH] | read PATH | write FOLDER NAME TEXT | rename PATH NAME | delete PATH"
+    if not args:
+        raise CoroError(usage)
+    op, rest = args[0], args[1:]
+    need_n = {"roots": 0, "ls": 0, "read": 1, "write": 3, "rename": 2, "delete": 1}.get(op)
+    if need_n is None or len(rest) < need_n:
+        raise CoroError(usage)
+    kw = {"path": rest[0] if rest else ""}
+    if op == "write":
+        kw.update(name=rest[1], text=rest[2])
+    elif op == "rename":
+        kw["name"] = rest[1]
+    print(json.dumps(need(bridge("mac-files", op, retries=1, **kw)), indent=2))
+
+
 def cmd_log(args):
     n = args[0] if args else "80"
     pid = sh("pidof %s" % PKG).strip()
@@ -778,7 +799,7 @@ COMMANDS = {
     "moves": cmd_moves, "hide": cmd_hide, "show": cmd_show, "summon": cmd_summon, "den": cmd_den, "shot": cmd_shot,
     "home": cmd_home, "messages": cmd_messages, "tv": cmd_tv,
     "setting": cmd_setting, "lines": cmd_lines, "shizuku": cmd_shizuku, "setup": cmd_setup, "log": cmd_log,
-    "brain": cmd_brain, "voice": cmd_voice,
+    "brain": cmd_brain, "voice": cmd_voice, "macfiles": cmd_macfiles,
 }
 
 

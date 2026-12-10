@@ -20,7 +20,7 @@ import java.util.List;
 final class Mac {
     static final File REV = new File(Paths.ROOT, "control.rev");
     private static final List<String> ACTIONS = Arrays.asList("status", "hold", "resume", "off", "on", "stop-run",
-            "watch-stop", "diagnostics", "update");
+            "watch-stop", "diagnostics", "update", "finder");
     /** A request the watcher hasn't taken in this long is dropped, and so is one it took but never answered. */
     private static final long TAKE_WITHIN = 60_000, ANSWER_WITHIN = 180_000;
     private static final int KEEP = 20;
@@ -53,6 +53,7 @@ final class Mac {
             case "watch-stop": return "Stop watcher";
             case "diagnostics": return "Mac diagnostics";
             case "update": return "Rebuild " + arg + " for the Thor";
+            case "finder": return "Open the Thor in Finder";
             default: return action;
         }
     }

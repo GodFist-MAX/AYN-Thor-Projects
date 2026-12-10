@@ -49,11 +49,13 @@ public final class PetService extends Service implements Brain.Host, PetView.Tou
         DisplayManager.DisplayListener {
     static volatile PetService instance;
 
-    static final String CH_PET = "pet", CH_EVENTS = "events", CH_VOICE = "voice";
+    static final String CH_PET = "pet", CH_EVENTS = "events", CH_VOICE = "voice", CH_MAC = "mac";
     static final int NOTIF = 1;
     static final String ACTION_SWITCH = "dev.grokbuild.coronamon.SWITCH";
     static final String ACTION_TOGGLE = "dev.grokbuild.coronamon.TOGGLE";
     static final String ACTION_UPDATE = "dev.grokbuild.coronamon.UPDATE";
+    static final String ACTION_FINDER = "dev.grokbuild.coronamon.FINDER";
+    private static final String MAC_TAG = "mac";
 
     Settings settings;
     Lines lines;
@@ -95,6 +97,25 @@ public final class PetService extends Service implements Brain.Host, PetView.Tou
     private boolean shizukuNagged;
     /** The package an install job is running for; its package broadcasts are the job's, not news. */
     private String jobPkg;
+    /** On a computer with USB debugging (USB_STATE). */
+    private boolean usbAdb;
+    /** When the Mac's watcher last showed it's there: its relay on a plug-in, or a status push. 0 once unplugged. */
+    private long macSeen;
+    /** "pkg@version" of updates he starts by himself: {failed tries, not before}. */
+    private final Map<String, long[]> autoTries = new HashMap<>();
+    private final java.util.Set<String> autoWaitTold = new java.util.HashSet<>();
+    private final Runnable autoTick = this::autoUpdates;
+
+    private final BroadcastReceiver usb = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            boolean on = i.getBooleanExtra("connected", false) && i.getBooleanExtra("adb", false);
+            if (on == usbAdb) return;
+            usbAdb = on;
+            // Plugging in is announced by the watcher's relay call (macPlugged), once the Mac is ready for him.
+            if (!on) macUnplugged();
+        }
+    };
 
     private final BroadcastReceiver packages = new BroadcastReceiver() {
         @Override
@@ -197,6 +218,10 @@ public final class PetService extends Service implements Brain.Host, PetView.Tou
         pf.addAction(Intent.ACTION_PACKAGE_REMOVED);
         pf.addDataScheme("package");
         registerReceiver(packages, pf, RECEIVER_EXPORTED);
+        Intent usbNow = registerReceiver(usb, new IntentFilter("android.hardware.usb.action.USB_STATE"), RECEIVER_EXPORTED);
+        usbAdb = usbNow != null && usbNow.getBooleanExtra("connected", false) && usbNow.getBooleanExtra("adb", false);
+        macSeen = usbAdb ? mac.statusAt() : 0;
+        main.postDelayed(autoTick, 30_000L);
         main.postDelayed(updateTick, 3 * 60_000L);
         main.postDelayed(this::checkShizuku, 2 * 60_000L);
         main.postDelayed(mindTick, 4 * 60_000L);
@@ -229,6 +254,8 @@ public final class PetService extends Service implements Brain.Host, PetView.Tou
         } else if (ACTION_UPDATE.equals(a)) {
             String pkg = intent.getStringExtra("pkg");
             if (pkg != null) updates.fetch(pkg);
+        } else if (ACTION_FINDER.equals(a)) {
+            mac.request("finder", null);
         }
         return START_STICKY;
     }
@@ -245,6 +272,7 @@ public final class PetService extends Service implements Brain.Host, PetView.Tou
         }
         getSystemService(DisplayManager.class).unregisterDisplayListener(this);
         unregisterReceiver(packages);
+        unregisterReceiver(usb);
         crashWatch.stop();
         foreground.quit();
         updates.quit();
@@ -1168,6 +1196,7 @@ public final class PetService extends Service implements Brain.Host, PetView.Tou
         @Override
         public void run() {
             if (!"off".equals(settings.updates())) updates.checkAll(false);
+            autoUpdates();
             main.postDelayed(this, 12 * 3600_000L);
         }
     };
@@ -1176,8 +1205,13 @@ public final class PetService extends Service implements Brain.Host, PetView.Tou
         @Override
         public void found(String pkg, String label, String version, boolean canInstall) {
             history.add("update_found", pkg, label, null, null, version);
-            if (canInstall && "auto".equals(settings.updates()) && registry.amInstaller(pkg)) {
-                updates.fetch(pkg);
+            JSONObject e = registry.entry(pkg);
+            if (canInstall && autoUpdate(pkg, e)) {
+                boolean waitForMac = "mac".equals(e.optString("updateMode")) && !macLinked();
+                notifyEvent(label + " " + version + " is out", waitForMac
+                        ? "I'll have the Mac rebuild it and install it by myself the next time the Thor is plugged in."
+                        : "I'm installing it by myself.", null, "update:" + pkg);
+                autoUpdates();
                 return;
             }
             notifyEvent(label + " " + version + " is out", canInstall ? "Tap Update and Coronamon will install it."
@@ -1208,8 +1242,130 @@ public final class PetService extends Service implements Brain.Host, PetView.Tou
             String label = registry.label(pkg);
             brain.finishJob("install", false, Brain.vars(label, null, why), false, false);
             history.add("update", pkg, label, false, why, null);
+            autoFailed(pkg, label, why);
         }
     };
+
+    // ---- updates he installs by himself ----
+
+    /** Its own switch (registry autoUpdate), or Updates set to Automatic for an app he installed. Updates Off stops both. */
+    private boolean autoUpdate(String pkg, JSONObject e) {
+        if (e == null || "off".equals(settings.updates())) return false;
+        if ("notify".equals(e.optString("updateMode")) || "off".equals(e.optString("updateMode"))) return false;
+        return e.optBoolean("autoUpdate") || ("auto".equals(settings.updates()) && registry.amInstaller(pkg));
+    }
+
+    /**
+     * Starts the updates he may install by himself once nothing's in the way: the app isn't running (installing would
+     * end it), and for a Thor build the Mac rebuilds (updateMode "mac"), the Thor is plugged into the Mac. A failed
+     * try waits half an hour, and each version gets three.
+     */
+    void autoUpdates() {
+        main.removeCallbacks(autoTick);
+        long now = System.currentTimeMillis();
+        boolean again = false;
+        for (String pkg : registry.packages()) {
+            JSONObject e = registry.entry(pkg);
+            JSONObject up = e == null ? null : e.optJSONObject("update");
+            if (up == null || up.optString("url").isEmpty() || !autoUpdate(pkg, e)) continue;
+            if ("mac".equals(e.optString("updateMode")) && !macLinked()) continue;
+            String version = up.optString("version"), key = pkg + "@" + version, label = registry.label(pkg);
+            long[] t = autoTries.get(key);
+            if (t == null) autoTries.put(key, t = new long[]{0, 0});
+            if (t[0] >= 3) continue;
+            again = true;
+            if (now < t[1]) continue;
+            // An install takes a minute or two; this keeps the next tick from starting it twice.
+            t[1] = now + 10 * 60_000L;
+            updates.autoFetch(pkg, () -> autoWait(pkg, label, version));
+        }
+        if (again) main.postDelayed(autoTick, 2 * 60_000L);
+    }
+
+    private void autoWait(String pkg, String label, String version) {
+        String key = pkg + "@" + version;
+        long[] t = autoTries.get(key);
+        if (t != null) t[1] = System.currentTimeMillis() + 2 * 60_000L;
+        if (autoWaitTold.add(key)) {
+            notifyEvent(label + " " + version + " is ready", "Quit " + label + " and I'll install it. Installing it while it's open would end it.",
+                    null, "update:" + pkg);
+        }
+        main.removeCallbacks(autoTick);
+        main.postDelayed(autoTick, 2 * 60_000L);
+    }
+
+    private void autoFailed(String pkg, String label, String why) {
+        JSONObject e = registry.entry(pkg);
+        JSONObject up = e == null ? null : e.optJSONObject("update");
+        long[] t = up == null ? null : autoTries.get(pkg + "@" + up.optString("version"));
+        if (t == null || t[1] == 0) return;
+        t[0]++;
+        t[1] = System.currentTimeMillis() + 30 * 60_000L;
+        if (t[0] >= 3) {
+            notifyEvent(label + " didn't update by itself", "I tried three times. Last time: " + why + ". Tap Update to try again.",
+                    pkg, "update:" + pkg);
+        }
+    }
+
+    // ---- the Mac's files and Finder ----
+
+    /** A fresh plug-in into the Mac: the watcher set up its relay (MacFiles.relay). */
+    void macPlugged() {
+        macSeen = System.currentTimeMillis();
+        MacFiles.changed(this);
+        if (settings.macFinder()) mac.request("finder", "auto");
+        if (settings.macFiles()) {
+            new Thread(() -> {
+                boolean files = MacFiles.answering(this);
+                main.post(() -> {
+                    if (files && settings.macFiles() && macLinked()) notifyMac();
+                });
+            }, "mac-link").start();
+        }
+        autoUpdates();
+    }
+
+    /** The watcher's status push: it's there, even if he missed the plug-in while restarting. */
+    void macHeard() {
+        boolean was = macLinked();
+        macSeen = System.currentTimeMillis();
+        if (!was) autoUpdates();
+    }
+
+    private void macUnplugged() {
+        macSeen = 0;
+        MacFiles.changed(this);
+        getSystemService(NotificationManager.class).cancel(MAC_TAG, 0);
+    }
+
+    /** Plugged into the Mac, with its watcher there to rebuild apps and take the Den's requests. */
+    boolean macLinked() {
+        return usbAdb && macSeen > 0 && System.currentTimeMillis() - macSeen < 5 * 60_000L;
+    }
+
+    private void notifyMac() {
+        PendingIntent browse = PendingIntent.getActivity(this, 7, MacFiles.browseIntent(),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification n = new Notification.Builder(this, CH_MAC)
+                .setSmallIcon(R.drawable.ic_stat)
+                .setContentTitle("Plugged into the Mac")
+                .setContentText("The Mac's folders are in Files while the cable is in.")
+                .setContentIntent(browse)
+                .addAction(new Notification.Action.Builder(null, "Browse the Mac", browse).build())
+                .addAction(new Notification.Action.Builder(null, "Open in Finder", serviceIntent(ACTION_FINDER, 6, null)).build())
+                .build();
+        getSystemService(NotificationManager.class).notify(MAC_TAG, 0, n);
+    }
+
+    /** After the Den or the bridge changed a setting. */
+    void settingChanged(String key) {
+        if ("size".equals(key)) sizeChanged();
+        if ("visible".equals(key)) setVisible(settings.visible());
+        if ("macFiles".equals(key)) {
+            MacFiles.changed(this);
+            if (!settings.macFiles()) getSystemService(NotificationManager.class).cancel(MAC_TAG, 0);
+        }
+    }
 
     private void checkShizuku() {
         if (shizukuNagged || Shell.running()) return;
@@ -1292,6 +1448,8 @@ public final class PetService extends Service implements Brain.Host, PetView.Tou
     JSONObject macForDen() {
         JSONObject o = mac.forDen();
         Util.put(o, "diag", diag.snapshot());
+        Util.put(o, "linked", macLinked());
+        Util.put(o, "files", settings.macFiles());
         return o;
     }
 
@@ -1348,6 +1506,9 @@ public final class PetService extends Service implements Brain.Host, PetView.Tou
         NotificationChannel vc = new NotificationChannel(CH_VOICE, "Listening to you", NotificationManager.IMPORTANCE_LOW);
         vc.setShowBadge(false);
         nm.createNotificationChannel(vc);
+        NotificationChannel mc = new NotificationChannel(CH_MAC, "Plugged into the Mac", NotificationManager.IMPORTANCE_LOW);
+        mc.setShowBadge(false);
+        nm.createNotificationChannel(mc);
     }
 
     private PendingIntent serviceIntent(String action, int code, String pkg) {

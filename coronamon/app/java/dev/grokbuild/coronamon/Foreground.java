@@ -33,6 +33,7 @@ final class Foreground {
     private static final Pattern WIN_DISPLAY = Pattern.compile("mDisplayId=(\\d+)");
     private static final Pattern WIN_PACKAGE = Pattern.compile(" package=([\\w.]+)");
     private static final Pattern WIN_PRESENTATION = Pattern.compile(" ty=(PRESENTATION|PRIVATE_PRESENTATION|2037|2030)\\b");
+    private static final Pattern PROCESS = Pattern.compile("\\*APP\\* UID \\d+ ProcessRecord\\{[0-9a-f]+ \\d+:([\\w.]+)(:[\\w.]+)?/");
     /** Activities that play video in an app that isn't a video app. */
     private static final Set<String> VIDEO_ACTIVITIES = new HashSet<>(Arrays.asList("dev.crossbar.launcher/.PlayerActivity"));
     /** A video app's menu or remote on the other screen: nothing to watch there. */
@@ -108,6 +109,23 @@ final class Foreground {
     boolean recentlyOnScreen(String pkg, long ms) {
         Long t = onScreenAt.get(pkg);
         return t != null && System.currentTimeMillis() - t <= ms;
+    }
+
+    /**
+     * Whether any of the app's processes is alive, on screen or cached in the background: installing over it would
+     * end it. Reads the activity manager's dump, so not on the main thread. False when the dump can't be read.
+     */
+    boolean running(String pkg) {
+        File f = new File(ctx.getCacheDir(), "processes.txt");
+        try (FileOutputStream o = new FileOutputStream(f)) {
+            if (!Debug.dumpService("activity", o.getFD(), new String[]{"processes", pkg})) return false;
+        } catch (Exception e) {
+            return false;
+        }
+        String s = Util.readText(f);
+        Matcher m = PROCESS.matcher(s == null ? "" : s);
+        while (m.find()) if (pkg.equals(m.group(1))) return true;
+        return false;
     }
 
     /** "package/.Activity" in front on the display, or null. */

@@ -1149,16 +1149,19 @@ def watch_loop(wait=False):
     with open(WATCH_PID, "w") as f:
         f.write(str(os.getpid()))
     signal.signal(signal.SIGTERM, lambda *a: (wlog("stopped"), os._exit(0)))
-    relay_py = os.path.join(os.path.dirname(os.path.abspath(__file__)), "relay.py")
-    code = (os.path.getmtime(__file__), os.path.getmtime(CORO), os.path.getmtime(relay_py))
+    here = os.path.dirname(os.path.abspath(__file__))
+    watched = [__file__, CORO, os.path.join(here, "relay.py"), os.path.join(here, "macfiles.py")]
+    code = [os.path.getmtime(f) for f in watched]
     wlog("watching for the Thor (pid %d)" % os.getpid())
     threading.Thread(target=control_loop, name="control", daemon=True).start()
+    import macfiles
     import relay
     link = relay.start(C.ADB, C.SERIAL, wlog)
+    macfiles.start(wlog)
     connected, last_rev, last_check, last_sync, last_tick, last_relay = False, None, 0.0, 0.0, 0.0, 0.0
     while True:
         try:
-            if (os.path.getmtime(__file__), os.path.getmtime(CORO), os.path.getmtime(relay_py)) != code:
+            if [os.path.getmtime(f) for f in watched] != code:
                 wlog("coro changed; restarting")
                 os.execv(sys.executable, [sys.executable, CORO, "watch", "--run"] + (["--wait"] if wait else []))
             if thor_state(timeout=10) == "device":
@@ -1547,7 +1550,8 @@ def pending_items(cfg, idx, apps, auto_updates=False):
             continue
         can = bool(up.get("url")) and a.get("updateMode") != "notify"
         proj = project_for_pkg(cfg, a["pkg"])
-        if not (auto_updates if can else proj):
+        # Apps with their own Auto-update switch get installed by Coronamon himself, Mac rebuilds included.
+        if not (auto_updates if can else proj) or (can and a.get("autoUpdate")):
             continue
         items.append({"key": "update:" + a["pkg"], "mark": up["version"], "kind": "update", "pkg": a["pkg"],
                       "app": a.get("label") or a["pkg"], "have": a.get("versionName") or "", "version": up["version"],
@@ -1790,7 +1794,8 @@ def grok_tick(fresh=False):
 CONTROL_REV = "/sdcard/Coronamon/control.rev"
 CONTROL_NAMES = {"status": "check status", "hold": "pause runs", "resume": "resume runs", "off": "turn runs off",
                  "on": "turn runs on", "stop-run": "stop the current run", "watch-stop": "stop the watcher",
-                 "diagnostics": "run diagnostics", "update": "rebuild an app"}
+                 "diagnostics": "run diagnostics", "update": "rebuild an app", "finder": "open the Thor in Finder"}
+FINDER = os.path.join(HOME, "thor-files", "thor-finder.sh")
 _watch = {"connected": False, "pushed": None, "pushedAt": 0.0, "pushError": None}
 
 
@@ -1877,7 +1882,25 @@ def run_control(action, arg=None):
                 if look else "Everything on the Mac looks good."}
     if action == "update":
         return mac_update(arg or "")
+    if action == "finder":
+        return open_in_finder()
     return {"ok": False, "msg": "The Mac doesn't know how to do that (%s)." % action}
+
+
+def open_in_finder():
+    """The Thor's storage as the "AYN Thor" drive, in a Finder window on the Mac (thor-finder.sh). Coronamon asks for
+    this each time the Thor is plugged in, unless his macFinder setting is off, and from the Den's button."""
+    if not os.access(FINDER, os.X_OK):
+        return {"ok": False, "msg": "There's no thor-finder.sh in ~/thor-files on the Mac."}
+    try:
+        p = subprocess.run([FINDER], capture_output=True, text=True, timeout=90,
+                           env=dict(os.environ, ANDROID_SERIAL=C.SERIAL))
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "msg": "Opening the Thor in Finder took too long."}
+    if p.returncode != 0:
+        lines = [l for l in (p.stderr or p.stdout or "").strip().splitlines() if l.strip()]
+        return {"ok": False, "msg": "Opening the Thor in Finder failed: %s" % one_line(lines[-1] if lines else "no output", 200)}
+    return {"ok": True, "msg": "The Thor's files are open in Finder on the Mac."}
 
 
 def mac_update(pkg):
