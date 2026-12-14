@@ -50,6 +50,7 @@ CORO = os.path.join(DIR, "coro")
 BUGS = os.path.join(DIR, "bugs")
 STATE = os.path.join(DIR, "state")
 CONFIG = os.path.join(DIR, "github.json")
+PRIVATE = os.path.join(DIR, "github-private.json")
 INDEX = os.path.join(BUGS, "index.json")
 SETTINGS = os.path.join(STATE, "settings.json")
 PUBLISHED = os.path.join(STATE, "published.json")
@@ -165,6 +166,18 @@ def config():
     return cfg
 
 
+def private_config():
+    """github-private.json: apps whose Thor builds stay out of the public repo. It's never published, since it names
+    them: terms that mustn't appear in a published change, packages whose bugs never become issues, secret files."""
+    return load(PRIVATE, {}) or {}
+
+
+def private_hits(texts):
+    """The texts that mention something github-private.json keeps out of the public repo."""
+    pats = [re.compile(t) for t in private_config().get("terms", [])]
+    return [t for t in texts if t and any(p.search(t) for p in pats)]
+
+
 def github_on():
     return load(SETTINGS, {}).get("github", True)
 
@@ -230,7 +243,7 @@ def secret_values():
     global _secrets
     if _secrets is None:
         vals = set()
-        for pattern in config().get("secretFiles", []):
+        for pattern in config().get("secretFiles", []) + private_config().get("secretFiles", []):
             for path in glob.glob(os.path.expanduser(pattern)):
                 try:
                     with open(path, errors="replace") as f:
@@ -341,6 +354,8 @@ KIND_SHORT = {"crash": "crash", "native": "native crash", "anr": "froze", "rende
 def issue_project(b, cfg):
     """The GitHub project a bug belongs to, or None if it stays between the Thor and Grok."""
     if b.get("kind") == "report" and not b.get("github"):
+        return None
+    if b.get("pkg") in private_config().get("pkgs", []) or private_hits([b.get("title"), b.get("note")]):
         return None
     name = project_for_pkg(cfg, b.get("pkg"))
     if name:
@@ -789,6 +804,25 @@ def scan_secrets(paths):
     return problems
 
 
+def read_text(path):
+    """A text file's contents, or "" for binary or unreadable files."""
+    try:
+        with open(path, "rb") as f:
+            data = f.read(8 * 1024 * 1024)
+    except OSError:
+        return ""
+    return "" if b"\0" in data[:8192] else data.decode("utf-8", "replace")
+
+
+def new_lines(pairs, R):
+    """Lines a publish would add to the repo: those in each source file that its repo copy doesn't have yet."""
+    out = []
+    for s, rel in pairs:
+        old = set(read_text(os.path.join(R, rel)).splitlines())
+        out += [l for l in read_text(s).splitlines() if l not in old]
+    return out
+
+
 def git(R, *args, check=True, timeout=120):
     r = subprocess.run(["git", "-C", R] + list(args), capture_output=True, text=True, timeout=timeout,
                        env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
@@ -935,6 +969,10 @@ def publish(name, version=None, notes=None, summary=None, issues=(), push=True, 
             if not dry:
                 record_published(cfg, name, version, None, True)
             return "%s%s: no file changes to publish." % (p["label"], " " + version if version else "")
+        hits = private_hits([notes, summary] + [rel for _, rel in changed + added] + new_lines(changed + added, R))
+        if hits:
+            raise C.CoroError("not publishing %s: it would put something github-private.json keeps private into the "
+                              "public repo (%s)" % (p["label"], one_line(hits[0], 100)))
         problems = scan_secrets([s for s, _ in changed + added])
         if problems:
             raise C.CoroError("not publishing %s: %s" % (p["label"], "; ".join(

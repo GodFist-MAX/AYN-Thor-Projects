@@ -34,7 +34,7 @@ Commits are in the order the projects were last updated, and each is dated to wh
 - **2026-12-07:** Crosswave: themes get a background for each category, changing like CrossBar's, under their own moving light
 - **2026-12-08:** Crosswave: themes can bring swappable background sets and a live wallpaper, chosen in Theme Settings
 - **2026-12-09:** Coronamon: the Mac's folders in the Thor's Files app, the Thor in Finder on plug-in, and apps that update by themselves
-- **2026-12-14:** Coronamon: Mac rebuilds look up the newest release first, so a deleted release's link can't break an update
+- **2026-12-14:** Coronamon: Mac rebuilds look up the newest release first, so a deleted release's link can't break an update; Coronamon: apps listed in a private file on the Mac stay out of this repo
 
 ## Building
 
