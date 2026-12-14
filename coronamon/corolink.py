@@ -301,6 +301,26 @@ def gh_api(method, path, data=None, timeout=45):
     return json.loads(r.stdout) if r.stdout.strip() else {}
 
 
+def latest_apk(repo, regex=None, timeout=15):
+    """The newest full release of a repo and its APK, picked the way the Thor's Updates.pickAsset does, or None."""
+    rel = gh_api("GET", "repos/%s/releases/latest" % repo, timeout=timeout)
+    best, best_score = None, None
+    for a in rel.get("assets") or []:
+        name = a.get("name") or ""
+        n = name.lower()
+        if not n.endswith(".apk") or (regex and not re.fullmatch(regex, name)):
+            continue
+        score = ((4 if "arm64" in n or "aarch64" in n else 0) + (2 if "universal" in n else 0)
+                 - (5 if "x86" in n or "armeabi-v7a" in n or "armv7" in n else 0) - (1 if "debug" in n else 0))
+        if best_score is None or score > best_score:
+            best, best_score = a, score
+    if not rel.get("tag_name") or not best or not best.get("browser_download_url"):
+        return None
+    digest = best.get("digest") or ""
+    return {"version": rel["tag_name"], "url": best["browser_download_url"], "asset": best.get("name"),
+            "sha256": digest[7:] if digest.startswith("sha256:") else ""}
+
+
 LABELS = {
     "from-thor": ("ff8a1e", "Found on the AYN Thor by Coronamon"),
     "crash": ("d73a4a", "The app crashed"),
@@ -1905,14 +1925,36 @@ def open_in_finder():
 
 def mac_update(pkg):
     """Update for an app the Mac rebuilds (registry updateMode "mac"), since the developer's APK can't go over it:
-    the project's update.sh gets the release Coronamon found, checks its SHA-256,
-    rebuilds it and installs it with coro install. The Thor waits 180 s for the answer."""
+    the project's update.sh gets the newest release, checks its SHA-256,
+    rebuilds it and installs it with coro install. The Thor waits 180 s for the answer.
+    The release is looked up again rather than taken from the Thor's stored update: some developers delete old
+    releases, so a link stored while the Thor was away from the Mac can be dead."""
+    start = time.time()
     apps = C.need(C.bridge("registry", retries=3)).get("apps") or []
     e = next((a for a in apps if a.get("pkg") == pkg), None)
     if not e:
         return {"ok": False, "msg": "%s isn't in Coronamon's list." % pkg}
     label = e.get("label") or pkg
     up = e.get("update") or {}
+    latest = None
+    if e.get("github"):
+        try:
+            latest = latest_apk(e["github"], e.get("assetRegex"))
+        except (GitHubError, ValueError, re.error) as ex:
+            wlog("%s: couldn't look up the newest release (%s); using the one the Thor found" % (label, one_line(str(ex), 120)))
+    if latest:
+        have = e.get("versionName") or ""
+        if e.get("installed") and have and compare_versions(latest["version"], have) <= 0:
+            # A fresh check makes the Thor drop the stored update; a success answer alone doesn't.
+            try:
+                C.bridge("check", pkg, retries=2)
+            except Exception as ex:
+                wlog("%s: re-check on the Thor failed: %s" % (label, one_line(str(ex), 120)))
+            return {"ok": True, "msg": "%s %s is already the newest release." % (label, have)}
+        if latest["version"] != up.get("version"):
+            wlog("%s: the Thor had %s stored; rebuilding the newest release, %s" % (label, up.get("version") or "no update",
+                                                                                   latest["version"]))
+        up = latest
     if not up.get("url"):
         return {"ok": False, "msg": "There's no new %s release to rebuild." % label}
     proj = os.path.expanduser(e.get("project") or "")
@@ -1921,7 +1963,7 @@ def mac_update(pkg):
         return {"ok": False, "msg": "%s has no update.sh on the Mac, so Grok has to build this one." % label}
     try:
         p = subprocess.run([script, up["url"], up.get("sha256") or "", up.get("version") or ""], cwd=proj,
-                           capture_output=True, text=True, timeout=170)
+                           capture_output=True, text=True, timeout=max(30, 170 - (time.time() - start)))
     except subprocess.TimeoutExpired:
         return {"ok": False, "msg": "Rebuilding %s took too long on the Mac." % label}
     if p.returncode != 0:
