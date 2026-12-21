@@ -14,11 +14,15 @@ import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.Log;
 import android.util.TypedValue;
+import android.view.GestureDetector;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -69,10 +73,11 @@ import okhttp3.Request;
 import okhttp3.Response;
 
 /**
- * Plays episodes on the top screen: streamed from a source (with its servers, qualities, subtitles,
- * audio tracks and skip times) or downloaded. MainActivity hands it the controller, the bottom
+ * Plays episodes on the top screen, or a phone's: streamed from a source (with its servers, qualities,
+ * subtitles, audio tracks and skip times) or downloaded. MainActivity hands it the controller, the bottom
  * screen's commands and the media controls; its state goes to the bottom screen, CrossBar's Now
- * Playing ({@link Session}) and the history ({@link Shelf}).
+ * Playing ({@link Session}) and the history ({@link Shelf}). Without a bottom screen, its own touch
+ * controls play, pause, jump and change episodes.
  */
 final class VideoPlayer implements Player.Listener {
     private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT, WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -83,11 +88,16 @@ final class VideoPlayer implements Player.Listener {
     private static final double[] RATES = {1, 1.25, 1.5, 2, 0.75};
 
     private final MainActivity a;
-    private final FrameLayout root, view, controls;
+    private final FrameLayout root, view, controls, playBtn, prevBtn, nextBtn;
+    private final LinearLayout topBar, bottomBar, transport;
     private final SurfaceView surface;
-    private final TextView subs, title, time, middle, skipChip;
+    private final ImageView playIcon;
+    private final TextView subs, title, time, middle, skipChip, optionsBtn, closeBtn, skip85, flash;
     private final SeekBar bar;
     private final Menu menu;
+    /** A narrow screen (the Razr's cover screen): smaller controls, icon-only buttons. */
+    private boolean compact;
+    private int laidW, laidH, playIconRes;
     private final Handler h = new Handler(Looper.getMainLooper());
     private final Runnable tick = this::tick, hide = this::hideControls;
 
@@ -116,7 +126,31 @@ final class VideoPlayer implements Player.Listener {
         view = new FrameLayout(a);
         view.setBackgroundColor(Color.BLACK);
         view.setOnClickListener(v -> tapped());
-        view.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> view.post(this::fit));
+        GestureDetector taps = new GestureDetector(a, new GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onDown(MotionEvent e) {
+                return true;
+            }
+
+            @Override public boolean onSingleTapConfirmed(MotionEvent e) {
+                tapped();
+                return true;
+            }
+
+            @Override public boolean onDoubleTap(MotionEvent e) {
+                doubleTapped(e.getX());
+                return true;
+            }
+        });
+        // On its own screen a double tap at either side jumps 10 s, so one tap waits to tell them apart.
+        view.setOnTouchListener((v, e) -> {
+            if (!solo()) return false;
+            taps.onTouchEvent(e);
+            return true;
+        });
+        view.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> view.post(() -> {
+            fit();
+            layoutControls();
+        }));
         surface = new SurfaceView(a);
         view.addView(surface, new FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER));
 
@@ -138,6 +172,7 @@ final class VideoPlayer implements Player.Listener {
         middle.setPadding(dp(28), dp(16), dp(28), dp(16));
         middle.setMaxWidth(dp(560));
         middle.setBackground(round(0xB3000000, dp(16)));
+        middle.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> placeMiddle());
         view.addView(middle, new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER));
 
         skipChip = new TextView(a);
@@ -152,33 +187,59 @@ final class VideoPlayer implements Player.Listener {
         kl.rightMargin = dp(32);
         view.addView(skipChip, kl);
 
+        flash = new TextView(a);
+        flash.setTextColor(Color.WHITE);
+        flash.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        flash.setTypeface(Typeface.DEFAULT_BOLD);
+        flash.setPadding(dp(18), dp(10), dp(18), dp(10));
+        flash.setBackground(round(0x99000000, dp(22)));
+        flash.setAlpha(0);
+        view.addView(flash, new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER_VERTICAL | Gravity.START));
+
         menu = new Menu();
         controls = new FrameLayout(a);
-        LinearLayout top = new LinearLayout(a);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(dp(24), dp(14), dp(16), dp(28));
-        top.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xCC000000, 0}));
+        topBar = new LinearLayout(a);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setPadding(dp(24), dp(14), dp(16), dp(28));
+        topBar.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xCC000000, 0}));
         title = new TextView(a);
         title.setTextColor(Color.WHITE);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
-        top.addView(title, new LinearLayout.LayoutParams(0, WRAP, 1));
-        top.addView(button("☰   Options", v -> menu.open()), new LinearLayout.LayoutParams(WRAP, WRAP));
+        topBar.addView(title, new LinearLayout.LayoutParams(0, WRAP, 1));
+        optionsBtn = button("☰   Options", v -> menu.open());
+        topBar.addView(optionsBtn, new LinearLayout.LayoutParams(WRAP, WRAP));
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(WRAP, WRAP);
         cl.leftMargin = dp(10);
-        top.addView(button("✕   Close", v -> a.closePlayer()), cl);
-        controls.addView(top, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP));
+        closeBtn = button("✕   Close", v -> a.closePlayer());
+        topBar.addView(closeBtn, cl);
+        controls.addView(topBar, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP));
 
-        LinearLayout bottom = new LinearLayout(a);
-        bottom.setGravity(Gravity.CENTER_VERTICAL);
-        bottom.setPadding(dp(24), dp(28), dp(24), dp(14));
-        bottom.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[] {0xCC000000, 0}));
+        transport = new LinearLayout(a);
+        transport.setGravity(Gravity.CENTER);
+        prevBtn = roundButton(R.drawable.ic_prev, null, v -> cmd(App.obj("c", "prev")));
+        playBtn = roundButton(R.drawable.ic_play, null, v -> cmd(App.obj("c", "toggle")));
+        playIcon = (ImageView) playBtn.getChildAt(0);
+        nextBtn = roundButton(R.drawable.ic_next, null, v -> cmd(App.obj("c", "next")));
+        transport.addView(prevBtn);
+        transport.addView(roundButton(R.drawable.ic_replay, "10", v -> cmd(App.obj("c", "seekBy", "d", -10))));
+        transport.addView(playBtn);
+        transport.addView(roundButton(R.drawable.ic_forward, "10", v -> cmd(App.obj("c", "seekBy", "d", 10))));
+        transport.addView(nextBtn);
+        transport.setVisibility(View.GONE);
+        transport.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> placeMiddle());
+        controls.addView(transport, new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER));
+
+        bottomBar = new LinearLayout(a);
+        bottomBar.setGravity(Gravity.CENTER_VERTICAL);
+        bottomBar.setPadding(dp(24), dp(28), dp(24), dp(14));
+        bottomBar.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[] {0xCC000000, 0}));
         time = new TextView(a);
         time.setTextColor(Color.WHITE);
         time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         time.setFontFeatureSettings("tnum");
-        bottom.addView(time, new LinearLayout.LayoutParams(WRAP, WRAP));
+        bottomBar.addView(time, new LinearLayout.LayoutParams(WRAP, WRAP));
         bar = new SeekBar(a);
         bar.setFocusable(false);
         bar.setProgressTintList(ColorStateList.valueOf(ACCENT));
@@ -200,8 +261,16 @@ final class VideoPlayer implements Player.Listener {
                 send();
             }
         });
-        bottom.addView(bar, new LinearLayout.LayoutParams(0, WRAP, 1));
-        controls.addView(bottom, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM));
+        bottomBar.addView(bar, new LinearLayout.LayoutParams(0, WRAP, 1));
+        // The Thor has X for this; on a phone the controls carry it.
+        skip85 = button("+85 s", v -> cmd(App.obj("c", "seekBy", "d", SKIP)));
+        skip85.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        skip85.setPadding(dp(14), dp(7), dp(14), dp(7));
+        skip85.setVisibility(View.GONE);
+        LinearLayout.LayoutParams sk = new LinearLayout.LayoutParams(WRAP, WRAP);
+        sk.leftMargin = dp(8);
+        bottomBar.addView(skip85, sk);
+        controls.addView(bottomBar, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM));
         view.addView(controls, new FrameLayout.LayoutParams(MATCH, MATCH));
     }
 
@@ -307,6 +376,7 @@ final class VideoPlayer implements Player.Listener {
         menu.close();
         if (view.getParent() == null) root.addView(view, new FrameLayout.LayoutParams(MATCH, MATCH));
         view.bringToFront();
+        a.screenMode();
         showControls();
         h.removeCallbacks(tick);
         h.post(tick);
@@ -329,6 +399,7 @@ final class VideoPlayer implements Player.Listener {
             exo = null;
         }
         root.removeView(view);
+        a.screenMode();
     }
 
     private void stopPlayback() {
@@ -589,7 +660,7 @@ final class VideoPlayer implements Player.Listener {
             case PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED:
             case PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED: why = "The server sent something that isn't a video"; break;
             case PlaybackException.ERROR_CODE_DECODER_INIT_FAILED:
-            case PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED: why = "This video's format can't be played on the Thor"; break;
+            case PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED: why = "This video's format can't be played on " + App.device(); break;
             case PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND: why = "The downloaded file is missing"; break;
             default: why = "The video stopped loading";
         }
@@ -760,9 +831,10 @@ final class VideoPlayer implements Player.Listener {
         JSONObject it = copy(item);
         App.put(it, "index", i);
         it.remove("start");
-        // A downloaded copy plays from the Thor.
+        // A downloaded copy, from this site or another, plays from the Thor.
         JSONObject ep = it.optJSONArray("episodes").optJSONObject(i);
-        JSONObject d = Downloads.get(a).find(App.str(it, "key"), App.str(ep, "url"));
+        JSONObject d = Downloads.get(a).episode(App.str(it, "key"), App.str(ep, "url"), it.optInt("a"),
+                App.str(it.optJSONObject("anime"), "title"), ep.optDouble("episode_number", -1));
         if (d != null && "done".equals(App.str(d, "state"))) {
             openDownload(d);
             return;
@@ -919,6 +991,7 @@ final class VideoPlayer implements Player.Listener {
         JSONObject s;
         if (rec != null) {
             s = App.obj("page", "watch", "offline", true, "download", App.str(rec, "id"), "key", App.str(rec, "key"),
+                    "sourceName", App.str(rec, "sourceName"),
                     "show", App.str(rec, "show"), "anilistId", rec.optInt("a"), "ep", rec.optDouble("ep"), "epTitle", cleanTitle(App.str(rec, "epTitle")),
                     "hasPrev", hasPrev(), "hasNext", hasNext(), "quality", App.str(rec, "quality"),
                     "cover", coverName(App.str(rec, "key"), rec.optInt("a")));
@@ -927,7 +1000,8 @@ final class VideoPlayer implements Player.Listener {
         } else {
             JSONObject ep = episode(), anime = item.optJSONObject("anime");
             String key = App.str(item, "key");
-            JSONObject d0 = Downloads.get(a).find(key, App.str(ep, "url"));
+            JSONObject d0 = Downloads.get(a).episode(key, App.str(ep, "url"), item.optInt("a"), App.str(anime, "title"),
+                    ep.optDouble("episode_number", -1));
             s = App.obj("page", "watch", "offline", false, "key", key, "source", App.str(item, "source"), "sourceName", App.str(item, "sourceName"),
                     "show", App.str(anime, "title"), "anilistId", item.optInt("a"), "ep", ep.optDouble("episode_number", item.optInt("index") + 1),
                     "epTitle", epTitle(ep), "epIndex", item.optInt("index"), "epCount", item.optJSONArray("episodes").length(),
@@ -1025,25 +1099,61 @@ final class VideoPlayer implements Player.Listener {
 
     private void send() {
         if (!isOpen()) return;
-        boolean showMiddle = !"playing".equals(pstate);
-        middle.setVisibility(showMiddle ? View.VISIBLE : View.GONE);
-        if (showMiddle) {
-            String m;
-            switch (pstate) {
-                case "error":
-                    m = error + (rec == null ? (allFailed ? "\n\nNone of the servers worked. Press A to try again, or Y for the server list"
-                            : "\n\nPress A to try again, or Y to pick another server") : "");
-                    break;
-                case "loading": m = note.isEmpty() ? "Loading…" : note; break;
-                default: m = ended ? (hasNext() ? "Finished. R2 plays the next episode" : "Finished. Press A to watch again") : "Paused";
-            }
-            middle.setText(m);
-        }
+        refreshMiddle();
+        refreshTransport();
         JSONObject s = state();
         String json = s.toString();
         if (json.equals(lastSent)) return;
         lastSent = json;
         a.playerState(s);
+    }
+
+    /** What the video waits for or why it stopped. On its own screen the play button says "Paused" while the controls show. */
+    private void refreshMiddle() {
+        boolean over = solo() && controls.getVisibility() == View.VISIBLE;
+        boolean show = !"playing".equals(pstate) && !(over && "paused".equals(pstate) && !ended);
+        middle.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (!show) return;
+        boolean pad = Pad.connected();
+        String m;
+        switch (pstate) {
+            case "error":
+                m = error + (rec != null ? "" : allFailed
+                        ? (pad ? "\n\nNone of the servers worked. Press A to try again, or Y for the server list"
+                                : "\n\nNone of the servers worked. Tap play to try again, or pick a server in Options")
+                        : (pad ? "\n\nPress A to try again, or Y to pick another server"
+                                : "\n\nTap play to try again, or pick another server in Options"));
+                break;
+            case "loading": m = note.isEmpty() ? "Loading…" : note; break;
+            default:
+                m = !ended ? "Paused" : hasNext() ? (pad ? "Finished. R2 plays the next episode" : "Finished. Tap next for the next episode")
+                        : (pad ? "Finished. Press A to watch again" : "Finished. Tap play to watch again");
+        }
+        middle.setText(m);
+        placeMiddle();
+    }
+
+    /** Above the touch controls while they show, so it doesn't cover the play button. */
+    private void placeMiddle() {
+        boolean over = solo() && controls.getVisibility() == View.VISIBLE;
+        middle.setTranslationY(over ? -(transport.getHeight() + middle.getHeight()) / 2f - dp(14) : 0);
+    }
+
+    private void refreshTransport() {
+        if (transport.getVisibility() != View.VISIBLE) return;
+        boolean going = exo != null && exo.getPlayWhenReady() && !ended && !"error".equals(pstate);
+        int icon = going ? R.drawable.ic_pause : R.drawable.ic_play;
+        if (icon != playIconRes) {
+            playIconRes = icon;
+            playIcon.setImageResource(icon);
+        }
+        usable(prevBtn, hasPrev());
+        usable(nextBtn, hasNext());
+    }
+
+    private static void usable(View b, boolean on) {
+        b.setEnabled(on);
+        b.setAlpha(on ? 1f : 0.35f);
     }
 
     private void tick() {
@@ -1064,7 +1174,7 @@ final class VideoPlayer implements Player.Listener {
         } else {
             if (stamp == null) autoSkipped = false;
             skipChip.setVisibility(stamp != null ? View.VISIBLE : View.GONE);
-            if (stamp != null) skipChip.setText("X   Skip " + stampName(stamp).toLowerCase(Locale.ROOT));
+            if (stamp != null) skipChip.setText((Pad.connected() ? "X   " : "") + "Skip " + stampName(stamp).toLowerCase(Locale.ROOT));
         }
         if (!reported && d > 0 && t / d >= Shelf.DONE) {
             reported = true;
@@ -1212,21 +1322,60 @@ final class VideoPlayer implements Player.Listener {
 
     // ---- touch and controls ----
 
-    /** A tap shows the controls; another while they're up plays or pauses. */
+    /**
+     * A tap shows the controls; another while they're up plays or pauses. On its own screen, where the
+     * controls have a play button, the second tap hides them instead.
+     */
     private void tapped() {
         if (menu.isOpen()) {
             menu.close();
+            send();
             return;
         }
         if (controls.getVisibility() != View.VISIBLE) {
             showControls();
+            send();
             return;
         }
-        cmd(App.obj("c", "toggle"));
+        if (!solo()) {
+            cmd(App.obj("c", "toggle"));
+            return;
+        }
+        h.removeCallbacks(hide);
+        controls.setVisibility(View.GONE);
+        subs.setTranslationY(0);
+        send();
+    }
+
+    /** Either side jumps 10 s back or on; the middle plays or pauses. */
+    private void doubleTapped(float x) {
+        if (menu.isOpen() || !isOpen()) return;
+        int w = view.getWidth();
+        if (x > w * 0.35f && x < w * 0.65f) {
+            cmd(App.obj("c", "toggle"));
+            return;
+        }
+        boolean on = x >= w * 0.65f;
+        seekTo(position() + (on ? 10 : -10));
+        send();
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) flash.getLayoutParams();
+        lp.gravity = Gravity.CENTER_VERTICAL | (on ? Gravity.END : Gravity.START);
+        lp.leftMargin = lp.rightMargin = dp(compact ? 20 : 64);
+        flash.setLayoutParams(lp);
+        flash.setText(on ? "+10 s" : "−10 s");
+        boolean over = controls.getVisibility() == View.VISIBLE;
+        flash.setTranslationY(over ? -(transport.getHeight() / 2f + dp(40)) : 0);
+        flash.bringToFront();
+        flash.animate().cancel();
+        flash.setAlpha(1);
+        flash.animate().alpha(0).setStartDelay(500).setDuration(250);
     }
 
     void showControls() {
         controls.setVisibility(View.VISIBLE);
+        int own = solo() ? View.VISIBLE : View.GONE;
+        transport.setVisibility(own);
+        skip85.setVisibility(own);
         subs.setTranslationY(-dp(64));
         h.removeCallbacks(hide);
         h.postDelayed(hide, 3500);
@@ -1240,18 +1389,82 @@ final class VideoPlayer implements Player.Listener {
         }
         controls.setVisibility(View.GONE);
         subs.setTranslationY(0);
+        refreshMiddle();
     }
 
+    /** Fits the video to the screen, and the subtitles to the video: smaller on the Razr's cover screen. */
     private void fit() {
         int w = view.getWidth(), hgt = view.getHeight();
         if (vw <= 0 || vh <= 0 || w <= 0 || hgt <= 0) return;
         float k = Math.min((float) w / vw, (float) hgt / vh);
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) surface.getLayoutParams();
         int fw = Math.round(vw * k), fh = Math.round(vh * k);
+        subs.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(14, Math.min(22, fh / a.getResources().getDisplayMetrics().density * 0.05f)));
         if (lp.width == fw && lp.height == fh) return;
         lp.width = fw;
         lp.height = fh;
         surface.setLayoutParams(lp);
+    }
+
+    /** No bottom screen (a phone, or the app moved to the Thor's bottom screen): its touch controls are all here. */
+    private boolean solo() {
+        return App.I.bottom == null;
+    }
+
+    /** Sizes the controls to the screen: the Thor's top screen (832 dp wide), a phone sideways, or the Razr's cover screen. */
+    private void layoutControls() {
+        int w = view.getWidth(), hgt = view.getHeight();
+        if (w <= 0 || (w == laidW && hgt == laidH)) return;
+        laidW = w;
+        laidH = hgt;
+        compact = w < dp(560);
+        optionsBtn.setText(compact ? "☰" : "☰   Options");
+        closeBtn.setText(compact ? "✕" : "✕   Close");
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, compact ? 14 : 16);
+        topBar.setPadding(dp(compact ? 12 : 24), dp(compact ? 10 : 14), dp(compact ? 10 : 16), dp(28));
+        bottomBar.setPadding(dp(compact ? 12 : 24), dp(28), dp(compact ? 12 : 24), dp(compact ? 10 : 14));
+        int small = dp(compact ? 46 : 56), big = dp(compact ? 60 : 72), gap = dp(compact ? 6 : 14);
+        for (int i = 0; i < transport.getChildCount(); i++) {
+            FrameLayout b = (FrameLayout) transport.getChildAt(i);
+            int s = b == playBtn ? big : small, icon = Math.round(s * 0.54f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(s, s);
+            lp.leftMargin = lp.rightMargin = gap;
+            b.setLayoutParams(lp);
+            b.getChildAt(0).setLayoutParams(new FrameLayout.LayoutParams(icon, icon, Gravity.CENTER));
+        }
+        FrameLayout.LayoutParams sl = (FrameLayout.LayoutParams) subs.getLayoutParams();
+        sl.leftMargin = sl.rightMargin = dp(compact ? 16 : 48);
+        subs.setLayoutParams(sl);
+        FrameLayout.LayoutParams kl = (FrameLayout.LayoutParams) skipChip.getLayoutParams();
+        kl.rightMargin = dp(compact ? 16 : 32);
+        kl.bottomMargin = dp(compact ? 76 : 84);
+        skipChip.setLayoutParams(kl);
+        if (menu.isOpen()) menu.place();
+    }
+
+    /** A round button of the touch controls: an icon, with a number inside its ring for the 10 s jumps. */
+    private FrameLayout roundButton(int icon, String number, View.OnClickListener l) {
+        FrameLayout b = new FrameLayout(a);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(0x8C000000);
+        b.setBackground(bg);
+        b.setOnClickListener(l);
+        ImageView i = new ImageView(a);
+        i.setImageResource(icon);
+        b.addView(i, new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER));
+        if (number != null) {
+            TextView t = new TextView(a);
+            t.setText(number);
+            t.setTextColor(Color.WHITE);
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+            t.setTypeface(Typeface.DEFAULT_BOLD);
+            t.setIncludeFontPadding(false);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER);
+            lp.topMargin = dp(2);
+            b.addView(t, lp);
+        }
+        return b;
     }
 
     // ---- controller ----
@@ -1318,13 +1531,14 @@ final class VideoPlayer implements Player.Listener {
     }
 
     /**
-     * Options on the top screen (Y, or the Options button): server and quality, subtitles, audio and
-     * speed, as columns the d-pad moves through. The bottom screen has the same choices.
+     * Options (Y, or the Options button): server and quality, subtitles, audio and speed, as columns the
+     * d-pad moves through. The bottom screen has the same choices.
      */
     private final class Menu {
         private final String[] sections = {"Server", "Subtitles", "Audio", "Speed"};
         private final LinearLayout panel, tabs, list;
         private final ScrollView scroll;
+        private final TextView hint;
         private int section, row;
         private List<Runnable> actions = new ArrayList<>();
 
@@ -1334,8 +1548,12 @@ final class VideoPlayer implements Player.Listener {
             panel.setPadding(dp(22), dp(18), dp(22), dp(18));
             panel.setBackground(round(0xF0101018, dp(18)));
             panel.setClickable(true);
+            // The four names don't fit across the Razr's cover screen.
+            HorizontalScrollView tabScroll = new HorizontalScrollView(a);
+            tabScroll.setHorizontalScrollBarEnabled(false);
             tabs = new LinearLayout(a);
-            panel.addView(tabs, new LinearLayout.LayoutParams(MATCH, WRAP));
+            tabScroll.addView(tabs, new FrameLayout.LayoutParams(WRAP, WRAP));
+            panel.addView(tabScroll, new LinearLayout.LayoutParams(MATCH, WRAP));
             scroll = new ScrollView(a);
             list = new LinearLayout(a);
             list.setOrientation(LinearLayout.VERTICAL);
@@ -1343,7 +1561,7 @@ final class VideoPlayer implements Player.Listener {
             LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(MATCH, dp(420));
             sp.topMargin = dp(12);
             panel.addView(scroll, sp);
-            TextView hint = new TextView(a);
+            hint = new TextView(a);
             hint.setText("D-pad to move · A to choose · B to close");
             hint.setTextColor(0x99FFFFFF);
             hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
@@ -1359,14 +1577,28 @@ final class VideoPlayer implements Player.Listener {
             if (!VideoPlayer.this.isOpen()) return;
             if (rec != null && section == 0) section = 1;
             row = -1;
+            hint.setVisibility(Pad.connected() ? View.VISIBLE : View.GONE);
             render();
-            if (panel.getParent() == null) {
-                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(640), WRAP, Gravity.CENTER_VERTICAL | Gravity.END);
-                lp.rightMargin = dp(28);
-                view.addView(panel, lp);
-            }
+            place();
             panel.bringToFront();
             showControls();
+        }
+
+        /** At the right on a wide screen; across a narrow one. Either way its list fits the screen's height. */
+        void place() {
+            int w = view.getWidth(), hgt = view.getHeight();
+            boolean narrow = w > 0 && w < dp(700);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(narrow ? w - dp(24) : dp(640), WRAP,
+                    narrow ? Gravity.CENTER : Gravity.CENTER_VERTICAL | Gravity.END);
+            lp.rightMargin = narrow ? 0 : dp(28);
+            if (panel.getParent() == null) view.addView(panel, lp);
+            else panel.setLayoutParams(lp);
+            LinearLayout.LayoutParams sp = (LinearLayout.LayoutParams) scroll.getLayoutParams();
+            int want = hgt > 0 ? Math.max(dp(120), Math.min(dp(420), hgt - dp(150))) : dp(420);
+            if (sp.height != want) {
+                sp.height = want;
+                scroll.setLayoutParams(sp);
+            }
         }
 
         void close() {
@@ -1399,9 +1631,9 @@ final class VideoPlayer implements Player.Listener {
                 if (rec != null && i == 0) continue;
                 TextView t = new TextView(a);
                 t.setText(sections[i]);
-                t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+                t.setTextSize(TypedValue.COMPLEX_UNIT_SP, compact ? 14 : 16);
                 t.setTextColor(i == section ? Color.BLACK : Color.WHITE);
-                t.setPadding(dp(16), dp(8), dp(16), dp(8));
+                t.setPadding(dp(compact ? 12 : 16), dp(8), dp(compact ? 12 : 16), dp(8));
                 t.setBackground(round(i == section ? ACCENT : 0x22FFFFFF, dp(16)));
                 int s = i;
                 t.setOnClickListener(v -> {

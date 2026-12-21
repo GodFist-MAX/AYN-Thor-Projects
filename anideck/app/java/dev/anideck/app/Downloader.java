@@ -105,7 +105,7 @@ final class Downloader {
     void run() {
         File work = dl.workDir(id);
         try {
-            if (Environment.getExternalStorageDirectory().getUsableSpace() < 400L << 20) throw new Failure("Not enough space on the Thor");
+            if (Environment.getExternalStorageDirectory().getUsableSpace() < 400L << 20) throw new Failure("Not enough space on " + App.device());
             dl.update(id, true, "state", "preparing", "note", "Finding a video", "error", "");
             listener.progress(job, -1, "Finding a video");
             List<JSONObject> tried = new ArrayList<>();
@@ -720,9 +720,9 @@ final class Downloader {
         try {
             u = cr.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), v);
         } catch (RuntimeException e) {
-            throw new Failure("Couldn't save to Movies on this Thor");
+            throw new Failure("Couldn't save to Movies on " + App.device());
         }
-        if (u == null) throw new Failure("Couldn't save to Movies on this Thor");
+        if (u == null) throw new Failure("Couldn't save to Movies on " + App.device());
         return u;
     }
 

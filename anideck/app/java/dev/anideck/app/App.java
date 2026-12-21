@@ -93,6 +93,11 @@ public class App extends Application {
         return pi == null ? "" : pi.versionName;
     }
 
+    /** The device, in what AniDeck says ("isn't on the Thor anymore"). */
+    static String device() {
+        return Screens.thor() ? "the Thor" : "this phone";
+    }
+
     boolean setting(String key) {
         Boolean d = SWITCHES.get(key);
         return prefs.getBoolean(key, d != null && d);

@@ -68,12 +68,16 @@
     library: null,
     settings: {},
     net: true,
+    device: 'the Thor',
+    pad: true,
   };
   const srcById = (id) => S.sources.find((s) => s.id === String(id));
   const keyOf = (source, url) => source + '|' + url;
   const imgUrl = (source, url) => (url && /^https?:\/\//.test(url) ? `/img/${enc(source || '0')}?u=${enc(url)}` : '');
   const coverOf = (b) => (b.cover ? `/cover/${b.cover}` : imgUrl(b.source || '0', b.coverUrl));
   const numLabel = (n) => (n == null || n < 0 || Number.isNaN(+n) ? '' : String(Math.round(n * 100) / 100));
+  // The site a download came from, as a small label ("AniZone", "Re:ANIME"); its class colors the known ones.
+  const srcTag = (name) => (name ? `<span class="src ${esc(String(name).toLowerCase().replace(/[^a-z0-9]/g, ''))}">${esc(name)}</span>` : '');
   // An episode's own title, without a repeat of its number ("Episode 3 - …").
   const bareTitle = (t) => {
     const s = String(t || '').trim().replace(/^(episode|ep\.?|e)\s*[\d.]+\s*[:\-–—]?\s*/i, '').trim();
@@ -979,6 +983,8 @@
     let show = null, coverName = '', dlSig = '', eps = null, epsErr = '', infoErr = '', seasons = null, matchA = 0, range = -1, newest = localStorage.getItem('newestFirst') === '1';
     // eps holds only the downloaded episodes because the source couldn't be reached.
     let fromDls = false;
+    // The show's title the way the app compares titles, from the show call: for downloads of it from another site.
+    let pageTkey = '';
     // ?after=<episode url>&dir=1 plays the episode after (or before) that one, e.g. past the last download.
     const autoOf = (q) => (q.resume ? { resume: true } : q.ep ? { ep: +q.ep } : q.after ? { after: q.after, dir: +q.dir < 0 ? -1 : 1 } : null);
     let auto = autoOf(p.r.q);
@@ -987,16 +993,50 @@
     const heroBox = $('.heroBox', p.el), epBox = $('.epBox', p.el);
 
     const linked = () => (show && show.a) || matchA || 0;
+    // A download of this anime from this site or another, by the rule Downloads.sameAnime uses in the app.
+    const sameAnime = (r) => r.key === key || (linked() > 0 && r.aniId > 0 ? r.aniId === linked() : !!pageTkey && r.tkey === pageTkey);
+    // By episode url. Another site's download of the same episode number stands in for one this site doesn't have.
     const dls = () => {
-      const out = {};
+      const own = {}, other = {};
       for (const r of S.downloads.items || []) {
-        if (r.key !== key || !r.episode) continue;
-        out[r.episode.url] = { id: r.id, state: r.state, pct: r.size > 0 ? Math.min(100, Math.round((r.got * 100) / r.size)) : 0, error: r.error };
+        if (!r.episode || !sameAnime(r)) continue;
+        const x = { id: r.id, state: r.state, pct: r.size > 0 ? Math.min(100, Math.round((r.got * 100) / r.size)) : 0, error: r.error, site: r.sourceName || '' };
+        if (r.key === key) own[r.episode.url] = x;
+        else if (r.state !== 'failed' && numLabel(r.ep)) {
+          const n = numLabel(r.ep);
+          if (!other[n] || (other[n].state !== 'done' && r.state === 'done')) other[n] = x;
+        }
       }
-      return out;
+      if (!eps) {
+        for (const [n, x] of Object.entries(other)) own['#' + n] = x;
+        return own;
+      }
+      for (const e of eps) {
+        const x = !own[e.url] && other[numLabel(e.episode_number)];
+        if (x) own[e.url] = x;
+      }
+      return own;
     };
     const dlState = () => Object.entries(dls()).map(([u, x]) => u + ':' + x.state).sort().join('|');
-    const savedEps = () => sortEpisodes((S.downloads.items || []).filter((r) => r.key === key && r.state === 'done' && r.episode).map((r) => r.episode));
+    // Downloaded episodes from every site, one per episode number, this site's first.
+    const savedEps = () => {
+      const done = (S.downloads.items || []).filter((r) => r.state === 'done' && r.episode && sameAnime(r));
+      const seen = new Set(), out = [];
+      for (const r of [...done.filter((r) => r.key === key), ...done.filter((r) => r.key !== key)]) {
+        const n = numLabel(r.ep);
+        if (seen.has(n)) continue;
+        seen.add(n);
+        out.push(r.key === key ? r.episode : Object.assign({}, r.episode, { episode_number: r.ep }));
+      }
+      return sortEpisodes(out);
+    };
+    // "Downloaded: 9 from AniZone · 1 from Re:ANIME"
+    const dlSites = () => {
+      const n = {};
+      for (const r of S.downloads.items || []) if (r.state === 'done' && r.sourceName && sameAnime(r)) n[r.sourceName] = (n[r.sourceName] || 0) + 1;
+      const parts = Object.entries(n).sort((x, y) => y[1] - x[1]).map(([site, c]) => `${c} from ${srcTag(site)}`);
+      return parts.length ? `<div class="note dlsites">Downloaded: ${parts.join(' · ')}</div>` : '';
+    };
     const progressOf = (e) => (show && show.eps && show.eps[e.url]) || null;
     const watched = (e) => {
       const pr = progressOf(e);
@@ -1112,15 +1152,16 @@
         const pct = pr && !w && pr.d > 0 && pr.t > 5 ? Math.min(1, pr.t / pr.d) : 0;
         const date = e.date_upload > 0 ? new Date(e.date_upload).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
         const meta = [date, e.scanlator, e.fillermark ? 'Filler' : '', pct ? `${clock(pr.t)} of ${clock(pr.d)}` : ''].filter(Boolean).join(' · ');
+        const tag = x && x.state !== 'failed' ? srcTag(x.site) : '';
         const side = !x ? `<button class="side" data-act="dl1" data-i="${i}" data-sig="dl:${i}" aria-label="Download">${icon('download')}</button>`
           : x.state === 'done' ? `<button class="side ok" data-act="dlx" data-i="${i}" data-sig="dl:${i}" aria-label="Downloaded">${icon('check')}</button>`
           : x.state === 'failed' ? `<button class="side bad" data-act="dlx" data-i="${i}" data-sig="dl:${i}" aria-label="Download failed">!</button>`
           : `<button class="side busy" data-act="dlx" data-i="${i}" data-sig="dl:${i}">${x.state === 'downloading' && x.pct ? x.pct + '%' : '···'}</button>`;
-        return `<div class="ep${w ? ' watched' : ''}"><button class="main" data-act="ep" data-i="${i}" data-sig="ep:${i}"><span class="num">${esc(epNum(e, i))}</span><span class="tx"><span class="name">${esc(epName(e, i))}</span>${meta ? `<span class="meta">${esc(meta)}</span>` : ''}</span>${w ? icon('check', 'w') : ''}${pct ? `<i class="prog" style="width:${pct * 100}%"></i>` : ''}</button>${side}<button class="side" data-act="epmenu" data-i="${i}" data-sig="more:${i}" aria-label="More">${icon('more')}</button></div>`;
+        return `<div class="ep${w ? ' watched' : ''}"><button class="main" data-act="ep" data-i="${i}" data-sig="ep:${i}"><span class="num">${esc(epNum(e, i))}</span><span class="tx"><span class="name">${esc(epName(e, i))}</span>${meta || tag ? `<span class="meta">${tag}${esc(meta)}</span>` : ''}</span>${w ? icon('check', 'w') : ''}${pct ? `<i class="prog" style="width:${pct * 100}%"></i>` : ''}</button>${side}<button class="side" data-act="epmenu" data-i="${i}" data-sig="more:${i}" aria-label="More">${icon('more')}</button></div>`;
       }).join('');
       const note = fromDls ? `<div class="note" style="margin-bottom:8px">${esc(epsErr.replace(/\.$/, ''))}. These are the episodes you downloaded. <button class="btn sm" data-act="retry" data-sig="retry">${icon('refresh')} Try again</button></div>` : '';
       keepFocus(() => {
-        epBox.innerHTML = section(`${fromDls ? 'Downloaded' : 'Episodes'} <small>${eps.length}</small>`, note + ranges + `<div class="eps">${rows}</div>`, `<button class="btn sm" data-act="order" data-sig="order">${icon('sort')} ${newest ? 'Newest first' : 'Oldest first'}</button>`);
+        epBox.innerHTML = section(`${fromDls ? 'Downloaded' : 'Episodes'} <small>${eps.length}</small>`, note + dlSites() + ranges + `<div class="eps">${rows}</div>`, `<button class="btn sm" data-act="order" data-sig="order">${icon('sort')} ${newest ? 'Newest first' : 'Oldest first'}</button>`);
       });
     }
 
@@ -1153,10 +1194,11 @@
     }
     async function reloadShow() {
       try {
-        const r = await api('show', { key });
+        const r = await api('show', { key, title: anime.title || '' });
         if (!p.alive) return;
         show = r.show;
         coverName = r.cover || '';
+        pageTkey = r.tkey || '';
       } catch (e) {}
     }
 
@@ -1273,7 +1315,7 @@
             await api('save', { key, on });
             await reloadShow();
             drawHero();
-            toast(on ? 'Saved. It stays on the Thor, with its cover.' : 'Removed from saved shows');
+            toast(on ? `Saved. It stays on ${S.device}, with its cover.` : 'Removed from saved shows');
           } catch (err) {
             toast(err.message);
           }
@@ -1627,26 +1669,31 @@
         h += section('Downloading', `<div class="list">${active.map((r) => {
           const pct = r.size > 0 ? Math.min(100, Math.round((r.got * 100) / r.size)) : 0;
           const what = r.state === 'queued' ? 'Waiting' : r.state === 'preparing' ? r.note || 'Finding a video…' : `${pct}%${r.size ? ' of ' + size(r.size) : ''}${r.note ? ' · ' + r.note : ''}`;
-          return `<div class="item"><span class="thumb">${imgTag(dlImg(r))}</span><span class="tx"><b>${esc(r.show)} · Ep ${esc(numLabel(r.ep))}</b><small>${esc(what)}</small>${r.state === 'downloading' ? `<div class="dlbar"><i style="width:${pct}%"></i></div>` : ''}</span><span class="acts"><button class="btn sm" data-del="${esc(r.id)}" data-sig="del:${esc(r.id)}">Cancel</button></span></div>`;
+          return `<div class="item"><span class="thumb">${imgTag(dlImg(r))}</span><span class="tx"><b>${esc(r.show)} · Ep ${esc(numLabel(r.ep))}</b><small>${srcTag(r.sourceName)}${esc(what)}</small>${r.state === 'downloading' ? `<div class="dlbar"><i style="width:${pct}%"></i></div>` : ''}</span><span class="acts"><button class="btn sm" data-del="${esc(r.id)}" data-sig="del:${esc(r.id)}">Cancel</button></span></div>`;
         }).join('')}</div>`);
       }
       if (failed.length) {
-        h += section('Didn’t finish', `<div class="list">${failed.map((r) => `<div class="item"><span class="thumb">${imgTag(dlImg(r))}</span><span class="tx"><b>${esc(r.show)} · Ep ${esc(numLabel(r.ep))}</b><small class="err">${esc(r.error || 'Failed')}</small></span><span class="acts"><button class="btn sm" data-retry="${esc(r.id)}" data-sig="retry:${esc(r.id)}">${icon('refresh')} Retry</button><button class="btn sm" data-del="${esc(r.id)}" data-sig="del:${esc(r.id)}">Remove</button></span></div>`).join('')}</div>`);
+        h += section('Didn’t finish', `<div class="list">${failed.map((r) => `<div class="item"><span class="thumb">${imgTag(dlImg(r))}</span><span class="tx"><b>${esc(r.show)} · Ep ${esc(numLabel(r.ep))}</b><small class="err">${srcTag(r.sourceName)}${esc(r.error || 'Failed')}</small></span><span class="acts"><button class="btn sm" data-retry="${esc(r.id)}" data-sig="retry:${esc(r.id)}">${icon('refresh')} Retry</button><button class="btn sm" data-del="${esc(r.id)}" data-sig="del:${esc(r.id)}">Remove</button></span></div>`).join('')}</div>`);
       }
+      // One group per anime, whichever sites its episodes came from.
       const shows = new Map();
       for (const r of done) {
-        const k = r.key || r.show;
+        const k = r.group || r.key || r.show;
         if (!shows.has(k)) shows.set(k, []);
         shows.get(k).push(r);
       }
       for (const list of shows.values()) {
-        list.sort((a, b) => a.ep - b.ep);
+        list.sort((a, b) => a.ep - b.ep || (a.sourceName || '').localeCompare(b.sourceName || ''));
         const r0 = list[0];
+        // A show page per site: "Show", or one button named for each site.
+        const pages = [...new Map(list.filter((r) => r.source && r.anime).map((r) => [r.key, r])).values()];
+        const opens = pages.length > 1 ? `<span style="display:flex;gap:6px">${pages.map((r) => `<button class="btn sm" data-show="${esc(r.id)}">${esc(r.sourceName || 'Show')}</button>`).join('')}</span>`
+          : pages.length ? `<button class="btn sm" data-show="${esc(pages[0].id)}">Show</button>` : '';
         h += section(esc(r0.show) + ` <small>${list.length}</small>`, `<div class="list">${list.map((r) => {
           const watched = r.d > 0 && r.t >= r.d * DONE;
           const sub = [bareTitle(r.epTitle), r.quality, r.size ? size(r.size) : '', dlSubs(r), watched ? 'watched' : r.d > 0 && r.t > 5 ? `${mins(r.d - r.t)} min left` : ''].filter(Boolean).join(' · ');
-          return `<div class="item"><span class="thumb">${imgTag(dlImg(r))}</span><span class="tx"><b>Episode ${esc(numLabel(r.ep))}</b><small>${esc(sub)}</small></span><span class="acts"><button class="btn sm primary" data-play="${esc(r.id)}" data-sig="play:${esc(r.id)}">${icon('play')} Play</button><button class="btn sm icon" data-del="${esc(r.id)}" data-done="1" data-sig="del:${esc(r.id)}" aria-label="Delete">${icon('trash')}</button></span></div>`;
-        }).join('')}</div>`, r0.source && r0.anime ? `<button class="btn sm" data-show="${esc(r0.id)}">Show</button>` : '');
+          return `<div class="item"><span class="thumb">${imgTag(dlImg(r))}</span><span class="tx"><b>Episode ${esc(numLabel(r.ep))}</b><small>${srcTag(r.sourceName)}${esc(sub)}</small></span><span class="acts"><button class="btn sm primary" data-play="${esc(r.id)}" data-sig="play:${esc(r.id)}">${icon('play')} Play</button><button class="btn sm icon" data-del="${esc(r.id)}" data-done="1" data-sig="del:${esc(r.id)}" aria-label="Delete">${icon('trash')}</button></span></div>`;
+        }).join('')}</div>`, opens);
       }
       p.el.innerHTML = h;
     });
@@ -1658,7 +1705,7 @@
       else if (d.retry) api('retryDownload', { id: d.retry }).catch((err) => toast(err.message));
       else if (d.del) {
         const r = (S.downloads.items || []).find((x) => x.id === d.del);
-        if (d.done && r) confirmSheet('Delete this episode?', `${r.show}, episode ${numLabel(r.ep)} leaves the Thor.`, 'Delete', () => api('deleteDownload', { id: d.del }).catch((err) => toast(err.message)));
+        if (d.done && r) confirmSheet('Delete this episode?', `${r.show}, episode ${numLabel(r.ep)} leaves ${S.device}.`, 'Delete', () => api('deleteDownload', { id: d.del }).catch((err) => toast(err.message)));
         else api('deleteDownload', { id: d.del }).catch((err) => toast(err.message));
       } else if (d.show) {
         const r = (S.downloads.items || []).find((x) => x.id === d.show);
@@ -1872,11 +1919,11 @@
       let h = header('Settings');
       h += '<div class="fsec">Playback</div>';
       h += sw('autoNext', 'Play the next episode', 'When an episode ends');
-      h += sw('autoSkip', 'Skip intros and recaps', 'On sources that mark them; otherwise X skips 85 s');
+      h += sw('autoSkip', 'Skip intros and recaps', `On sources that mark them; otherwise ${S.pad ? 'X skips 85 s' : 'the player’s +85 s button skips ahead'}`);
       h += sw('autoServer', 'Switch servers when one fails', 'Tries the next server or quality by itself');
       h += pick('subLang', 'Subtitles', SUB) + pick('audioLang', 'Audio', AUDIO);
       h += '<div class="fsec">Downloads</div>' + pick('dlQuality', 'Download quality', QUALITY);
-      h += `<div class="field info"><span class="lbl">Episodes save to ${esc((S.downloads && S.downloads.folder) || 'Movies/AniDeck')} on the Thor, with subtitles kept by AniDeck.</span></div>`;
+      h += `<div class="field info"><span class="lbl">Episodes save to ${esc((S.downloads && S.downloads.folder) || 'Movies/AniDeck')} on ${esc(S.device)}, with subtitles kept by AniDeck.</span></div>`;
       h += '<div class="fsec">AniList</div>';
       if (acct) {
         h += `<div class="account">${acct.avatar ? `<img src="${esc(imgUrl('0', acct.avatar))}" alt="">` : '<span class="av"></span>'}<span class="tx"><b>${esc(acct.name)}</b><small>${acct.via === 'user' ? 'Read-only: lists only, nothing counts as watched' : 'Logged in: episodes you finish count on AniList'}</small></span><button class="btn sm" data-act="signout">Sign out</button></div>`;
@@ -1952,6 +1999,9 @@
       const info = JSON.parse(B.info());
       S.version = info.version;
       S.net = info.net !== false;
+      S.device = info.device || S.device;
+      S.pad = info.pad !== false;
+      document.body.classList.toggle('phone', !!info.phone);
     } catch (e) {}
     $('#rail').innerHTML = `<div class="logo">Ani<b>Deck</b></div>${[['home', 'Home', 'home'], ['browse', 'Browse', 'browse'], ['search', 'Search', 'search'], ['library', 'Library', 'library'], ['downloads', 'Downloads', 'download'], ['extensions', 'Extensions', 'ext'], ['settings', 'Settings', 'settings']]
       .map(([r, label, ic]) => `<button class="tab" data-go="#/${r}" data-tab="${r}">${icon(ic)}<span>${label}</span>${r === 'downloads' ? '<em></em>' : ''}</button>`).join('')}`;

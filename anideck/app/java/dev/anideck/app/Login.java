@@ -52,7 +52,7 @@ final class Login {
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(24), dp(10), dp(16), dp(10));
         TextView t = new TextView(a);
-        t.setText("Connect AniList · log in on AniList's page below (B to cancel)");
+        t.setText("Connect AniList · log in on AniList's page below" + (Pad.connected() ? " (B to cancel)" : ""));
         t.setTextColor(Color.WHITE);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         bar.addView(t, new LinearLayout.LayoutParams(0, WRAP, 1));

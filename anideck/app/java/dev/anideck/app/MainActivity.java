@@ -3,6 +3,7 @@ package dev.anideck.app;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
@@ -23,6 +24,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
@@ -49,9 +51,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The top screen: AniDeck's own pages (sources, shows, episodes, library, downloads, settings) in a
- * WebView served from the app at https://app.anideck/, the {@link VideoPlayer} over them, and the AniList
- * login. Driven by touch, the controller ({@link Pad}) and the bottom screen.
+ * The top screen, or a phone's only one: AniDeck's own pages (sources, shows, episodes, library, downloads,
+ * settings) in a WebView served from the app at https://app.anideck/, the {@link VideoPlayer} over them, and
+ * the AniList login. Driven by touch, the controller ({@link Pad}) and the Thor's bottom screen.
  */
 public class MainActivity extends Activity implements Net.Listener {
     static final String EXTRA_OPEN = "dev.anideck.app.OPEN";
@@ -80,6 +82,8 @@ public class MainActivity extends Activity implements Net.Listener {
     private Login login;
     private Session session;
     private boolean resumed, refocusing, pageReady;
+    /** The Thor and other landscape handhelds; false on a phone (see {@link #screenMode}). */
+    private boolean handheld;
     private long refocusAt;
     /** A page to show once the app's page has loaded. */
     private String pendingRoute;
@@ -90,6 +94,8 @@ public class MainActivity extends Activity implements Net.Listener {
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         App.I.top = this;
+        handheld = Screens.handheld(this);
+        setRequestedOrientation(handheld ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         devFlag(getIntent());
         root = new FrameLayout(this) {
             @Override public boolean dispatchKeyEventPreIme(KeyEvent e) {
@@ -104,6 +110,7 @@ public class MainActivity extends Activity implements Net.Listener {
         offline.setText("No internet. Downloaded episodes still play, in Downloads.");
         toast = pill(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 0xE6181822, 0x33FFFFFF);
         setContentView(root);
+        if (!handheld) phoneWindow();
         // Keys reach dispatchKeyEventPreIme only along the focus path.
         web.requestFocus();
         setUpWeb();
@@ -121,7 +128,7 @@ public class MainActivity extends Activity implements Net.Listener {
         offline.setVisibility(App.I.net.online() ? View.GONE : View.VISIBLE);
         App.I.library.syncIfStale();
         Downloads.get(this).run();
-        hideSystemUi();
+        screenMode();
     }
 
     private void setUpWeb() {
@@ -287,19 +294,20 @@ public class MainActivity extends Activity implements Net.Listener {
 
         @JavascriptInterface public String info() {
             return App.obj("version", App.I.versionName(), "net", App.I.net.online(), "dev", App.I.prefs.getBoolean("dev", false),
-                    "bottom", App.I.bottom != null).toString();
+                    "bottom", App.I.bottom != null, "phone", !handheld, "pad", Pad.connected(), "device", App.device()).toString();
         }
     }
 
     // ---- playing ----
 
-    /** From the page: {source, sourceName, anime, episodes, index, a}. A downloaded copy plays from the Thor. */
+    /** From the page: {source, sourceName, anime, episodes, index, a}. A downloaded copy, from this site or another, plays from the Thor. */
     void playItem(JSONObject item) {
         if (login.isOpen()) login.close();
         String key = Shelf.key(App.str(item, "source"), App.str(item.optJSONObject("anime"), "url"));
         App.put(item, "key", key);
         JSONObject ep = item.optJSONArray("episodes") == null ? null : item.optJSONArray("episodes").optJSONObject(item.optInt("index"));
-        JSONObject d = ep == null ? null : Downloads.get(this).find(key, App.str(ep, "url"));
+        JSONObject d = ep == null ? null : Downloads.get(this).episode(key, App.str(ep, "url"), item.optInt("a"),
+                App.str(item.optJSONObject("anime"), "title"), ep.optDouble("episode_number", -1));
         offline.setVisibility(View.GONE);
         if (d != null && "done".equals(App.str(d, "state"))) player.openDownload(d);
         else player.open(item);
@@ -310,7 +318,7 @@ public class MainActivity extends Activity implements Net.Listener {
     void playDownload(String id) {
         JSONObject r = Downloads.get(this).get(id);
         if (r == null || !"done".equals(App.str(r, "state"))) {
-            showToast("That download isn't on the Thor anymore");
+            showToast("That download isn't on " + App.device() + " anymore");
             return;
         }
         if (login.isOpen()) login.close();
@@ -377,7 +385,7 @@ public class MainActivity extends Activity implements Net.Listener {
     void openShow(String key, boolean resume) {
         JSONObject s = Shelf.get(this).show(key);
         if (s == null) {
-            showToast("That show isn't on the Thor anymore");
+            showToast("That show isn't on " + App.device() + " anymore");
             return;
         }
         if (App.str(s, "source").isEmpty()) {
@@ -525,9 +533,11 @@ public class MainActivity extends Activity implements Net.Listener {
         if (web != null) web.onResume();
     }
 
+    /** Also folding or opening the Razr, which moves the app between its cover screen and its inner screen. */
     @Override public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
         screenChanged();
+        screenMode();
     }
 
     private boolean onBottomScreen() {
@@ -547,7 +557,7 @@ public class MainActivity extends Activity implements Net.Listener {
         } else {
             ensureBottom();
         }
-        hideSystemUi();
+        screenMode();
     }
 
     @Override protected void onResume() {
@@ -556,7 +566,7 @@ public class MainActivity extends Activity implements Net.Listener {
         // When CrossBar moves the app to the other screen, onStart still sees the one it left.
         screenChanged();
         ensureBottom();
-        hideSystemUi();
+        screenMode();
         if (refocusing) refocusing = false;
     }
 
@@ -642,6 +652,14 @@ public class MainActivity extends Activity implements Net.Listener {
 
     void showToast(String text) {
         toast.setText(text);
+        // Above the page's tab bar, which runs along the bottom of an upright or square phone screen (app.css).
+        boolean tabBar = !handheld && (player == null || !player.isOpen()) && root.getWidth() <= root.getHeight() * 1.25f;
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) toast.getLayoutParams();
+        int below = dp(tabBar ? 70 : 16);
+        if (lp.bottomMargin != below) {
+            lp.bottomMargin = below;
+            toast.setLayoutParams(lp);
+        }
         toast.setVisibility(View.VISIBLE);
         toast.bringToFront();
         h.removeCallbacks(hideToast);
@@ -672,13 +690,36 @@ public class MainActivity extends Activity implements Net.Listener {
 
     @Override public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
-        if (focus) hideSystemUi();
+        if (focus) screenMode();
     }
 
-    private void hideSystemUi() {
+    /**
+     * The Thor stays in landscape with the system bars hidden. On a phone the pages turn with it and keep the
+     * status and navigation bars; an episode hides them, and plays sideways on a long screen.
+     */
+    void screenMode() {
+        if (isFinishing()) return;
+        boolean playing = player != null && player.isOpen();
+        int o = handheld || (playing && Screens.elongated(this))
+                ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+        if (getRequestedOrientation() != o) setRequestedOrientation(o);
         WindowInsetsController c = getWindow().getInsetsController();
         if (c == null) return;
-        c.hide(WindowInsets.Type.systemBars());
-        c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        if (handheld || playing) {
+            c.hide(WindowInsets.Type.systemBars());
+            c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        } else {
+            c.show(WindowInsets.Type.systemBars());
+        }
+    }
+
+    /** With the bars showing, the page sits between them in its own colors, and nothing is drawn under a camera hole. */
+    private void phoneWindow() {
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        getWindow().setStatusBarColor(0xFF0B0B12);
+        getWindow().setNavigationBarColor(0xFF10101A);
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+        getWindow().setAttributes(lp);
     }
 }

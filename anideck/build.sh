@@ -1,14 +1,16 @@
 #!/bin/bash
 # Builds AniDeck.apk without Gradle: aapt2 -> kotlinc + javac -> d8 -> zipalign -> apksigner.
-# Uses CrossBar's JDK and android.jar (~/xmb-launcher/tools), the shared build-tools, and the
-# libraries and Kotlin compiler that tools/fetch_libs.sh downloads into libs/ and tools/kotlinc/.
+# Uses CrossBar's JDK and android.jar (xmb-launcher/tools), the shared build-tools (thor-naruto/tools), and
+# the libraries and Kotlin compiler that tools/fetch_libs.sh downloads into libs/ and tools/kotlinc/.
 set -euo pipefail
 cd "$(dirname "$0")"
 ROOT=$PWD
-export JAVA_HOME="$HOME/xmb-launcher/tools/jdk/Contents/Home"
+# The shared tool folders are in ~ or ~/Documents.
+tool() { for base in "$HOME" "$HOME/Documents"; do [ -e "$base/$1" ] && { echo "$base/$1"; return; }; done; echo "$HOME/$1"; }
+export JAVA_HOME="$(tool xmb-launcher/tools/jdk/Contents/Home)"
 export PATH="$JAVA_HOME/bin:$PATH"
-BT="$HOME/thor-naruto/tools/android-37.0"
-AJAR="$HOME/xmb-launcher/tools/android-35/android.jar"
+BT="$(tool thor-naruto/tools/android-37.0)"
+AJAR="$(tool xmb-launcher/tools/android-35/android.jar)"
 KOTLINC="$ROOT/tools/kotlinc/bin/kotlinc"
 OUT="$ROOT/build"
 KS="$ROOT/keys/anideck.jks"

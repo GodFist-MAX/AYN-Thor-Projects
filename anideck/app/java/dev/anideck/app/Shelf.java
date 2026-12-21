@@ -18,8 +18,10 @@ import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -97,6 +99,20 @@ final class Shelf {
     synchronized JSONObject show(String key) {
         JSONObject s = shows.optJSONObject(key);
         return s == null ? null : copy(s);
+    }
+
+    /**
+     * Each linked show's AniList id by key, so {@link Downloads} can match downloads made before a show was
+     * linked. A copy: Downloads must not call into the shelf while it holds its own lock (prune does the reverse).
+     */
+    synchronized Map<String, Integer> links() {
+        Map<String, Integer> out = new HashMap<>();
+        for (Iterator<String> it = shows.keys(); it.hasNext(); ) {
+            String k = it.next();
+            JSONObject s = shows.optJSONObject(k);
+            if (s != null && s.optInt("a") > 0) out.put(k, s.optInt("a"));
+        }
+        return out;
     }
 
     /** Recently played (newest first) and saved shows, without their episode lists, for both screens and the feed. */

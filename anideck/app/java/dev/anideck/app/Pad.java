@@ -11,7 +11,7 @@ import android.view.View;
 import java.util.Objects;
 
 /**
- * The Thor's controller works one screen at a time. The d-pad, left stick, A and B move and use
+ * The controller (the Thor's own, or one paired with a phone) works one screen at a time. The d-pad, left stick, A and B move and use
  * the highlight on that screen, and the right stick scrolls it; Start, X, Y and the shoulder
  * buttons control the episode from either screen. Select switches screens, and touching a screen
  * hands it the controller, except that while an episode fills the top screen the controller
@@ -167,6 +167,15 @@ final class Pad {
         v.dispatchTouchEvent(up);
         down.recycle();
         up.recycle();
+    }
+
+    /** A controller is attached: always on the Thor, sometimes on a phone. Hints name its buttons only then. */
+    static boolean connected() {
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice d = InputDevice.getDevice(id);
+            if (d != null && has(d.getSources(), InputDevice.SOURCE_GAMEPAD)) return true;
+        }
+        return false;
     }
 
     private static boolean fromController(KeyEvent e) {

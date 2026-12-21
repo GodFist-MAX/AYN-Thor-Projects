@@ -35,6 +35,7 @@ Commits are in the order the projects were last updated, and each is dated to wh
 - **2026-12-08:** Crosswave: themes can bring swappable background sets and a live wallpaper, chosen in Theme Settings
 - **2026-12-09:** Coronamon: the Mac's folders in the Thor's Files app, the Thor in Finder on plug-in, and apps that update by themselves
 - **2026-12-14:** Coronamon: Mac rebuilds look up the newest release first, so a deleted release's link can't break an update; Coronamon: apps listed in a private file on the Mac stay out of this repo
+- **2026-12-20:** AniDeck: downloads tracked across AniZone and Re:ANIME, each labeled with its site
 
 ## Building
 

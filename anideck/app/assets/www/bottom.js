@@ -236,7 +236,7 @@ function renderNow() {
   let h = `<div class="hero" style="--img:url('${esc(s.offline ? cover : m.banner || cover)}')">
     ${cover ? `<img class="cover" src="${esc(cover)}" data-alt="${esc(m.cover || '')}">` : ''}
     <div class="meta">
-      <div class="kicker">${s.offline ? 'Playing a download' : `Now playing${s.sourceName ? ' · ' + esc(s.sourceName) : ''}`}</div>
+      <div class="kicker">${s.offline ? 'Playing a download' : 'Now playing'}${s.sourceName ? ' · ' + esc(s.sourceName) : ''}</div>
       <div class="htitle">${esc(s.show || m.title || '')}</div>
       <div class="hsub">${epLine}</div>
       <div class="facts">${facts.map((f) => `<span class="chip">${esc(f)}</span>`).join('')}${listChip(m)}${m.nextAt ? `<span class="chip">Ep ${m.nextEp} in ${until(m.nextAt)}</span>` : ''}</div>
@@ -587,6 +587,8 @@ function renderBrowse() {
 
 // ---- downloads ----
 
+// The site a download came from, as a small label ("AniZone", "Re:ANIME"); its class colors the known ones.
+const srcTag = (name) => (name ? `<span class="src ${esc(String(name).toLowerCase().replace(/[^a-z0-9]/g, ''))}">${esc(name)}</span>` : '');
 const dlFor = (s) => (s.dlId ? (S.dls.items || []).find((r) => r.id === s.dlId) : null);
 const dlActive = (r) => r.state === 'queued' || r.state === 'preparing' || r.state === 'downloading';
 const dlWatched = (r) => r.d > 0 && r.t >= r.d * DONE;
@@ -621,17 +623,19 @@ function renderDownloads() {
     h += `<div class="slbl"${going.length ? ' style="margin-top:30px"' : ''}>Didn't finish</div>
       <div class="rows">${failed.map((r) => dlRow(r, false)).join('')}</div>`;
   }
+  // One group per anime, whichever sites its episodes came from.
   const shows = [];
   for (const r of items.filter((x) => x.state === 'done')) {
-    const k = r.key || r.show;
+    const k = r.group || r.key || r.show;
     let g = shows.find((x) => x.k === k);
     if (!g) shows.push((g = { k, show: r.show, items: [] }));
     g.items.push(r);
   }
   for (const g of shows) {
-    g.items.sort((x, y) => x.ep - y.ep);
+    g.items.sort((x, y) => x.ep - y.ep || (x.sourceName || '').localeCompare(y.sourceName || ''));
     const size = g.items.reduce((n, r) => n + (r.size || 0), 0);
-    h += `<div class="slbl" style="margin-top:30px">${esc(g.show)} · ${g.items.length} ${g.items.length === 1 ? 'episode' : 'episodes'} · ${mb(size)}</div>
+    const sites = [...new Set(g.items.map((r) => r.sourceName).filter(Boolean))];
+    h += `<div class="slbl" style="margin-top:30px">${esc(g.show)} · ${g.items.length} ${g.items.length === 1 ? 'episode' : 'episodes'} · ${mb(size)}${sites.length > 1 ? ' ' + sites.map(srcTag).join('') : ''}</div>
       <div class="rows">${g.items.map((r) => dlRow(r, true)).join('')}</div>`;
   }
   return h + foot;
@@ -655,7 +659,7 @@ function dlRow(r, grouped) {
   if (r.state === 'done') {
     const left = dlWatched(r) ? 'watched' : r.d > 0 && r.t > 5 ? `${Math.max(1, Math.round((r.d - r.t) / 60))} min left` : '';
     const on = S.state.offline && S.state.download === r.id;
-    lines = `<div class="m">${esc([r.quality, mb(r.size), dlSubs(r), left].filter(Boolean).join(' · '))}</div>
+    lines = `<div class="m">${srcTag(r.sourceName)}${esc([r.quality, mb(r.size), dlSubs(r), left].filter(Boolean).join(' · '))}</div>
       ${r.d > 0 && r.t > 5 ? `<div class="prog"><i style="width:${Math.min(100, Math.round((r.t / r.d) * 100))}%"></i></div>` : ''}`;
     acts = `<button class="btn primary" data-act="playDl" data-dl="${id}">${on ? 'Playing' : 'Play'}</button>
       <button class="btn ${S.confirmDl === r.id ? 'danger' : ''}" id="del-${id}" data-act="deleteDl" data-dl="${id}">${S.confirmDl === r.id ? 'Delete?' : 'Delete'}</button>`;
@@ -668,7 +672,7 @@ function dlRow(r, grouped) {
     acts = `<button class="btn" data-act="deleteDl" data-dl="${id}">Cancel</button>`;
   }
   return `<div class="row" data-dlrow="${id}">${img}<div class="ct">
-      <div class="t">${grouped ? ep : esc(r.show)}</div>${grouped ? '' : `<div class="m">${ep}</div>`}${lines}</div>
+      <div class="t">${grouped ? ep : esc(r.show)}</div>${grouped ? '' : `<div class="m">${srcTag(r.sourceName)}${ep}</div>`}${lines}</div>
     <div class="dl-acts">${acts}</div></div>`;
 }
 

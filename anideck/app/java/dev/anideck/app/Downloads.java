@@ -93,24 +93,33 @@ final class Downloads {
 
     // ---- the list ----
 
-    /** Every download, each with its show's cover on the Thor (a Shelf cover name) when there is one. */
-    synchronized JSONObject json() {
-        long used = 0;
-        JSONArray out = copy(items);
-        Map<String, String> covers = new HashMap<>();
+    /**
+     * Every download, each with its show's cover on the Thor (a Shelf cover name) when there is one, and the
+     * anime it belongs to on any site: group, aniId and tkey (see {@link #sameAnime}).
+     */
+    JSONObject json() {
         Shelf shelf = Shelf.get(app);
-        for (int i = 0; i < out.length(); i++) {
-            JSONObject r = out.optJSONObject(i);
-            if (r == null) continue;
-            if ("done".equals(App.str(r, "state"))) used += r.optLong("size");
-            String key = App.str(r, "key");
-            if (key.isEmpty() && r.optInt("a") > 0) key = Shelf.aniListKey(r.optInt("a"));
-            if (key.isEmpty()) continue;
-            String cover = covers.computeIfAbsent(key, k -> shelf.cover(k).isFile() ? Shelf.coverName(k) : "");
-            if (!cover.isEmpty()) App.put(r, "cover", cover);
+        Map<String, Integer> links = shelf.links();
+        synchronized (this) {
+            long used = 0;
+            JSONArray out = copy(items);
+            Map<String, String> covers = new HashMap<>(), groups = groups(out, links);
+            for (int i = 0; i < out.length(); i++) {
+                JSONObject r = out.optJSONObject(i);
+                if (r == null) continue;
+                if ("done".equals(App.str(r, "state"))) used += r.optLong("size");
+                App.put(r, "group", groups.get(App.str(r, "id")));
+                App.put(r, "aniId", aniId(r, links));
+                App.put(r, "tkey", titleKey(r));
+                String key = App.str(r, "key");
+                if (key.isEmpty() && r.optInt("a") > 0) key = Shelf.aniListKey(r.optInt("a"));
+                if (key.isEmpty()) continue;
+                String cover = covers.computeIfAbsent(key, k -> shelf.cover(k).isFile() ? Shelf.coverName(k) : "");
+                if (!cover.isEmpty()) App.put(r, "cover", cover);
+            }
+            return App.obj("items", out, "used", used, "free", Environment.getExternalStorageDirectory().getUsableSpace(),
+                    "folder", Environment.DIRECTORY_MOVIES + "/" + FOLDER);
         }
-        return App.obj("items", out, "used", used, "free", Environment.getExternalStorageDirectory().getUsableSpace(),
-                "folder", Environment.DIRECTORY_MOVIES + "/" + FOLDER);
     }
 
     /** Downloaded episodes, newest first (for the feed). */
@@ -158,28 +167,48 @@ final class Downloads {
         return out;
     }
 
-    /** The next (dir 1) or previous (-1) downloaded episode of the same show. */
-    synchronized JSONObject neighbor(JSONObject cur, int dir) {
-        JSONObject best = null;
-        double ep = cur.optDouble("ep", 0);
-        for (int i = 0; i < items.length(); i++) {
-            JSONObject r = items.optJSONObject(i);
-            if (r == null || !"done".equals(App.str(r, "state")) || !sameShow(r, cur)) continue;
-            double e = r.optDouble("ep", 0);
-            if (dir > 0 ? e > ep && (best == null || e < best.optDouble("ep", 0)) : e < ep && (best == null || e > best.optDouble("ep", 0))) best = r;
+    /** The next (dir 1) or previous (-1) downloaded episode of the same anime, from any site. */
+    JSONObject neighbor(JSONObject cur, int dir) {
+        Map<String, Integer> links = Shelf.get(app).links();
+        synchronized (this) {
+            JSONObject best = null;
+            double ep = cur.optDouble("ep", 0);
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject r = items.optJSONObject(i);
+                if (r == null || !"done".equals(App.str(r, "state")) || !sameAnime(r, cur, links)) continue;
+                double e = r.optDouble("ep", 0);
+                if (dir > 0 ? e > ep && (best == null || e < best.optDouble("ep", 0)) : e < ep && (best == null || e > best.optDouble("ep", 0))) best = r;
+            }
+            return best == null ? null : copy(best);
         }
-        return best == null ? null : copy(best);
     }
 
-    /** The downloaded episodes of a record's show, in episode order. */
-    synchronized List<JSONObject> showDownloads(JSONObject cur) {
+    /** The downloaded episodes of a record's anime from any site, in episode order. */
+    List<JSONObject> showDownloads(JSONObject cur) {
+        Map<String, Integer> links = Shelf.get(app).links();
         List<JSONObject> out = new ArrayList<>();
-        for (int i = 0; i < items.length(); i++) {
-            JSONObject r = items.optJSONObject(i);
-            if (r != null && "done".equals(App.str(r, "state")) && sameShow(r, cur)) out.add(copy(r));
+        synchronized (this) {
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject r = items.optJSONObject(i);
+                if (r != null && "done".equals(App.str(r, "state")) && sameAnime(r, cur, links)) out.add(copy(r));
+            }
         }
         out.sort((x, y) -> Double.compare(x.optDouble("ep", 0), y.optDouble("ep", 0)));
         return out;
+    }
+
+    /**
+     * What plays for an episode on a show page: the page's own download of it, else a finished download of
+     * the same episode (by number) of the same anime from another site.
+     */
+    JSONObject episode(String key, String epUrl, int anilistId, String title, double num) {
+        Map<String, Integer> links = Shelf.get(app).links();
+        synchronized (this) {
+            JSONObject own = itemFor(key, epUrl);
+            if (own != null) return copy(own);
+            JSONObject other = num < 0 ? null : elsewhere(App.obj("key", key, "a", anilistId, "show", title), num, links, true);
+            return other == null ? null : copy(other);
+        }
     }
 
     /** Where the player reads a downloaded episode. */
@@ -210,11 +239,13 @@ final class Downloads {
     // ---- queueing ----
 
     /**
-     * Queues episodes of a show; ones already downloaded or queued are skipped. pick: the server and
-     * quality playing now ({hoster, video} names), or null for the source's preferred video.
+     * Queues episodes of a show; ones already downloaded or queued, from this site or another, are skipped.
+     * pick: the server and quality playing now ({hoster, video} names), or null for the source's preferred video.
      */
     int add(String source, String sourceName, JSONObject anime, JSONArray episodes, int anilistId, JSONObject pick) {
         String key = Shelf.key(source, App.str(anime, "url"));
+        Map<String, Integer> links = Shelf.get(app).links();
+        JSONObject want = App.obj("key", key, "a", anilistId, "show", App.str(anime, "title"));
         int added = 0;
         synchronized (this) {
             JSONArray next = new JSONArray();
@@ -223,9 +254,10 @@ final class Downloads {
                 if (ep == null) continue;
                 JSONObject old = itemFor(key, App.str(ep, "url"));
                 if (old != null && !"failed".equals(App.str(old, "state"))) continue;
+                double num = ep.optDouble("episode_number", -1);
+                if (old == null && num >= 0 && elsewhere(want, num, links, false) != null) continue;
                 if (old != null) drop(App.str(old, "id"));
                 String id = Long.toString(System.currentTimeMillis(), 36) + Integer.toString(i, 36);
-                double num = ep.optDouble("episode_number", -1);
                 JSONObject r = App.obj("v", 2, "id", id, "key", key, "source", source, "sourceName", sourceName,
                         "anime", App.obj("url", App.str(anime, "url"), "title", App.str(anime, "title"), "thumbnail_url", App.str(anime, "thumbnail_url")),
                         "episode", ep, "show", App.str(anime, "title"), "ep", num >= 0 ? num : i + 1, "epTitle", App.str(ep, "name"),
@@ -388,11 +420,71 @@ final class Downloads {
         }
     }
 
-    static boolean sameShow(JSONObject x, JSONObject y) {
+    // ---- the same anime on another site ----
+
+    /**
+     * Two downloads (or a download and a show page's {key, a, show}) are of the same anime when they come from
+     * the same show page, else when both are linked to AniList and the ids agree, else when their titles do.
+     */
+    private static boolean sameAnime(JSONObject x, JSONObject y, Map<String, Integer> links) {
         String k = App.str(x, "key");
-        if (!k.isEmpty() || !App.str(y, "key").isEmpty()) return k.equals(App.str(y, "key"));
-        int a = x.optInt("a");
-        return a > 0 ? a == y.optInt("a") : App.str(x, "show").equals(App.str(y, "show"));
+        if (!k.isEmpty() && k.equals(App.str(y, "key"))) return true;
+        int ax = aniId(x, links), ay = aniId(y, links);
+        if (ax > 0 && ay > 0) return ax == ay;
+        String t = titleKey(x);
+        return !t.isEmpty() && t.equals(titleKey(y));
+    }
+
+    /** A download of the same episode of the same anime from another site: finished, or (doneOnly false) not failed. */
+    private JSONObject elsewhere(JSONObject want, double num, Map<String, Integer> links, boolean doneOnly) {
+        String key = App.str(want, "key");
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject r = items.optJSONObject(i);
+            if (r == null || key.equals(App.str(r, "key")) || Math.abs(r.optDouble("ep", -1) - num) >= 0.01) continue;
+            String st = App.str(r, "state");
+            if ((doneOnly ? !"done".equals(st) : "failed".equals(st)) || !sameAnime(r, want, links)) continue;
+            return r;
+        }
+        return null;
+    }
+
+    /** Its own AniList id, or the one its show page was linked to after it was downloaded. */
+    private static int aniId(JSONObject r, Map<String, Integer> links) {
+        int a = r.optInt("a");
+        if (a > 0) return a;
+        Integer linked = links.get(App.str(r, "key"));
+        return linked == null ? 0 : linked;
+    }
+
+    private static String titleKey(JSONObject r) {
+        String t = App.str(r, "show");
+        return Api.titleKey(t.isEmpty() ? App.str(r.optJSONObject("anime"), "title") : t);
+    }
+
+    /**
+     * The anime each download (by id) belongs to, for the lists: "a:<AniList id>" when linked. Unlinked ones join
+     * the linked anime with the same title, else they group by title.
+     */
+    private static Map<String, String> groups(JSONArray list, Map<String, Integer> links) {
+        Map<String, String> out = new HashMap<>(), byTitle = new HashMap<>();
+        for (int pass = 0; pass < 2; pass++) {
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject r = list.optJSONObject(i);
+                if (r == null) continue;
+                int a = aniId(r, links);
+                if ((pass == 0) != (a > 0)) continue;
+                String t = titleKey(r), g;
+                if (a > 0) {
+                    g = "a:" + a;
+                    if (!t.isEmpty()) byTitle.putIfAbsent(t, g);
+                } else {
+                    g = byTitle.get(t);
+                    if (g == null) g = t.isEmpty() ? "k:" + App.str(r, "key") : "t:" + t;
+                }
+                out.put(App.str(r, "id"), g);
+            }
+        }
+        return out;
     }
 
     // ---- saving ----

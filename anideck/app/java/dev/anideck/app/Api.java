@@ -65,8 +65,10 @@ final class Api {
             case "show": {
                 String key = App.str(a, "key");
                 JSONObject s = shelf.show(key);
+                String title = App.str(a, "title");
+                if (title.isEmpty() && s != null) title = App.str(s, "title");
                 return App.obj("show", s == null ? JSONObject.NULL : s, "downloads", dl.forShow(key),
-                        "cover", shelf.cover(key).isFile() ? Shelf.coverName(key) : JSONObject.NULL);
+                        "cover", shelf.cover(key).isFile() ? Shelf.coverName(key) : JSONObject.NULL, "tkey", titleKey(title));
             }
             case "remember":
                 shelf.remember(App.str(a, "source"), App.str(a, "sourceName"), a.optJSONObject("anime"));
@@ -182,6 +184,11 @@ final class Api {
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\d+").matcher(s);
         while (m.find()) out.add(m.group().replaceFirst("^0+(?=\\d)", ""));
         return out;
+    }
+
+    /** What downloads from different sites compare titles by: "Frieren: Beyond Journey's End (Dub)" → "frieren beyond journey s end" */
+    static String titleKey(String title) {
+        return norm(clean(title == null ? "" : title));
     }
 
     /** "Frieren: Beyond Journey's End (Dub)" → "Frieren: Beyond Journey's End" */
