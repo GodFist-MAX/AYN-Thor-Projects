@@ -14,7 +14,7 @@ Package: `dev.crossbar.launcher`
 - **Bottom-screen feeds:** app and console pages list recently played games and recent saves (PPSSPP, melonDS, RetroArch, Azahar). They also show what media apps played, and items from apps that publish a feed (see below).
 - **Media:**
   - local music, with an option to keep it playing during games
-  - a local video player
+  - a local video player, which casts to a Chromecast or a TV with Chromecast built in on the same Wi-Fi (Y › Cast to TV…). The Thor serves the file (MP4, MKV or WebM; the TV plays its first sound track), its text subtitles and its thumbnail, and becomes the remote: the usual keys work the TV, the next video follows, X or Home makes a small remote over the menu, and B stops casting.
   - Google TV downloads
   - joystick ring lights that follow the colors of the playing artwork
 - **Friends:** Steam friends (with your own Steam Web API key), Discord server widgets and Lanyard presence, and notifications from social apps.
@@ -35,7 +35,7 @@ Package: `dev.crossbar.launcher`
 
 - JDK 21 at `tools/jdk`, in the macOS layout (`tools/jdk/Contents/Home`), for example [Temurin](https://adoptium.net/)
 - `tools/android-35/android.jar`, from Android SDK platform 35
-- Android build-tools 37 at `~/thor-naruto/tools/android-37.0`; edit `BT` in `build.sh` to use another folder
+- Android build-tools 37 at `~/thor-naruto/tools/android-37.0` or `~/Documents/thor-naruto/tools/android-37.0`; edit `BT` in `build.sh` to use another folder
 - Python 3, which `tools/walls.py --index` uses to rebuild the wallpaper index
 
 The first build creates a signing key in `keys/`. Keep it private and backed up; builds signed with another key can't update an installed copy.
@@ -77,6 +77,7 @@ How CrossBar uses it:
 - `dev/shot.sh NAME [KEY ...]` does the same for the top screen only.
 - `dev/perf.py NAME [--keys "down up ..."]` presses the Thor's real controller and reports dropped frames on both screens, using SurfaceFlinger's frame times.
 - `dev/cdp.py eval "<js>" [--page bottom]` runs JavaScript in the menu. It needs Settings › System Settings › Theme Development Mode.
+- `adb shell setprop debug.crossbar.cast HOST:PORT` adds a receiver at that address to the player's Cast to TV list, for testing with [AniDeck's stand-in Chromecast](../anideck/README.md#development) through `adb reverse tcp:8009 tcp:8009`. It's cleared on reboot.
 - `dev/connect.sh` and `dev/devserver.py` serve the web UI from your working copy and pass data requests through to the Thor.
 - `tools/walls.py <dir>` converts wallpaper images to 1920x1080 per category.
 - `tools/make_icon.py` draws the app icon and logo.
@@ -101,3 +102,4 @@ How CrossBar uses it:
 - **2026-11-30:** Organizes finished LibreTorrent downloads. When LibreTorrent says a torrent finished, each episode in it moves to Movies, one folder per show and season, named like "Show - S01E02 - Title". The show's year and the episode titles come from TVmaze (only the show name is sent), and a show that already has folders, on the SD card too, keeps their names. Every file of the download is scanned, so downloads Android kept hidden show up; movies and other files stay where they are. A quiet notification plays the new episode with the rest of its season. Videos named with an episode number now show it in the menu even when their stored title is the release name. Setting: Media Settings › Organize Downloaded Episodes.
 - **2026-11-30:** Fixes videos that played with sound but no picture, such as sxales' G Gundam encodes. The player flushes the decoder right after starting it, and the Thor's HEVC decoder then loses the setup data it was given (VPS/SPS/PPS) when it draws to the screen; files that keep that data only in the file header had every frame rejected. The player now sends it again after every flush, as Android's MediaCodec documentation asks.
 - **2026-11-30:** App icons follow app updates. The icon cache and the icon address now include when the app was last updated, and the menu reloads when an app is installed, updated or removed, so a new version's icon shows right away instead of the old one.
+- **2026-12-20:** The video player casts: Y › Cast to TV… lists the Chromecasts and TVs with Chromecast built in on the same Wi-Fi, and the video carries on there from where it was. The Thor serves the file (MP4, MKV or WebM; the TV plays its first sound track), its text subtitles as WebVTT and its thumbnail, and keeps serving with the screen off. The player becomes the remote: A, ◀ ▶, ▲ ▼, L1 and R1 work the TV, the next video in the folder follows, Y switches the TV's subtitles or stops casting (carrying on here from the TV's spot), X or Home makes a small remote over the menu, and B stops casting and closes the player. build.sh and tools/build_audio.sh also find the build tools and the NDK under ~/Documents.

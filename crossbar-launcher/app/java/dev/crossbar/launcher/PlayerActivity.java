@@ -14,10 +14,13 @@ import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.database.Cursor;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.RenderEffect;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Icon;
@@ -49,16 +52,27 @@ import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.widget.ArrayAdapter;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import android.widget.Toast;
+
+import dev.crossbar.launcher.cast.CastDevice;
+import dev.crossbar.launcher.cast.CastSession;
+import dev.crossbar.launcher.cast.Discovery;
+import dev.crossbar.launcher.cast.MediaServer;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -66,6 +80,7 @@ import java.util.Locale;
 /**
  * CrossBar's own video player. Plays a list of library videos full screen, and keeps playing in a
  * picture-in-picture window over the menu when the user leaves: Home while a video plays, or X.
+ * Y › Cast to TV plays them on a Chromecast or a TV with Chromecast built in instead, with this as the remote.
  */
 public class PlayerActivity extends Activity implements VideoEngine.Listener {
     /** JSON array of {id, title, sub}: the videos L1 and R1 move through, in order. */
@@ -114,6 +129,37 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
     private AudioManager am;
     private AudioFocusRequest focus;
     private boolean pausedForFocus;
+    private TextView hints;
+    /** Between onStart and onStop. */
+    private boolean visible;
+
+    // Casting: the session on the TV, the TV picked while a video gets ready for it, and what the TV reads.
+    private Discovery discovery;
+    private CastSession cast;
+    private CastDevice castTo;
+    /** Bumped when what goes to the TV changes, so a late build for an older video is dropped. */
+    private int castGen;
+    private VideoCast.Built castBuilt;
+    /** Where the video was and its length while it gets ready for the TV, before the TV reports. */
+    private long castFromMs, castLengthMs, castSavedAt;
+    private View castView;
+    private LinearLayout castCard;
+    private ImageView castArt, castIcon;
+    private TextView castLine, castTitle, castState;
+    private AlertDialog tvPicker;
+    private ArrayAdapter<String> tvAdapter;
+    private final List<CastDevice> tvs = new ArrayList<>();
+    private long tvLookSince;
+    private static final long TV_PATIENCE_MS = 10_000;
+    private final CastSession.Listener castListener = new CastSession.Listener() {
+        @Override public void changed(CastSession s) {
+            if (s == cast) castChanged();
+        }
+
+        @Override public void ended(CastSession s, String why) {
+            if (s == cast) castEnded(why);
+        }
+    };
 
     private final Runnable hideControls = () -> showControls(false);
     private final Runnable hideNote = () -> note.animate().alpha(0).setDuration(400).start();
@@ -143,7 +189,7 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
         @Override
         public void onReceive(Context c, Intent i) {
             if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(i.getAction())) {
-                pause();
+                pauseHere();
                 return;
             }
             switch (i.getIntExtra("a", 0)) {
@@ -194,13 +240,13 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         setIntent(i);
-        long was = engine != null && !items.isEmpty() ? items.get(index).id : -1;
+        long was = (engine != null || casting()) && !items.isEmpty() ? items.get(index).id : -1;
         saveSpot();
         load(i);
         if (!items.isEmpty() && items.get(index).id == was) {
             // The same video chosen again, as when bringing it back from picture-in-picture, carries on instead of restarting.
             showItem();
-            play();
+            if (!casting()) play();
             poke();
             return;
         }
@@ -244,12 +290,19 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
         return MediaRepo.uri("video", it.id);
     }
 
-    /** Starts items[i], where the user left off last time. */
+    /** Starts items[i], where the user left off last time; on the TV while casting. */
     private void open(int i) {
         if (items.isEmpty()) {
             finish();
             return;
         }
+        long resume = App.I.store.videoPosition(items.get(i).id);
+        if (casting()) castItem(i, resume, 0, castSubKey());
+        else openHere(i, resume, true);
+    }
+
+    /** Plays items[i] here from resume ms, or waits there paused. */
+    private void openHere(int i, long resume, boolean play) {
         if (engine != null) {
             engine.release();
             engine = null;
@@ -258,13 +311,12 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
         Item it = items.get(i);
         playingId = it.id;
         App.I.store.videoOpened(it.id, it.title, it.sub);
-        long resume = App.I.store.videoPosition(it.id);
         engine = new VideoEngine(this, uri(it), resume * 1000, this);
         engine.setSubtitleChoice(subChoice);
         subsView.bind(engine.subs);
         if (surface != null) engine.setSurface(surface);
-        am.requestAudioFocus(focus);
-        engine.start(true);
+        if (play) am.requestAudioFocus(focus);
+        engine.start(play);
         spinner.setVisibility(View.VISIBLE);
         showItem();
         bar.set(0);
@@ -288,17 +340,39 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
         nextBtn.setAlpha(index < items.size() - 1 ? 1f : 0.35f);
     }
 
-    /** Remembers the spot in the current video; finished or barely started videos start over next time. */
+    /** Remembers the spot in the current video (where the TV is, while casting); finished or barely started videos start over next time. */
     private void saveSpot() {
-        if (engine == null || items.isEmpty()) return;
-        long p = engine.positionUs() / 1000, d = engine.durationUs() / 1000;
+        if (items.isEmpty() || (casting() ? cast == null : engine == null)) return;
+        long p = positionMs(), d = durationMs();
         boolean keep = d > 120_000 && p > 15_000 && p < d - 60_000;
         App.I.store.saveVideoPosition(items.get(index).id, keep ? p : 0);
+    }
+
+    private long positionMs() {
+        if (casting()) return cast != null ? Math.round(cast.position() * 1000) : castFromMs;
+        return engine == null ? 0 : engine.positionUs() / 1000;
+    }
+
+    private long durationMs() {
+        if (casting()) return cast != null ? Math.round(cast.duration() * 1000) : castLengthMs;
+        return engine == null ? 0 : engine.durationUs() / 1000;
+    }
+
+    /** Playing, or on its way to (the TV loading the video counts). */
+    private boolean isPlaying() {
+        if (!casting()) return engine != null && engine.playing();
+        if (cast == null) return true;
+        String s = cast.state();
+        return "playing".equals(s) || "loading".equals(s) || "buffering".equals(s) || "connecting".equals(s);
     }
 
     // ---------- playback ----------
 
     private void play() {
+        if (casting()) {
+            if (cast != null) cast.play();
+            return;
+        }
         if (engine == null) return;
         pausedForFocus = false;
         am.requestAudioFocus(focus);
@@ -307,6 +381,15 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
     }
 
     private void pause() {
+        if (casting()) {
+            if (cast != null) cast.pause();
+            return;
+        }
+        pauseHere();
+    }
+
+    /** Pauses the video here, never the TV's (headphones unplugged, another app's sound, leaving the player). */
+    private void pauseHere() {
         if (engine == null || !engine.playing()) return;
         engine.pause();
         playingChanged();
@@ -314,6 +397,27 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
     }
 
     private void toggle() {
+        if (casting()) {
+            if (cast == null) return;
+            switch (cast.state()) {
+                case "error":
+                    castItem(index, positionMs(), durationMs(), castSubKey());
+                    return;
+                case "finished":
+                    cast.seek(0);
+                    flash(R.drawable.ic_play);
+                    return;
+                default:
+            }
+            if (isPlaying()) {
+                cast.pause();
+                flash(R.drawable.ic_pause);
+            } else {
+                cast.play();
+                flash(R.drawable.ic_play);
+            }
+            return;
+        }
         if (engine == null) return;
         if (engine.playing()) {
             pause();
@@ -325,15 +429,23 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
     }
 
     private void seekBy(long deltaUs) {
-        if (engine == null) return;
-        engine.seekBy(deltaUs);
+        if (casting()) {
+            if (cast != null) cast.seek(cast.position() + deltaUs / 1e6);
+        } else {
+            if (engine == null) return;
+            engine.seekBy(deltaUs);
+        }
         flash(deltaUs < 0 ? R.drawable.ic_rewind : R.drawable.ic_forward);
         afterSeek();
     }
 
     private void seekTo(long us) {
-        if (engine == null) return;
-        engine.seekTo(us);
+        if (casting()) {
+            if (cast != null) cast.seek(us / 1e6);
+        } else {
+            if (engine == null) return;
+            engine.seekTo(us);
+        }
         afterSeek();
     }
 
@@ -359,7 +471,7 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
 
     /** Back to the start of this video, or to the previous one when it just started. */
     private void previous() {
-        if (engine != null && (index == 0 || engine.positionUs() > 5_000_000L)) {
+        if ((engine != null || casting()) && (index == 0 || positionMs() > 5_000)) {
             seekTo(0);
             flash(R.drawable.ic_prev);
         } else {
@@ -367,15 +479,22 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
         }
     }
 
+    /** B: leaves the player; a video on a TV stops there too. */
     private void close() {
+        if (casting()) {
+            saveSpot();
+            endCast();
+            Toast.makeText(this, "Stopped casting", Toast.LENGTH_SHORT).show();
+        }
         if (engine != null) engine.pause();
         finish();
     }
 
     private void playingChanged() {
-        boolean on = engine != null && engine.playing();
+        boolean on = isPlaying();
         playBtn.setImageResource(on ? R.drawable.ic_pause : R.drawable.ic_play);
-        if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // A remote for the TV may sleep: the video keeps being served with the screen off.
+        if (on && !casting()) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         App.I.lights.video(on && !items.isEmpty() ? uri(items.get(index)) : null);
         updateSession();
@@ -385,8 +504,8 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
     }
 
     private void updateSession() {
-        if (engine == null) return;
-        boolean on = engine.playing();
+        if (engine == null && !casting()) return;
+        boolean on = isPlaying();
         long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
                 | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_FAST_FORWARD | PlaybackState.ACTION_REWIND
                 | PlaybackState.ACTION_STOP | PlaybackState.ACTION_SKIP_TO_PREVIOUS
@@ -394,23 +513,23 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
         session.setPlaybackState(new PlaybackState.Builder()
                 .setActions(actions)
                 .setState(on ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED,
-                        engine.positionUs() / 1000, on ? 1f : 0f, SystemClock.elapsedRealtime())
+                        positionMs(), on ? 1f : 0f, SystemClock.elapsedRealtime())
                 .build());
     }
 
     private void onFocusChange(int change) {
         switch (change) {
             case AudioManager.AUDIOFOCUS_LOSS:
-                pause();
+                pauseHere();
                 break;
             case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
                 if (engine != null && engine.playing()) {
-                    pause();
+                    pauseHere();
                     pausedForFocus = true;
                 }
                 break;
             case AudioManager.AUDIOFOCUS_GAIN:
-                if (pausedForFocus) play();
+                if (pausedForFocus && !casting()) play();
                 break;
             default:
                 break;
@@ -491,20 +610,20 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
     }
 
     private PictureInPictureParams pipParams() {
-        float a = Math.max(0.42f, Math.min(2.39f, aspect));
+        float a = casting() ? 16f / 9f : Math.max(0.42f, Math.min(2.39f, aspect));
         PictureInPictureParams.Builder b = new PictureInPictureParams.Builder()
                 .setAspectRatio(new Rational(Math.round(a * 1000), 1000))
                 .setActions(pipActions())
-                .setAutoEnterEnabled(engine != null && engine.playing())
+                .setAutoEnterEnabled(isPlaying())
                 .setSeamlessResizeEnabled(false);
         Rect r = new Rect();
-        if (video.getGlobalVisibleRect(r) && !r.isEmpty()) b.setSourceRectHint(r);
+        if (!casting() && video.getGlobalVisibleRect(r) && !r.isEmpty()) b.setSourceRectHint(r);
         if (!items.isEmpty()) b.setTitle(items.get(index).title).setSubtitle(items.get(index).sub);
         return b.build();
     }
 
     private List<RemoteAction> pipActions() {
-        boolean on = engine != null && engine.playing(), hasNext = index < items.size() - 1;
+        boolean on = isPlaying(), hasNext = index < items.size() - 1;
         int max = getMaxNumPictureInPictureActions();
         List<RemoteAction> out = new ArrayList<>();
         if (max >= 3) out.add(action(A_REWIND, R.drawable.ic_rewind, "Back 10 seconds"));
@@ -523,13 +642,14 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
     @Override
     protected void onUserLeaveHint() {
         super.onUserLeaveHint();
-        if (engine != null && engine.playing()) showControlsNow(false);
+        if (isPlaying()) showControlsNow(false);
     }
 
     @Override
     public void onPictureInPictureModeChanged(boolean pip, Configuration cfg) {
         super.onPictureInPictureModeChanged(pip, cfg);
         inPip = pip;
+        castCompact(pip);
         if (pip) {
             showControlsNow(false);
             flash.animate().cancel();
@@ -546,6 +666,7 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
     @Override
     protected void onStart() {
         super.onStart();
+        visible = true;
         h.removeCallbacks(tick);
         h.post(tick);
     }
@@ -560,12 +681,15 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
     @Override
     protected void onStop() {
         super.onStop();
+        visible = false;
         h.removeCallbacks(tick);
         if (isFinishing()) return;
+        // The TV plays on, with the player staying behind as its remote (open the video again to get it back).
+        if (casting()) return;
         PowerManager pm = getSystemService(PowerManager.class);
         boolean screenOn = pm == null || pm.isInteractive();
         if (isInPictureInPictureMode() && screenOn) return;
-        pause();
+        pauseHere();
         // Sent behind another app without picture-in-picture (Home while paused): close, keeping the spot.
         if (screenOn) finish();
     }
@@ -575,6 +699,8 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
         h.removeCallbacksAndMessages(null);
         subsView.removeCallbacks(subsFrame);
         saveSpot();
+        if (casting()) endCast();
+        stopLooking();
         playingId = -1;
         if (engine != null) engine.release();
         engine = null;
@@ -630,6 +756,10 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
     }
 
     private void options() {
+        if (casting()) {
+            castOptions();
+            return;
+        }
         if (engine == null) return;
         List<String> labels = new ArrayList<>();
         List<Runnable> acts = new ArrayList<>();
@@ -640,6 +770,8 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
             seekTo(0);
             play();
         });
+        labels.add("Cast to TV…");
+        acts.add(this::pickTv);
         List<VideoEngine.Track> tracks = engine.audioTracks();
         if (tracks.size() > 1) {
             for (VideoEngine.Track t : tracks) {
@@ -679,6 +811,343 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
         subsFrames();
     }
 
+    // ---------- casting ----------
+
+    /** On a TV, or getting ready to be. */
+    private boolean casting() {
+        return castTo != null || (cast != null && !cast.isOver());
+    }
+
+    private String castName() {
+        return castTo != null ? castTo.name : cast != null ? cast.device.name : "the TV";
+    }
+
+    private void castOptions() {
+        List<String> labels = new ArrayList<>();
+        List<Runnable> acts = new ArrayList<>();
+        labels.add("Stop Casting (Play Here)");
+        acts.add(this::stopCast);
+        labels.add("Start Over");
+        acts.add(() -> {
+            seekTo(0);
+            play();
+        });
+        labels.add("Picture-in-Picture");
+        acts.add(this::enterPip);
+        labels.add("Cast to Another TV…");
+        acts.add(this::pickTv);
+        if (cast != null && castBuilt != null && !castBuilt.trackNames.isEmpty()) {
+            int shown = cast.shownTrack();
+            labels.add((shown == 0 ? "✓  " : "      ") + "Subtitles: Off");
+            acts.add(() -> castSubtitles(0));
+            for (int k = 0; k < castBuilt.trackNames.size(); k++) {
+                int id = k + 1;
+                labels.add((shown == id ? "✓  " : "      ") + "Subtitles: " + castBuilt.trackNames.get(k));
+                acts.add(() -> castSubtitles(id));
+            }
+        }
+        poke();
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Casting to " + castName())
+                .setItems(labels.toArray(new String[0]), (d, which) -> acts.get(which).run())
+                .show();
+    }
+
+    /** Shows the TV's subtitle track id (0 for none); playing here later starts with the same choice. */
+    private void castSubtitles(int id) {
+        if (cast == null || castBuilt == null) return;
+        cast.showTrack(id);
+        subChoice = id == 0 ? "off" : castBuilt.trackKeys.get(id - 1);
+        showNote(id == 0 ? "Subtitles off" : "Subtitles: " + castBuilt.trackNames.get(id - 1));
+    }
+
+    /** The subtitles to show on the TV, by Subs.Track key: the ones showing now, here or on the TV; null for none. */
+    private String castSubKey() {
+        if (cast != null && !cast.isOver() && castBuilt != null) {
+            int shown = cast.shownTrack();
+            return shown > 0 && shown <= castBuilt.trackKeys.size() ? castBuilt.trackKeys.get(shown - 1) : null;
+        }
+        if (engine != null) {
+            int showing = engine.subtitleStream();
+            for (Subs.Track t : engine.subtitleTracks()) if (t.stream == showing) return t.key();
+            return null;
+        }
+        return "off".equals(subChoice) ? null : subChoice;
+    }
+
+    /** The TVs on the Wi-Fi, looked for while this shows. */
+    private void pickTv() {
+        if (discovery == null) discovery = new Discovery(this);
+        testReceiver();
+        tvs.clear();
+        tvs.addAll(discovery.devices());
+        tvAdapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, new ArrayList<>());
+        tvLookSince = SystemClock.uptimeMillis();
+        ListView list = new ListView(this);
+        list.setPadding(dp(8), 0, dp(8), 0);
+        list.setAdapter(tvAdapter);
+        list.setOnItemClickListener((p, v, which, id) -> {
+            if (which >= tvs.size()) return;
+            CastDevice d = tvs.get(which);
+            if (tvPicker != null) tvPicker.dismiss();
+            startCast(d);
+        });
+        refreshTvs();
+        tvPicker = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Cast to TV")
+                .setView(list)
+                .setNegativeButton("Cancel", null)
+                .create();
+        tvPicker.setOnDismissListener(x -> {
+            tvPicker = null;
+            tvAdapter = null;
+            if (discovery != null) discovery.stop();
+        });
+        tvPicker.show();
+        discovery.start(found -> {
+            tvs.clear();
+            tvs.addAll(found);
+            refreshTvs();
+        });
+        h.postDelayed(this::refreshTvs, TV_PATIENCE_MS + 100);
+    }
+
+    private void refreshTvs() {
+        if (tvAdapter == null) return;
+        tvAdapter.clear();
+        for (CastDevice d : tvs) {
+            boolean now = cast != null && !cast.isOver() && cast.device.id.equals(d.id);
+            tvAdapter.add(d.name + (now ? "  ·  casting" : d.model.isEmpty() || d.model.equals(d.name) ? "" : "  ·  " + d.model));
+        }
+        if (tvs.isEmpty()) tvAdapter.add(SystemClock.uptimeMillis() - tvLookSince < TV_PATIENCE_MS ? "Looking for TVs on this Wi-Fi…"
+                : "No TVs found. The TV or Chromecast has to be on and on the same Wi-Fi as the Thor.");
+        tvAdapter.notifyDataSetChanged();
+    }
+
+    private void stopLooking() {
+        if (tvPicker != null) tvPicker.dismiss();
+        if (discovery != null) discovery.stop();
+    }
+
+    /** For tests without a TV: `adb shell setprop debug.crossbar.cast HOST:PORT` lists a receiver at that address. */
+    private void testReceiver() {
+        String v = "";
+        try {
+            Process p = Runtime.getRuntime().exec(new String[] {"getprop", "debug.crossbar.cast"});
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
+                String line = r.readLine();
+                v = line == null ? "" : line.trim();
+            }
+        } catch (IOException ignored) {
+        }
+        int colon = v.lastIndexOf(':');
+        if (colon <= 0) return;
+        try {
+            int port = Integer.parseInt(v.substring(colon + 1));
+            discovery.add(new CastDevice("manual:" + v, "Test receiver (" + v + ")", "", v.substring(0, colon), port));
+        } catch (NumberFormatException ignored) {
+        }
+    }
+
+    /** Plays the video on d from where it is here. */
+    private void startCast(CastDevice d) {
+        if (items.isEmpty()) return;
+        if (cast != null && !cast.isOver() && cast.device.id.equals(d.id)) return;
+        long at = positionMs(), length = durationMs();
+        String want = castSubKey();
+        saveSpot();
+        if (cast != null && !cast.isOver()) {
+            // Moving to another TV: the first one stops.
+            CastSession old = cast;
+            cast = null;
+            old.end();
+        }
+        if (engine != null) {
+            engine.release();
+            engine = null;
+        }
+        am.abandonAudioFocusRequest(focus);
+        castTo = d;
+        castItem(index, at, length, want);
+    }
+
+    /** Gets items[i] ready for the TV (reading its subtitles off the main thread), then plays it there from at ms. */
+    private void castItem(int i, long at, long length, String want) {
+        index = i;
+        Item it = items.get(i);
+        playingId = it.id;
+        App.I.store.videoOpened(it.id, it.title, it.sub);
+        int g = ++castGen;
+        castFromMs = at;
+        castLengthMs = length;
+        showItem();
+        showCasting(it, "Getting ready…");
+        playingChanged();
+        Context app = getApplicationContext();
+        new Thread(() -> {
+            VideoCast.Built b = null;
+            String why = null;
+            try {
+                b = VideoCast.build(app, it.id, it.title, it.sub, at, length, want);
+            } catch (IOException | RuntimeException e) {
+                Log.w(App.TAG, "cast: " + e);
+                why = e.getMessage();
+            }
+            VideoCast.Built built = b;
+            String err = why;
+            h.post(() -> castReady(g, built, err));
+        }, "cast-build").start();
+    }
+
+    private void castReady(int g, VideoCast.Built b, String why) {
+        if (g != castGen || isDestroyed()) {
+            // Called off while it got ready (unless a newer video for the TV is on its way).
+            if (!casting()) MediaServer.get().clear();
+            return;
+        }
+        boolean on = cast != null && !cast.isOver();
+        CastDevice d = castTo != null ? castTo : on ? cast.device : null;
+        castTo = null;
+        if (b == null || d == null) {
+            String msg = why == null || why.isEmpty() ? "This video couldn't be cast" : why;
+            showNote(msg);
+            if (on) {
+                castState.setText(msg);
+                return;
+            }
+            MediaServer.get().clear();
+            hideCasting();
+            openHere(index, castFromMs, false);
+            return;
+        }
+        List<String> old = castBuilt == null ? null : castBuilt.urls;
+        castBuilt = b;
+        if (b.thumb != null) castArt.setImageBitmap(b.thumb);
+        if (on && cast.device.id.equals(d.id)) cast.load(b.media);
+        else cast = CastSession.start(d, b.media, castListener);
+        if (old != null) for (String u : old) MediaServer.get().remove(u);
+        stopLooking();
+        lastCastState = "";
+        castChanged();
+    }
+
+    private String lastCastState = "";
+
+    /** The TV's state, position or subtitles changed. */
+    private void castChanged() {
+        if (cast == null) return;
+        String s = cast.state(), line;
+        switch (s) {
+            case "connecting": line = "Connecting…"; break;
+            case "loading":
+            case "buffering": line = "Loading…"; break;
+            case "playing": line = "Playing"; break;
+            case "paused": line = "Paused"; break;
+            case "finished": line = "Finished"; break;
+            case "error": line = cast.error() + "  ·  A to try again"; break;
+            default: line = "Ready";
+        }
+        castLine.setText("Casting to " + cast.device.name);
+        castState.setText(line);
+        if (!s.equals(lastCastState)) {
+            lastCastState = s;
+            playingChanged();
+            if ("finished".equals(s)) castFinished();
+        } else {
+            updateSession();
+        }
+        long now = SystemClock.uptimeMillis();
+        if (now - castSavedAt > 10_000 && ("playing".equals(s) || "paused".equals(s))) {
+            castSavedAt = now;
+            saveSpot();
+        }
+    }
+
+    /** The video ended on the TV: the next one in the list goes there, as it would here. */
+    private void castFinished() {
+        App.I.store.saveVideoPosition(items.get(index).id, 0);
+        if (index >= items.size() - 1) return;
+        int at = castGen;
+        h.postDelayed(() -> {
+            if (at == castGen && cast != null && "finished".equals(cast.state())) go(1);
+        }, 1200);
+    }
+
+    /** The TV session is over: the video carries on here from where the TV was (paused when the TV dropped out). */
+    private void castEnded(String why) {
+        CastSession s = cast;
+        long at = Math.round(s.position() * 1000), length = Math.round(s.duration() * 1000);
+        cast = null;
+        castTo = null;
+        castGen++;
+        lastCastState = "";
+        castBuilt = null;
+        MediaServer.get().clear();
+        if (!items.isEmpty()) {
+            boolean keep = length > 120_000 && at > 15_000 && at < length - 60_000;
+            App.I.store.saveVideoPosition(items.get(index).id, keep ? at : 0);
+        }
+        hideCasting();
+        if (!visible && !inPip) {
+            // Nobody is looking at the player: it closes, keeping the spot.
+            finish();
+            return;
+        }
+        openHere(index, at, why == null);
+        showNote(why == null ? "Stopped casting. Playing here" : why);
+    }
+
+    /** Back to playing here, from where the TV was. */
+    private void stopCast() {
+        if (cast != null && !cast.isOver()) {
+            cast.end();
+        } else if (castTo != null) {
+            castTo = null;
+            castGen++;
+            MediaServer.get().clear();
+            hideCasting();
+            openHere(index, castFromMs, true);
+        }
+    }
+
+    /** Stops the TV for good (the player is closing). */
+    private void endCast() {
+        castGen++;
+        castTo = null;
+        CastSession s = cast;
+        cast = null;
+        if (s != null) s.end();
+        castBuilt = null;
+        MediaServer.get().clear();
+        stopLooking();
+    }
+
+    private void showCasting(Item it, String state) {
+        castView.setVisibility(View.VISIBLE);
+        castLine.setText("Casting to " + castName());
+        castTitle.setText(it.title);
+        castState.setText(state);
+        hints.setText(CAST_HINTS);
+        spinner.setVisibility(View.GONE);
+    }
+
+    private void hideCasting() {
+        castView.setVisibility(View.GONE);
+        castArt.setImageDrawable(null);
+        hints.setText(HINTS);
+    }
+
+    /** In the picture-in-picture window (about 230 × 130 dp) the card keeps the TV and its state only. */
+    private void castCompact(boolean on) {
+        ViewGroup.LayoutParams lp = castIcon.getLayoutParams();
+        lp.width = lp.height = dp(on ? 28 : 72);
+        castIcon.setLayoutParams(lp);
+        castLine.setTextSize(TypedValue.COMPLEX_UNIT_SP, on ? 13 : 24);
+        castState.setTextSize(TypedValue.COMPLEX_UNIT_SP, on ? 11 : 15);
+        castTitle.setVisibility(on ? View.GONE : View.VISIBLE);
+        castCard.setPadding(dp(on ? 8 : 0), 0, dp(on ? 8 : 0), 0);
+    }
+
     // ---------- the screen ----------
 
     private int dp(float v) {
@@ -694,6 +1163,8 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
         subsView = new SubtitleView(this);
         fit.addView(subsView);
         root.addView(fit, new FrameLayout.LayoutParams(-1, -1));
+        castView = buildCastView();
+        root.addView(castView, new FrameLayout.LayoutParams(-1, -1));
         video.getHolder().addCallback(new SurfaceHolder.Callback() {
             @Override
             public void surfaceCreated(SurfaceHolder sh) {
@@ -809,14 +1280,47 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
         rp.topMargin = dp(2);
         bottom.addView(row, rp);
 
-        TextView hints = text(12, 0x99FFFFFF, false);
-        hints.setText("A  Play/Pause     ◀ ▶  10 s     ▲ ▼  1 min     L1 R1  Previous/Next     X  Picture-in-Picture     Y  Options     B  Back");
+        hints = text(12, 0x99FFFFFF, false);
+        hints.setText(HINTS);
         hints.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2);
         hp.topMargin = dp(8);
         bottom.addView(hints, hp);
         c.addView(bottom, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         return c;
+    }
+
+    private static final String HINTS = "A  Play/Pause     ◀ ▶  10 s     ▲ ▼  1 min     L1 R1  Previous/Next     X  Picture-in-Picture     Y  Options     B  Back",
+            CAST_HINTS = "A  Play/Pause     ◀ ▶  10 s     ▲ ▼  1 min     L1 R1  Previous/Next     X  Picture-in-Picture     Y  Options     B  Stop Casting";
+
+    /** What the screen shows while the video plays on a TV: its thumbnail, blurred, behind where it's playing. */
+    private View buildCastView() {
+        FrameLayout v = new FrameLayout(this);
+        v.setBackgroundColor(Color.BLACK);
+        castArt = new ImageView(this);
+        castArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        castArt.setColorFilter(0x99000000);
+        castArt.setRenderEffect(RenderEffect.createBlurEffect(dp(28), dp(28), Shader.TileMode.CLAMP));
+        v.addView(castArt, new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        castIcon = new ImageView(this);
+        castIcon.setImageResource(R.drawable.ic_cast);
+        card.addView(castIcon, new LinearLayout.LayoutParams(dp(72), dp(72)));
+        castLine = text(24, 0xFFFFFFFF, true);
+        castTitle = text(16, 0xE6FFFFFF, false);
+        castState = text(15, 0xB3FFFFFF, false);
+        for (TextView t : new TextView[] {castLine, castTitle, castState}) {
+            t.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.topMargin = dp(8);
+            card.addView(t, lp);
+        }
+        castCard = card;
+        v.addView(card, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        v.setVisibility(View.GONE);
+        return v;
     }
 
     private TextView text(float sp, int color, boolean bold) {
@@ -860,7 +1364,7 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
     private void poke() {
         showControls(true);
         h.removeCallbacks(hideControls);
-        if (engine != null && engine.playing()) h.postDelayed(hideControls, 3500);
+        if (isPlaying()) h.postDelayed(hideControls, 3500);
     }
 
     private void showControls(boolean on) {
@@ -900,8 +1404,8 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
     }
 
     private void progress() {
-        if (engine == null || inPip) return;
-        long p = engine.positionUs() / 1000, d = engine.durationUs() / 1000;
+        if ((engine == null && !casting()) || inPip) return;
+        long p = positionMs(), d = durationMs();
         if (bar.dragging) p = (long) (bar.value * d);
         else bar.set(d > 0 ? p / (float) d : 0);
         pos.setText(time(p));
@@ -994,7 +1498,7 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
                     poke();
                     return true;
                 case MotionEvent.ACTION_UP:
-                    if (dragging && engine != null && engine.durationUs() > 0) seekTo((long) (value * engine.durationUs()));
+                    if (dragging && durationMs() > 0) seekTo((long) (value * durationMs() * 1000));
                     dragging = false;
                     invalidate();
                     return true;

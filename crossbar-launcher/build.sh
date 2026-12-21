@@ -3,9 +3,11 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 ROOT=$PWD
+# Sibling projects live in ~ or ~/Documents.
+tool() { for base in "$HOME" "$HOME/Documents"; do [ -e "$base/$1" ] && { echo "$base/$1"; return; }; done; echo "$HOME/$1"; }
 export JAVA_HOME="$ROOT/tools/jdk/Contents/Home"
 export PATH="$JAVA_HOME/bin:$PATH"
-BT="$HOME/thor-naruto/tools/android-37.0"
+BT="$(tool thor-naruto/tools/android-37.0)"
 AJAR="$ROOT/tools/android-35/android.jar"
 OUT="$ROOT/build"
 KS="$ROOT/keys/crossbar.jks"
