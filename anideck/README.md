@@ -11,6 +11,9 @@ Package: `dev.anideck.app`
   - Show pages have the details, the episode list (oldest or newest first), Resume, Save, Download and the AniList link.
   - Navigate with the D-pad or stick and a highlight; A selects and B goes back.
 - **Player (Media3 ExoPlayer):** picks a server, quality, subtitles and audio in your languages, with menus to change them and the speed. It skips intros and recaps on sources that mark them (otherwise X skips 85 seconds), goes to the next or previous episode, and resumes where you left off.
+- **Cast to TV:** an episode, downloaded or streaming, plays on a Chromecast or a TV with Chromecast built in on the same Wi-Fi (Options › Cast on the top screen, or Cast to TV on the bottom screen).
+  - AniDeck speaks Google's Cast protocol itself and plays through Google's Default Media Receiver. The Thor serves what the TV reads: a download from its file, a stream through a small proxy (separate audio tracks joined in one HLS playlist), the subtitles as WebVTT and the cover.
+  - The controls on both screens work the TV, the next episode follows there, and Stop casting carries on here from the TV's spot. A notification with a Stop button keeps the episode served while AniDeck is in the background or the screen is off.
 - **Downloads:** episodes save to `Movies/AniDeck/<show>/Episode NN - Title.mp4` (or `.mkv`), with their subtitles and intro marks, in the quality set in Settings (360p up to the best available; 1080p by default). When a server offers a ready-made file, like Re:ANIME's Download servers, AniDeck saves that file with all its audio and subtitle tracks. Otherwise HLS streams are joined into an MP4, taking the audio in your language when the source sends audio separately. The queue runs in the background with a progress notification. Downloaded episodes play without a connection, and Next at the last downloaded episode carries on streaming when you're online.
 - **Offline:** Home, show pages and Downloads show what's on the Thor when there's no connection, and load the rest when it comes back.
 - **Bottom screen tabs:**
@@ -31,9 +34,9 @@ Package: `dev.anideck.app`
 
 ## Build
 
-`bash build.sh` builds `build/AniDeck.apk` without Gradle (aapt2, kotlinc and javac, d8, zipalign, apksigner). It uses CrossBar's toolchain:
-- the JDK at `~/xmb-launcher/tools/jdk` and `~/xmb-launcher/tools/android-35/android.jar` (see [CrossBar's README](../crossbar-launcher/README.md#build))
-- Android build-tools 37 at `~/thor-naruto/tools/android-37.0`
+`bash build.sh` builds `build/AniDeck.apk` without Gradle (aapt2, kotlinc and javac, d8, zipalign, apksigner). It uses CrossBar's toolchain, from `~` or `~/Documents`:
+- the JDK at `xmb-launcher/tools/jdk` and `xmb-launcher/tools/android-35/android.jar` (see [CrossBar's README](../crossbar-launcher/README.md#build))
+- Android build-tools 37 at `thor-naruto/tools/android-37.0`
 
 The first build runs `tools/fetch_libs.sh`. It downloads the Kotlin compiler and the libraries AniDeck bundles (Media3, OkHttp, Jsoup, kotlinx coroutines and serialization, Injekt, QuickJS, NanoHTTPD and Guava) from Maven Central, Google's Maven repository and JitPack, checks each file against a pinned SHA-256, and unpacks them into `libs/` and `tools/kotlinc/`. Neither folder is in this repository.
 
@@ -61,6 +64,7 @@ Only the adb shell, AniDeck itself and CrossBar may read it. Items open AniDeck 
 - `dev/cdp.py pages | eval "<js>" [--page bottom.html] | shot <png>` talks to either screen's page over WebView debugging.
 - `dev/pad.sh a b select up down ...` presses the Thor's real controller buttons, using sendevent.
 - `dev/hist.py` prints the top screen's page stack.
+- `dev/mockcast.py` is a stand-in Chromecast for testing Cast to TV without a TV. It answers like the Default Media Receiver and reads what a TV would (the video with ffmpeg, the subtitles, the cover), and http://127.0.0.1:8010/ plays the TV's part: pause, seek, finish, fail, close, drop. Run `adb reverse tcp:8009 tcp:8009`, then add it from the bottom page with `Deck.cmd(JSON.stringify({c: 'castAdd', name: 'Mock TV', host: '127.0.0.1', port: 8009}))`.
 - `tools/fetch_libs.sh` downloads the compiler and libraries; `build.sh` runs it when they're missing.
 - `tools/make_icon.py` draws the app icon.
 
@@ -84,3 +88,4 @@ Only the adb shell, AniDeck itself and CrossBar may read it. Items open AniDeck 
 - **2026-12-02:** Crosswave can show AniDeck's feed on its bottom screen again: the feed was only allowed for CrossBar and Coronamon, so Crosswave's requests were refused.
 - **2026-12-06:** Downloaded episodes now keep their subtitles inside the file. When a source has subtitles, the episode is saved as an MKV holding every track, with the full track in your subtitle language (English unless changed in Settings) as the default, so the subtitles show in CrossBar's player and any other, not just AniDeck's. Episodes downloaded before this, MP4s whose subtitles were kept inside the app, are rewritten that way once without re-encoding, and the MP4 is only replaced after the new file checks out. A signs-only track such as "English - Forced" is no longer picked over the full English track, and the Downloads lists show which subtitles each episode has.
 - **2026-12-20:** Downloads are tracked across sites. The same anime downloaded from AniZone and Re:ANIME (matched by its AniList entry, else by title) is one show in both Downloads lists; its show page on either site marks the episodes downloaded from the other, playing one of them plays the downloaded copy, and an episode already downloaded from one site isn't downloaded again from the other. Every download shows the site it came from, and a show page says how many episodes came from each. Also ships the phone layouts and player controls from 2026-12-15, and build.sh finds the shared build tools when they're kept in Documents.
+- **2026-12-20:** Cast to TV: an episode, downloaded or streaming, plays on a Chromecast or a TV with Chromecast built in on the same Wi-Fi. Options › Cast on the top screen and Cast to TV on the bottom screen list the TVs found. AniDeck speaks Google's Cast protocol itself and plays through Google's Default Media Receiver, while the Thor serves what the TV reads: a download from its file, a stream through a small proxy that joins separate audio tracks in one HLS playlist, the subtitles as WebVTT (karaoke effects left out, signs redrawn on every frame merged into one line, top-of-screen lines kept at the top) and the cover. The controls on both screens work the TV, the next episode follows there, and Stop casting, or the TV going away, carries on here from the TV's spot. A notification with a Stop button keeps the episode served while AniDeck is in the background or the screen is off.

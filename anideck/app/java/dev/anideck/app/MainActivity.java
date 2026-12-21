@@ -162,8 +162,13 @@ public class MainActivity extends Activity implements Net.Listener {
 
     /** Shows a page of the app (a route like "#/show/..."). */
     void route(String r) {
+        route(r, false);
+    }
+
+    /** keepPlayer: the page changes behind the player, which stays open (casting carries on into what the page plays). */
+    void route(String r, boolean keepPlayer) {
         if (r == null || !r.startsWith("#/")) return;
-        closePlayer();
+        if (!keepPlayer) closePlayer();
         if (login.isOpen()) login.close();
         if (!pageReady) {
             pendingRoute = r;
@@ -575,12 +580,17 @@ public class MainActivity extends Activity implements Net.Listener {
         resumed = false;
     }
 
+    /** On the top screen and in front. */
+    boolean isShowing() {
+        return resumed;
+    }
+
     @Override protected void onStop() {
         super.onStop();
         App.I.topVisible = false;
         if (isChangingConfigurations()) return;
-        // Leaving the app or turning the screen off pauses the episode and hands the bottom screen back.
-        player.cmd(App.obj("c", "pause"));
+        // Leaving the app or turning the screen off pauses the episode and hands the bottom screen back. On a TV it plays on.
+        if (!player.isCasting()) player.cmd(App.obj("c", "pause"));
         if (web != null) web.onPause();
         BottomActivity b = App.I.bottom;
         if (b != null) b.finish();

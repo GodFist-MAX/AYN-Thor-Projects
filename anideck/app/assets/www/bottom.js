@@ -236,7 +236,7 @@ function renderNow() {
   let h = `<div class="hero" style="--img:url('${esc(s.offline ? cover : m.banner || cover)}')">
     ${cover ? `<img class="cover" src="${esc(cover)}" data-alt="${esc(m.cover || '')}">` : ''}
     <div class="meta">
-      <div class="kicker">${s.offline ? 'Playing a download' : 'Now playing'}${s.sourceName ? ' · ' + esc(s.sourceName) : ''}</div>
+      <div class="kicker">${s.cast && s.cast.on ? 'Casting to ' + esc(s.cast.device || 'TV') : s.offline ? 'Playing a download' : 'Now playing'}${s.sourceName ? ' · ' + esc(s.sourceName) : ''}</div>
       <div class="htitle">${esc(s.show || m.title || '')}</div>
       <div class="hsub">${epLine}</div>
       <div class="facts">${facts.map((f) => `<span class="chip">${esc(f)}</span>`).join('')}${listChip(m)}${m.nextAt ? `<span class="chip">Ep ${m.nextEp} in ${until(m.nextAt)}</span>` : ''}</div>
@@ -285,7 +285,25 @@ function pills(s) {
   h += `<button class="pill" data-cmd="speed">Speed ${rateLabel(s.rate)}×</button>`;
   if (!s.offline) h += dlPill(s);
   if (s.key) h += `<button class="pill ${isSaved(s.key) ? 'on' : ''}" data-act="save">${isSaved(s.key) ? '★ Saved' : '☆ Save show'}</button>`;
+  const c = s.cast || {};
+  h += c.on ? `<button class="pill on" data-sheet="cast">Casting · ${esc(short(c.device || 'TV'))}</button>`
+    : '<button class="pill" data-sheet="cast">Cast to TV</button>';
   return h + '<button class="pill" data-act="close">Close player</button>';
+}
+
+// The TVs and Chromecasts on the Wi-Fi; the one casting now is ticked.
+// How long the Cast sheet looks before it says nothing turned up.
+const CAST_PATIENCE = 10000;
+
+function castSheet(s) {
+  const c = s.cast || {};
+  const devs = c.devices || [];
+  const waited = Date.now() - (S.castSince || 0) > CAST_PATIENCE;
+  const opts = devs.length ? devs.map((d) => `<button class="choice${c.on && c.deviceId === d.id ? ' on' : ''}" data-castto="${esc(d.id)}"><b>${esc(d.name)}</b>${d.model && d.model !== d.name ? `<small>${esc(d.model)}</small>` : ''}</button>`).join('')
+    : `<div class="note">${c.searching && !waited ? 'Looking for TVs and Chromecasts on this Wi-Fi…'
+      : 'No TVs found yet. The TV or Chromecast has to be switched on and on the same Wi-Fi as the Thor.'}</div>`;
+  const stop = c.on ? '<div class="choices" style="margin-top:18px"><button class="choice" data-caststop="1"><b>Stop casting</b><small>The episode carries on here</small></button></div>' : '';
+  return sheetBox('Cast to TV', `<div class="choices">${opts}</div>${stop}`, c.error && !c.on ? c.error : '');
 }
 
 // The episode's download, once there is one.
@@ -342,6 +360,7 @@ function sheetHtml() {
   if (!playing() || S.tab !== 'now') return '';
   if (S.sheet === 'server' && !s.offline) return serverSheet(s);
   if (S.sheet === 'sub' || S.sheet === 'audio') return trackSheet(S.sheet, s);
+  if (S.sheet === 'cast') return castSheet(s);
   return '';
 }
 
@@ -937,6 +956,19 @@ document.addEventListener('click', (ev) => {
     cmd({ c: 'episode', dl: d.epdl });
   } else if (d.sheet) {
     S.sheet = d.sheet;
+    if (d.sheet === 'cast') {
+      cmd({ c: 'castScan' });
+      S.castSince = Date.now();
+      setTimeout(() => S.sheet === 'cast' && render(), CAST_PATIENCE + 100);
+    }
+    render();
+  } else if (d.castto) {
+    cmd({ c: 'cast', id: d.castto });
+    S.sheet = '';
+    render();
+  } else if (d.caststop) {
+    cmd({ c: 'castStop' });
+    S.sheet = '';
     render();
   } else if (d.srv !== undefined) {
     cmd({ c: 'server', h: +d.srv, v: +d.v });

@@ -2,9 +2,13 @@ package dev.anideck.app;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.RenderEffect;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -49,6 +53,8 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.source.MergingMediaSource;
 
+import dev.anideck.app.cast.CastDevice;
+import dev.anideck.app.cast.CastSession;
 import dev.anideck.app.ext.Extensions;
 import dev.anideck.app.ext.Host;
 
@@ -79,7 +85,7 @@ import okhttp3.Response;
  * Playing ({@link Session}) and the history ({@link Shelf}). Without a bottom screen, its own touch
  * controls play, pause, jump and change episodes.
  */
-final class VideoPlayer implements Player.Listener {
+final class VideoPlayer implements Player.Listener, Casting.Owner {
     private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT, WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
     private static final int ACCENT = 0xFF7AA7FF;
     /** X jumps about an opening's length when the source doesn't say where it is. */
@@ -91,7 +97,7 @@ final class VideoPlayer implements Player.Listener {
     private final FrameLayout root, view, controls, playBtn, prevBtn, nextBtn;
     private final LinearLayout topBar, bottomBar, transport;
     private final SurfaceView surface;
-    private final ImageView playIcon;
+    private final ImageView playIcon, castArt;
     private final TextView subs, title, time, middle, skipChip, optionsBtn, closeBtn, skip85, flash;
     private final SeekBar bar;
     private final Menu menu;
@@ -119,6 +125,20 @@ final class VideoPlayer implements Player.Listener {
     private long savedAt;
     private double pendingSeek = -1;
     private String lastSent = "", lastStamp = "";
+    /** Casting to a TV: made on the first look for TVs. */
+    private Casting cast;
+    /** The TV picked, while the episode gets ready to cast to it. */
+    private CastDevice castTo;
+    /** Bumped when what's cast changes, so a late build for an old episode is dropped. */
+    private int castGen;
+    /** The episode (its gen) the TV has now, so a server change carries on from where the TV is. */
+    private int castShown = -1;
+    /** Where a download picks up when casting stops (else from the history). */
+    private double resumeAt = -1;
+    /** The next save would write the stopped player's old position over the one the TV reached. */
+    private boolean startPaused, skipSave;
+    /** The cover file shown behind the casting note. */
+    private String castArtFor = "";
 
     VideoPlayer(MainActivity a, FrameLayout root) {
         this.a = a;
@@ -153,6 +173,13 @@ final class VideoPlayer implements Player.Listener {
         }));
         surface = new SurfaceView(a);
         view.addView(surface, new FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER));
+        castArt = new ImageView(a);
+        castArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        castArt.setBackgroundColor(Color.BLACK);
+        castArt.setColorFilter(0x8C000000);
+        castArt.setRenderEffect(RenderEffect.createBlurEffect(dp(24), dp(24), Shader.TileMode.CLAMP));
+        castArt.setVisibility(View.GONE);
+        view.addView(castArt, new FrameLayout.LayoutParams(MATCH, MATCH));
 
         subs = new Outlined(a);
         subs.setTextColor(Color.WHITE);
@@ -342,10 +369,17 @@ final class VideoPlayer implements Player.Listener {
         item = null;
         hosters = new JSONArray();
         JSONObject seen = shelfEp(App.str(r, "key"), App.str(r.optJSONObject("episode"), "url"));
-        pendingSeek = resumeFrom(seen != null ? seen : r);
+        pendingSeek = resumeAt >= 0 ? resumeAt : resumeFrom(seen != null ? seen : r);
+        resumeAt = -1;
         begin();
         String name = cleanTitle(App.str(r, "epTitle"));
         title.setText(App.str(r, "show") + "   ·   Episode " + DownloadService.num(r.optDouble("ep")) + (name.isEmpty() ? "" : " — " + name));
+        if (casting()) {
+            castDownload(r, Math.max(0, pendingSeek));
+            pendingSeek = -1;
+            pushEpisodes();
+            return;
+        }
         loading("Loading…");
         // Subtitles that couldn't go inside the file; the ones inside come with it.
         List<String[]> files = new ArrayList<>();
@@ -385,6 +419,13 @@ final class VideoPlayer implements Player.Listener {
     void close() {
         if (!isOpen()) return;
         save();
+        if (cast != null) {
+            castGen++;
+            castTo = null;
+            cast.stopScan();
+            if (cast.on()) cast.stop();
+            else cast.idle();
+        }
         stopPlayback();
         gen++;
         item = rec = null;
@@ -435,8 +476,14 @@ final class VideoPlayer implements Player.Listener {
         tried.add(App.str(s, "key"));
         error = "";
         allFailed = false;
-        double at = pendingSeek >= 0 ? pendingSeek : exo != null && exo.getPlaybackState() != Player.STATE_IDLE ? position() : 0;
+        double at = pendingSeek >= 0 ? pendingSeek : casting() && castShown == gen ? position()
+                : exo != null && exo.getPlaybackState() != Player.STATE_IDLE ? position() : 0;
         pendingSeek = at;
+        if (casting()) {
+            pendingSeek = -1;
+            castStream(s, at);
+            return;
+        }
         loading("Loading " + serverName() + "…");
         int g = gen;
         App.I.exec.execute(() -> {
@@ -492,7 +539,8 @@ final class VideoPlayer implements Player.Listener {
         pendingSeek = -1;
         p.setMediaSource(src, start);
         p.setPlaybackSpeed(rate);
-        p.setPlayWhenReady(true);
+        p.setPlayWhenReady(!startPaused);
+        startPaused = false;
         p.prepare();
         send();
     }
@@ -627,6 +675,7 @@ final class VideoPlayer implements Player.Listener {
     // ---- ExoPlayer ----
 
     @Override public void onPlaybackStateChanged(int state) {
+        if (casting()) return;
         if (state == Player.STATE_ENDED) {
             ended = true;
             save();
@@ -651,6 +700,7 @@ final class VideoPlayer implements Player.Listener {
 
     @Override public void onPlayerError(PlaybackException e) {
         Log.w(App.TAG, "player error " + e.getErrorCodeName() + ": " + e.getMessage());
+        if (casting()) return;
         String why;
         switch (e.errorCode) {
             case PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS: why = "The video server refused the stream"; break;
@@ -709,6 +759,11 @@ final class VideoPlayer implements Player.Listener {
     // ---- transport ----
 
     private void toggle() {
+        if (casting()) {
+            castCmd(App.obj("c", "toggle"));
+            send();
+            return;
+        }
         if (exo == null) return;
         if ("error".equals(pstate)) {
             retry();
@@ -732,6 +787,13 @@ final class VideoPlayer implements Player.Listener {
     }
 
     private void seekTo(double t) {
+        if (casting()) {
+            CastSession s = cast.session();
+            if (s != null) s.seek(t);
+            ended = false;
+            autoSkipped = false;
+            return;
+        }
         if (exo == null) return;
         double d = duration();
         t = Math.max(0, d > 1 ? Math.min(t, d - 1) : t);
@@ -741,10 +803,12 @@ final class VideoPlayer implements Player.Listener {
     }
 
     private double position() {
+        if (casting() && cast.session() != null) return cast.session().position();
         return exo == null ? 0 : exo.getCurrentPosition() / 1000.0;
     }
 
     private double duration() {
+        if (casting() && cast.session() != null) return cast.session().duration();
         if (exo == null) return 0;
         long d = exo.getDuration();
         return d == C.TIME_UNSET || d < 0 ? 0 : d / 1000.0;
@@ -813,7 +877,7 @@ final class VideoPlayer implements Player.Listener {
             else if (streamsOn()) {
                 // The show page finds the neighbor in the source's full list and streams it.
                 a.route("#/show/" + Uri.encode(App.str(rec, "source")) + "/" + Uri.encode(App.str(rec.optJSONObject("anime"), "url"))
-                        + "?after=" + Uri.encode(App.str(rec.optJSONObject("episode"), "url")) + "&dir=" + dir);
+                        + "?after=" + Uri.encode(App.str(rec.optJSONObject("episode"), "url")) + "&dir=" + dir, casting());
             } else a.showToast(dir > 0 ? "No later episode of this show is downloaded" : "No earlier episode of this show is downloaded");
             return;
         }
@@ -917,6 +981,11 @@ final class VideoPlayer implements Player.Listener {
     /** A command from the controller, the bottom screen or the media controls. */
     boolean cmd(JSONObject c) {
         if (!isOpen()) return false;
+        if (casting() && castCmd(c)) {
+            showControls();
+            send();
+            return true;
+        }
         switch (App.str(c, "c")) {
             case "toggle": toggle(); break;
             case "play":
@@ -964,12 +1033,290 @@ final class VideoPlayer implements Player.Listener {
                 else menu.open();
                 break;
             case "download": download(); break;
+            case "castScan": cast().scan(); break;
+            case "cast": startCast(App.str(c, "id")); break;
+            case "castStop": stopCast(); break;
+            case "castAdd": cast().addDevice(App.str(c, "name"), App.str(c, "host"), c.optInt("port", 8009)); break;
             default:
                 return false;
         }
         showControls();
         send();
         return true;
+    }
+
+    /** While casting, the commands that go to the TV instead of the player here; false for the rest. */
+    private boolean castCmd(JSONObject c) {
+        CastSession s = cast.session();
+        switch (App.str(c, "c")) {
+            case "toggle":
+                if (s == null) return true;
+                if ("error".equals(pstate)) retry();
+                else if (ended) {
+                    ended = false;
+                    s.seek(0);
+                    s.play();
+                } else if ("paused".equals(s.state()) || "idle".equals(s.state())) s.play();
+                else s.pause();
+                return true;
+            case "play":
+            case "autoplay":
+                if (s != null) s.play();
+                return true;
+            case "pause":
+                if (s != null) s.pause();
+                return true;
+            case "seek":
+                seekTo(c.optDouble("t", 0));
+                if (c.optBoolean("play") && s != null) s.play();
+                return true;
+            case "sub": {
+                List<String> names = cast.trackNames();
+                int i = c.optInt("i", -1);
+                boolean on = i >= 0 && i < names.size();
+                if (s != null) s.showTrack(on ? i + 1 : 0);
+                a.showToast(on ? "Subtitles: " + names.get(i) : "Subtitles off");
+                return true;
+            }
+            case "captions":
+                if (cast.trackNames().isEmpty()) a.showToast("This episode has no subtitles to cast");
+                else if (s != null) s.showTrack(s.shownTrack() > 0 ? 0 : 1);
+                return true;
+            case "audio":
+                a.showToast("Pick the audio before casting");
+                return true;
+            case "rate":
+            case "speed":
+                a.showToast("The speed stays normal while casting");
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // ---- casting ----
+
+    private Casting cast() {
+        if (cast == null) cast = new Casting(a, this);
+        return cast;
+    }
+
+    /** On a TV, or getting ready to be. */
+    private boolean casting() {
+        return cast != null && (castTo != null || cast.on());
+    }
+
+    boolean isCasting() {
+        return casting();
+    }
+
+    /** Plays this episode on a TV from where it is here. */
+    private void startCast(String id) {
+        CastDevice d = cast().device(id);
+        if (d == null) {
+            a.showToast("That TV isn't on the network anymore");
+            return;
+        }
+        if (cast.on() && cast.session().device.id.equals(d.id)) return;
+        if (rec == null && stream == null) {
+            a.showToast("Wait for the episode to start, then cast it");
+            return;
+        }
+        double at = position();
+        castTo = d;
+        if (rec != null) castDownload(rec, at);
+        else castStream(stream, at);
+    }
+
+    /** Back to playing here, from where the TV was. */
+    private void stopCast() {
+        if (cast == null) return;
+        if (cast.on()) {
+            cast.stop();
+        } else if (castTo != null) {
+            castTo = null;
+            castGen++;
+            cast.idle();
+            resumeHere(Math.max(0, pendingSeek), true);
+        }
+    }
+
+    private void castDownload(JSONObject r, double at) {
+        int g = ++castGen;
+        String want = castSubPick();
+        File cover = coverFile(App.str(r, "key"), r.optInt("a"));
+        double known = localLength() > 0 ? localLength() : r.optDouble("d", 0);
+        stopPlayback();
+        loading("Getting ready to cast…");
+        App.I.exec.execute(() -> {
+            Casting.Built b = null;
+            String why = null;
+            try {
+                b = cast.download(r, at, want, cover);
+                b.media.duration = known;
+            } catch (IOException | RuntimeException e) {
+                Log.w(App.TAG, "cast download: " + e);
+                why = e.getMessage();
+            }
+            Casting.Built built = b;
+            String err = why;
+            h.post(() -> castReady(g, built, err, at));
+        });
+    }
+
+    private void castStream(JSONObject s, double at) {
+        int g = ++castGen;
+        String want = castSubPick();
+        JSONObject it = item, anime = it.optJSONObject("anime"), ep = episode();
+        String show = App.str(anime, "title");
+        String line = Casting.episodeLine(ep.optDouble("episode_number", it.optInt("index") + 1), App.str(ep, "name"));
+        File cover = coverFile(App.str(it, "key"), it.optInt("a"));
+        String coverUrl = App.str(anime, "thumbnail_url");
+        double known = localLength();
+        stopPlayback();
+        loading("Getting ready to cast…");
+        App.I.exec.execute(() -> {
+            Casting.Built b = null;
+            String why = null;
+            try {
+                String mime = mimeFor(s);
+                b = cast.stream(s, MimeTypes.APPLICATION_M3U8.equals(mime), MimeTypes.APPLICATION_MPD.equals(mime),
+                        show, line, cover, coverUrl, at, want);
+                b.media.duration = known;
+            } catch (IOException | RuntimeException e) {
+                Log.w(App.TAG, "cast stream: " + e);
+                why = e.getMessage();
+            }
+            Casting.Built built = b;
+            String err = why;
+            h.post(() -> castReady(g, built, err, at));
+        });
+    }
+
+    /** The length of what's playing here, when it's this episode (not while the TV already has one). */
+    private double localLength() {
+        return exo != null && !cast.on() && exo.getDuration() > 0 ? exo.getDuration() / 1000.0 : 0;
+    }
+
+    private void castReady(int g, Casting.Built b, String why, double at) {
+        if (g != castGen || !isOpen()) {
+            // Called off while it got ready; a newer episode for the TV would still be on its way otherwise.
+            if (cast != null && castTo == null && !cast.on()) cast.idle();
+            return;
+        }
+        CastDevice d = castTo != null ? castTo : cast.on() ? cast.session().device : null;
+        castTo = null;
+        if (b == null || d == null) {
+            String msg = why == null || why.isEmpty() ? "This episode couldn't be cast" : why;
+            if (cast.on()) {
+                failed(msg, false);
+            } else {
+                cast.idle();
+                a.showToast(msg);
+                resumeHere(at, false);
+            }
+            return;
+        }
+        castShown = gen;
+        cast.stopScan();
+        cast.start(d, b);
+        note = "Loading on " + d.name + "…";
+        lastSent = "";
+        send();
+    }
+
+    /** The subtitle track to cast, by name: the one showing here or on the TV, "" for the usual pick, null for none. */
+    private String castSubPick() {
+        if (cast != null && cast.on()) {
+            List<String> names = cast.trackNames();
+            if (names.isEmpty()) return "";
+            int shown = cast.session().shownTrack();
+            return shown > 0 && shown <= names.size() ? names.get(shown - 1) : null;
+        }
+        JSONArray names = exo == null ? new JSONArray() : trackNames(C.TRACK_TYPE_TEXT);
+        if (names.length() == 0) return App.I.prefs.getBoolean("subsOff", false) ? null : "";
+        int sel = selectedTrack(C.TRACK_TYPE_TEXT);
+        return sel >= 0 ? names.optString(sel) : null;
+    }
+
+    private File coverFile(String key, int anilistId) {
+        Shelf sh = Shelf.get(a);
+        if (!key.isEmpty() && sh.cover(key).isFile()) return sh.cover(key);
+        if (anilistId > 0 && sh.cover(Shelf.aniListKey(anilistId)).isFile()) return sh.cover(Shelf.aniListKey(anilistId));
+        return null;
+    }
+
+    @Override public void castChanged() {
+        if (!isOpen()) return;
+        CastSession s = cast.session();
+        if (s != null && castTo == null) {
+            switch (s.state()) {
+                case "connecting":
+                case "loading":
+                case "buffering":
+                    pstate = "loading";
+                    note = "Loading on " + s.device.name + "…";
+                    break;
+                case "playing":
+                    pstate = "playing";
+                    note = "";
+                    ended = false;
+                    break;
+                case "finished":
+                    pstate = "paused";
+                    if (!ended) {
+                        ended = true;
+                        save();
+                        if (App.I.setting("autoNext") && hasNext()) {
+                            a.showToast("Next: " + nextLabel());
+                            h.postDelayed(() -> {
+                                if (ended && isOpen() && casting()) step(1);
+                            }, 1200);
+                        }
+                    }
+                    break;
+                case "error":
+                    pstate = "error";
+                    error = s.error();
+                    break;
+                default:
+                    pstate = "paused";
+            }
+        }
+        if (menu.isOpen() && menu.section == Menu.CAST) menu.render();
+        lastSent = "";
+        send();
+    }
+
+    @Override public void castEnded(String why, double at, double length) {
+        castGen++;
+        castTo = null;
+        castShown = -1;
+        if (!isOpen()) return;
+        a.showToast(why == null ? "Stopped casting. Carrying on here" : why);
+        if (length > 0) saveProgress(Math.min(at, length), length);
+        // Stopped from the notification with AniDeck in the background: it waits here, paused.
+        resumeHere(at, why == null && a.isShowing());
+    }
+
+    /** The episode carries on here from at: playing, or paused when the TV dropped out. */
+    private void resumeHere(double at, boolean play) {
+        ended = false;
+        error = "";
+        startPaused = !play;
+        if (rec != null) {
+            resumeAt = at;
+            skipSave = true;
+            openDownload(rec);
+        } else if (item != null && stream != null && hi >= 0) {
+            pendingSeek = at;
+            play(hi, vi, stream);
+        } else if (item != null) {
+            JSONObject it = item;
+            App.put(it, "start", at);
+            skipSave = true;
+            open(it);
+        }
     }
 
     /** Download on Now Playing: this episode, from the server and in the quality playing now. */
@@ -1018,6 +1365,13 @@ final class VideoPlayer implements Player.Listener {
         App.put(s, "audio", selectedTrack(C.TRACK_TYPE_AUDIO));
         App.put(s, "rate", rate);
         App.put(s, "menu", menu.isOpen());
+        App.put(s, "cast", cast == null ? App.obj("on", false, "devices", new JSONArray()) : cast.json());
+        if (casting() && cast.session() != null) {
+            App.put(s, "subs", new JSONArray(cast.trackNames()));
+            App.put(s, "sub", cast.session().shownTrack() - 1);
+            App.put(s, "audios", new JSONArray());
+            App.put(s, "rate", 1);
+        }
         return s;
     }
 
@@ -1062,7 +1416,7 @@ final class VideoPlayer implements Player.Listener {
     }
 
     private void update() {
-        if (!isOpen() || exo == null) return;
+        if (!isOpen() || exo == null || casting()) return;
         if ("error".equals(pstate) && exo.getPlaybackState() == Player.STATE_IDLE) {
             send();
             return;
@@ -1110,6 +1464,18 @@ final class VideoPlayer implements Player.Listener {
 
     /** What the video waits for or why it stopped. On its own screen the play button says "Paused" while the controls show. */
     private void refreshMiddle() {
+        castBackdrop(casting());
+        if (casting()) {
+            CastSession s = cast.session();
+            String tv = castTo != null ? castTo.name : s != null ? s.device.name : "the TV";
+            String st = "error".equals(pstate) ? error + (Pad.connected() ? "\nPress A to try again" : "\nTap play to try again")
+                    : "loading".equals(pstate) ? (note.isEmpty() ? "Loading…" : note)
+                    : "playing".equals(pstate) ? "Playing" : ended ? "Finished" : "Paused";
+            middle.setVisibility(View.VISIBLE);
+            middle.setText("Casting to " + tv + "\n" + st);
+            placeMiddle();
+            return;
+        }
         boolean over = solo() && controls.getVisibility() == View.VISIBLE;
         boolean show = !"playing".equals(pstate) && !(over && "paused".equals(pstate) && !ended);
         middle.setVisibility(show ? View.VISIBLE : View.GONE);
@@ -1133,6 +1499,36 @@ final class VideoPlayer implements Player.Listener {
         placeMiddle();
     }
 
+    /** While casting, the show's cover (blurred and dimmed) stands in for the picture, which stopped here. */
+    private void castBackdrop(boolean on) {
+        if (!on) {
+            if (castArt.getVisibility() == View.GONE) return;
+            castArt.setVisibility(View.GONE);
+            castArt.setImageDrawable(null);
+            castArtFor = "";
+            return;
+        }
+        if (castArt.getVisibility() != View.VISIBLE) {
+            castArt.setVisibility(View.VISIBLE);
+            subs.setText("");
+        }
+        JSONObject r = rec != null ? rec : item;
+        File f = r == null ? null : coverFile(App.str(r, "key"), r.optInt("a"));
+        String want = f == null ? "" : f.getPath();
+        if (want.equals(castArtFor)) return;
+        castArtFor = want;
+        castArt.setImageDrawable(null);
+        if (f == null) return;
+        App.I.exec.execute(() -> {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inSampleSize = 2;
+            Bitmap b = BitmapFactory.decodeFile(want, o);
+            h.post(() -> {
+                if (b != null && want.equals(castArtFor)) castArt.setImageBitmap(b);
+            });
+        });
+    }
+
     /** Above the touch controls while they show, so it doesn't cover the play button. */
     private void placeMiddle() {
         boolean over = solo() && controls.getVisibility() == View.VISIBLE;
@@ -1141,7 +1537,8 @@ final class VideoPlayer implements Player.Listener {
 
     private void refreshTransport() {
         if (transport.getVisibility() != View.VISIBLE) return;
-        boolean going = exo != null && exo.getPlayWhenReady() && !ended && !"error".equals(pstate);
+        boolean going = casting() ? "playing".equals(pstate) || "loading".equals(pstate)
+                : exo != null && exo.getPlayWhenReady() && !ended && !"error".equals(pstate);
         int icon = going ? R.drawable.ic_pause : R.drawable.ic_play;
         if (icon != playIconRes) {
             playIconRes = icon;
@@ -1180,7 +1577,8 @@ final class VideoPlayer implements Player.Listener {
             reported = true;
             watchedToEnd();
         }
-        if (exo != null && exo.isPlaying() && SystemClock.uptimeMillis() - savedAt > 5000) save();
+        boolean going = casting() ? "playing".equals(pstate) : exo != null && exo.isPlaying();
+        if (going && SystemClock.uptimeMillis() - savedAt > 5000) save();
         send();
         h.postDelayed(tick, 500);
     }
@@ -1205,8 +1603,15 @@ final class VideoPlayer implements Player.Listener {
 
     /** Positions go to the history (streams) or the download's record. */
     private void save() {
-        if (!isOpen() || exo == null || "error".equals(pstate)) return;
-        double t = ended ? duration() : position(), d = duration();
+        if (skipSave) {
+            skipSave = false;
+            return;
+        }
+        if (!isOpen() || (exo == null && !casting()) || "error".equals(pstate)) return;
+        saveProgress(ended ? duration() : position(), duration());
+    }
+
+    private void saveProgress(double t, double d) {
         if (d <= 0) return;
         savedAt = SystemClock.uptimeMillis();
         if (rec != null) {
@@ -1535,7 +1940,11 @@ final class VideoPlayer implements Player.Listener {
      * d-pad moves through. The bottom screen has the same choices.
      */
     private final class Menu {
-        private final String[] sections = {"Server", "Subtitles", "Audio", "Speed"};
+        private final String[] sections = {"Server", "Subtitles", "Audio", "Speed", "Cast"};
+        private static final int CAST = 4;
+        /** How long the Cast tab looks before it says nothing turned up. */
+        private static final long CAST_PATIENCE_MS = 10000;
+        private long lookSince;
         private final LinearLayout panel, tabs, list;
         private final ScrollView scroll;
         private final TextView hint;
@@ -1578,6 +1987,7 @@ final class VideoPlayer implements Player.Listener {
             if (rec != null && section == 0) section = 1;
             row = -1;
             hint.setVisibility(Pad.connected() ? View.VISIBLE : View.GONE);
+            looking();
             render();
             place();
             panel.bringToFront();
@@ -1612,6 +2022,7 @@ final class VideoPlayer implements Player.Listener {
                     int n = sections.length, step = "left".equals(dir) ? -1 : 1;
                     do section = (section + step + n) % n; while (rec != null && section == 0);
                     row = -1;
+                    looking();
                     break;
                 }
                 case "up": row = Math.max(0, row - 1); break;
@@ -1639,6 +2050,7 @@ final class VideoPlayer implements Player.Listener {
                 t.setOnClickListener(v -> {
                     section = s;
                     row = -1;
+                    looking();
                     render();
                 });
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(WRAP, WRAP);
@@ -1702,7 +2114,7 @@ final class VideoPlayer implements Player.Listener {
                     current = sel;
                     break;
                 }
-                default:
+                case 3:
                     for (double r : RATES) {
                         labels.add(fmtRate((float) r));
                         boolean cur = Math.abs(r - rate) < 0.01;
@@ -1713,6 +2125,27 @@ final class VideoPlayer implements Player.Listener {
                             if (exo != null) exo.setPlaybackSpeed(rate);
                         }));
                     }
+                    break;
+                default: {
+                    CastSession cs = cast == null ? null : cast.session();
+                    if (casting()) {
+                        labels.add("Stop casting (carry on here)");
+                        on.add(false);
+                        actions.add(() -> pick(VideoPlayer.this::stopCast));
+                    }
+                    JSONArray ds = cast().json().optJSONArray("devices");
+                    for (int i = 0; ds != null && i < ds.length(); i++) {
+                        JSONObject d = ds.optJSONObject(i);
+                        String id = App.str(d, "id");
+                        boolean cur = cs != null && cs.device.id.equals(id);
+                        labels.add(App.str(d, "name") + (cur ? "  ·  casting" : ""));
+                        on.add(cur);
+                        if (cur) current = labels.size() - 1;
+                        actions.add(() -> pick(() -> startCast(id)));
+                    }
+                    if (ds == null || ds.length() == 0) labels.add(SystemClock.uptimeMillis() - lookSince < CAST_PATIENCE_MS
+                            ? "Looking for TVs on this Wi-Fi…" : "No TVs found. Is the TV on, on this Wi-Fi?");
+                }
             }
             if (row < 0) row = Math.max(0, current);
             row = Math.min(row, Math.max(0, actions.size() - 1));
@@ -1742,6 +2175,16 @@ final class VideoPlayer implements Player.Listener {
                     scroll.post(() -> scroll.smoothScrollTo(0, Math.max(0, tv.getTop() - dp(120))));
                 }
             }
+        }
+
+        /** The Cast tab looks for TVs while it's showing. */
+        private void looking() {
+            if (section != CAST) return;
+            cast().scan();
+            lookSince = SystemClock.uptimeMillis();
+            h.postDelayed(() -> {
+                if (isOpen() && section == CAST) render();
+            }, CAST_PATIENCE_MS + 100);
         }
 
         private void pick(Runnable r) {
