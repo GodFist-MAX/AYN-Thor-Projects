@@ -1,6 +1,5 @@
-/* Digivice top screen. The wheel keeps about 45% (32% when compact); the rest stays clear for widgets.
-   The wheel is one composited tilt (rotateY plus a little rotateX). The shadow stays on the
-   background plane, so the panel reads as floating. No filter blur. The widget side is not in this tree. */
+/* Digivice top screen. The ring is drawn as a disc lying back; orbs are flat sprites
+   on the projected ellipse. One shadow on the selected orb. No filter blur, no panel frame. */
 
 #digivice { display: none; position: absolute; top: 0; bottom: 0; z-index: 6; color: rgba(255, 205, 110, .9); }
 #stage.digivice #digivice { display: block; }
@@ -24,74 +23,45 @@
 }
 #stage.skin-sleuth #digivice { color: rgba(160, 225, 255, .9); }
 
-/* Flat contact shadow on the background. The tilted panel sits in front of it. */
-.dv-shadow {
-  position: absolute; left: 6%; width: 70%; top: 22%; height: 54%;
-  border-radius: 50%; pointer-events: none;
-  background: radial-gradient(ellipse at 58% 42%, rgba(0, 0, 0, .55), rgba(0, 0, 0, 0) 70%);
-  transform: translate3d(-28px, 52px, 0);
-}
-#stage.dock-right .dv-shadow { left: auto; right: 6%; transform: translate3d(28px, 52px, 0); }
-#stage.skin-stranger .dv-shadow { background: radial-gradient(ellipse at 58% 42%, rgba(48, 22, 0, .62), rgba(0, 0, 0, 0) 70%); }
-#stage.skin-sleuth .dv-shadow { background: radial-gradient(ellipse at 42% 42%, rgba(0, 20, 48, .62), rgba(0, 0, 0, 0) 70%); }
-#stage.dock-right.skin-sleuth .dv-shadow { background: radial-gradient(ellipse at 58% 42%, rgba(0, 20, 48, .62), rgba(0, 0, 0, 0) 70%); }
-
-/* Perspective lives here, not on #stage, so the stage's own scale does not flatten it
-   and the widget side never enters this space. */
-.dv-space { position: absolute; inset: 0; perspective: 1100px; perspective-origin: 78% 46%; }
-#stage.dock-right .dv-space { perspective-origin: 22% 46%; }
-.dv-lift {
-  position: absolute; inset: 0;
-  transform: translateZ(24px) rotateX(8deg) rotateY(22deg) scale(0.94);
-  transform-origin: 80% 48%;
-  will-change: transform;
-}
-#stage.dock-right .dv-lift {
-  transform: translateZ(24px) rotateX(8deg) rotateY(-22deg) scale(0.94);
-  transform-origin: 20% 48%;
-}
-
-.dv-frame { position: absolute; inset: 22px 16px 22px 18px; width: auto; height: auto; pointer-events: none; }
-#stage.dock-right .dv-frame { transform: scaleX(-1); }
-
-.dv-ring { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+.dv-ring { position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; overflow: visible; }
 
 .dv-orbs { position: absolute; inset: 0; }
 .dv-orb {
-  position: absolute; width: 118px; height: 118px; margin: 0;
+  position: absolute; width: 108px; height: 108px; margin: 0;
   display: grid; place-items: center;
-  transform: translate(-50%, -50%) scale(.84);
   border-radius: 50%;
   background:
-    radial-gradient(circle at 32% 28%, rgba(255, 255, 255, .22), rgba(255, 255, 255, 0) 36%),
-    radial-gradient(circle at 50% 60%, rgba(40, 28, 16, .2), rgba(8, 6, 4, .72) 70%);
-  border: 1.5px solid rgba(255, 255, 255, .32);
-  box-shadow: inset 0 0 16px rgba(255, 255, 255, .08), 0 12px 28px rgba(0, 0, 0, .45);
-  transition: transform .28s var(--ease), border-color .28s, box-shadow .28s, opacity .28s;
+    radial-gradient(circle at 32% 26%, rgba(255, 255, 255, .72), rgba(255, 255, 255, 0) 26%),
+    radial-gradient(circle at 50% 62%, rgba(255, 255, 255, .14), rgba(10, 14, 22, .72) 72%);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .42), inset 0 -14px 18px rgba(0, 0, 0, .28);
 }
-.dv-orb svg { width: 52px; height: 52px; }
-.dv-orb.sel {
-  transform: translate(-50%, -50%) scale(1.18);
-  border: 2.5px solid #fff;
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, .35), 0 0 28px rgba(255, 186, 60, .65), inset 0 0 18px rgba(255, 210, 120, .18);
-  z-index: 2;
-}
-#stage.skin-sleuth .dv-orb {
+.dv-orb::before {
+  content: '';
+  position: absolute; inset: 7px; border-radius: 50%; pointer-events: none;
   background:
-    radial-gradient(circle at 50% 32%, rgba(190, 240, 255, .28), rgba(190, 240, 255, 0) 38%),
-    radial-gradient(circle at 50% 60%, rgba(20, 70, 120, .25), rgba(4, 14, 32, .78) 72%);
-  border: 1.5px solid rgba(150, 225, 255, .7);
-  box-shadow: inset 0 0 14px rgba(80, 190, 255, .18), 0 10px 24px rgba(0, 0, 0, .45);
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, .22) 0 1px, transparent 1px 11px),
+    repeating-linear-gradient(60deg, rgba(255, 255, 255, .16) 0 1px, transparent 1px 11px),
+    repeating-linear-gradient(-60deg, rgba(255, 255, 255, .16) 0 1px, transparent 1px 11px);
+  -webkit-mask: radial-gradient(circle, #000 58%, transparent 72%);
+  mask: radial-gradient(circle, #000 58%, transparent 72%);
+}
+.dv-orb svg { width: 46%; height: 46%; position: relative; }
+.dv-orb.sel {
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 236, 190, .95),
+    inset 0 -16px 20px rgba(80, 30, 0, .35),
+    0 0 22px 6px rgba(255, 170, 40, .85);
 }
 #stage.skin-sleuth .dv-orb.sel {
-  border: 2.5px solid #f4fbff;
-  box-shadow: 0 0 0 1px rgba(180, 240, 255, .8), 0 0 26px rgba(40, 180, 255, .75);
+  box-shadow:
+    inset 0 0 0 2px rgba(220, 248, 255, .95),
+    inset 0 -16px 20px rgba(0, 30, 60, .35),
+    0 0 22px 6px rgba(40, 180, 255, .85);
 }
-#stage.size-compact .dv-orb { width: 92px; height: 92px; }
-#stage.size-compact .dv-orb svg { width: 42px; height: 42px; }
+#stage.size-compact .dv-orb { width: 84px; height: 84px; }
 
 .dv-readout {
-  position: absolute; left: 28px; right: 28px; bottom: 150px; text-align: center; pointer-events: none;
+  position: absolute; left: 24px; right: 24px; text-align: center; pointer-events: none;
 }
 .dv-kicker {
   font-size: 15px; font-weight: 600; letter-spacing: 7px; opacity: .7; margin-bottom: 6px;
@@ -101,10 +71,4 @@
 #stage.skin-sleuth .dv-a { color: #7ee7ff; }
 .dv-item { margin-top: 8px; font-size: 22px; font-weight: 560; min-height: 28px; }
 .dv-note { margin-top: 6px; font-size: 18px; line-height: 1.35; color: rgba(255, 255, 255, .72); }
-#stage.skin-sleuth .dv-readout {
-  padding: 16px 18px 18px;
-  background: linear-gradient(180deg, rgba(10, 36, 72, .42), rgba(5, 16, 36, .68));
-  border: 1px solid rgba(140, 220, 255, .45);
-  box-shadow: inset 0 0 24px rgba(80, 180, 255, .12);
-}
 #stage.skin-stranger .dv-title { text-shadow: 0 0 18px rgba(255, 180, 40, .25), 0 4px 18px rgba(0, 0, 0, .55); }

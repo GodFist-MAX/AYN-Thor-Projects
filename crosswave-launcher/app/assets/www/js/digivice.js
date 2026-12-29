@@ -121,18 +121,38 @@ const Digivice = {
     XMB.showCategory(cat.id);
   },
 
+  /* A point on the disc. Angle 0 is screen-right before the tilt; π/2 is the near lip. */
+  project(angle, radius) {
+    const tilt = 62 * Math.PI / 180;
+    const roll = (this.dock === 'right' ? -13 : 13) * Math.PI / 180;
+    const x = Math.cos(angle) * radius;
+    const y = Math.sin(angle) * radius;
+    const yT = y * Math.cos(tilt);
+    const z = -y * Math.sin(tilt);
+    const xr = x * Math.cos(roll) - yT * Math.sin(roll);
+    const yr = x * Math.sin(roll) + yT * Math.cos(roll);
+    const focal = 760;
+    const s = focal / (focal + z);
+    return { x: this.cx + xr * s, y: this.cy + yr * s, z, s };
+  },
+
+  /* The front of the disc, lower on the screen and toward the outer side. */
+  nearAngle() { return Math.PI / 2; },
+
   draw() {
     if (!this.on || !XMB.cats.length) return;
     const box = $('#digivice');
     const cats = XMB.cats;
     const frac = this.size === 'compact' ? 0.32 : 0.45;
     const w = box.clientWidth || Math.round(1920 * frac);
-    const h = 1080;
-    const cx = w / 2;
-    const cy = 455;
-    const R = this.size === 'compact' ? 176 : 248;
-    const focus = this.dock === 'right' ? Math.PI : 0;
-    this.ring(box, w, h, cx, cy, R, focus);
+    this.cx = w * 0.5;
+    this.cy = this.size === 'compact' ? 250 : 300;
+    this.R = w * (this.size === 'compact' ? 0.40 : 0.36);
+    const svg = $('.dv-ring', box);
+    svg.setAttribute('viewBox', `0 0 ${w} 1080`);
+    svg.style.width = w + 'px';
+    svg.style.height = '1080px';
+    svg.innerHTML = this.ringMarkup();
     const orbs = $('.dv-orbs', box);
     const key = cats.map(c => c.id).join('|');
     if (orbs.dataset.key !== key) {
@@ -140,11 +160,26 @@ const Digivice = {
       orbs.innerHTML = cats.map((c, i) => `<div class="dv-orb" data-i="${i}">${glyph(c.glyph)}</div>`).join('');
     }
     const n = cats.length;
+    const step = Math.PI * 2 / n;
+    const near = this.nearAngle();
+    let low = 0;
     [...orbs.children].forEach((e, i) => {
-      const ang = focus + (i - this.index) * (Math.PI * 2 / n);
-      e.style.left = (cx + Math.cos(ang) * R) + 'px';
-      e.style.top = (cy + Math.sin(ang) * R) + 'px';
-      e.classList.toggle('sel', i === this.index);
+      const ang = near - (i - this.index) * step;
+      const p = this.project(ang, this.R);
+      const depth = Math.max(0, Math.min(1, (p.z + this.R) / (this.R * 2)));
+      const nearness = 1 - depth;
+      const sel = i === this.index;
+      const persp = Math.max(0.78, Math.min(1.18, p.s));
+      const scale = (sel ? 1.28 : 0.86) * (0.62 + nearness * 0.5) * persp;
+      e.style.left = p.x + 'px';
+      e.style.top = p.y + 'px';
+      e.style.transform = `translate(-50%, -50%) scale(${scale.toFixed(3)})`;
+      e.style.opacity = String(sel ? 1 : 0.42 + nearness * 0.5);
+      e.style.zIndex = String(Math.round(200 - p.z));
+      e.classList.toggle('sel', sel);
+      e.dataset.z = String(Math.round(p.z));
+      const foot = p.y + 54 * scale;
+      if (foot > low) low = foot;
     });
     const cat = cats[this.index] || cats[0];
     const title = cat.label || '';
@@ -153,38 +188,43 @@ const Digivice = {
     const it = XMB.current();
     $('.dv-item', box).textContent = it ? it.label : '';
     $('.dv-note', box).textContent = DIGIVICE_NOTES[cat.id] || '';
+    $('.dv-readout', box).style.top = Math.min(860, Math.round(low + 16)) + 'px';
     box.dataset.cat = cat.id || '';
   },
 
-  ring(box, w, h, cx, cy, R, focus) {
-    const svg = $('.dv-ring', box);
-    svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
-    svg.style.width = w + 'px';
-    svg.style.height = h + 'px';
-    const pt = (r, a) => [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
-    const arc = (r, a0, a1, sw, color, large) => {
-      const s = pt(r, a0), e = pt(r, a1);
-      return `<path d="M ${s[0].toFixed(1)} ${s[1].toFixed(1)} A ${r} ${r} 0 ${large} 1 ${e[0].toFixed(1)} ${e[1].toFixed(1)}" fill="none" stroke="${color}" stroke-width="${sw}" stroke-linecap="round"/>`;
-    };
-    if (this.skin === 'sleuth') {
-      let ticks = '';
-      for (let i = 0; i < 48; i++) {
-        const a = (i / 48) * Math.PI * 2;
-        const inner = R + (i % 4 === 0 ? -16 : -7);
-        const outer = R + 8;
-        const p0 = pt(inner, a), p1 = pt(outer, a);
-        ticks += `<line x1="${p0[0].toFixed(1)}" y1="${p0[1].toFixed(1)}" x2="${p1[0].toFixed(1)}" y2="${p1[1].toFixed(1)}" stroke="rgba(170,230,255,${i % 4 === 0 ? 0.7 : 0.35})" stroke-width="${i % 4 === 0 ? 2 : 1}"/>`;
-      }
-      svg.innerHTML =
-        `<circle cx="${cx}" cy="${cy}" r="${(R * 0.58).toFixed(1)}" fill="rgba(6,20,44,0.5)" stroke="rgba(140,220,255,0.9)" stroke-width="3"/>` +
-        `<circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="rgba(60,185,255,0.95)" stroke-width="11"/>` +
-        `<circle cx="${cx}" cy="${cy}" r="${R + 20}" fill="none" stroke="rgba(190,245,255,0.38)" stroke-width="2"/>` +
-        ticks +
-        arc(R, focus - 0.42, focus + 0.42, 16, 'rgba(230,250,255,0.95)', 0);
-    } else {
-      const a0 = focus + 0.78;
-      const a1 = focus + Math.PI * 2 - 0.78;
-      svg.innerHTML = arc(R, a0, a1, 30, 'rgba(255,160,30,0.28)', 1) + arc(R, a0, a1, 11, 'rgba(255,196,70,0.96)', 1) + arc(R - 18, a0, a1, 2, 'rgba(255,236,190,0.75)', 1);
+  /* Polyline of the tilted disc between two angles. */
+  arc(radius, a0, a1, steps) {
+    let d = '';
+    for (let i = 0; i <= steps; i++) {
+      const p = this.project(a0 + (a1 - a0) * (i / steps), radius);
+      d += (i ? 'L' : 'M') + p.x.toFixed(1) + ' ' + p.y.toFixed(1);
     }
+    return d;
+  },
+
+  ringMarkup() {
+    const amber = this.skin !== 'sleuth';
+    const hot = amber ? 'rgba(255,176,32,0.96)' : 'rgba(70,200,255,0.96)';
+    const hotSoft = amber ? 'rgba(255,150,20,0.55)' : 'rgba(40,160,255,0.5)';
+    const line = amber ? 'rgba(255,196,70,0.9)' : 'rgba(150,225,255,0.9)';
+    const lineDim = amber ? 'rgba(255,196,70,0.45)' : 'rgba(150,225,255,0.4)';
+    const R = this.R;
+    const loop = this.arc(R, 0, Math.PI * 2, 72) + 'Z';
+    const outer = this.arc(R * 1.16, 0, Math.PI * 2, 72) + 'Z';
+    const near = this.nearAngle();
+    const swoosh = this.arc(R, near + 0.15, near + 2.15, 28);
+    const hub = [0.16, 0.28, 0.40].map(k => this.arc(R * k, 0, Math.PI * 2, 40) + 'Z');
+    const node = this.project(near + 1.15, R * 1.16);
+    const hubDot = this.project(0, 0);
+    return ''
+      + `<path d="${outer}" fill="none" stroke="${lineDim}" stroke-width="2"/>`
+      + `<circle cx="${node.x.toFixed(1)}" cy="${node.y.toFixed(1)}" r="6" fill="${hot}"/>`
+      + `<path d="${swoosh}" fill="none" stroke="${hotSoft}" stroke-width="34" stroke-linecap="round"/>`
+      + `<path d="${swoosh}" fill="none" stroke="${hot}" stroke-width="14" stroke-linecap="round"/>`
+      + `<path d="${loop}" fill="none" stroke="${line}" stroke-width="3"/>`
+      + `<path d="${hub[2]}" fill="none" stroke="${hot}" stroke-width="5"/>`
+      + `<path d="${hub[1]}" fill="none" stroke="rgba(255,255,255,0.92)" stroke-width="2.5"/>`
+      + `<path d="${hub[0]}" fill="none" stroke="rgba(255,255,255,0.9)" stroke-width="2"/>`
+      + `<circle cx="${hubDot.x.toFixed(1)}" cy="${hubDot.y.toFixed(1)}" r="4" fill="rgba(255,255,255,0.9)"/>`;
   },
 };
