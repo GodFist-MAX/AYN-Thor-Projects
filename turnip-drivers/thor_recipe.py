@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Source edits of the StevenMXZ v39 A7xx recipe (build_turnip.sh at 1112e4ed33), ported from
-GNU sed to Python so they behave the same on macOS. Run from the Mesa source root."""
+"""Android/NDK r29 edits from the StevenMXZ v27.0.0-R4-patch recipe (build_turnip.sh at
+1d4a3f29eb40), ported from GNU sed to Python so they behave the same on macOS.
+Run from the Mesa source root."""
 import pathlib
 import re
 import sys
@@ -21,33 +22,7 @@ def edit(path, fn, label, quiet_noop=False):
     return new != old
 
 
-def a7xx_gen1_no_early_preamble(text):
-    anchor = re.search(r"^a7xx_gen1 = GPUProps\(\n", text, re.M)
-    if not anchor:
-        sys.exit("a7xx_gen1 = GPUProps( anchor not found")
-    window = "\n".join(text[anchor.end():].splitlines()[:20])
-    if "has_early_preamble = False" in window:
-        return text
-    text = text[:anchor.end()] + "        has_early_preamble = False,\n" + text[anchor.end():]
-    compile(text, "freedreno_devices.py", "exec")
-    return text
-
-
-def clean_driver_names(text):
-    text = re.sub(r'"Turnip Adreno \(TM\) %s[^"]*"', '"Turnip Adreno (TM) %s%.0s"', text)
-    text = text.replace('"turnip Mesa driver (whitebelyash branch)"', '"Turnip"')
-    return text.replace('"turnip Mesa driver"', '"Turnip"')
-
-
 def main():
-    edit("src/freedreno/common/freedreno_devices.py", a7xx_gen1_no_early_preamble,
-         "a7xx_gen1: has_early_preamble = False")
-
-    renamed = [f for f in sorted(pathlib.Path("src/freedreno/vulkan").rglob("*.c*"))
-               if edit(f, clean_driver_names, "driver name cleanup", quiet_noop=True)]
-    if not renamed:
-        print("no-op    driver name cleanup (src/freedreno/vulkan)")
-
     # Android/NDK r29 fixes.
     edit("include/android_stub/cutils/native_handle.h",
          lambda s: s.replace("typedef const native_handle_t* buffer_handle_t;", "typedef void* buffer_handle_t;"),

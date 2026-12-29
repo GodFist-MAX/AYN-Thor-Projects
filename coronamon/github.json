@@ -18,8 +18,7 @@
         "test/vktest.c",
         "test/shaders.h",
         "test/shaders/",
-        {"from": "out/thor/Thor_Standard_Turnip_v39.zip", "to": "releases/Thor_Standard_Turnip_v39.zip"},
-        {"from": "out/thor-patched/Thor_MeshShaders_Turnip_v39.zip", "to": "releases/Thor_MeshShaders_Turnip_v39.zip"}
+        {"from": "out/thor/Thor_Standard_Turnip_v27.0.0-R4-patch.zip", "to": "releases/Thor_Standard_Turnip_v27.0.0-R4-patch.zip"}
       ],
       "issues": "driver"
     },
