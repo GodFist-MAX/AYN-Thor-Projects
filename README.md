@@ -8,7 +8,7 @@ Software I made for my AYN Thor with [Grok Build](https://x.ai/cli). The Thor is
 | [Crosswave](crosswave-launcher/) | CrossBar's XMB launcher in the Crosswave theme (or any Cocoon theme), with a quick menu, notification controls, categories you choose apps for, and a one-screen mode |
 | [AniDeck](anideck/) | A two-screen anime app built on Aniyomi extensions, with its own player, offline downloads, controller support and AniList lists |
 | [Coronamon](coronamon/) | An on-screen companion that installs, updates and watches over the apps made for the Thor |
-| [Turnip drivers](turnip-drivers/) | Thor-tuned Mesa Turnip v39 Vulkan drivers, packaged for AdrenoTools |
+| [Turnip drivers](turnip-drivers/) | Thor-tuned Mesa Turnip from StevenMXZ v27.0.0-R4-patch, packaged for AdrenoTools |
 | [Thor Finder](thor-finder/) | Shows the Thor's storage in macOS Finder over USB |
 | [Thor tools](thor-tools/) | Small helpers for scripting the Thor over adb |
 
@@ -36,6 +36,7 @@ Commits are in the order the projects were last updated, and each is dated to wh
 - **2026-12-09:** Coronamon: the Mac's folders in the Thor's Files app, the Thor in Finder on plug-in, and apps that update by themselves
 - **2026-12-14:** Coronamon: Mac rebuilds look up the newest release first, so a deleted release's link can't break an update; Coronamon: apps listed in a private file on the Mac stay out of this repo
 - **2026-12-20:** AniDeck: downloads tracked across AniZone and Re:ANIME, each labeled with its site; AniDeck: Cast to TV, for Chromecasts and TVs with Chromecast built in; CrossBar: the video player casts to Chromecasts and TVs with Chromecast built in
+- **2026-12-29:** Turnip drivers packaged from StevenMXZ v27.0.0-R4-patch for the Adreno 740
 
 ## Building
 
