@@ -10,6 +10,7 @@ import android.util.Log;
 import android.view.Gravity;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
+import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 
@@ -34,10 +35,24 @@ final class WallLayer {
     private File file;
     private boolean video, paused, prepared;
     private int vw, vh;
+    /** The page drops its transparent background when this layer can no longer draw (a video that failed). */
+    private Runnable onInactive;
+    private final View.OnLayoutChangeListener fitWait = this::onFitLayout;
+
+    private void onFitLayout(View v, int left, int top, int right, int bottom, int ol, int ot, int oright, int ob) {
+        if (right - left > 0 && bottom - top > 0) {
+            root.removeOnLayoutChangeListener(fitWait);
+            fit();
+        }
+    }
 
     WallLayer(Activity act, FrameLayout root) {
         this.act = act;
         this.root = root;
+    }
+
+    void whenInactive(Runnable r) {
+        onInactive = r;
     }
 
     /** A theme's video or GIF wallpaper this layer can draw, or null (a still, a missing file, or a theme inside the app). */
@@ -91,6 +106,7 @@ final class WallLayer {
     }
 
     void clear() {
+        root.removeOnLayoutChangeListener(fitWait);
         releasePlayer();
         if (surface != null) {
             root.removeView(surface);
@@ -149,14 +165,23 @@ final class WallLayer {
                 if (!paused) mp.start();
             });
             p.setOnErrorListener((mp, what, extra) -> {
-                Log.w(App.TAG, "wallpaper video failed (" + what + "/" + extra + "): " + file);
+                if (player == mp) {
+                    String msg = "wallpaper video failed (" + what + "/" + extra + "): " + file;
+                    root.post(() -> failed(msg));
+                }
                 return true;
             });
             p.prepareAsync();
         } catch (Exception e) {
-            Log.w(App.TAG, "wallpaper video: " + e);
-            releasePlayer();
+            failed("wallpaper video: " + e);
         }
+    }
+
+    /** Drops the layer so the page is opaque again instead of a transparent WebView over black. */
+    private void failed(String why) {
+        Log.w(App.TAG, why);
+        clear();
+        if (onInactive != null) onInactive.run();
     }
 
     /** Covers the screen like CSS object-fit: cover, centered; the SurfaceView's overflow is cropped to the window. */
@@ -165,9 +190,11 @@ final class WallLayer {
         if (sv == null || vw <= 0 || vh <= 0) return;
         int w = root.getWidth(), h = root.getHeight();
         if (w <= 0 || h <= 0) {
-            root.post(this::fit);
+            root.removeOnLayoutChangeListener(fitWait);
+            if (root.isAttachedToWindow()) root.addOnLayoutChangeListener(fitWait);
             return;
         }
+        root.removeOnLayoutChangeListener(fitWait);
         float s = Math.max((float) w / vw, (float) h / vh);
         sv.setLayoutParams(new FrameLayout.LayoutParams(Math.round(vw * s), Math.round(vh * s), Gravity.CENTER));
     }

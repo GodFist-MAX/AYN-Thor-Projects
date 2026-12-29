@@ -30,8 +30,11 @@ final class ThemeMusic {
     private float volume = 0.32f, level;
     private boolean home, othersPlaying, preparing;
     private String mode = "IN ORDER";
+    private int failed;
+    private int retryAt;
     private final Random random = new Random();
     private final Runnable fade = this::fadeStep;
+    private final Runnable retry = () -> start(retryAt);
 
     ThemeMusic(App app) {
         this.app = app;
@@ -74,6 +77,7 @@ final class ThemeMusic {
             mode = t.json.optString("music_playback_mode", "IN ORDER").toUpperCase();
             if (mode.contains("SHUFFLE")) Collections.shuffle(tracks, random);
             index = 0;
+            failed = 0;
             release();
         }
         volume = (float) Math.max(0, Math.min(1, t.json.optDouble("music_volume", 0.32) * app.store.num("themeMusicVol", 1.0)));
@@ -109,18 +113,26 @@ final class ThemeMusic {
             p.setLooping("REPEAT ONE".equals(mode) || tracks.size() == 1);
             p.setVolume(0, 0);
             level = 0;
-            p.setOnCompletionListener(x -> h.post(() -> start(index + 1)));
+            p.setOnCompletionListener(x -> h.post(() -> {
+                if (mp == x) start(index + 1);
+            }));
             p.setOnErrorListener((x, what, extra) -> {
                 Log.w(App.TAG, "theme music error " + what + "/" + extra + " in " + rel);
                 h.post(() -> {
+                    if (mp != x) return;
                     release();
-                    if (tracks.size() > 1) h.postDelayed(() -> start(index + 1), 1000);
+                    // One pass through the playlist, then stop. Retrying every failure spins forever.
+                    failed++;
+                    if (tracks.size() <= 1 || failed >= tracks.size()) return;
+                    retryAt = index + 1;
+                    h.postDelayed(retry, 1000);
                 });
                 return true;
             });
             p.setOnPreparedListener(x -> h.post(() -> {
-                preparing = false;
                 if (mp != x) return;
+                preparing = false;
+                failed = 0;
                 if (wanted()) {
                     x.start();
                     fadeTo();
@@ -163,6 +175,7 @@ final class ThemeMusic {
 
     private void release() {
         h.removeCallbacks(fade);
+        h.removeCallbacks(retry);
         preparing = false;
         if (mp != null) {
             try {

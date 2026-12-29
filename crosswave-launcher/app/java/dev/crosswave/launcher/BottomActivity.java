@@ -62,6 +62,9 @@ public class BottomActivity extends Activity {
         root.setBackgroundColor(Color.BLACK);
         setContentView(root);
         wall = new WallLayer(this, root);
+        wall.whenInactive(() -> {
+            if (web != null) web.setBackgroundColor(Color.BLACK);
+        });
         applyPerf();
         createWebView();
         hideSystemUi();
@@ -283,7 +286,7 @@ public class BottomActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        h.removeCallbacks(reclaim);
+        h.removeCallbacksAndMessages(null);
         wall.clear();
         if (App.I.bottom == this) App.I.bottom = null;
         if (web != null) web.destroy();

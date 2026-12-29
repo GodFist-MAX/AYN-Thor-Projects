@@ -22,6 +22,8 @@ import org.json.JSONObject;
  */
 final class Quick {
     private final App app;
+    /** One radio switch at a time; the quick menu can press Wi-Fi and Bluetooth close together. */
+    private final Object radios = new Object();
 
     Quick(App app) {
         this.app = app;
@@ -74,24 +76,33 @@ final class Quick {
 
     /** Runs a switch; returns the new state, with "opened" set when a settings page had to do it instead. */
     JSONObject act(String what, String value) {
+        // Wi-Fi and Bluetooth run a shell command and then wait for the radio. Doing that inside the
+        // WebView bridge call freezes the quick menu until it returns, so it finishes in the background.
+        if (("wifi".equals(what) || "bt".equals(what)) && Shell.granted()) {
+            app.io.execute(() -> {
+                synchronized (radios) {
+                    String opened = null;
+                    try {
+                        opened = toggleRadio(what);
+                    } catch (Exception e) {
+                        Log.w(App.TAG, "quick " + what + " failed: " + e);
+                    }
+                    JSONObject o = state();
+                    if (opened != null) Util.put(o, "opened", opened);
+                    publish(o);
+                }
+            });
+            JSONObject pending = state();
+            Util.put(pending, "pending", true);
+            return pending;
+        }
         String opened = null;
         try {
             switch (what) {
-                case "wifi": {
-                    WifiManager wm = app.getApplicationContext().getSystemService(WifiManager.class);
-                    boolean on = wm != null && wm.isWifiEnabled();
-                    String r = shell("cmd wifi set-wifi-enabled " + (on ? "disabled" : "enabled"));
-                    if (r != null) opened = r.equals("asked") ? r : open(new Intent(Settings.Panel.ACTION_WIFI));
-                    else settle(() -> wm.isWifiEnabled() != on);
+                case "wifi":
+                case "bt":
+                    opened = toggleRadio(what);
                     break;
-                }
-                case "bt": {
-                    boolean on = Settings.Global.getInt(app.getContentResolver(), Settings.Global.BLUETOOTH_ON, 0) != 0;
-                    String r = shell("cmd bluetooth_manager " + (on ? "disable" : "enable"));
-                    if (r != null) opened = r.equals("asked") ? r : open(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));
-                    else settle(() -> (Settings.Global.getInt(app.getContentResolver(), Settings.Global.BLUETOOTH_ON, 0) != 0) != on);
-                    break;
-                }
                 case "shizuku":
                     if (Shell.running()) Shell.request();
                     else opened = open(app.getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api"));
@@ -170,6 +181,32 @@ final class Quick {
         JSONObject o = state();
         if (opened != null) Util.put(o, "opened", opened);
         return o;
+    }
+
+    /** Switches Wi-Fi or Bluetooth. Null when the radio changed; otherwise why a settings page was opened. */
+    private String toggleRadio(String what) {
+        if ("wifi".equals(what)) {
+            WifiManager wm = app.getApplicationContext().getSystemService(WifiManager.class);
+            boolean on = wm != null && wm.isWifiEnabled();
+            String r = shell("cmd wifi set-wifi-enabled " + (on ? "disabled" : "enabled"));
+            if (r != null) return r.equals("asked") ? r : open(new Intent(Settings.Panel.ACTION_WIFI));
+            settle(() -> wm.isWifiEnabled() != on);
+            return null;
+        }
+        boolean on = Settings.Global.getInt(app.getContentResolver(), Settings.Global.BLUETOOTH_ON, 0) != 0;
+        String r = shell("cmd bluetooth_manager " + (on ? "disable" : "enable"));
+        if (r != null) return r.equals("asked") ? r : open(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));
+        settle(() -> (Settings.Global.getInt(app.getContentResolver(), Settings.Global.BLUETOOTH_ON, 0) != 0) != on);
+        return null;
+    }
+
+    /** The quick menu is open on one of the screens; tell that page the switch finished. */
+    private void publish(JSONObject o) {
+        String js = "if(window.QuickPanel&&QuickPanel.open)QuickPanel.apply(" + JSONObject.quote(o.toString()) + ")";
+        MainActivity m = app.top;
+        if (m != null) m.js(js);
+        BottomActivity b = app.bottom;
+        if (b != null) b.js(js);
     }
 
     /** Runs a command as the shell user. Null when it ran; "asked" when Shizuku's permission dialog is up instead;

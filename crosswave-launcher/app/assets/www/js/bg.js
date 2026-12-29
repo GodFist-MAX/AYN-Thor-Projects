@@ -38,6 +38,7 @@ const Bg = {
   waveAlpha: 1,
   bgOpaque: false,
   tokens: { wall: 0, hero: 0 },
+  wallVideo: '',
 
   init() {
     this.wallA = $('#wall-a');
@@ -88,9 +89,12 @@ const Bg = {
       this.wallIdx = 0;
       const first = list[0] || '';
       if (NativeWall.set(NativeWall.moving(first, video ? 'video' : 'image') ? first : '')) {
+        // The native layer took the file and the <video> element is cleared, but it is still a video.
+        this.wallVideo = video ? first : '';
         this.setVideo('');
         this.hideLayer('wall');
       } else {
+        this.wallVideo = '';
         this.setVideo(video && first ? first : '');
         if (first && !video) this.show('wall', first);
         else this.hideLayer('wall');
@@ -210,7 +214,11 @@ const Bg = {
   /* The picture behind the menu right now, for the bottom screen. */
   current() {
     if (this.heroes.length) return { url: this.heroes[this.heroIdx] || this.heroes[0], blur: this.heroIconBlur, hero: true };
-    if (this.walls.length) return { url: this.walls[this.wallIdx] || this.walls[0], video: !!(this.wallV && this.wallV.dataset.src) };
+    if (this.walls.length) {
+      const url = this.walls[this.wallIdx] || this.walls[0];
+      const playing = !!(this.wallV && this.wallV.dataset.src);
+      return { url, video: playing || this.wallVideo === url };
+    }
     return null;
   },
 

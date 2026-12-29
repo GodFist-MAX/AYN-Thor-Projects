@@ -87,6 +87,9 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(Color.BLACK);
         setContentView(root);
         wall = new WallLayer(this, root);
+        wall.whenInactive(() -> {
+            if (web != null) web.setBackgroundColor(Color.BLACK);
+        });
         applyPerf();
         createWebView();
         hideSystemUi();
