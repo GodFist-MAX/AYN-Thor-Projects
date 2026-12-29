@@ -18,7 +18,7 @@ import urllib.request
 
 import websocket
 
-CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+CHROME = os.environ.get('CHROME', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
 BASE = os.environ.get('CW_PREVIEW', 'http://127.0.0.1:8765')
 PORT = 9339
 

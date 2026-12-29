@@ -79,6 +79,7 @@ const Bg = {
 
     let list = walls || [];
     let video = wallType === 'video';
+    if (typeof Pioneer !== 'undefined' && Pioneer.on) { list = []; video = false; }
     this.themeWall = !!themeWall && this.mode === 'theme';
     if (this.mode === 'wave') { list = []; video = false; }
     if (this.mode === 'custom' && this.customBg) { list = [this.customBg]; video = false; }
@@ -118,6 +119,7 @@ const Bg = {
       }
       this.restartTimer();
     }
+    if (typeof Pioneer !== 'undefined' && Pioneer.on) this.suppressForLive();
     const hero = this.heroes.length > 0;
     const wallsOn = this.walls.length > 0;
     // A theme's wallpaper often has a wave of its own: CrossBar's light wave only goes over it when asked (Light Wave),
@@ -126,6 +128,7 @@ const Bg = {
     const over = this.themeWall ? this.themeWave || own : this.waveOverlay;
     this.waveStyle = this.themeWall && Theme.wave === 'vibranium' ? 1 : 0;
     this.waveAlpha = hero ? (this.heroIconBlur ? 0.8 : 0.32) : (wallsOn ? (over ? 0.9 : 0) : 1);
+    if (typeof Pioneer !== 'undefined' && Pioneer.on) this.waveAlpha = 0;
     if (this.canvas.style.opacity !== String(this.waveAlpha)) this.canvas.style.opacity = this.waveAlpha;
     this.bgOpaque = !wallsOn && !hero;
     this.waveSync();
@@ -133,6 +136,7 @@ const Bg = {
 
   /* Cross-fades to url once it is decoded, so the fade never waits on a decode mid-animation. */
   show(kind, url) {
+    if (typeof Pioneer !== 'undefined' && Pioneer.on) return;
     const a = kind === 'wall' ? this.wallA : this.heroA;
     const b = kind === 'wall' ? this.wallB : this.heroB;
     const blur = kind === 'hero' && this.heroIconBlur;
@@ -182,6 +186,17 @@ const Bg = {
     v.src = url;
     v.oncanplay = () => { v.classList.add('on'); };
     if (this.running) v.play().catch(() => {});
+  },
+
+  /* The .lkd picture replaces the theme's walls and the light wave while it is on. */
+  suppressForLive() {
+    this.hideLayer('wall');
+    this.hideLayer('hero');
+    if (this.shade) this.shade.classList.remove('on');
+    this.setVideo('');
+    this.waveAlpha = 0;
+    if (this.canvas) this.canvas.style.opacity = '0';
+    if (typeof NativeWall !== 'undefined') NativeWall.set('');
   },
 
   hideLayer(kind) {

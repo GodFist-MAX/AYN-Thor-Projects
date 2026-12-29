@@ -29,6 +29,9 @@ html, body {
 
 /* ---------- background ---------- */
 #bg-base { background: radial-gradient(ellipse at 30% 0%, #12306a 0%, #061230 50%, #02050f 100%); }
+/* Span both screens: the lower band of the same .lkd is a GL surface behind this page. */
+html.pioneer, html.pioneer body, html.pioneer #bg-base, html.pioneer #bg-glow { background: transparent !important; }
+html.pioneer .bgimg, html.pioneer #bg-shade { opacity: 0 !important; }
 #bg-glow { background: radial-gradient(ellipse 90% 55% at 50% 112%, var(--accent), rgba(0, 0, 0, 0) 72%); opacity: .4; }
 /* Pictures arrive pre-blurred (Blur.get); .fx is the fallback for ones that can't be read. */
 .bgimg { background: center/cover no-repeat; opacity: 0; transition: opacity 1s ease; will-change: opacity; }

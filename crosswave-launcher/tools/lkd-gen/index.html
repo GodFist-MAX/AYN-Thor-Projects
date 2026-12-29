@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>lkd-gen</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font: 16px/1.45 Inter, Segoe UI, sans-serif; background: #10141c; color: #e8eef8; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-weight: 560; font-size: 28px; margin: 0 0 8px; }
+  p, li { color: #c5d0e0; }
+  label { display: block; margin: 14px 0 6px; }
+  input, button { font: inherit; }
+  input[type="number"] { width: 6em; background: #1c2433; color: inherit; border: 1px solid #314056; border-radius: 6px; padding: 6px 8px; }
+  button { margin-top: 18px; background: #2f6bff; color: white; border: 0; border-radius: 8px; padding: 10px 16px; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  canvas { margin-top: 16px; width: min(100%, 640px); background: #000; border-radius: 8px; }
+  #log { white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 13px; }
+  a { color: #9ec1ff; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Make an .lkd animation</h1>
+  <p>Builds the same <code>.lkd</code> file Crosswave plays as a live background: a <code>zLKD</code> header, then gzip of a tar holding one 24-bit BMP of stacked frames. Pictures and video stay in this browser. Nothing is uploaded. This page does not contain Pioneer artwork.</p>
+  <label>Pictures, in order <input id="images" type="file" accept="image/*" multiple></label>
+  <label>Or one video <input id="video" type="file" accept="video/*"></label>
+  <label>Width <input id="width" type="number" min="16" max="1920" value="640"></label>
+  <label>Height <input id="height" type="number" min="16" max="1080" value="360"></label>
+  <label>Frames from the video <input id="frames" type="number" min="1" max="240" value="24"></label>
+  <button id="go" type="button">Write .lkd</button>
+  <canvas id="preview" width="640" height="360"></canvas>
+  <p id="log"></p>
+  <p>Copy the download into <code>/sdcard/Crosswave/lkd</code>, or import it from Settings › Theme Settings › Live Background. See the <a href="README.md">notes</a> for the command-line tool and the license limits on the reference projects.</p>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const log = (s) => { $('log').textContent = s; };
+
+function bmp24(width, height, rgb) {
+  const stride = (width * 3 + 3) & ~3;
+  const pixels = stride * height;
+  const out = new Uint8Array(54 + pixels);
+  out[0] = 0x42; out[1] = 0x4d;
+  const view = new DataView(out.buffer);
+  view.setUint32(2, out.length, true);
+  view.setUint32(10, 54, true);
+  view.setUint32(14, 40, true);
+  view.setInt32(18, width, true);
+  view.setInt32(22, height, true);
+  view.setUint16(26, 1, true);
+  view.setUint16(28, 24, true);
+  view.setUint32(34, pixels, true);
+  view.setInt32(38, 2835, true);
+  view.setInt32(42, 2835, true);
+  for (let y = 0; y < height; y++) {
+    const src = (height - 1 - y) * width * 3;
+    out.set(rgb.subarray(src, src + width * 3), 54 + y * stride);
+  }
+  return out;
+}
+
+function tarMember(name, data) {
+  const header = new Uint8Array(512);
+  for (let i = 0; i < name.length && i < 100; i++) header[i] = name.charCodeAt(i);
+  const put = (at, text) => { for (let i = 0; i < text.length; i++) header[at + i] = text.charCodeAt(i); };
+  put(100, '0000644\0');
+  put(108, '0000000\0');
+  put(116, '0000000\0');
+  put(124, data.length.toString(8).padStart(11, '0') + '\0');
+  put(136, '00000000000\0');
+  put(148, '        ');
+  header[156] = 48;
+  put(257, 'ustar\0');
+  put(263, '00');
+  let sum = 0;
+  for (let i = 0; i < 512; i++) sum += header[i];
+  put(148, (sum & 0o777777).toString(8).padStart(6, '0') + '\0 ');
+  const pad = (512 - (data.length % 512)) % 512;
+  const out = new Uint8Array(512 + data.length + pad + 1024);
+  out.set(header, 0);
+  out.set(data, 512);
+  return out;
+}
+
+async function pack(frames, width, height) {
+  if (typeof CompressionStream !== 'function') throw new Error('This browser has no CompressionStream. Use lkd_gen.py instead.');
+  const strip = new Uint8Array(width * height * frames.length * 3);
+  frames.forEach((rgb, i) => strip.set(rgb, i * width * height * 3));
+  const blob = tarMember('frames.bmp', bmp24(width, height * frames.length, strip));
+  const gz = new CompressionStream('gzip');
+  const payload = new Uint8Array(await new Response(new Blob([blob]).stream().pipeThrough(gz)).arrayBuffer());
+  const out = new Uint8Array(20 + payload.length);
+  out.set([0x7a, 0x4c, 0x4b, 0x44], 0);
+  const view = new DataView(out.buffer);
+  view.setUint32(4, 3, true);
+  view.setUint32(8, 1, true);
+  view.setUint32(12, 7, true);
+  view.setUint32(16, frames.length, true);
+  out.set(payload, 20);
+  return out;
+}
+
+function fitCanvas(image, width, height) {
+  const c = document.createElement('canvas');
+  c.width = width;
+  c.height = height;
+  const ctx = c.getContext('2d');
+  const scale = Math.max(width / image.width, height / image.height);
+  const dw = image.width * scale, dh = image.height * scale;
+  ctx.drawImage(image, (width - dw) / 2, (height - dh) / 2, dw, dh);
+  const data = ctx.getImageData(0, 0, width, height).data;
+  const rgb = new Uint8Array(width * height * 3);
+  for (let i = 0, j = 0; i < data.length; i += 4, j += 3) {
+    rgb[j] = data[i]; rgb[j + 1] = data[i + 1]; rgb[j + 2] = data[i + 2];
+  }
+  return rgb;
+}
+
+function loadImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error(file.name)); };
+    img.src = url;
+  });
+}
+
+function sampleVideo(file, width, height, count) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'auto';
+    video.src = url;
+    video.onerror = () => { URL.revokeObjectURL(url); reject(new Error('could not read the video')); };
+    video.onloadeddata = async () => {
+      try {
+        const duration = video.duration;
+        if (!duration || !isFinite(duration)) throw new Error('video has no duration');
+        const frames = [];
+        const canvas = $('preview');
+        canvas.width = width;
+        canvas.height = height;
+        for (let i = 0; i < count; i++) {
+          const t = duration * (i + 0.5) / count;
+          await new Promise((ok) => {
+            const done = () => { video.removeEventListener('seeked', done); ok(); };
+            video.addEventListener('seeked', done);
+            video.currentTime = Math.min(duration - 0.05, t);
+          });
+          frames.push(fitCanvas(video, width, height));
+          canvas.getContext('2d').drawImage(video, 0, 0, width, height);
+        }
+        URL.revokeObjectURL(url);
+        resolve(frames);
+      } catch (e) {
+        URL.revokeObjectURL(url);
+        reject(e);
+      }
+    };
+  });
+}
+
+function download(bytes, name) {
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+$('go').onclick = async () => {
+  const width = Math.max(16, Math.min(1920, Number($('width').value) || 640));
+  const height = Math.max(16, Math.min(1080, Number($('height').value) || 360));
+  const video = $('video').files[0];
+  const images = [...$('images').files];
+  if (!video && !images.length) { log('Choose pictures or a video.'); return; }
+  $('go').disabled = true;
+  try {
+    let frames;
+    if (video) {
+      const count = Math.max(1, Math.min(240, Number($('frames').value) || 24));
+      log('Reading the video…');
+      frames = await sampleVideo(video, width, height, count);
+    } else {
+      log('Reading ' + images.length + ' pictures…');
+      frames = [];
+      for (const file of images) frames.push(fitCanvas(await loadImage(file), width, height));
+      const canvas = $('preview');
+      canvas.width = width;
+      canvas.height = height;
+      const img = await loadImage(images[0]);
+      canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+    }
+    log('Packing ' + frames.length + ' frames…');
+    const bytes = await pack(frames, width, height);
+    const name = (video ? video.name : images[0].name).replace(/\.[^.]+$/, '') + '.lkd';
+    download(bytes, name);
+    log('wrote a new .lkd file: ' + name + ' (' + bytes.length + ' bytes, ' + frames.length + ' frames, ' + width + 'x' + height + ')');
+  } catch (e) {
+    log(String(e && e.message || e));
+  } finally {
+    $('go').disabled = false;
+  }
+};
+</script>
+</body>
+</html>

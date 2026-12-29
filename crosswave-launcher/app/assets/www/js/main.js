@@ -82,6 +82,7 @@ function applySettings(s) {
   Sound.on = s.sounds !== false;
   Sound.setVol(Number(s.soundVol) || 0.6);
   Bg.configure(s);
+  if (typeof Pioneer !== 'undefined') Pioneer.apply(s);
   Status.h24 = !!s.clock24;
   Status.showDate = s.showDate !== false;
   Status.tick();
@@ -200,6 +201,7 @@ const CB = window.CB = {
   onResume() {
     this.paused = false;
     Bg.resume();
+    if (typeof Pioneer !== 'undefined') Pioneer.resume();
     Status.tick();
     $('#stage').classList.remove('launching');
     if (!this.ready) return;
@@ -211,7 +213,13 @@ const CB = window.CB = {
   onPause() {
     this.paused = true;
     Bg.pause();
+    if (typeof Pioneer !== 'undefined') Pioneer.pause();
     VideoOv.pause();
+  },
+
+  pioneerImported(name) {
+    Panels.toast('Imported ' + name, 'display');
+    saveSetting('pioneerAnim', name);
   },
 
   onHome() {

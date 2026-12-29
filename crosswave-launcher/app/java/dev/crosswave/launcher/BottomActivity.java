@@ -67,6 +67,7 @@ public class BottomActivity extends Activity {
         });
         applyPerf();
         createWebView();
+        LkdDirector.bindBottom(this, root);
         hideSystemUi();
         // After an update MainActivity.ensureBottom starts the companion as an ordinary task, and Home
         // on this screen later starts the system's own home task: keep only the newest.
@@ -151,6 +152,13 @@ public class BottomActivity extends Activity {
     void setWall(File f, boolean video) {
         wall.show(f, video);
         if (web != null) web.setBackgroundColor(wall.active() ? Color.TRANSPARENT : Color.BLACK);
+    }
+
+    /** Clears the page where the shared .lkd surface, behind this WebView, should show. */
+    void pioneer(boolean on) {
+        if (web != null && !wall.active()) web.setBackgroundColor(on ? Color.TRANSPARENT : Color.BLACK);
+        else if (web != null && on) web.setBackgroundColor(Color.TRANSPARENT);
+        js("document.documentElement.classList.toggle('pioneer'," + on + ")");
     }
 
     /**
@@ -241,6 +249,7 @@ public class BottomActivity extends Activity {
         h.removeCallbacks(reclaim);
         if (web != null) web.onResume();
         wall.resume();
+        LkdDirector.bottomRunning(true);
     }
 
     @Override
@@ -248,6 +257,7 @@ public class BottomActivity extends Activity {
         super.onResume();
         hideSystemUi();
         applyPerf();
+        LkdDirector.glPause(false, false);
         App.I.back(false);
         // Starting here moves system-wide focus to this display; give it back to the menu.
         App.I.bottomFocus = true;
@@ -263,6 +273,8 @@ public class BottomActivity extends Activity {
         showing = false;
         if (web != null) web.onPause();
         wall.pause();
+        LkdDirector.glPause(false, true);
+        LkdDirector.bottomRunning(false);
         h.removeCallbacks(reclaim);
         h.postDelayed(reclaim, 700);
     }
@@ -287,6 +299,7 @@ public class BottomActivity extends Activity {
     @Override
     protected void onDestroy() {
         h.removeCallbacksAndMessages(null);
+        LkdDirector.unbindBottom();
         wall.clear();
         if (App.I.bottom == this) App.I.bottom = null;
         if (web != null) web.destroy();

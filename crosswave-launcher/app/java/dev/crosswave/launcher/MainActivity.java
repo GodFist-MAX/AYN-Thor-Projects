@@ -40,6 +40,7 @@ public class MainActivity extends Activity {
     static final int REQ_TREE = 41;
     static final int REQ_PERMS = 42;
     static final int REQ_HOME = 43;
+    static final int REQ_LKD = 44;
 
     private FramePacer root;
     private WallLayer wall;
@@ -92,6 +93,9 @@ public class MainActivity extends Activity {
         });
         applyPerf();
         createWebView();
+        // Behind the WebView, so the XMB, a later Digivice wheel inside that page, and a widget
+        // host added after the WebView all stay in front and keep their own touches.
+        LkdDirector.bindTop(this, root);
         hideSystemUi();
         requestRuntimePermissions();
         getContentResolver().registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, videoObserver);
@@ -271,6 +275,13 @@ public class MainActivity extends Activity {
         h.removeCallbacks(yieldBottom);
         setTopVisible(true);
         wall.resume();
+        LkdDirector.topRunning(true);
+    }
+
+    /** The page goes transparent where the .lkd surface, behind this WebView, should show. */
+    void pioneer(boolean on) {
+        if (web != null) web.setBackgroundColor(on || wall.active() ? Color.TRANSPARENT : Color.BLACK);
+        js("document.documentElement.classList.toggle('pioneer'," + on + ")");
     }
 
     /** The theme's moving wallpaper (a video or GIF file) behind the page, or null; from the page through Bridge.wall. */
@@ -292,6 +303,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        LkdDirector.glPause(true, false);
         resumed = true;
         hideSystemUi();
         if (refocusing) {
@@ -312,6 +324,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        LkdDirector.glPause(true, true);
         resumed = false;
         stickDir = null;
         h.removeCallbacks(stickRepeat);
@@ -330,6 +343,7 @@ public class MainActivity extends Activity {
         super.onStop();
         setTopVisible(false);
         wall.pause();
+        LkdDirector.topRunning(false);
         h.removeCallbacks(yieldBottom);
         h.postDelayed(yieldBottom, 700);
     }
@@ -459,6 +473,32 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == REQ_LKD && res == RESULT_OK && data != null && data.getData() != null) {
+            Uri picked = data.getData();
+            final int flags = data.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION;
+            if (flags != 0) {
+                try {
+                    getContentResolver().takePersistableUriPermission(picked, flags);
+                } catch (Exception ignored) {
+                }
+            }
+            App.I.io.execute(() -> {
+                try (java.io.InputStream in = getContentResolver().openInputStream(picked)) {
+                    if (in == null) throw new java.io.IOException("empty");
+                    String name = null;
+                    try (android.database.Cursor c = getContentResolver().query(picked,
+                            new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                        if (c != null && c.moveToFirst()) name = c.getString(0);
+                    } catch (Exception ignored) {
+                    }
+                    java.io.File saved = LkdLibrary.importStream(this, in, name);
+                    js("window.CB&&CB.pioneerImported(" + org.json.JSONObject.quote(saved.getName()) + ")");
+                } catch (Exception e) {
+                    js("window.CB&&CB.toast('Could not import that animation')");
+                }
+            });
+            return;
+        }
         if (req == REQ_TREE && res == RESULT_OK && data != null && data.getData() != null) {
             Uri u = data.getData();
             try {
@@ -476,6 +516,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         h.removeCallbacks(yieldBottom);
+        LkdDirector.unbindTop();
         wall.clear();
         getContentResolver().unregisterContentObserver(videoObserver);
         if (App.I.top == this) {
