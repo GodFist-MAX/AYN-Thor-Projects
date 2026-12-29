@@ -1,4 +1,6 @@
-/* Digivice top screen. The wheel keeps about 45% (32% when compact); the rest stays clear for widgets. */
+/* Digivice top screen. The wheel keeps about 45% (32% when compact); the rest stays clear for widgets.
+   The wheel is one composited tilt (rotateY plus a little rotateX). The shadow stays on the
+   background plane, so the panel reads as floating. No filter blur. The widget side is not in this tree. */
 
 #digivice { display: none; position: absolute; top: 0; bottom: 0; z-index: 6; color: rgba(255, 205, 110, .9); }
 #stage.digivice #digivice { display: block; }
@@ -21,6 +23,33 @@
   background: radial-gradient(ellipse at 26% 42%, #0d4a8a 0%, #071428 48%, #02060e 100%);
 }
 #stage.skin-sleuth #digivice { color: rgba(160, 225, 255, .9); }
+
+/* Flat contact shadow on the background. The tilted panel sits in front of it. */
+.dv-shadow {
+  position: absolute; left: 6%; width: 70%; top: 22%; height: 54%;
+  border-radius: 50%; pointer-events: none;
+  background: radial-gradient(ellipse at 58% 42%, rgba(0, 0, 0, .55), rgba(0, 0, 0, 0) 70%);
+  transform: translate3d(-28px, 52px, 0);
+}
+#stage.dock-right .dv-shadow { left: auto; right: 6%; transform: translate3d(28px, 52px, 0); }
+#stage.skin-stranger .dv-shadow { background: radial-gradient(ellipse at 58% 42%, rgba(48, 22, 0, .62), rgba(0, 0, 0, 0) 70%); }
+#stage.skin-sleuth .dv-shadow { background: radial-gradient(ellipse at 42% 42%, rgba(0, 20, 48, .62), rgba(0, 0, 0, 0) 70%); }
+#stage.dock-right.skin-sleuth .dv-shadow { background: radial-gradient(ellipse at 58% 42%, rgba(0, 20, 48, .62), rgba(0, 0, 0, 0) 70%); }
+
+/* Perspective lives here, not on #stage, so the stage's own scale does not flatten it
+   and the widget side never enters this space. */
+.dv-space { position: absolute; inset: 0; perspective: 1100px; perspective-origin: 78% 46%; }
+#stage.dock-right .dv-space { perspective-origin: 22% 46%; }
+.dv-lift {
+  position: absolute; inset: 0;
+  transform: translateZ(24px) rotateX(8deg) rotateY(-22deg) scale(0.94);
+  transform-origin: 80% 48%;
+  will-change: transform;
+}
+#stage.dock-right .dv-lift {
+  transform: translateZ(24px) rotateX(8deg) rotateY(22deg) scale(0.94);
+  transform-origin: 20% 48%;
+}
 
 .dv-frame { position: absolute; inset: 22px 16px 22px 18px; width: auto; height: auto; pointer-events: none; }
 #stage.dock-right .dv-frame { transform: scaleX(-1); }
@@ -62,7 +91,7 @@
 #stage.size-compact .dv-orb svg { width: 42px; height: 42px; }
 
 .dv-readout {
-  position: absolute; left: 28px; right: 28px; bottom: 36px; text-align: center; pointer-events: none;
+  position: absolute; left: 28px; right: 28px; bottom: 64px; text-align: center; pointer-events: none;
 }
 .dv-kicker {
   font-size: 15px; font-weight: 600; letter-spacing: 7px; opacity: .7; margin-bottom: 6px;
