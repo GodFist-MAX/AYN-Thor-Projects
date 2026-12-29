@@ -3,10 +3,12 @@
 # Usage: test/crashtest/build.sh [versionName]
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-export JAVA_HOME="$HOME/xmb-launcher/tools/jdk/Contents/Home"
+# The shared tool folders are in ~ or ~/Documents.
+tool() { for base in "$HOME" "$HOME/Documents"; do [ -e "$base/$1" ] && { echo "$base/$1"; return; }; done; echo "$HOME/$1"; }
+export JAVA_HOME="$(tool xmb-launcher/tools/jdk/Contents/Home)"
 export PATH="$JAVA_HOME/bin:$PATH"
-BT="$HOME/thor-naruto/tools/android-37.0"
-AJAR="$HOME/xmb-launcher/tools/android-35/android.jar"
+BT="$(tool thor-naruto/tools/android-37.0)"
+AJAR="$(tool xmb-launcher/tools/android-35/android.jar)"
 OUT=build/test
 SRC=test/crashtest
 VERSION_NAME="${1:-1.0}"

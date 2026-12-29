@@ -3,7 +3,9 @@
 #                                                   preview/preview.sh strip /tmp/out.png ACTION [secs] [frames]
 set -euo pipefail
 cd "$(dirname "$0")/.."
-J="$HOME/xmb-launcher/tools/jdk/Contents/Home/bin"
+# CrossBar's JDK is in ~ or ~/Documents.
+tool() { for base in "$HOME" "$HOME/Documents"; do [ -e "$base/$1" ] && { echo "$base/$1"; return; }; done; echo "$HOME/$1"; }
+J="$(tool xmb-launcher/tools/jdk/Contents/Home)/bin"
 OUT=build/preview
 rm -rf "$OUT" && mkdir -p "$OUT"
 SRC=app/java/dev/grokbuild/coronamon

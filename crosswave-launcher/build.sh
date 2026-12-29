@@ -5,10 +5,12 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 ROOT=$PWD
-export JAVA_HOME="${JAVA_HOME_17:-$HOME/xmb-launcher/tools/jdk/Contents/Home}"
+# The shared tool folders are in ~ or ~/Documents.
+tool() { for base in "$HOME" "$HOME/Documents"; do [ -e "$base/$1" ] && { echo "$base/$1"; return; }; done; echo "$HOME/$1"; }
+export JAVA_HOME="${JAVA_HOME_17:-$(tool xmb-launcher/tools/jdk/Contents/Home)}"
 export PATH="$JAVA_HOME/bin:$PATH"
-BT="${BUILD_TOOLS:-$HOME/thor-naruto/tools/android-37.0}"
-AJAR="${ANDROID_JAR:-$HOME/xmb-launcher/tools/android-35/android.jar}"
+BT="${BUILD_TOOLS:-$(tool thor-naruto/tools/android-37.0)}"
+AJAR="${ANDROID_JAR:-$(tool xmb-launcher/tools/android-35/android.jar)}"
 OUT="$ROOT/build"
 KS="$ROOT/keys/crosswave.jks"
 KSPASS="$ROOT/keys/crosswave.pass"
