@@ -68,20 +68,52 @@ final class Shell {
             if (in != null) in.close();
         } catch (Exception ignored) {
         }
-        StringBuilder err = new StringBuilder();
-        Thread errReader = new Thread(() -> err.append(drain(errOf(p))), "shizuku-err");
+        // Drain both streams beside the wait. Reading stdout first never reaches the timeout when a
+        // child keeps the pipe open, and that call is what freezes the quick menu.
+        ParcelFileDescriptor outFd = outOf(p);
+        ParcelFileDescriptor errFd = errOf(p);
+        String[] outBox = {""}, errBox = {""};
+        Thread outReader = new Thread(() -> outBox[0] = drain(outFd), "shizuku-out");
+        Thread errReader = new Thread(() -> errBox[0] = drain(errFd), "shizuku-err");
+        outReader.setDaemon(true);
+        errReader.setDaemon(true);
+        outReader.start();
         errReader.start();
-        r.out = drain(outOf(p));
-        boolean done = p.waitForTimeout(timeoutMs, "MILLISECONDS");
-        if (!done) {
-            p.destroy();
-            r.code = -1;
-        } else {
-            r.code = p.exitValue();
+        boolean done = false;
+        try {
+            done = p.waitForTimeout(timeoutMs, "MILLISECONDS");
+            r.code = done ? p.exitValue() : -1;
+        } finally {
+            if (!done) {
+                try {
+                    p.destroy();
+                } catch (Exception ignored) {
+                }
+                close(outFd);
+                close(errFd);
+            }
+            join(outReader);
+            join(errReader);
+            r.out = outBox[0];
+            r.err = errBox[0];
         }
-        errReader.join(2000);
-        r.err = err.toString();
         return r;
+    }
+
+    private static void join(Thread t) {
+        try {
+            t.join(1000);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static void close(ParcelFileDescriptor fd) {
+        if (fd == null) return;
+        try {
+            fd.close();
+        } catch (Exception ignored) {
+        }
     }
 
     private static ParcelFileDescriptor outOf(IRemoteProcess p) {

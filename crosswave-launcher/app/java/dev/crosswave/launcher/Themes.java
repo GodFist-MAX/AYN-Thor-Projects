@@ -487,11 +487,18 @@ final class Themes {
         return out;
     }
 
-    /** A theme's wallpaper file for WallLayer, or null when the theme ships inside the app or the file is missing. */
+    /** A theme's wallpaper file for WallLayer, or null when the theme ships inside the app or the file is missing.
+     *  Videos and GIFs may live under wallpapers/ or as a single file at the theme root. */
     File wallFile(String id, String rel) {
         Theme t = byId(id);
-        if (t == null || t.asset != null || rel == null || !rel.startsWith("wallpapers/") || rel.contains("..")) return null;
+        if (t == null || t.asset != null || rel == null || rel.contains("..") || rel.startsWith("/")) return null;
+        if (!rel.startsWith("wallpapers/") && !rootMotion(rel)) return null;
         return t.file(rel);
+    }
+
+    /** A video or GIF named at the theme root. wallpapers() falls back to that when wallpapers/ has no match. */
+    private static boolean rootMotion(String rel) {
+        return rel.indexOf('/') < 0 && (WallLayer.isVideo(rel) || rel.toLowerCase(Locale.ROOT).endsWith(".gif"));
     }
 
     /** A theme file for the pages: /theme/file?id=&p= (byte ranges for video wallpapers). */

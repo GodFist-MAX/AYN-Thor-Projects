@@ -168,6 +168,7 @@ const QuickPanel = {
   apply(json) {
     try {
       const st = JSON.parse(json || '{}');
+      if (st.pending) return;
       if (st.opened === 'asked') {
         Object.assign(this.state, st);
         this.render();
@@ -175,6 +176,15 @@ const QuickPanel = {
         return;
       }
       if (st.opened) { this.hide(true); return; }
+      // A drag still owns the slider node. Rebuilding the panel here detaches it, and the next
+      // move reads a 0-wide track and snaps to 0% or 100%.
+      if (this.dragging) {
+        const b = this.state.brightness, v = this.state.volume;
+        Object.assign(this.state, st);
+        this.state.brightness = b;
+        this.state.volume = v;
+        return;
+      }
       Object.assign(this.state, st);
     } catch (_) { /* nothing new */ }
     this.render();

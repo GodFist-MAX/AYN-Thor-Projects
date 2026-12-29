@@ -8,6 +8,21 @@ const NB = window.NativeB || new Proxy({}, {
 const W = 1240, H = 1080;
 
 const cssUrl = u => `url('${String(u || '').replace(/['"\\\n()]/g, c => '%' + c.charCodeAt(0).toString(16).padStart(2, '0'))}')`;
+/* A theme video is a file URL, not a picture. Blurring it decodes the mp4 as an image and fails. */
+function motionUrl(u) {
+  if (!u) return false;
+  try {
+    const url = new URL(u, location.href);
+    const p = url.searchParams.get('p') || url.pathname;
+    return /\.(mp4|webm|mov|mkv)$/i.test(p);
+  } catch (e) {
+    return /\.(mp4|webm|mov|mkv)(?:$|\?)/i.test(u);
+  }
+}
+function backdropUrl(bg) {
+  if (!bg || bg.video || motionUrl(bg.url)) return '';
+  return bg.url || '';
+}
 const bgAttr = u => `style="background-image:${esc(cssUrl(u))}"`;
 const attr = o => esc(JSON.stringify(o));
 const metaHtml = list => (list || []).filter(Boolean).map(m => `<span>${esc(m)}</span>`).join('');
@@ -213,7 +228,7 @@ const Pages = {
       [String(g.count || 0), g.count === 1 ? 'Session' : 'Sessions'], [Fmt.size(g.size) || '—', 'Size'],
     ] : [[a.last ? Fmt.ago(a.last) : 'Never', 'Last played'], [dur(a.fgTime), 'Play time'], ['Android', 'Platform']];
     const sibs = (vm.list.items || []).filter(x => x.kind === it.kind && !String(x.id).startsWith('emu:'));
-    const bannerBg = hero || (g ? '' : cover) || (vm.bg && vm.bg.url) || '';
+    const bannerBg = hero || (g ? '' : cover) || backdropUrl(vm.bg) || '';
     const label = vm.depth && g ? `More ${g.short || g.platform} games` : `More in ${vm.path[vm.path.length - 1]}`;
     return `<div class="page live${sibs.length > 1 ? '' : ' nostrip'}">
       <div class="banner${hero ? '' : ' blur'}">
@@ -672,11 +687,12 @@ const Bottom = window.Bottom = {
     const tw = Theme.wall('external');
     const art = vm && vm.bg && vm.bg.hero;
     const themed = tw && Theme.s.bgMode !== 'wallpapers' && Theme.s.bgMode !== 'custom' && Theme.s.bgMode !== 'wave' && !art;
+    const mirror = backdropUrl(vm && vm.bg);
     if (!this.topVisible) {
       const l = this.launch();
-      url = l ? (l.hero || l.img) : themed ? '' : (vm && vm.bg && vm.bg.url) || '';
-    } else if (vm && vm.bg && !themed) {
-      url = vm.bg.url;
+      url = l ? (l.hero || l.img) : themed ? '' : mirror;
+    } else if (!themed) {
+      url = mirror;
     }
     this.themeBg(themed && (this.topVisible || !this.launch()) ? tw : null);
     if (!this.changed('bg', [url, blur])) return;
