@@ -112,7 +112,7 @@ public class MainActivity extends Activity {
         createWebView();
         widgets = new WidgetBoard(this);
         root.addView(widgets, new FrameLayout.LayoutParams(0, 0));
-        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> widgets.place(r - l, b - t));
+        root.addOnLayoutChangeListener((v, l, t, r, bottom, ol, ot, or, ob) -> widgets.place(r - l, bottom - t));
         widgets.frame(App.I.store.str("digiviceDock"), App.I.store.str("digiviceSize"),
                 "digivice".equals(App.I.store.str("topLayout")));
         widgets.acceptPin(getIntent());
