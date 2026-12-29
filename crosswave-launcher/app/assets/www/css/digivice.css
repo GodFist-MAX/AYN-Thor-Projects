@@ -42,12 +42,12 @@
 #stage.dock-right .dv-space { perspective-origin: 22% 46%; }
 .dv-lift {
   position: absolute; inset: 0;
-  transform: translateZ(24px) rotateX(8deg) rotateY(-22deg) scale(0.94);
+  transform: translateZ(24px) rotateX(8deg) rotateY(22deg) scale(0.94);
   transform-origin: 80% 48%;
   will-change: transform;
 }
 #stage.dock-right .dv-lift {
-  transform: translateZ(24px) rotateX(8deg) rotateY(22deg) scale(0.94);
+  transform: translateZ(24px) rotateX(8deg) rotateY(-22deg) scale(0.94);
   transform-origin: 20% 48%;
 }
 
@@ -91,7 +91,7 @@
 #stage.size-compact .dv-orb svg { width: 42px; height: 42px; }
 
 .dv-readout {
-  position: absolute; left: 28px; right: 28px; bottom: 64px; text-align: center; pointer-events: none;
+  position: absolute; left: 28px; right: 28px; bottom: 150px; text-align: center; pointer-events: none;
 }
 .dv-kicker {
   font-size: 15px; font-weight: 600; letter-spacing: 7px; opacity: .7; margin-bottom: 6px;
