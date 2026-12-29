@@ -43,6 +43,7 @@ public class MainActivity extends Activity {
 
     private FramePacer root;
     private WallLayer wall;
+    WidgetBoard widgets;
     WebView web;
     volatile boolean textMode;
     private boolean resumed;
@@ -92,6 +93,12 @@ public class MainActivity extends Activity {
         });
         applyPerf();
         createWebView();
+        widgets = new WidgetBoard(this);
+        root.addView(widgets, new FrameLayout.LayoutParams(0, 0));
+        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> widgets.place(r - l, b - t));
+        widgets.frame(App.I.store.str("digiviceDock"), App.I.store.str("digiviceSize"),
+                "digivice".equals(App.I.store.str("topLayout")));
+        widgets.acceptPin(getIntent());
         hideSystemUi();
         requestRuntimePermissions();
         getContentResolver().registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, videoObserver);
@@ -271,6 +278,7 @@ public class MainActivity extends Activity {
         h.removeCallbacks(yieldBottom);
         setTopVisible(true);
         wall.resume();
+        if (widgets != null) widgets.onHostStart();
     }
 
     /** The theme's moving wallpaper (a video or GIF file) behind the page, or null; from the page through Bridge.wall. */
@@ -327,6 +335,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onStop() {
+        if (widgets != null) widgets.onHostStop();
         super.onStop();
         setTopVisible(false);
         wall.pause();
@@ -415,6 +424,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
+        if (widgets != null && widgets.acceptPin(i)) return;
         if (i != null && i.getBooleanExtra(EXTRA_REFOCUS, false)) {
             refocusing = !resumed;
             return;
@@ -459,6 +469,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (widgets != null && widgets.onActivityResult(req, res, data)) return;
         if (req == REQ_TREE && res == RESULT_OK && data != null && data.getData() != null) {
             Uri u = data.getData();
             try {
@@ -475,6 +486,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (widgets != null) widgets.onHostStop();
         h.removeCallbacks(yieldBottom);
         wall.clear();
         getContentResolver().unregisterContentObserver(videoObserver);

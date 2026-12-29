@@ -359,6 +359,14 @@ final class Bridge {
         NotifListener.cancelAll();
     }
 
+    /** Digivice layout: which side the wheel is on, and whether the widget panel should show. */
+    @JavascriptInterface
+    public void widgetFrame(String dock, String size, boolean on) {
+        act.runOnUiThread(() -> {
+            if (act.widgets != null) act.widgets.frame(dock, size, on);
+        });
+    }
+
     /** The page applied a theme or changed a setting the native side follows (lights, theme music, frame rate). */
     @JavascriptInterface
     public void settingsChanged() {

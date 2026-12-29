@@ -3,6 +3,10 @@
 
 const SETTING_HELP = {
   'set:theme': 'The theme: its icons, wallpapers, sounds and music, the stick lights, and the menu background.',
+  'set:topLayout': 'Crosswave XMB is the horizontal menu. Digivice is a circular side wheel, with widgets and pinned apps beside it.',
+  'set:digiviceSkin': 'Time Stranger is an amber glass crescent. Cyber Sleuth is a cobalt ring.',
+  'set:digiviceDock': 'Puts the wheel on the left or the right.',
+  'set:digiviceSize': 'Standard gives the wheel about half the screen width. Compact leaves more room for widgets.',
   'set:themes': 'Crosswave, every theme Cocoon has downloaded, your own in /Crosswave/themes, or CrossBar Classic.',
   'set:bgMode': 'Theme Wallpaper shows the theme\'s own pictures on both screens. CrossBar Wallpapers rotate behind the wave. Wave Only shows just the animated wave. Custom Image keeps one picture.',
   'set:themeIcons': 'Draws the menu\'s own icons as the theme\'s glass orbs.',
@@ -272,6 +276,7 @@ const Companion = {
       ov: overlayVM(),
       friends: friendsVM(),
       launch: this.launch,
+      wheel: typeof Digivice === 'undefined' ? null : Digivice.view(),
     };
   },
 

@@ -86,6 +86,7 @@ function applySettings(s) {
   Status.showDate = s.showDate !== false;
   Status.tick();
   $('#avatar').textContent = ((s.userName || '').trim().charAt(0) || 'P').toUpperCase();
+  if (typeof Digivice !== 'undefined') Digivice.apply(s);
   if (XMB.cats.length) XMB.focusChanged(true);
 }
 
@@ -111,8 +112,11 @@ async function loadSocial(force) {
     if (key === socialKey) return;
     socialKey = key;
     Model.social = S;
-    XMB.replaceCategory(friendsCat());
-    XMB.replaceCategory(tvCat());
+    if (Model.digiviceOn()) XMB.replaceCategory(videoTvCat());
+    else {
+      XMB.replaceCategory(friendsCat());
+      XMB.replaceCategory(tvCat());
+    }
     Companion.sync();
   } catch (e) { /* offline */ }
 }
@@ -164,6 +168,7 @@ const CB = window.CB = {
     if (k === 'select' && !Overlay.top()) return this.quickMenu();
     const ov = Overlay.top();
     if (ov) return ov.key(k, rep);
+    if (typeof Digivice !== 'undefined' && Digivice.key(k)) return;
     XMB.key(k, rep);
   },
 
@@ -237,7 +242,7 @@ const CB = window.CB = {
         this.settingsKey = sk;
         applySettings(H.settings);
       }
-      XMB.setCategories(Model.build());
+      XMB.setCategories(Model.categories());
       return H;
     } catch (e) {
       if (!quiet) Panels.error('Crosswave could not reload: ' + e.message);
@@ -280,6 +285,7 @@ async function boot() {
   Panels.init();
   Media.init();
   XMB.init();
+  Digivice.init();
   Status.init();
   initKeyboard();
   const t0 = Date.now();
@@ -298,7 +304,7 @@ async function boot() {
   Model.setHome(H);
   CB.settingsKey = JSON.stringify(H.settings);
   applySettings(H.settings);
-  XMB.setCategories(Model.build());
+  XMB.setCategories(Model.categories());
   CB.ready = true;
   Companion.init();
   Companion.sync(true);

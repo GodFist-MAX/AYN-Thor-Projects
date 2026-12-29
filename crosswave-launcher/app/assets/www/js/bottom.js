@@ -665,6 +665,7 @@ const Bottom = window.Bottom = {
       document.documentElement.style.setProperty('--accent-fg', lightColor(vm.accent) ? '#10131c' : '#fff');
     }
     this.renderTabs();
+    this.renderWheel();
     this.renderDock();
     if (!this.topVisible) {
       this.renderAway();
@@ -744,6 +745,21 @@ const Bottom = window.Bottom = {
     if (!vm || !this.changed('tabs', [vm.cats, vm.cat, Theme.stamp, Theme.orbs])) return;
     this.tabs.innerHTML = vm.cats.map(c => `<div class="tab${c.id === vm.cat ? ' on' : ''}" data-cmd="${attr({ t: 'cat', id: c.id })}">` +
       `<div class="tg">${iconGlyph(c.glyph, 128)}</div><div class="tl">${esc(c.label)}</div></div>`).join('');
+  },
+
+  renderWheel() {
+    const w = this.vm && this.vm.wheel;
+    this.stage.classList.toggle('wheel', !!w);
+    if (!this.changed('wheel', w || null)) return;
+    const n = $('#wheel-note');
+    if (!w) {
+      n.className = '';
+      n.innerHTML = '';
+      return;
+    }
+    const label = w.label || '';
+    n.className = 'on ' + (w.skin === 'sleuth' ? 'skin-sleuth' : 'skin-stranger');
+    n.innerHTML = `<b><i>${esc(label.slice(0, 1))}</i>${esc(label.slice(1))}</b><span>${esc(w.note || '')}</span>`;
   },
 
   renderStatus() {

@@ -1,0 +1,81 @@
+/* Digivice top screen. The wheel keeps about 45% (32% when compact); the rest stays clear for widgets. */
+
+#digivice { display: none; position: absolute; top: 0; bottom: 0; z-index: 6; color: rgba(255, 205, 110, .9); }
+#stage.digivice #digivice { display: block; }
+#stage.digivice.dock-left #digivice { left: 0; width: 45%; }
+#stage.digivice.dock-right #digivice { right: 0; width: 45%; }
+#stage.digivice.size-compact.dock-left #digivice,
+#stage.digivice.size-compact.dock-right #digivice { width: 32%; }
+
+#stage.digivice #xmb,
+#stage.digivice #crumbs,
+#stage.digivice #detail,
+#stage.digivice #hints,
+#stage.digivice #detail-shade { visibility: hidden; pointer-events: none; }
+#stage.digivice.dock-right #status { left: 36px; right: auto; }
+
+#stage.digivice.skin-stranger #bg-base {
+  background: radial-gradient(ellipse at 28% 72%, #4a2c12 0%, #1a0e06 46%, #070504 100%);
+}
+#stage.digivice.skin-sleuth #bg-base {
+  background: radial-gradient(ellipse at 26% 42%, #0d4a8a 0%, #071428 48%, #02060e 100%);
+}
+#stage.skin-sleuth #digivice { color: rgba(160, 225, 255, .9); }
+
+.dv-frame { position: absolute; inset: 22px 16px 22px 18px; width: auto; height: auto; pointer-events: none; }
+#stage.dock-right .dv-frame { transform: scaleX(-1); }
+
+.dv-ring { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+
+.dv-orbs { position: absolute; inset: 0; }
+.dv-orb {
+  position: absolute; width: 118px; height: 118px; margin: 0;
+  display: grid; place-items: center;
+  transform: translate(-50%, -50%) scale(.84);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 32% 28%, rgba(255, 255, 255, .22), rgba(255, 255, 255, 0) 36%),
+    radial-gradient(circle at 50% 60%, rgba(40, 28, 16, .2), rgba(8, 6, 4, .72) 70%);
+  border: 1.5px solid rgba(255, 255, 255, .32);
+  box-shadow: inset 0 0 16px rgba(255, 255, 255, .08), 0 12px 28px rgba(0, 0, 0, .45);
+  transition: transform .28s var(--ease), border-color .28s, box-shadow .28s, opacity .28s;
+}
+.dv-orb svg { width: 52px; height: 52px; }
+.dv-orb.sel {
+  transform: translate(-50%, -50%) scale(1.18);
+  border: 2.5px solid #fff;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .35), 0 0 28px rgba(255, 186, 60, .65), inset 0 0 18px rgba(255, 210, 120, .18);
+  z-index: 2;
+}
+#stage.skin-sleuth .dv-orb {
+  background:
+    radial-gradient(circle at 50% 32%, rgba(190, 240, 255, .28), rgba(190, 240, 255, 0) 38%),
+    radial-gradient(circle at 50% 60%, rgba(20, 70, 120, .25), rgba(4, 14, 32, .78) 72%);
+  border: 1.5px solid rgba(150, 225, 255, .7);
+  box-shadow: inset 0 0 14px rgba(80, 190, 255, .18), 0 10px 24px rgba(0, 0, 0, .45);
+}
+#stage.skin-sleuth .dv-orb.sel {
+  border: 2.5px solid #f4fbff;
+  box-shadow: 0 0 0 1px rgba(180, 240, 255, .8), 0 0 26px rgba(40, 180, 255, .75);
+}
+#stage.size-compact .dv-orb { width: 92px; height: 92px; }
+#stage.size-compact .dv-orb svg { width: 42px; height: 42px; }
+
+.dv-readout {
+  position: absolute; left: 28px; right: 28px; bottom: 36px; text-align: center; pointer-events: none;
+}
+.dv-kicker {
+  font-size: 15px; font-weight: 600; letter-spacing: 7px; opacity: .7; margin-bottom: 6px;
+}
+.dv-title { font-size: 52px; font-weight: 600; letter-spacing: .4px; line-height: 1.05; text-shadow: 0 4px 18px rgba(0, 0, 0, .55); color: #fff; }
+.dv-a { color: #ffc14a; }
+#stage.skin-sleuth .dv-a { color: #7ee7ff; }
+.dv-item { margin-top: 8px; font-size: 22px; font-weight: 560; min-height: 28px; }
+.dv-note { margin-top: 6px; font-size: 18px; line-height: 1.35; color: rgba(255, 255, 255, .72); }
+#stage.skin-sleuth .dv-readout {
+  padding: 16px 18px 18px;
+  background: linear-gradient(180deg, rgba(10, 36, 72, .42), rgba(5, 16, 36, .68));
+  border: 1px solid rgba(140, 220, 255, .45);
+  box-shadow: inset 0 0 24px rgba(80, 180, 255, .12);
+}
+#stage.skin-stranger .dv-title { text-shadow: 0 0 18px rgba(255, 180, 40, .25), 0 4px 18px rgba(0, 0, 0, .55); }

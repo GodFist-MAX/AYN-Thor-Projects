@@ -44,6 +44,10 @@ const Model = {
   build() {
     return [settingsCat(), photoCat(), musicCat(), videoCat(), tvCat(), gameCat(), appsCat(), networkCat(), friendsCat()];
   },
+
+  /* Digivice is a top-screen layout. The XMB category list is unchanged unless it is on. */
+  digiviceOn() { return this.settings().topLayout === 'digivice'; },
+  categories() { return this.digiviceOn() ? digiviceCategories() : this.build(); },
 };
 
 // ---------- item helpers ----------
@@ -123,7 +127,7 @@ function chooseCategories(a) {
     const on = await toggleCatApp(cat, a.pkg);
     Panels.toast(on ? `Added ${a.label} to ${catLabel(cat)}` : `Removed ${a.label} from ${catLabel(cat)}`, on ? 'plus' : 'trash');
     if (XMB.stack.length) Model.dirty.add(cat);
-    else XMB.setCategories(Model.build());
+    else XMB.setCategories(Model.categories());
   });
 }
 /* A category's "Add Apps" folder: every app, each switched in or out with A. */
@@ -149,7 +153,7 @@ async function setHidden(pkg, on) {
   if (on) list.push(pkg);
   await saveSetting('hidden', list);
   if (XMB.stack.length) { Model.dirty.add('apps'); return; }
-  XMB.setCategories(Model.build());
+  XMB.setCategories(Model.categories());
 }
 /* The app's icon, or its glass orb with Themed App Icons on. */
 function appIcon(a) {
@@ -594,6 +598,26 @@ function videoCat() {
   return { id: 'video', label: 'Video', glyph: 'video', accent: CAT_ACCENT.video, wallKey: 'video', items };
 }
 
+/* Digivice's Video & TV wheel slot: TV and Video stay their own menus, opened from here. */
+function videoTvCat() {
+  const tv = tvCat();
+  const video = videoCat();
+  return {
+    id: 'videotv', label: 'Video & TV', glyph: 'tv', accent: CAT_ACCENT.tv, wallKey: 'tv',
+    items: [
+      folderItem('TV', 'tv', { id: 'videotv:tv', sub: 'Apps and channels', children: tv.items, wallKey: 'tv' }),
+      folderItem('Video', 'video', { id: 'videotv:video', sub: 'Movies and files', children: video.items, wallKey: 'video' }),
+    ],
+  };
+}
+function digiviceCategories() {
+  const game = gameCat();
+  game.label = 'Games';
+  const photo = photoCat();
+  photo.label = 'Photos';
+  return [game, videoTvCat(), appsCat(), settingsCat(), musicCat(), photo];
+}
+
 // ---------- Photo ----------
 function photoItem(p, list, i) {
   return mk({
@@ -830,7 +854,7 @@ async function saveSetting(key, value) {
   Model.H.settings[key] = value;
   applySettings(Model.H.settings);
   // Icons are drawn when items are made: new ones need the categories rebuilt.
-  if (key === 'themeIcons' || key === 'themedIcons') XMB.setCategories(Model.build());
+  if (key === 'themeIcons' || key === 'themedIcons' || key === 'topLayout') XMB.setCategories(Model.categories());
   XMB.refresh();
   try { await Api.post('/api/settings', { [key]: value }); } catch (e) { Panels.error('Could not save the setting'); }
 }
@@ -940,6 +964,16 @@ function settingsCat() {
   const theme = folderItem('Theme Settings', 'palette', {
     id: 'set:theme', get sub() { return ((Model.H.theme || {}).name || 'Crosswave') + ' · icons, wallpaper, sounds, music and lights'; }, children: [
       folderItem('Theme', 'palette', { id: 'set:themes', get sub() { return (Model.H.theme || {}).name || 'Crosswave'; }, load: themeItems }),
+      setting('Top Screen', 'topLayout', [['xmb', 'Crosswave XMB'], ['digivice', 'Digivice']], 'display', {
+        detail: { title: 'Top Screen', desc: 'Crosswave XMB is the horizontal menu. Digivice is a circular side wheel, with widgets and pinned apps on the rest of the screen.' },
+      }),
+      setting('Digivice Look', 'digiviceSkin', [['stranger', 'Time Stranger'], ['sleuth', 'Cyber Sleuth']], 'palette', {
+        detail: { title: 'Digivice Look', desc: 'Time Stranger is an amber glass crescent. Cyber Sleuth is a cobalt ring.' },
+      }),
+      setting('Digivice Dock', 'digiviceDock', [['left', 'Left'], ['right', 'Right']], 'display'),
+      setting('Digivice Size', 'digiviceSize', [['standard', 'Standard'], ['compact', 'Compact']], 'display', {
+        detail: { title: 'Digivice Size', desc: 'Standard gives the wheel about half the screen width. Compact leaves more room for widgets.' },
+      }),
       setting('Theme Icons', 'themeIcons', ONOFF, 'apps', { detail: { title: 'Theme Icons', desc: 'Draws the menu\u2019s own icons (categories, folders and settings) as the theme\u2019s glass orbs.' } }),
       setting('Themed App Icons', 'themedIcons', ONOFF, 'apps', { detail: { title: 'Themed App Icons', desc: 'Apps with an Android 13 themed icon, and apps Crosswave has a symbol for (emulators, browsers, Settings, Files and others), get the theme\u2019s orb too.' } }),
       setting('Theme Sounds', 'themeSounds', ONOFF, 'sound'),

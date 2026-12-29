@@ -6,6 +6,7 @@
 <title>Crosswave</title>
 <link rel="preload" href="fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/digivice.css">
 <link rel="stylesheet" href="css/quick.css">
 </head>
 <body>
@@ -27,6 +28,20 @@
   <div class="layer" id="detail-shade"></div>
 
   <div id="xmb"><div id="bar"></div></div>
+  <div id="digivice">
+    <svg class="dv-frame" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+      <polygon points="3,0 100,0 100,94 97,100 0,100 0,6" fill="none" stroke="currentColor" stroke-width="0.4" vector-effect="non-scaling-stroke"/>
+      <polygon points="5.2,2.2 98,2.2 98,92.6 95.4,97.8 2.2,97.8 2.2,8" fill="none" stroke="currentColor" stroke-width="0.16" vector-effect="non-scaling-stroke" opacity="0.55"/>
+    </svg>
+    <svg class="dv-ring" aria-hidden="true"></svg>
+    <div class="dv-orbs"></div>
+    <div class="dv-readout">
+      <div class="dv-kicker">DIGIVICE</div>
+      <div class="dv-title"><span class="dv-a"></span><span class="dv-b"></span></div>
+      <div class="dv-item"></div>
+      <div class="dv-note"></div>
+    </div>
+  </div>
   <div id="crumbs"></div>
   <div id="status">
     <div class="st hide" id="st-np"><span class="sti"></span><span id="np-mini"></span></div>
@@ -57,6 +72,7 @@
 <script src="js/panels.js"></script>
 <script src="js/media.js"></script>
 <script src="js/xmb.js"></script>
+<script src="js/digivice.js"></script>
 <script src="js/companion.js"></script>
 <script src="js/quickpanel.js"></script>
 <script src="js/main.js"></script>

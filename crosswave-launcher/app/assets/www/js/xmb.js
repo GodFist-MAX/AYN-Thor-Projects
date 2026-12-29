@@ -329,6 +329,7 @@ const XMB = {
   },
 
   applyFocus() {
+    if (typeof Digivice !== 'undefined') Digivice.follow();
     const it = this.current();
     Bg.setTheme(this.themeFor(it));
     Panels.detail(it);
@@ -431,7 +432,7 @@ const XMB = {
     // Apps added to or removed from a category inside one of its folders show once the folder closes.
     if (!this.stack.length && Model.dirty.size) {
       Model.dirty.clear();
-      this.setCategories(Model.build());
+      this.setCategories(Model.categories());
       return;
     }
     this.layout();
@@ -560,6 +561,7 @@ const XMB = {
     const STEP = { x: 170, y: 116 };
     const cancelLong = () => { clearTimeout(longT); longT = 0; };
     stage.addEventListener('pointerdown', e => {
+      if (typeof Digivice !== 'undefined' && Digivice.on) return;
       sx = e.clientX; sy = e.clientY; down = true; axis = null; steps = 0; t0 = performance.now(); longDone = false;
       target = e.target;
       Bg.poke();
