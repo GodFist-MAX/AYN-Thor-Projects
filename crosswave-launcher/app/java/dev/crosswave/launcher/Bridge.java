@@ -247,6 +247,12 @@ final class Bridge {
         act.startActivity(i);
     }
 
+    /** The video player's cast entry: the TV session's state, or that none is active. */
+    @JavascriptInterface
+    public String castStatus() {
+        return CastEntry.report();
+    }
+
     /** The web video player started ("" when it paused or closed), for the joystick lights. */
     @JavascriptInterface
     public void videoPlaying(String id) {
