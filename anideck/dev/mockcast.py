@@ -45,8 +45,19 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+
+def tool(rel):
+    """A path under ~ or ~/Documents, whichever holds it."""
+    home = os.path.expanduser('~')
+    for base in (home, os.path.join(home, 'Documents')):
+        path = os.path.join(base, rel)
+        if os.path.exists(path):
+            return path
+    return os.path.join(home, rel)
+
+
 ADB = os.path.expanduser('~/platform-tools/adb')
-FFMPEG = os.path.expanduser('~/Documents/xmb-launcher/tools/ffmpeg')
+FFMPEG = tool('xmb-launcher/tools/ffmpeg')
 DIR = '/tmp/mockcast'
 CAST_PORT, CONTROL_PORT = 8009, 8010
 DMR, BACKDROP = 'CC1AD845', 'E8C28D3C'

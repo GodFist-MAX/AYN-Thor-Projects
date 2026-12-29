@@ -11,7 +11,9 @@ ROOT=$PWD
 DIR="$ROOT/tools/ffmpeg-android"
 VER=7.1.5
 SHA=de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f
-NDK=${NDK:-$HOME/thor-turnip/android-ndk-r29}
+# The NDK is in ~ or ~/Documents.
+tool() { for base in "$HOME" "$HOME/Documents"; do [ -e "$base/$1" ] && { echo "$base/$1"; return; }; done; echo "$HOME/$1"; }
+NDK=${NDK:-$(tool thor-turnip/android-ndk-r29)}
 TC="$NDK/toolchains/llvm/prebuilt/darwin-x86_64"
 CC="$TC/bin/aarch64-linux-android33-clang"
 SRC="$DIR/ffmpeg-$VER"

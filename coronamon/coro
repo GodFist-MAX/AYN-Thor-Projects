@@ -84,7 +84,18 @@ PKG = "dev.grokbuild.coronamon"
 URI = "content://%s.bridge" % PKG
 HOME = os.path.expanduser("~")
 ADB = os.environ.get("ADB", os.path.join(HOME, "platform-tools", "adb"))
-AAPT2 = os.path.join(HOME, "thor-naruto", "tools", "android-37.0", "aapt2")
+
+
+def tool(rel):
+    """A path under ~ or ~/Documents, whichever holds it."""
+    for base in (HOME, os.path.join(HOME, "Documents")):
+        path = os.path.join(base, rel)
+        if os.path.exists(path):
+            return path
+    return os.path.join(HOME, rel)
+
+
+AAPT2 = tool(os.path.join("thor-naruto", "tools", "android-37.0", "aapt2"))
 SERIAL = os.environ.get("ANDROID_SERIAL", "62dff1b0")
 
 
@@ -165,15 +176,22 @@ def badging(apk):
 
 
 def guess_project(apk):
-    """~/<dir> when the APK was built inside a project folder in the home directory."""
+    """~/<dir> or ~/Documents/<dir> when the APK was built inside a project folder."""
     p = os.path.realpath(apk)
     if not p.startswith(HOME + "/"):
         return None
-    top = p[len(HOME) + 1:].split("/")[0]
-    d = os.path.join(HOME, top)
+    rel = p[len(HOME) + 1:]
+    base, prefix = HOME, "~/"
+    if rel.split("/", 1)[0] == "Documents":
+        rel = rel.split("/", 1)[1] if "/" in rel else ""
+        base, prefix = os.path.join(HOME, "Documents"), "~/Documents/"
+    if not rel or "/" not in rel:
+        return None
+    top = rel.split("/", 1)[0]
+    d = os.path.join(base, top)
     markers = ("build.sh", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts", ".git")
     if d != os.path.dirname(p) and any(os.path.exists(os.path.join(d, m)) for m in markers):
-        return "~/" + top
+        return prefix + top
     return None
 
 

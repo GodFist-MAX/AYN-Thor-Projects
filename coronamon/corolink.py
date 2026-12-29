@@ -2,7 +2,7 @@
 
 Bugs: Coronamon keeps a bug log on the Thor (crashes, freezes and native crashes it catches,
 problems the Grok-built apps report themselves, and reports from its Report a problem button).
-sync takes whatever changed into ~/thor-coronamon/bugs/, opens or updates a GitHub issue for each
+sync takes whatever changed into thor-coronamon/bugs/ (under ~ or ~/Documents), opens or updates a GitHub issue for each
 bug in a project that is on GitHub (personal details taken out), and tells the Thor which bugs
 Grok has, with their issue numbers.
 
@@ -63,6 +63,49 @@ WATCH_LOG = os.path.join(STATE, "watch.log")
 GH = os.path.join(HOME, ".local", "gh", "bin", "gh")
 HOOK_FILE = os.path.join(HOME, ".grok", "hooks", "coronamon.json")
 HOOK_SCRIPT = os.path.join(DIR, "grok-hook.sh")
+
+
+def tool(rel):
+    """A path under ~ or ~/Documents, whichever holds it."""
+    for base in (HOME, os.path.join(HOME, "Documents")):
+        path = os.path.join(base, rel)
+        if os.path.exists(path):
+            return path
+    return os.path.join(HOME, rel)
+
+
+def home_path(path):
+    """expanduser, then ~/Documents when that copy is the one that exists."""
+    path = os.path.expanduser(path)
+    prefix = HOME + os.sep
+    if not path.startswith(prefix):
+        return path
+    rel = path[len(prefix):]
+    if rel == "Documents" or rel.startswith("Documents" + os.sep):
+        return path
+    cut = len(rel)
+    for i, ch in enumerate(rel):
+        if ch in "*?[":
+            cut = i
+            break
+    probe = rel[:cut].rstrip("/")
+    if not probe:
+        return path
+    return tool(probe) + rel[len(probe):]
+
+
+def user_ref(path):
+    """home_path written with ~, for prompts and messages."""
+    resolved = home_path(path)
+    if resolved.startswith(HOME + os.sep):
+        return "~/" + resolved[len(HOME) + 1:]
+    return path
+
+
+def prompt_paths(text):
+    """Name thor-coronamon under ~ or ~/Documents, whichever holds it."""
+    return text.replace("~/thor-coronamon", user_ref("~/thor-coronamon"))
+
 
 C = None  # the coro script: adb, sh, bridge, need, opt, flag, CoroError, ADB, SERIAL
 
@@ -183,7 +226,7 @@ def github_on():
 
 
 def repo_dir(cfg):
-    return os.path.expanduser(cfg["repo"])
+    return home_path(cfg["repo"])
 
 
 def project_for_pkg(cfg, pkg):
@@ -196,9 +239,9 @@ def project_for_pkg(cfg, pkg):
 def project_for_dir(cfg, d):
     if not d:
         return None
-    d = os.path.realpath(os.path.expanduser(d))
+    d = os.path.realpath(home_path(d))
     for name, p in cfg["projects"].items():
-        if os.path.realpath(os.path.expanduser(p["src"])) == d:
+        if os.path.realpath(home_path(p["src"])) == d:
             return name
     return None
 
@@ -244,7 +287,7 @@ def secret_values():
     if _secrets is None:
         vals = set()
         for pattern in config().get("secretFiles", []) + private_config().get("secretFiles", []):
-            for path in glob.glob(os.path.expanduser(pattern)):
+            for path in glob.glob(home_path(pattern)):
                 try:
                     with open(path, errors="replace") as f:
                         vals.update(v.strip() for v in f.read().splitlines() if len(v.strip()) >= 8)
@@ -524,7 +567,7 @@ def new_result():
 
 
 def pull_files(b):
-    """Reports, logs and screenshots for a bug, into ~/thor-coronamon/bugs/<id>/."""
+    """Reports, logs and screenshots for a bug, into thor-coronamon/bugs/<id>/ (under ~ or ~/Documents)."""
     d = os.path.join(BUGS, b["id"])
     got = []
     for key in ("reports", "logs", "shots"):
@@ -675,7 +718,7 @@ def digest(news, runs=(), limit=12):
     if runs:
         lines.append("Mention this to the user when it fits.")
     if not news:
-        return "\n".join(lines)
+        return prompt_paths("\n".join(lines))
     if lines:
         lines.append("")
     auto = af_setting("autofix", True)
@@ -707,7 +750,7 @@ def digest(news, runs=(), limit=12):
     lines += ["", first + "`~/thor-coronamon/coro bug <id>` shows the details, the report and the log paths. After a fix, "
                   "install it with `coro install <apk> --fixes <id> --notes \"<what changed>\"`: that marks the bug fixed on "
                   "the Thor, closes its GitHub issue and publishes the update."]
-    return "\n".join(lines)
+    return prompt_paths("\n".join(lines))
 
 
 def untold_runs():
@@ -761,7 +804,7 @@ def excluded(rel, patterns):
 def mapping(cfg, name):
     """[(source file, path in the repo)] for a project, and the repo folders that mirror source folders."""
     p = cfg["projects"][name]
-    src = os.path.expanduser(p["src"])
+    src = home_path(p["src"])
     dest = p.get("dir", name)
     pats = cfg.get("exclude", DEFAULT_EXCLUDE)
     pairs, trees = [], []
@@ -1641,7 +1684,7 @@ def item_line(cfg, i):
     p = cfg["projects"].get(i["project"]) if i["project"] else None
     bits = ["seen %d times" % i["count"] if i["count"] > 1 else None, "last " + when(i["last"]),
             "GitHub issue #%d" % i["issue"] if i["issue"] else None, "came back after a fix" if i["reopened"] else None]
-    where = (" Project: %s, source in %s." % (p["label"], p["src"])) if p else " Not one of the user's projects."
+    where = (" Project: %s, source in %s." % (p["label"], user_ref(p["src"]))) if p else " Not one of the user's projects."
     line = "- [%s] Bug %s: %s%s (%s), %s: %s (%s).%s Details: `coro bug %s`." % (
         i["key"], i["id"], i["app"], " " + i["version"] if i["version"] else "", i["pkg"] or "the Thor itself", i["what"],
         i["title"], ", ".join(x for x in bits if x), where, i["id"])
@@ -1665,6 +1708,7 @@ def start_run(items, why, test=False):
     os.makedirs(d, exist_ok=True)
     report = os.path.join(d, "report.json")
     prompt = AUTOFIX_TEST.format(report=report) if test else autofix_prompt(config(), items, report)
+    prompt = prompt_paths(prompt)
     with open(os.path.join(d, "prompt.md"), "w") as f:
         f.write(prompt)
     with AfState() as st:
@@ -1995,7 +2039,7 @@ def mac_update(pkg):
         up = latest
     if not up.get("url"):
         return {"ok": False, "msg": "There's no new %s release to rebuild." % label}
-    proj = os.path.expanduser(e.get("project") or "")
+    proj = home_path(e.get("project") or "")
     script = os.path.join(proj, "update.sh")
     if not proj or not os.access(script, os.X_OK):
         return {"ok": False, "msg": "%s has no update.sh on the Mac, so Grok has to build this one." % label}
@@ -2236,11 +2280,12 @@ def mac_diagnostics():
 # ---- Grok Build hooks ----
 
 def thor_workspace(root):
-    root = os.path.realpath(os.path.expanduser(root or ""))
+    root = os.path.realpath(home_path(root or ""))
     if root == os.path.realpath(HOME):
         return True
-    dirs = [repo_dir(config())] + [os.path.expanduser(p["src"]) for p in config()["projects"].values()]
+    dirs = [repo_dir(config())] + [home_path(p["src"]) for p in config()["projects"].values()]
     dirs += glob.glob(os.path.join(HOME, "thor-*"))
+    dirs += glob.glob(os.path.join(HOME, "Documents", "thor-*"))
     return any(root == os.path.realpath(d) or root.startswith(os.path.realpath(d) + "/") for d in dirs)
 
 
