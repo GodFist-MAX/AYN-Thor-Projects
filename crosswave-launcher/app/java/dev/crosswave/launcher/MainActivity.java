@@ -69,14 +69,31 @@ public class MainActivity extends Activity {
     };
     private String stickDir;
     private long lastDpadKey;
+    private long stickHeldAt;
+    private float stickMag;
     private final Runnable stickRepeat = new Runnable() {
         @Override
         public void run() {
             if (stickDir == null) return;
             key(stickDir, true);
-            h.postDelayed(this, 95);
+            long wait = 95;
+            if (digiviceOn()) {
+                long held = SystemClock.uptimeMillis() - stickHeldAt;
+                wait = Math.max(48, 250 - held / 6 - (long) (stickMag * 80));
+            }
+            h.postDelayed(this, wait);
         }
     };
+
+    private boolean digiviceOn() {
+        return "digivice".equals(App.I.store.str("topLayout"));
+    }
+
+    /** A stick past the deadzone, as a d-pad direction. Null while it rests inside the deadzone. */
+    private static String axisDir(float x, float y, float dead) {
+        if (Math.abs(x) < dead && Math.abs(y) < dead) return null;
+        return Math.abs(x) >= Math.abs(y) ? (x > 0 ? "right" : "left") : (y > 0 ? "down" : "up");
+    }
 
     @Override
     protected void onCreate(Bundle b) {
@@ -253,19 +270,38 @@ public class MainActivity extends Activity {
             float x = e.getAxisValue(MotionEvent.AXIS_X), y = e.getAxisValue(MotionEvent.AXIS_Y);
             float hx = e.getAxisValue(MotionEvent.AXIS_HAT_X), hy = e.getAxisValue(MotionEvent.AXIS_HAT_Y);
             String d = null;
+            float mag = 0;
             boolean hatRecentlyKeyed = SystemClock.uptimeMillis() - lastDpadKey < 400;
-            if (!hatRecentlyKeyed && (Math.abs(hx) > 0.5f || Math.abs(hy) > 0.5f)) {
+            if (digiviceOn()) {
+                // Right stick is Z/RZ on most pads, RX/RY on others. Either one turns the ring.
+                float zx = e.getAxisValue(MotionEvent.AXIS_Z), zy = e.getAxisValue(MotionEvent.AXIS_RZ);
+                float rx = e.getAxisValue(MotionEvent.AXIS_RX), ry = e.getAxisValue(MotionEvent.AXIS_RY);
+                if (Math.hypot(rx, ry) > Math.hypot(zx, zy)) { zx = rx; zy = ry; }
+                float dead = 0.22f;
+                if (!hatRecentlyKeyed && (Math.abs(hx) > 0.5f || Math.abs(hy) > 0.5f)) {
+                    d = Math.abs(hx) >= Math.abs(hy) ? (hx > 0 ? "right" : "left") : (hy > 0 ? "down" : "up");
+                    mag = 1f;
+                } else {
+                    float magL = (float) Math.hypot(x, y), magR = (float) Math.hypot(zx, zy);
+                    if (magL >= magR && magL > dead) { d = axisDir(x, y, dead); mag = magL; }
+                    else if (magR > dead) { d = axisDir(zx, zy, dead); mag = magR; }
+                }
+            } else if (!hatRecentlyKeyed && (Math.abs(hx) > 0.5f || Math.abs(hy) > 0.5f)) {
                 d = Math.abs(hx) > Math.abs(hy) ? (hx > 0 ? "right" : "left") : (hy > 0 ? "down" : "up");
-            } else if (Math.abs(x) > 0.55f || Math.abs(y) > 0.55f) {
+            } else if (!digiviceOn() && (Math.abs(x) > 0.55f || Math.abs(y) > 0.55f)) {
                 d = Math.abs(x) > Math.abs(y) ? (x > 0 ? "right" : "left") : (y > 0 ? "down" : "up");
             }
             if (!Objects.equals(d, stickDir)) {
                 stickDir = d;
+                stickMag = mag;
                 h.removeCallbacks(stickRepeat);
                 if (d != null) {
+                    stickHeldAt = SystemClock.uptimeMillis();
                     key(d, false);
-                    h.postDelayed(stickRepeat, 360);
+                    h.postDelayed(stickRepeat, digiviceOn() ? Math.max(80, (long) (230 - mag * 110)) : 360);
                 }
+            } else if (d != null) {
+                stickMag = mag;
             }
             return true;
         }

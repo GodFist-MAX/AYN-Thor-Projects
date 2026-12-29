@@ -18,6 +18,14 @@ const Digivice = {
   dock: 'left',
   size: 'standard',
   index: 0,
+  /* Continuous position on the ring, in category steps. goal is where it is easing. */
+  spin: 0,
+  goal: 0,
+  shown: -1,
+  placed: false,
+  dragging: false,
+  trail: 0,
+  raf: 0,
   bound: false,
 
   init() {
@@ -25,43 +33,72 @@ const Digivice = {
     this.bound = true;
     const box = $('#digivice');
     const stage = $('#stage');
-    let y0 = 0, stepped = 0, active = false, moved = false;
+    let x0 = 0, y0 = 0, spin0 = 0, moved = false, active = false;
+    const samples = [];
+    const turn = dir => {
+      if (!this.on || !XMB.cats.length || XMB.stack.length) return;
+      this.nudge(dir);
+    };
     box.addEventListener('pointerdown', e => {
-      if (!this.on) return;
+      if (!this.on || XMB.stack.length) return;
       active = true;
       moved = false;
+      x0 = e.clientX;
       y0 = e.clientY;
-      stepped = 0;
+      spin0 = this.spin;
+      samples.length = 0;
+      samples.push({ t: performance.now(), s: this.spin });
+      this.dragging = true;
       box.setPointerCapture(e.pointerId);
     });
     box.addEventListener('pointermove', e => {
       if (!active) return;
       const scale = (typeof Stage !== 'undefined' && Stage.scale) || 1;
+      const dx = (e.clientX - x0) / scale;
       const dy = (e.clientY - y0) / scale;
-      if (Math.abs(dy) > 12) moved = true;
-      const want = Math.trunc(dy / 78);
-      while (stepped < want) { stepped++; this.step(1); }
-      while (stepped > want) { stepped--; this.step(-1); }
+      if (Math.hypot(dx, dy) > 8) moved = true;
+      const along = this.along(dx, dy);
+      this.spin = spin0 + along / this.stepPixels();
+      this.goal = this.spin;
+      this.trail = 0;
+      samples.push({ t: performance.now(), s: this.spin });
+      if (samples.length > 8) samples.shift();
+      this.publish();
+      this.draw();
     });
     const end = e => {
       if (!active) return;
       active = false;
-      if (moved) return;
-      const orb = e.target.closest && e.target.closest('.dv-orb');
-      if (!orb) return;
-      this.stepTo(+orb.dataset.i);
+      this.dragging = false;
+      if (!moved) {
+        const orb = e.target.closest && e.target.closest('.dv-orb');
+        if (orb) this.seek(+orb.dataset.i);
+        else this.settle(0);
+        return;
+      }
+      const now = performance.now();
+      const recent = samples.filter(s => now - s.t < 100);
+      const a = recent[0], b = recent[recent.length - 1];
+      let v = 0;
+      if (a && b && b.t - a.t > 16) v = (b.s - a.s) / ((b.t - a.t) / 1000);
+      const flick = Math.abs(v) > 1.2 ? Math.max(-3, Math.min(3, v * 0.18)) : 0;
+      this.settle(flick);
     };
     box.addEventListener('pointerup', end);
-    box.addEventListener('pointercancel', () => { active = false; });
+    box.addEventListener('pointercancel', () => {
+      if (!active) return;
+      active = false;
+      this.dragging = false;
+      this.settle(0);
+    });
     box.addEventListener('wheel', e => {
-      if (!this.on) return;
       e.preventDefault();
-      this.step(e.deltaY > 0 ? 1 : -1);
+      turn(e.deltaY > 0 ? 1 : -1);
     }, { passive: false });
     stage.addEventListener('wheel', e => {
       if (!this.on || (e.target.closest && e.target.closest('#digivice'))) return;
       e.preventDefault();
-      this.step(e.deltaY > 0 ? 1 : -1);
+      turn(e.deltaY > 0 ? 1 : -1);
     }, { passive: false });
   },
 
@@ -83,13 +120,25 @@ const Digivice = {
     if (typeof Native.widgetFrame === 'function') Native.widgetFrame(this.dock, this.size, this.on);
   },
 
-  /* Keep the wheel on the category XMB is showing. */
+  /* Keep the wheel on the category XMB is showing, without snapping a turn already in motion. */
   follow() {
     if (!this.on || !XMB.cats.length) return;
     const id = (XMB.category() || {}).id;
     const i = XMB.cats.findIndex(c => c.id === id);
-    if (i >= 0) this.index = i;
-    this.draw();
+    if (i < 0 || this.publishing) return;
+    if (!this.placed) {
+      this.spin = this.goal = i;
+      this.shown = i;
+      this.index = i;
+      this.placed = true;
+      this.draw();
+      return;
+    }
+    if (this.mod(Math.round(this.goal)) === i) {
+      this.draw();
+      return;
+    }
+    this.seek(i);
   },
 
   view() {
@@ -98,31 +147,121 @@ const Digivice = {
     return { skin: this.skin, id: cat.id || '', label: cat.label || '', note: DIGIVICE_NOTES[cat.id] || '' };
   },
 
-  /* D-pad and stick, while a folder is not open. True when the wheel took the key. */
+  /* D-pad and stick, while a folder is not open. True when the wheel took the key.
+     Right and down turn the ring the same way a swipe to the right does. */
   key(k) {
     if (!this.on || !XMB.cats.length || XMB.stack.length) return false;
-    if (k === 'up' || k === 'left') { this.step(-1); return true; }
-    if (k === 'down' || k === 'right') { this.step(1); return true; }
+    if (k === 'right' || k === 'down') { this.nudge(1); return true; }
+    if (k === 'left' || k === 'up') { this.nudge(-1); return true; }
     return false;
   },
 
-  step(d) {
+  /* +1 moves the orbs toward the right of the screen. */
+  nudge(dir) {
     if (!XMB.cats.length) return;
-    const n = XMB.cats.length;
-    const i = ((this.index + (d > 0 ? 1 : -1)) % n + n) % n;
-    this.stepTo(i);
+    this.goal += dir * this.inputSign();
+    this.ensureLoop();
   },
 
-  stepTo(i) {
-    const cat = XMB.cats[i];
-    if (!cat) return;
-    this.index = i;
+  step(d) { this.nudge(d > 0 ? 1 : -1); },
+
+  /* Ease the chosen category into the front slot, the short way, without a jump. */
+  stepTo(i) { this.seek(i); },
+
+  seek(i) {
+    const n = XMB.cats.length;
+    if (!n) return;
+    const base = Math.round(this.spin);
+    let delta = this.mod(i - this.mod(base));
+    if (delta > n / 2) delta -= n;
+    this.goal = base + delta;
+    this.ensureLoop();
+  },
+
+  settle(extra) {
+    this.goal = Math.round(this.spin + extra);
+    this.ensureLoop();
+  },
+
+  mod(i) {
+    const n = XMB.cats.length || 1;
+    return ((i % n) + n) % n;
+  },
+
+  /* Screen direction the front orb moves when spin increases. */
+  tangent() {
+    const a = this.nearAngle();
+    const r = this.R || 200;
+    const p0 = this.project(a, r);
+    const p1 = this.project(a + 0.12, r);
+    return { x: p1.x - p0.x, y: p1.y - p0.y };
+  },
+
+  inputSign() {
+    const t = this.tangent();
+    return (Math.abs(t.x) >= Math.abs(t.y) ? t.x : t.y) >= 0 ? 1 : -1;
+  },
+
+  along(dx, dy) {
+    const t = this.tangent();
+    const len = Math.hypot(t.x, t.y) || 1;
+    return (dx * t.x + dy * t.y) / len;
+  },
+
+  stepPixels() {
+    const n = XMB.cats.length || 6;
+    const step = Math.PI * 2 / n;
+    const a = this.nearAngle();
+    const r = this.R || 200;
+    const p0 = this.project(a, r);
+    const p1 = this.project(a + step, r);
+    return Math.max(56, Math.hypot(p1.x - p0.x, p1.y - p0.y));
+  },
+
+  ensureLoop() {
+    if (this.raf) return;
+    this.raf = requestAnimationFrame(ts => this.tick(ts));
+  },
+
+  tick(ts) {
+    this.raf = 0;
+    if (!this.lastTick) this.lastTick = ts;
+    const dt = Math.min(0.05, (ts - this.lastTick) / 1000);
+    this.lastTick = ts;
+    if (!this.dragging) {
+      const diff = this.goal - this.spin;
+      const k = 1 - Math.exp(-dt * 11);
+      this.spin += diff * k;
+      this.trail = diff;
+      if (Math.abs(diff) < 0.003) {
+        this.spin = this.goal;
+        this.trail = 0;
+        this.lastTick = 0;
+      }
+    }
+    this.publish();
     this.draw();
-    XMB.showCategory(cat.id);
+    if (this.dragging || Math.abs(this.goal - this.spin) > 0.003) this.ensureLoop();
+  },
+
+  /* Tell the menu, and the bottom screen, once a new orb owns the front slot. */
+  publish() {
+    const n = XMB.cats.length;
+    if (!n) return;
+    const i = this.mod(Math.round(this.spin));
+    if (i === this.shown) return;
+    this.shown = i;
+    this.index = i;
+    const id = XMB.cats[i].id;
+    if ((XMB.category() || {}).id === id) return;
+    this.publishing = true;
+    XMB.showCategory(id);
+    this.publishing = false;
   },
 
   /* A point on the disc. Angle 0 is screen-right before the tilt; π/2 is the near lip. */
   project(angle, radius) {
+    if (this.cx == null) { this.cx = 400; this.cy = 300; }
     const tilt = 62 * Math.PI / 180;
     const roll = (this.dock === 'right' ? -13 : 13) * Math.PI / 180;
     const x = Math.cos(angle) * radius;
@@ -164,11 +303,11 @@ const Digivice = {
     const near = this.nearAngle();
     let low = 0;
     [...orbs.children].forEach((e, i) => {
-      const ang = near - (i - this.index) * step;
+      const ang = near - (i - this.spin) * step;
       const p = this.project(ang, this.R);
       const depth = Math.max(0, Math.min(1, (p.z + this.R) / (this.R * 2)));
       const nearness = 1 - depth;
-      const sel = i === this.index;
+      const sel = i === this.mod(Math.round(this.spin));
       const persp = Math.max(0.78, Math.min(1.18, p.s));
       const scale = (sel ? 1.28 : 0.86) * (0.62 + nearness * 0.5) * persp;
       e.style.left = p.x + 'px';
@@ -212,7 +351,8 @@ const Digivice = {
     const loop = this.arc(R, 0, Math.PI * 2, 72) + 'Z';
     const outer = this.arc(R * 1.16, 0, Math.PI * 2, 72) + 'Z';
     const near = this.nearAngle();
-    const swoosh = this.arc(R, near + 0.15, near + 2.15, 28);
+    const lead = Math.max(-0.85, Math.min(0.85, this.trail || 0));
+    const swoosh = this.arc(R, near + 0.12 - lead * 0.45, near + 2.05 - lead * 0.2, 28);
     const hub = [0.16, 0.28, 0.40].map(k => this.arc(R * k, 0, Math.PI * 2, 40) + 'Z');
     const node = this.project(near + 1.15, R * 1.16);
     const hubDot = this.project(0, 0);
