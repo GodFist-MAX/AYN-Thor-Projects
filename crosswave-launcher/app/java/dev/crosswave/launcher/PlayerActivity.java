@@ -1434,7 +1434,7 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
     }
 
     /** Fits the picture in the window at its own shape. */
-    private static final class Fit extends FrameLayout {
+    static final class Fit extends FrameLayout {
         private float aspect = 16f / 9f;
 
         Fit(Context c) {

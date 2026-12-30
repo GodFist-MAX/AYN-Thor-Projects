@@ -1,6 +1,8 @@
 package dev.crosswave.launcher;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.util.Log;
 import android.widget.Toast;
@@ -14,6 +16,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -47,7 +50,7 @@ import dev.crosswave.launcher.LocalServer.Resp;
  */
 final class Tunes {
     private static final ExecutorService POOL = Executors.newCachedThreadPool();
-    private static final int RADIO_SONGS = 100, MAX_QUEUE = 5000;
+    private static final int RADIO_SONGS = 100, MAX_QUEUE = 5000, MAX_ITEMS = 5000;
     /** A list grows by this many entries at a time, from at most so many pages. */
     private static final int ENOUGH = 150, MAX_PAGES = 4;
     private static final long SAME_NOTE_MS = 10 * 60_000;
@@ -61,7 +64,7 @@ final class Tunes {
     private final YouTube youtube;
     private final Extensions extensions;
     final GoogleAccount account;
-    /** The import or lookup that runs now, or the last one. */
+    /** The import or lookup that runs now, or the last one until the page has shown what came of it. */
     private volatile Job job;
 
     /** Work the pages follow while it runs, one at a time. */
@@ -204,6 +207,18 @@ final class Tunes {
         });
     }
 
+    /** Stops the job, or forgets it when it's over. */
+    private synchronized void endJob() {
+        if (job == null) return;
+        if (job.result == null) job.cancelled = true;
+        else job = null;
+    }
+
+    private JSONObject job() {
+        Job j = job;
+        return j == null ? new JSONObject() : j.json();
+    }
+
     // ---------- for the pages ----------
 
     Resp handle(Req r) {
@@ -222,18 +237,16 @@ final class Tunes {
     private Object read(String path, Req r) throws MusicException {
         switch (path) {
             case "": return summary();
-            case "/job": return job == null ? new JSONObject() : job.json();
-            case "/items": return items(r.q("list"), number(r.q("offset")), Math.min(500, number(r.q("limit"))));
+            case "/job": return job();
+            case "/items": return items(r.q("list"), Math.min(MAX_ITEMS, number(r.q("limit"))));
             case "/radio": return radio();
-            case "/yt": return youtube.status().toJson();
             case "/yt/search": return Util.obj("videos", YouTubeVideo.toJson(youtube.search(text(r, "q"))));
             case "/yt/playlists": return pages(r.q("page"), youtube::playlists);
             case "/yt/liked": return pages(r.q("page"), youtube::liked);
             case "/yt/playlist": return pages(r.q("page"), token -> youtube.playlist(text(r, "id"), token));
-            case "/ext": return Extension.toJson(extensions.list());
             case "/ext/info": return extensions.info(text(r, "pkg")).toJson();
             case "/ext/library": {
-                Extensions.Section section = Extensions.Section.valueOf(text(r, "section").toUpperCase(java.util.Locale.ROOT));
+                Extensions.Section section = section(text(r, "section"));
                 return pages(r.q("page"), token -> extensions.library(text(r, "pkg"), section, token));
             }
             case "/ext/playlist": return pages(r.q("page"), token -> extensions.playlist(text(r, "pkg"), text(r, "id"), token));
@@ -256,9 +269,9 @@ final class Tunes {
                 return Util.obj("songs", queue.size(), "video", queue.get(0).isYouTube());
             }
             case "/job":
-                if (job != null) job.cancelled = true;
+                endJob();
                 return ok();
-            case "/item": return change(b.getString("key"), b);
+            case "/item": return edit(b.getString("key"), b);
             case "/forget":
                 store.clear();
                 return ok();
@@ -267,15 +280,18 @@ final class Tunes {
             case "/yt/signin": return open(SignInActivity.class, null);
             case "/yt/signout":
                 youtube.signOut();
-                return youtube.status().toJson();
+                return ok();
             case "/yt":
                 if (b.optBoolean("clear")) youtube.clearConfiguration();
                 else youtube.configure(b.has("apiKey") ? b.getString("apiKey").trim() : null,
                         b.has("clientId") ? b.getString("clientId").trim() : youtube.status().clientId);
-                return youtube.status().toJson();
+                return ok();
             case "/ext": return extension(b.getString("pkg"), b.getString("do"), b.optString("fingerprint"));
             case "/identify":
                 identify(b.getString("pkg"), b.optString("key"));
+                return ok();
+            case "/copy":
+                app.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Crosswave", b.getString("text")));
                 return ok();
             default: return null;
         }
@@ -299,15 +315,24 @@ final class Tunes {
         }
     }
 
+    private static Extensions.Section section(String name) throws MusicException {
+        try {
+            return Extensions.Section.valueOf(name.toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new MusicException(MusicException.INVALID, "There is no such list.");
+        }
+    }
+
     /** What the rows in the Music section say. */
     private JSONObject summary() {
-        int paired = 0;
-        List<Extension> found = extensions.list();
-        for (Extension e : found) if (e.state == Extension.State.PAIRED) paired++;
-        return Util.obj("waiting", store.count(filter("waiting")), "songs", store.count(filter("songs")),
-                "sounds", store.count(filter("sounds")), "dance", store.count(filter("dance")),
-                "aiDance", store.count(filter("ai_dance")), "saved", store.size(), "youtube", youtube.status().toJson(),
-                "extensions", found.size(), "paired", paired, "job", job == null ? null : job.json());
+        JSONObject counts = new JSONObject();
+        for (String list : new String[] {"all", "waiting", "songs", "sounds", "dance", "ai_dance"}) Util.put(counts, list, store.count(filter(list)));
+        JSONObject yt = youtube.status().toJson();
+        Util.put(yt, "terms", YouTube.TERMS_URL);
+        Util.put(yt, "privacy", YouTube.PRIVACY_URL);
+        Util.put(yt, "permissions", YouTube.PERMISSIONS_URL);
+        return Util.obj("counts", counts, "youtube", yt, "extensions", Extension.toJson(extensions.list()),
+                "job", job());
     }
 
     // ---------- videos liked on TikTok ----------
@@ -323,9 +348,9 @@ final class Tunes {
         }
     }
 
-    private JSONObject items(String list, int offset, int limit) {
+    private JSONObject items(String list, int limit) {
         JSONArray a = new JSONArray();
-        for (TikTokItem i : store.items(filter(list), offset, limit)) a.put(json(i));
+        for (TikTokItem i : store.items(filter(list), 0, limit)) a.put(json(i));
         return Util.obj("total", store.count(filter(list)), "items", a);
     }
 
@@ -335,7 +360,7 @@ final class Tunes {
         return o;
     }
 
-    private JSONObject change(String key, JSONObject b) throws MusicException, JSONException {
+    private JSONObject edit(String key, JSONObject b) throws MusicException, JSONException {
         if (b.optBoolean("remove")) {
             store.remove(key);
             return ok();
@@ -368,30 +393,30 @@ final class Tunes {
         return Radio.songs(store.items(TikTokItem::isIdentified, 0, Integer.MAX_VALUE), System.currentTimeMillis());
     }
 
-    /** Whether the radio can play a song: from the device, or on YouTube once that's set up. */
-    private boolean plays(Song s, List<Track> library, boolean youtube) {
-        if (youtube) return true;
-        for (Track t : Radio.tracks(List.of(s), library)) return !t.isYouTube();
-        return false;
-    }
-
+    /** A new radio queue. Without YouTube only the songs that are on the device can play. */
     private List<Track> queue() {
         List<Track> library = library();
         List<Song> songs = songs();
-        boolean videos = youtubeWorks();
-        songs.removeIf(s -> !plays(s, library, videos));
+        if (!youtubeWorks()) {
+            List<Track> tracks = Radio.tracks(songs, library);
+            List<Song> here = new ArrayList<>();
+            for (int i = 0; i < songs.size(); i++) if (!tracks.get(i).isYouTube()) here.add(songs.get(i));
+            songs = here;
+        }
         return Radio.tracks(Radio.order(songs, history.songs(), RADIO_SONGS, new Random()), library);
     }
 
     /** What the radio is made from, heaviest song first. */
     private JSONObject radio() {
-        List<Track> library = library();
+        List<Song> songs = songs();
+        List<Track> tracks = Radio.tracks(songs, library());
         boolean videos = youtubeWorks();
         JSONArray a = new JSONArray();
         int playable = 0;
-        for (Song s : songs()) {
+        for (int i = 0; i < songs.size(); i++) {
+            Song s = songs.get(i);
+            Track t = tracks.get(i);
             JSONObject o = s.toJson();
-            Track t = Radio.tracks(List.of(s), library).get(0);
             boolean here = !t.isYouTube();
             if (here || videos) playable++;
             Util.put(o, "here", here);
@@ -469,9 +494,11 @@ final class Tunes {
         MainActivity top = app.top;
         if (top == null) throw new MusicException(MusicException.INVALID, "Open Crosswave on the top screen first.");
         app.main.post(() -> {
+            app.opening(true, false);
             try {
                 top.startActivity(i);
             } catch (RuntimeException e) {
+                app.back(true);
                 say("That couldn't be opened.");
             }
         });

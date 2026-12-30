@@ -21,6 +21,10 @@ final class CastEntry {
         state = null;
     }
 
+    static boolean active() {
+        return state != null;
+    }
+
     /** The player's cast entry. No connected receiver means no active session. */
     static String report() {
         String s = state;

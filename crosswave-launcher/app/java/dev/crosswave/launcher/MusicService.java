@@ -31,7 +31,6 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 
 import dev.crossbeat.core.PlayQueue;
 import dev.crossbeat.core.Track;
@@ -330,7 +329,7 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
             mp.reset();
             onError(mp, 0, 0);
         }, LOAD_MS);
-        if (address != null && address.startsWith("https://")) {
+        if (address != null && !address.startsWith("content://")) {
             mp.setDataSource(address);
             mp.prepareAsync();
             return;
@@ -359,6 +358,7 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
     private void showVideo() {
         // The video asks for audio focus itself. Losing it to the video would pause the queue, which is the video.
         am.abandonAudioFocusRequest(focus);
+        resumeOnGain = false;
         Track t = current;
         if (!playable(t)) return;
         if (t.youtubeVideoId != null) {
@@ -366,6 +366,7 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
             return;
         }
         int asked = load;
+        TubeActivity.look(t);
         Tunes.get().findVideo(t, (found, why) -> {
             if (asked != load) return;
             if (found != null) {
@@ -386,7 +387,7 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
         return !t.isYouTube() || TubeActivity.canShow();
     }
 
-    /** The YouTube player on the top screen reports on the video it shows. Main thread, like the next two. */
+    /** The YouTube player on the top screen reports on the video it shows. Main thread, like the next three. */
     static void video(Track t, boolean playing, long pos, long length) {
         MusicService s = I;
         if (s == null || s.current != t) return;
@@ -415,6 +416,16 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
         if (s == null || s.current != t) return;
         s.videoPlaying = false;
         s.failed(VIDEO_ERROR_MS, 5);
+    }
+
+    /** The player left the screen, for YouTube's app maybe. The queue waits at the video, also when it would have moved on. */
+    static void videoClosed(Track t, long pos) {
+        MusicService s = I;
+        if (s == null || s.current != t) return;
+        s.load++;
+        s.videoPlaying = false;
+        s.videoPos = pos;
+        s.update();
     }
 
     /** The radio starts with songs that didn't just play. */
@@ -490,12 +501,13 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
 
     private void next(boolean user) {
         Track t = queue.next(user);
-        for (int i = queue.size(); i > 0 && t != null && !playable(t); i--) t = queue.next(user);
-        // At the end without repeat the last track stays, unless the queue passed over videos to get there.
-        if (t == null && Objects.equals(queue.current(), current)) {
+        if (t == null) {
             update();
             return;
         }
+        int first = queue.index();
+        for (int i = queue.size(); i > 0 && t != null && !playable(t); i--) t = queue.next(user);
+        if (t == null) queue.jump(first); // Only videos follow, and none can be seen now: wait at the first.
         playIndex();
     }
 

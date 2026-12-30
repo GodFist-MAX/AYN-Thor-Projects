@@ -25,6 +25,10 @@
 
     <queries>
         <provider android:authorities="dev.grokbuild.coronamon.bugs" />
+        <!-- Music extensions (music-core/EXTENSIONS.md). -->
+        <intent>
+            <action android:name="dev.crossbeat.action.MUSIC_PROVIDER" />
+        </intent>
     </queries>
 
     <application
@@ -99,6 +103,44 @@
             android:supportsPictureInPicture="true"
             android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale" />
+
+        <!-- YouTube's player for the music queue, in a task of its own for the same reason. -->
+        <activity
+            android:name=".TubeActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="dev.crosswave.launcher.tube"
+            android:excludeFromRecents="true"
+            android:autoRemoveFromRecents="true"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale" />
+
+        <activity
+            android:name=".PickActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale" />
+
+        <activity
+            android:name=".SignInActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale" />
+
+        <!-- TikTok links from Android's share menu. -->
+        <activity
+            android:name=".ShareActivity"
+            android:exported="true"
+            android:label="Crosswave Music"
+            android:theme="@android:style/Theme.NoDisplay"
+            android:taskAffinity=""
+            android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
 
         <service
             android:name=".MusicService"
