@@ -53,7 +53,7 @@ When you've said no twice, Android doesn't ask again. The button then opens Andr
 
 1. In TikTok, open Settings and privacy › Account › Download your data.
 2. Choose **JSON** as the file format and request the data. TikTok tells you when it's ready, which can take a few days.
-3. Download it to the Thor. In CrossBeat, open TikTok › **Import** and choose it. The ZIP works, and so does the JSON file in it.
+3. Download it to the Thor. In CrossBeat, open TikTok › **Import** and choose it. The ZIP works, and so does the JSON file in it. With the controller, use the list view of Android's file picker: in its grid, the D-pad doesn't get past the first file.
 4. Open **Waiting** and give each video its title and artist. **Watch it** opens the video in TikTok. While you type, CrossBeat suggests songs from your library. A song that's on the device plays from there; the others open in YouTube Music, or play from YouTube once that's set up.
 
 Only the liked videos, favorite videos, and favorite sounds are kept, on the device. Messages, comments, and the rest are skipped. Importing a newer file adds what's new and keeps the songs you've named. CrossBeat never asks TikTok for anything, and the file has only a date and a link for each video, so it can't tell you the song by itself.
