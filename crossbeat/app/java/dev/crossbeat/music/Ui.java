@@ -124,6 +124,13 @@ final class Ui {
         return p;
     }
 
+    /** So many of Android's dp in design pixels, for what someone else gives a size in them. */
+    static float dp(View in, float dp) {
+        View v = in;
+        while (v.getParent() instanceof View && !(v.getParent() instanceof Stage)) v = (View) v.getParent();
+        return dp * in.getResources().getDisplayMetrics().density / v.getScaleY();
+    }
+
     static void show(View v, boolean on) {
         int want = on ? View.VISIBLE : View.GONE;
         if (v.getVisibility() != want) v.setVisibility(want);

@@ -81,10 +81,15 @@ abstract class Tab extends FrameLayout {
         return getChildAt(getChildCount() - 1);
     }
 
+    /** Closes what is open in the root itself. False when there's nothing. */
+    boolean unwind() {
+        return false;
+    }
+
     /** Closes the level on top. False at the root. */
     final boolean back() {
         int n = getChildCount();
-        if (n < 2) return false;
+        if (n < 2) return unwind();
         Level l = (Level) getChildAt(n - 1);
         Field typing = Field.typing();
         if (typing != null) typing.stop();

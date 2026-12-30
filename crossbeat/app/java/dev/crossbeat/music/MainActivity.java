@@ -118,6 +118,16 @@ public final class MainActivity extends Screen implements Deck.Now {
     }
 
     @Override
+    public boolean back() {
+        return full && now.unwind();
+    }
+
+    @Override
+    public boolean beside() {
+        return !two && built.x >= WIDE;
+    }
+
+    @Override
     Notices notices() {
         return two ? null : full ? overNow : deck.notices();
     }
@@ -202,7 +212,7 @@ public final class MainActivity extends Screen implements Deck.Now {
 
         @Override
         public boolean back() {
-            return false;
+            return now.unwind();
         }
     };
 
@@ -210,5 +220,6 @@ public final class MainActivity extends Screen implements Deck.Now {
     @Override
     public void dump(String prefix, FileDescriptor fd, PrintWriter out, String[] args) {
         App.get.playback.dump(out);
+        App.get.songbook.dump(out);
     }
 }

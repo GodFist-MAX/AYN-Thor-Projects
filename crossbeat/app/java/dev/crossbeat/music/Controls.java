@@ -21,21 +21,22 @@ import dev.crossbeat.core.Track;
 final class Controls extends ViewGroup {
     /** Its height next to the queue, and stacked in two rows on a narrow screen. */
     static final int HEIGHT = 224, TALL = 356;
-    /** What the five buttons need beside the song. */
-    private static final int BUTTONS = 584;
+    /** What the six buttons need beside the song. */
+    private static final int BUTTONS = 632;
 
     private final App app = App.get;
     private final Seek seek;
     private final Song song;
-    private final Btn previous, play, next, shuffle, repeat, queue;
+    private final Btn previous, play, next, shuffle, repeat, lyrics, queue;
     /** Two rows: the song has one of its own. */
     private final boolean tall;
 
     /**
      * @param open     what a tap on the song does
+     * @param words    shows the lyrics or takes them away
      * @param openList shows the queue on a narrow screen, where it has no panel of its own; else null
      */
-    Controls(Context ctx, Runnable open, Runnable openList) {
+    Controls(Context ctx, Runnable open, Runnable words, Runnable openList) {
         super(ctx);
         tall = openList != null;
         setWillNotDraw(false);
@@ -53,8 +54,9 @@ final class Controls extends ViewGroup {
             p.cycleRepeat();
             app.notice(Playback.repeatName(p.queue.repeat()));
         });
+        lyrics = Btn.icon(ctx, Btn.BARE, R.drawable.ic_lyrics, "Lyrics", 46, words);
         queue = Btn.icon(ctx, Btn.BARE, R.drawable.ic_queue, "Queue", 46, openList);
-        for (View v : new View[]{seek, song, previous, play, next, shuffle, repeat}) addView(v);
+        for (View v : new View[]{seek, song, previous, play, next, shuffle, repeat, lyrics}) addView(v);
         if (tall) addView(queue);
         refresh();
     }
@@ -80,6 +82,10 @@ final class Controls extends ViewGroup {
         tick();
     }
 
+    void lyrics(boolean on) {
+        lyrics.on(on);
+    }
+
     void tick() {
         seek.set(app.playback.position(), app.playback.duration());
     }
@@ -94,6 +100,7 @@ final class Controls extends ViewGroup {
         size(next, 108, 108);
         size(shuffle, 88, 88);
         size(repeat, 88, 88);
+        size(lyrics, 88, 88);
         size(queue, 88, 88);
         size(song, tall ? w - 48 : w - 48 - BUTTONS, 120);
     }
@@ -104,19 +111,21 @@ final class Controls extends ViewGroup {
 
     @Override
     protected void onLayout(boolean changed, int l, int t, int r, int b) {
-        int w = r - l, y = tall ? 278 : 146, mid = tall ? w / 2 : w - 24 - 280;
+        int w = r - l, y = tall ? 278 : 146, mid = tall ? w / 2 : w - 24 - 346;
         put(seek, w / 2, tall ? 170 : 46);
         put(song, 24 + song.getMeasuredWidth() / 2, tall ? 76 : 146);
         put(play, mid, y);
-        put(previous, mid - 128, y);
-        put(next, mid + 128, y);
+        put(previous, mid - 122, y);
+        put(next, mid + 122, y);
         if (tall) {
             put(shuffle, 80, y);
             put(repeat, 188, y);
+            put(lyrics, w - 188, y);
             put(queue, w - 80, y);
         } else {
-            put(shuffle, mid - 236, y);
-            put(repeat, mid + 236, y);
+            put(shuffle, mid - 220, y);
+            put(repeat, mid + 220, y);
+            put(lyrics, mid + 308, y);
         }
     }
 

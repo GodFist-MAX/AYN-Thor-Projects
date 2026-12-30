@@ -22,6 +22,12 @@ public abstract class Context {
     /** What startForegroundService throws, or null. */
     public RuntimeException foregroundFails;
 
+    private final Map<String, SharedPreferences> settings = new HashMap<>();
+
+    public SharedPreferences getSharedPreferences(String name, int mode) {
+        return settings.computeIfAbsent(name, n -> new SharedPreferences.InMemory());
+    }
+
     public File getFilesDir() {
         return files;
     }

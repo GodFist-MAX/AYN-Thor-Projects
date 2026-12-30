@@ -2,7 +2,7 @@ package dev.crossbeat.core;
 
 import org.json.JSONObject;
 
-/** A track's lyrics from an extension. Nothing shows them yet; they're part of the contract for later. */
+/** A track's lyrics as an extension or a file has them. {@link LyricsFinder} makes {@link SongLyrics} of them. */
 public final class Lyrics {
     static final int MAX = 100_000;
 

@@ -6,6 +6,7 @@ import android.os.SystemClock;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.View;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -66,6 +67,17 @@ final class Pad {
         return above;
     }
 
+    /** The highlight for this view, or null when the controller doesn't get there. */
+    static Nav nav(View v) {
+        for (Target t : targets) if (t.nav().covers(v)) return t.nav();
+        return above != null && above.nav().covers(v) ? above.nav() : null;
+    }
+
+    /** What the user goes on with opened on the deck, so the controller goes there from the top screen. */
+    static void below() {
+        if (up && !targets.isEmpty()) climb(false);
+    }
+
     /** A touch on this item, or on nothing in particular: the highlight hides until the next button. */
     static void touched(Nav.Item item) {
         up = false;
@@ -75,6 +87,7 @@ final class Pad {
 
     /** B, or Android's back. False when there was nothing to close. */
     static boolean back() {
+        if (up && above.back()) return true;
         if (up && !targets.isEmpty()) {
             climb(false);
             return true;

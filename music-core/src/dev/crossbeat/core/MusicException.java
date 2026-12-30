@@ -15,6 +15,12 @@ public final class MusicException extends Exception {
     public static final String CANCELLED = "cancelled";
     /** No answer in time. */
     public static final String TIMEOUT = "timeout";
+    /** YouTube or lyrics: no connection. */
+    public static final String OFFLINE = "offline";
+    /** Lyrics or an extension: too many requests for now. The message says when to try again if that's known. */
+    public static final String RATE_LIMITED = "rate_limited";
+    /** Lyrics: the user switched the online search off. */
+    public static final String SWITCHED_OFF = "switched_off";
 
     /** Import: the file is neither a TikTok JSON file nor a ZIP with one, or it's the TXT format. */
     public static final String NOT_AN_EXPORT = "not_an_export";
@@ -37,8 +43,6 @@ public final class MusicException extends Exception {
     public static final String QUOTA = "quota";
     /** YouTube: Google refused the key or the request. The message says what to check. */
     public static final String REFUSED = "refused";
-    /** YouTube: no connection. */
-    public static final String OFFLINE = "offline";
 
     /** Extension: not paired, or the user hasn't approved this app in the extension. */
     public static final String NOT_PAIRED = "not_paired";
@@ -48,12 +52,12 @@ public final class MusicException extends Exception {
     public static final String NOT_INSTALLED = "not_installed";
     /** Extension: it doesn't offer this method. */
     public static final String UNSUPPORTED = "unsupported";
-    /** Extension or YouTube: the reply breaks the contract or its limits. */
+    /** Extension, YouTube, or lyrics: the reply breaks the contract or its limits. */
     public static final String BAD_RESPONSE = "bad_response";
     /** Extension: earlier calls are still waiting for it. */
     public static final String BUSY = "busy";
 
-    /** One of the constants, or from an extension also invalid_request, not_found, rate_limited, or internal. */
+    /** One of the constants, or from an extension also invalid_request, not_found, or internal. */
     public final String code;
 
     public MusicException(String code, String message) {

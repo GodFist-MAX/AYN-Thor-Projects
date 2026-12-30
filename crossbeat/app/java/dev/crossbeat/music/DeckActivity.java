@@ -86,6 +86,7 @@ public final class DeckActivity extends Screen {
     @Override
     void others() {
         focusable();
+        if (deck != null) deck.others();
     }
 
     @Override

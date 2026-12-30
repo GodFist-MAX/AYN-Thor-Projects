@@ -9,6 +9,8 @@ import android.util.Log;
 import dev.crossbeat.core.Extension;
 import dev.crossbeat.core.Extensions;
 import dev.crossbeat.core.GoogleAccount;
+import dev.crossbeat.core.LyricsFinder;
+import dev.crossbeat.core.LyricsTranslator;
 import dev.crossbeat.core.MusicException;
 import dev.crossbeat.core.PlayHistory;
 import dev.crossbeat.core.TikTokStore;
@@ -20,6 +22,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.function.Consumer;
 
 /** What the whole app shares: the library, playback, the music core, and the threads they work on. */
 public final class App extends Application {
@@ -34,6 +38,24 @@ public final class App extends Application {
     /** Hears the result on the main thread. Exactly one of the two is null, unless the result itself is. */
     interface Done<T> {
         void done(T result, MusicException error);
+    }
+
+    /** Work in the background that can be stopped. */
+    static final class Job {
+        private Future<?> work;
+        private boolean stopped;
+
+        /** Interrupts it. Nobody hears its result any more. */
+        void stop() {
+            stopped = true;
+            work.cancel(true);
+        }
+
+        /** Lets it finish if it has begun. Nobody hears its result any more. */
+        void drop() {
+            stopped = true;
+            work.cancel(false);
+        }
     }
 
     /** The TikTok songs, YouTube's setup, or the extensions changed. */
@@ -65,6 +87,7 @@ public final class App extends Application {
     YouTube youtube;
     Extensions extensions;
     ExtensionFiles extensionFiles;
+    Songbook songbook;
 
     /** The last known state of each, so the screens never wait for a file or another app. */
     YouTube.Status youtubeStatus;
@@ -77,6 +100,9 @@ public final class App extends Application {
 
     private final List<Listener> listeners = new ArrayList<>();
     private final List<Screen> screens = new ArrayList<>();
+    /** The deck while it's on a screen, and what to do on it as soon as it is. */
+    private Deck deck;
+    private Consumer<Deck> onDeck;
 
     @Override
     public void onCreate() {
@@ -95,6 +121,8 @@ public final class App extends Application {
         extensions = new Extensions(this);
         extensionFiles = new ExtensionFiles(this);
         playback = new Playback(this);
+        songbook = new Songbook(this, new Songbook.Core(new LyricsFinder(this, extensions), new LyricsTranslator(this)));
+        songbook.start();
         load(() -> extensions.list(), (l, e) -> {
             if (l != null) extensionList = l;
             // The last queue can have songs of an extension, and those only open while it's paired.
@@ -122,15 +150,20 @@ public final class App extends Application {
 
     // ---- work in the background
 
-    <T> void load(Task<T> task, Done<T> done) {
-        slow.execute(() -> {
+    <T> Job load(Task<T> task, Done<T> done) {
+        return load(slow, task, done);
+    }
+
+    <T> Job load(ExecutorService on, Task<T> task, Done<T> done) {
+        Job job = new Job();
+        job.work = on.submit(() -> {
             T result = null;
             MusicException error = null;
             try {
                 result = task.run();
             } catch (MusicException e) {
                 error = e;
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | Error e) {
                 // Only where it happened: a message could quote a key, or what is in a file.
                 Throwable where = new Throwable(e.getClass().getName());
                 where.setStackTrace(e.getStackTrace());
@@ -140,10 +173,12 @@ public final class App extends Application {
             T r = result;
             MusicException x = error;
             main.post(() -> {
+                if (job.stopped) return;
                 done.done(r, x);
                 if (x != null) heard(x);
             });
         });
+        return job;
     }
 
     /** An error can be the first to tell that a sign-in ended, or that an extension took its approval back. */
@@ -249,6 +284,34 @@ public final class App extends Application {
     void closed(Screen s) {
         screens.remove(s);
         for (Screen x : new ArrayList<>(screens)) x.others();
+    }
+
+    void opened(Deck d) {
+        deck = d;
+        Consumer<Deck> then = onDeck;
+        onDeck = null;
+        if (then != null) main.post(() -> {
+            if (deck == d) then.accept(d);
+        });
+    }
+
+    void closed(Deck d) {
+        if (deck == d) deck = null;
+    }
+
+    /** Does something on the deck, and brings that back first when another app is in its place. */
+    void deck(Consumer<Deck> then) {
+        if (deck != null) {
+            then.accept(deck);
+            return;
+        }
+        if (front() == null) return;
+        onDeck = then;
+        Screens.openDeck(front());
+        // It didn't come, so it doesn't do this when the user opens it some other time.
+        main.postDelayed(() -> {
+            if (onDeck == then) onDeck = null;
+        }, 4000);
     }
 
     boolean visible(Class<? extends Screen> screen) {

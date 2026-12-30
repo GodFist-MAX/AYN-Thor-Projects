@@ -1,6 +1,7 @@
 package dev.crossbeat.core;
 
 import android.app.Activity;
+import android.app.DownloadManager;
 import android.content.ContentProvider;
 import android.content.ContentProviderClient;
 import android.content.ContentResolver;
@@ -15,6 +16,8 @@ import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
 import android.content.pm.Signature;
 import android.content.pm.SigningInfo;
+import android.content.res.Resources;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
@@ -35,9 +38,22 @@ import java.util.concurrent.ConcurrentHashMap;
 final class Device {
     private final File dir;
     private final Map<String, App> apps = Collections.synchronizedMap(new LinkedHashMap<>());
+    /** The media library: the columns of each song by its address. */
+    private final Map<String, Map<String, Object>> songs = new HashMap<>();
 
     Device(File dir) {
         this.dir = dir;
+    }
+
+    /** Adds a song to the media library. It has these tags, or null for the ones that are missing. */
+    void song(long id, File file, String title, String artist, String album, long durationMs) {
+        Map<String, Object> row = new HashMap<>();
+        row.put("_data", file.getPath());
+        row.put("title", title);
+        row.put("artist", artist);
+        row.put("album", album);
+        row.put("duration", durationMs);
+        songs.put("content://media/external/audio/media/" + id, row);
     }
 
     /** @param certificates made-up signing certificates. Installing again replaces the app and keeps its data, as an update does. */
@@ -65,7 +81,11 @@ final class Device {
         String authority;
         ContentProvider provider;
         boolean providerExported = true, serviceExported = true, hasScreen = true;
+        /** Whether the user lets it read the media library. */
+        boolean mayReadSongs = true;
         Object accounts;
+        DownloadManager downloads;
+        Resources resources = new Resources();
         /** What startActivity throws, or null. */
         RuntimeException startActivityFails;
         /** Runs when the provider has answered, before the caller gets it. */
@@ -103,7 +123,8 @@ final class Device {
             return owner(uri.getAuthority()).provider.openFrom(packageName, uri);
         }
 
-        private ApplicationInfo info() {
+        @Override
+        public ApplicationInfo getApplicationInfo() {
             ApplicationInfo info = new ApplicationInfo();
             info.nonLocalizedLabel = label;
             return info;
@@ -130,8 +151,18 @@ final class Device {
         }
 
         @Override
+        public File getCacheDir() {
+            return new File(dir, packageName + "-cache");
+        }
+
+        @Override
         public Object getSystemService(String name) {
-            return accounts;
+            return name.equals("DownloadManager") ? downloads : accounts;
+        }
+
+        @Override
+        public Resources getResources() {
+            return resources;
         }
 
         @Override
@@ -158,6 +189,12 @@ final class Device {
                     App owner = owner(authority);
                     return owner == null ? null : new Client(App.this, owner);
                 }
+
+                @Override
+                public Cursor query(Uri uri, String[] columns, String where, String[] args, String order) {
+                    if (!mayReadSongs) throw new SecurityException("no permission");
+                    return new Row(songs.get(uri.toString()), columns);
+                }
             };
         }
     }
@@ -167,6 +204,36 @@ final class Device {
             for (App a : apps.values()) if (authority.equals(a.authority)) return a;
         }
         return null;
+    }
+
+    /** The answer to a question about one song. */
+    private static final class Row implements Cursor {
+        private final Map<String, Object> row;
+        private final String[] columns;
+
+        Row(Map<String, Object> row, String[] columns) {
+            this.row = row;
+            this.columns = columns;
+        }
+
+        @Override
+        public boolean moveToFirst() {
+            return row != null;
+        }
+
+        @Override
+        public String getString(int column) {
+            return (String) row.get(columns[column]);
+        }
+
+        @Override
+        public long getLong(int column) {
+            return (Long) row.get(columns[column]);
+        }
+
+        @Override
+        public void close() {
+        }
     }
 
     private static final class Client extends ContentProviderClient {
@@ -205,6 +272,7 @@ final class Device {
             App a = app(packageName);
             PackageInfo info = new PackageInfo();
             info.packageName = packageName;
+            info.versionName = "1.2";
             if ((flags.value & GET_SIGNING_CERTIFICATES) == 0) return info;
             Signature[] signers = new Signature[a.certificates.length];
             for (int i = 0; i < signers.length; i++) signers[i] = new Signature(Test.utf8(a.certificates[i]));
@@ -222,7 +290,7 @@ final class Device {
                     ServiceInfo s = new ServiceInfo();
                     s.packageName = a.packageName;
                     s.exported = a.serviceExported;
-                    s.applicationInfo = a.info();
+                    s.applicationInfo = a.getApplicationInfo();
                     if ((flags.value & GET_META_DATA) != 0) {
                         s.metaData = new Bundle();
                         if (!a.declared.isEmpty()) s.metaData.putString("dev.crossbeat.MUSIC_PROVIDER_AUTHORITY", a.declared);

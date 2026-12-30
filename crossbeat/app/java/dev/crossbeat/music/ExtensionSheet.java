@@ -25,7 +25,7 @@ final class ExtensionSheet {
         switch (e.state) {
             case AVAILABLE:
                 new Sheet(deck, "Pair with " + e.label + "?", "CrossBeat will ask this app for playlists and songs, and send it the links of videos when you want their songs named. "
-                        + "Only pair with an app you trust.\n\nPackage\n" + e.packageName + "\n\nSigned with\n" + e.fingerprint)
+                        + "When it finds no synced lyrics for the song that plays, it asks this app too. Only pair with an app you trust.\n\nPackage\n" + e.packageName + "\n\nSigned with\n" + e.fingerprint)
                         .question("Not now", "Pair", () -> run(() -> app.extensions.pair(e.packageName, e.fingerprint), deck)).open();
                 break;
             case WAITING:

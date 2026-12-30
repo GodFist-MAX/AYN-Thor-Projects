@@ -7,8 +7,9 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 
 /** The bottom screen: the tabs with their pages, the queue, and the controls. On one display it's the app. */
-final class Deck extends FrameLayout implements Pad.Target, Host, Playback.Listener, App.Listener, Library.Listener, Look.Listener {
-    static final int LIBRARY = 0, RADIO = 1, TIKTOK = 2, YOUTUBE = 3, SETTINGS = 4;
+final class Deck extends FrameLayout implements Pad.Target, Host, Playback.Listener, App.Listener, Library.Listener, Look.Listener,
+        Songbook.Listener {
+    static final int LIBRARY = 0, LYRICS = 1, RADIO = 2, TIKTOK = 3, YOUTUBE = 4, SETTINGS = 5;
 
     private static final int HEADER = 104, EDGE = 28, GAP = 24, QUEUE = 456;
 
@@ -18,13 +19,19 @@ final class Deck extends FrameLayout implements Pad.Target, Host, Playback.Liste
 
         /** False when it wasn't open. */
         boolean close();
+
+        /** Closes what is open in it. False when there was nothing. */
+        boolean back();
+
+        /** Whether it stands next to the deck all the time. */
+        boolean beside();
     }
 
     private final App app = App.get;
     private final Screen screen;
     private final Nav nav = new Nav(this);
     private final Tabs tabs;
-    private final Tab[] pages = new Tab[5];
+    private final Tab[] pages = new Tab[6];
     private final FrameLayout area;
     private final QueuePanel queue;
     private final Controls controls;
@@ -32,6 +39,8 @@ final class Deck extends FrameLayout implements Pad.Target, Host, Playback.Liste
     private final Notices notices;
     private final Now now;
     private int tab = -1;
+    /** The tab that was open before the lyrics. */
+    private int before = LIBRARY;
     /** No room for a panel: the queue covers the page while it's open. */
     private final boolean narrow;
     final int pageWidth;
@@ -54,7 +63,7 @@ final class Deck extends FrameLayout implements Pad.Target, Host, Playback.Liste
         if (narrow) queue.setVisibility(GONE);
         addView(queue, narrow ? Ui.at(EDGE, HEADER + 8, w - 2 * EDGE, bottom - HEADER - 8 - GAP)
                 : Ui.at(w - EDGE - QUEUE, HEADER + 8, QUEUE, bottom - HEADER - 8 - GAP));
-        controls = new Controls(screen, this::showNow, narrow ? this::toggleQueue : null);
+        controls = new Controls(screen, this::showNow, this::showLyrics, narrow ? this::toggleQueue : null);
         addView(controls, Ui.at(EDGE, bottom, w - 2 * EDGE, bar));
         notices = new Notices(screen);
         FrameLayout.LayoutParams p = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
@@ -83,6 +92,8 @@ final class Deck extends FrameLayout implements Pad.Target, Host, Playback.Liste
         app.add(this);
         app.library.add(this);
         app.look.add(this);
+        app.songbook.add(this);
+        app.opened(this);
         onTone();
         onPlayback();
         onData();
@@ -96,7 +107,14 @@ final class Deck extends FrameLayout implements Pad.Target, Host, Playback.Liste
         app.remove(this);
         app.library.remove(this);
         app.look.remove(this);
+        app.songbook.remove(this);
+        app.closed(this);
         removeCallbacks(tick);
+    }
+
+    @Override
+    public void onLyrics() {
+        controls.lyrics(nowShows() ? app.songbook.shown() : tab == LYRICS);
     }
 
     @Override
@@ -135,7 +153,11 @@ final class Deck extends FrameLayout implements Pad.Target, Host, Playback.Liste
             pages[tab].refresh();
             return;
         }
-        if (narrow) Ui.show(queue, false);
+        if (next == LYRICS) before = tab < 0 ? LIBRARY : tab;
+        // Lines of lyrics are long, and nobody reads the queue meanwhile.
+        Ui.show(queue, !narrow && next != LYRICS);
+        Ui.show(area, true);
+        area.getLayoutParams().width = !narrow && next == LYRICS ? pageWidth + GAP + QUEUE : pageWidth;
         if (tab >= 0) pages[tab].shown(false);
         app.tab = tab = next;
         if (pages[tab] == null) {
@@ -143,6 +165,7 @@ final class Deck extends FrameLayout implements Pad.Target, Host, Playback.Liste
             area.addView(pages[tab], new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         }
         tabs.open(tab);
+        onLyrics();
         pages[tab].shown(true);
         pages[tab].playback();
         if (nav.current() == null || !nav.modal() && !tabHas(nav.current())) nav.focus(tabs.tab(tab));
@@ -154,6 +177,7 @@ final class Deck extends FrameLayout implements Pad.Target, Host, Playback.Liste
 
     private Tab page(int i) {
         switch (i) {
+            case LYRICS: return new LyricsPage(this);
             case RADIO: return new RadioPage(this);
             case TIKTOK: return new TikTokPage(this);
             case YOUTUBE: return new YouTubePage(this);
@@ -165,6 +189,13 @@ final class Deck extends FrameLayout implements Pad.Target, Host, Playback.Liste
     LibraryPage library() {
         open(LIBRARY);
         return (LibraryPage) pages[LIBRARY];
+    }
+
+    /** The page with the lyrics, for what is only there. */
+    LyricsPage lyrics() {
+        if (now != null) now.close();
+        if (tab != LYRICS) open(LYRICS);
+        return (LyricsPage) pages[LYRICS];
     }
 
     YouTubePage youtube() {
@@ -189,6 +220,29 @@ final class Deck extends FrameLayout implements Pad.Target, Host, Playback.Liste
         else if (app.playback.current() != null) SongSheet.open(this, app.playback.current(), null);
     }
 
+    /** Whether Now Playing is on a screen at the moment, beside the deck or on the other display. */
+    private boolean nowShows() {
+        return now != null ? now.beside() : app.visible(MainActivity.class);
+    }
+
+    /** The lyrics show beside the song where that's on a screen, and else on their page. */
+    private void showLyrics() {
+        if (nowShows()) {
+            app.songbook.shown(!app.songbook.shown());
+        } else if (now != null && app.playback.video()) {
+            // A video only plays where it can be seen, so they go next to it.
+            app.songbook.shown(true);
+            now.open();
+        } else {
+            open(tab == LYRICS ? before : LYRICS);
+        }
+    }
+
+    /** What is on the other display changed. */
+    void others() {
+        onLyrics();
+    }
+
     // ---- the controller
 
     @Override
@@ -207,7 +261,9 @@ final class Deck extends FrameLayout implements Pad.Target, Host, Playback.Liste
             case Pad.AREA: area(); break;
             case Pad.NOW:
                 if (now == null) {
-                    if (!nav.modal()) focus(queue.first());
+                    if (nav.modal()) break;
+                    if (queue.getVisibility() != VISIBLE) open(before);
+                    queue.post(() -> focus(queue.first()));
                 } else if (!now.close() && !nav.modal()) {
                     now.open();
                 }
@@ -257,7 +313,7 @@ final class Deck extends FrameLayout implements Pad.Target, Host, Playback.Liste
 
     @Override
     public boolean back() {
-        if (now != null && now.close() || Sheet.back(this)) return true;
+        if (now != null && (now.back() || now.close()) || Sheet.back(this)) return true;
         if (narrow && queue.getVisibility() == VISIBLE) {
             toggleQueue();
             return true;

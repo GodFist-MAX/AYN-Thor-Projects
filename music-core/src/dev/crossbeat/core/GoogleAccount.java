@@ -57,7 +57,7 @@ public final class GoogleAccount implements TokenSource {
     private volatile boolean refused;
 
     public GoogleAccount(Context context) {
-        this(context, new SecretStore(YouTube.folder(context), new SecretStore.AndroidKeystore()), new Http.Network());
+        this(context, new SecretStore(YouTube.folder(context), new SecretStore.AndroidKeystore()), new Http.Network("Google"));
     }
 
     GoogleAccount(Context context, SecretStore secrets, Http http) {
