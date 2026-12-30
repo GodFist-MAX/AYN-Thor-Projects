@@ -56,6 +56,7 @@ public final class RomanizationTest extends Test {
         is("Ya schitayu ogni, yeshchyo ne spit moyo okno", "ru", "Я считаю огни, ещё не спит моё окно");
         is("Rakhuyu vohni mista", "uk", "Рахую вогні міста");
         is("Brojim svetla noću", null, "Бројим светла ноћу");
+        is("Ćao", null, "Ћао");
     }
 
     public void otherScripts() {

@@ -14,6 +14,7 @@ public class Transliterator {
         ANSWERS.put("Russian-Latin/BGN: я считаю огни, ещйо не спит мойо окно", "ya schitayu ogni, yeshchyo ne spit moyo okno");
         ANSWERS.put("Ukrainian-Latin/BGN: рахую вогні міста", "rakhuyu vohni mista");
         ANSWERS.put("Serbian-Latin/BGN: бројим светла ноћу", "brojim svetla noc\u0301u");
+        ANSWERS.put("Serbian-Latin/BGN: ћао", "c\u0301ao");
         ANSWERS.put("Greek-Latin/UNGEGN: Μετράω τα φώτα της πόλης", "Metráo\u0331 ta fó\u0331ta ti\u0331s póli\u0331s");
         ANSWERS.put("Georgian-Latin: ცა და ვარსკვლავები", "tsa da varskʼvlavebi");
         ANSWERS.put("Devanagari-Latin: मैं आसमान के तारे गिनता हूँ", "maiṁ āsamāna kē tārē ginatā hūm\u0310");

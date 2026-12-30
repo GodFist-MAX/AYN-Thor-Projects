@@ -86,7 +86,7 @@ final class Romanization {
         String name = "uk".equals(language) ? "Ukrainian" : "be".equals(language) ? "Belarusian" : "bg".equals(language) ? "Bulgarian"
                 : "mk".equals(language) ? "Macedonian" : "Russian";
         // Serbian is written in both, and only it has these two.
-        if (line.matches("(?i).*[ђћ].*")) name = "Serbian";
+        if (line.matches(".*[ђћЂЋ].*")) name = "Serbian";
         // ICU makes "YA" of a capital Я, and leaves the dots on ё.
         String small = icu(name + "-Latin/BGN", line.toLowerCase(Locale.ROOT).replace("ё", "йо")).replaceAll("[ʹʺ’]", "");
         Matcher from = WORD.matcher(line), to = WORD.matcher(small);
