@@ -115,6 +115,12 @@ final class Tunes {
         else Toast.makeText(App.I, text, Toast.LENGTH_LONG).show();
     }
 
+    /** YouTube's player is about to cover the menu. Main thread. */
+    static void watching() {
+        MainActivity top = App.I.top;
+        if (top != null) top.js("window.Tunes&&Tunes.watching()");
+    }
+
     /** The rows on the top screen are out of date. */
     private void changed() {
         MainActivity top = app.top;

@@ -74,13 +74,18 @@ const Tunes = window.Tunes = {
     if (it.icon.glyph) Companion.launch.glyph = it.icon.glyph;
   },
 
+  /* A note from Java: YouTube's player opens over the menu. It goes through the queue, so this doesn't name one video. */
+  watching() {
+    Companion.launched({ label: 'YouTube', sub: 'Videos from the music queue' });
+    Companion.launch.glyph = 'youtube';
+  },
+
   /* Plays songs, or videos in YouTube's player over the menu. */
   async play(path, body) {
     Sound.play('ok');
     try {
       const r = await this.post(path, body);
-      if (r.video) this.covered();
-      else setTimeout(() => Media.openMusic(), 350);
+      if (!r.video) setTimeout(() => Media.openMusic(), 350);
     } catch (e) {
       Panels.error(e.message);
     }
@@ -310,7 +315,7 @@ const Tunes = window.Tunes = {
       detail: { title: 'Radio', desc: 'A new order every time. The songs behind your favorite videos come more often.', action: 'Play' },
     })];
     if (gone) {
-      rows.push(this.action('radio:gone', `${this.num(gone, 'Song')} Not on This Device`, 'youtube', () => XMB.goto('music', ['tunes:youtube']), { sub: 'Set up YouTube to play their official videos' }));
+      rows.push(this.action('radio:gone', gone === 1 ? '1 Song Needs YouTube' : `${gone.toLocaleString()} Songs Need YouTube`, 'youtube', () => XMB.goto('music', ['tunes:youtube']), { sub: 'Set up YouTube to play their official videos' }));
     }
     const shown = Math.min(r.songs.length, this.limit('radio'));
     let n = 0;

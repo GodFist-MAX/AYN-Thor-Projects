@@ -618,6 +618,9 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
                 .setState(playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, pos, 1f)
                 .build());
         getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, notification());
+        // While a video covers the menu, that page asks on its own only every 15 seconds.
+        BottomActivity bottom = App.I.bottom;
+        if (bottom != null) bottom.js("window.Bottom&&Bottom.pollStatus()");
     }
 
     private PendingIntent action(String cmd, int code) {

@@ -84,6 +84,7 @@ public class TubeActivity extends Activity implements YouTubePlayer.Listener {
             open.load();
             return;
         }
+        Tunes.watching();
         App.I.opening(true, false);
         try {
             App.I.startActivity(new Intent(App.I, TubeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), Screens.top());
