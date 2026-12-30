@@ -56,9 +56,10 @@ public class TubeActivity extends Activity implements YouTubePlayer.Listener {
 
     private YouTubePlayer player;
     private WebView web;
+    private FrameLayout picture;
     /** The queue's current track, or null once the queue moved on from this player. */
     private Track track;
-    private long position, duration, startAt, soughtAt;
+    private long position, duration, soughtAt;
     /** looking: there's no video for the track yet, so what the player says is about the one before. */
     private boolean visible, playing, failed, looking;
     private String status = "";
@@ -144,7 +145,7 @@ public class TubeActivity extends Activity implements YouTubePlayer.Listener {
         getWindow().setDecorFitsSystemWindows(false);
         build();
         hideSystemUi();
-        player = new YouTubePlayer(web, this);
+        openPlayer();
     }
 
     @Override
@@ -176,26 +177,36 @@ public class TubeActivity extends Activity implements YouTubePlayer.Listener {
     @Override
     protected void onDestroy() {
         if (open == this) open = null;
-        if (player != null) {
-            player.close();
-            ((ViewGroup) web.getParent()).removeView(web);
-            web.destroy();
-        }
+        if (player != null) closePlayer();
         super.onDestroy();
+    }
+
+    private void openPlayer() {
+        web = new WebView(this);
+        web.setBackgroundColor(Color.BLACK);
+        web.setFocusable(View.NOT_FOCUSABLE);
+        picture.addView(web);
+        player = new YouTubePlayer(web, this);
+    }
+
+    private void closePlayer() {
+        player.close();
+        player = null;
+        picture.removeView(web);
+        web.destroy();
     }
 
     private void load() {
         Track t = asked;
-        startAt = askedAt;
         asked = null;
         closePictureInPicture();
         track = t;
         failed = looking = false;
-        position = startAt;
+        position = askedAt;
         duration = t.durationMs;
         title.setText(t.title);
         status("Loading…");
-        player.load(t.youtubeVideoId, true);
+        player.load(t.youtubeVideoId, position, true);
     }
 
     private void close() {
@@ -219,8 +230,6 @@ public class TubeActivity extends Activity implements YouTubePlayer.Listener {
         if (track == null || looking) return;
         switch (state) {
             case PLAYING:
-                if (startAt > 0) player.seekTo(startAt);
-                startAt = 0;
                 status("");
                 playing(true);
                 MusicService.video(track, true, position, duration);
@@ -243,7 +252,7 @@ public class TubeActivity extends Activity implements YouTubePlayer.Listener {
 
     @Override
     public void onPosition(long positionMs, long durationMs) {
-        if (track == null || looking || startAt > 0) return;
+        if (track == null || looking) return;
         position = positionMs;
         duration = durationMs;
         write();
@@ -252,6 +261,12 @@ public class TubeActivity extends Activity implements YouTubePlayer.Listener {
 
     @Override
     public void onError(boolean openInYouTube, String message) {
+        // Maybe the WebView's process is gone, and then it can't be used any more. The next video gets a new one.
+        if (!openInYouTube) App.I.main.post(() -> {
+            if (player == null) return;
+            closePlayer();
+            openPlayer();
+        });
         if (track == null || looking) return;
         failed = true;
         playing(false);
@@ -385,10 +400,7 @@ public class TubeActivity extends Activity implements YouTubePlayer.Listener {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.BLACK);
-        FrameLayout picture = new PlayerActivity.Fit(this);
-        web = new WebView(this);
-        web.setBackgroundColor(Color.BLACK);
-        picture.addView(web);
+        picture = new PlayerActivity.Fit(this);
         root.addView(picture, new LinearLayout.LayoutParams(-1, 0, 1));
 
         LinearLayout row = new LinearLayout(this);
