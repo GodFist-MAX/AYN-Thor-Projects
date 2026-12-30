@@ -2,7 +2,7 @@
 /* The Music section besides the songs on the device: likes from TikTok, the radio made of them, YouTube, and music
    extensions. Tunes.java does the work and answers under /api/tunes; this makes the menu's rows from it. */
 
-const TUNE_CATEGORY = { song: 'Song', dance: 'Dance', ai_dance: 'AI Dance', other: 'Something Else' };
+const TUNE_CATEGORY = { song: 'Song', dance: 'Dance', ai_dance: 'AI Dance', other: 'Other' };
 const TUNE_SECTIONS = [['playlists', 'Playlists', 'album'], ['liked', 'Liked', 'star'], ['saved', 'Saved', 'check'], ['uploads', 'Uploads', 'storage']];
 const EXTENSION_STATE = {
   available: 'Not paired', waiting: 'Waits for your approval in its own app', paired: 'Paired',
@@ -402,7 +402,7 @@ const Tunes = window.Tunes = {
         ...(i.identifiedBy === 'user' ? [] : this.askable()).map(x => ({ label: 'Ask ' + x.label, run: () => this.act('/identify', { pkg: x.packageName, key: i.key }) })),
         { label: 'Category: ' + (TUNE_CATEGORY[i.category] || 'Unknown'), run: () => this.category(i) },
         i.title && { label: 'Forget Title and Artist', run: () => this.act('/item', { key: i.key, title: '' }) },
-        { label: 'Remove From Crosswave', run: () => Panels.confirm('Remove This One?', 'It stays away even when you import the file again.', () => this.act('/item', { key: i.key, remove: true }), 'Remove') },
+        { label: 'Remove From List', run: () => Panels.confirm('Remove This One?', 'It stays away even when you import the file again.', () => this.act('/item', { key: i.key, remove: true }), 'Remove') },
       ].filter(Boolean),
     });
   },

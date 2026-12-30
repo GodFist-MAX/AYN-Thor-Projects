@@ -26,6 +26,9 @@
 #stage:has(.it.deep) #crumbs .c { opacity: .85; }
 #stage:has(.it.deep) #crumbs .c.cur { opacity: 1; }
 #stage:has(.it.deep) #crumbs .sep { opacity: .7; }
+/* A long path beside a playing song's name: the folders above are cut before the open one is. */
+#stage:has(.it.deep) #crumbs .c:not(:first-child) { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#stage:has(.it.deep) #crumbs .c:not(:first-child, .cur) { flex-shrink: 99999; min-width: 3em; }
 #stage:has(.it.deep) #detail .meta { color: rgba(255, 255, 255, .9); }
 #stage:has(.it.deep) #detail .desc { color: rgba(255, 255, 255, .82); }
 
@@ -35,6 +38,9 @@
 html.themed #stage:has(.it.deep) #opts .o.sel {
   background: linear-gradient(rgba(5, 9, 20, .6), rgba(5, 9, 20, .6)), linear-gradient(90deg, var(--acc0), rgba(255, 255, 255, .04));
 }
+
+/* An extension's name can be longer than the panel is wide. */
+#stage:has(.it.deep) #opts .o span:first-child { overflow: hidden; text-overflow: ellipsis; }
 
 /* The on-screen keyboard covers the lower half, so a dialog with a text field stays above it. */
 #stage:has(.it.deep) #dialog:has(input) { align-items: flex-start; padding-top: 40px; }
