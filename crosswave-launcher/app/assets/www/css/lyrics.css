@@ -94,6 +94,8 @@
 /* On the bottom screen (bottom.html), between the tabs and the dock. */
 #lyr { position: absolute; left: 24px; right: 24px; top: 114px; bottom: 190px; z-index: 9; border-radius: 34px; opacity: 0; visibility: hidden; transform: translateY(30px); transition: opacity .25s, visibility .25s, transform .32s var(--ease); }
 #lyr.on { opacity: 1; visibility: visible; transform: none; }
+/* With the Digivice wheel, its note has the row under the tabs. */
+#stage.wheel #lyr { top: 186px; }
 #stage.lyrics #main, #stage.lyrics #sheet, #stage.lyrics #away, #stage.lyrics #npv { opacity: 0; pointer-events: none; }
 .dk .ctl i.words:not(.on) svg { opacity: .6; }
 .dk.friends.slim { width: 260px; }
