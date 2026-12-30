@@ -247,11 +247,12 @@ public final class LyricsTranslator {
 
     /** For the settings: who translates, what the terms ask to show, and what the translator sends to its maker. */
     public String notice() {
-        return "Google ML Kit translates the lyrics on the device, and they never leave it. Nothing goes to Google until you "
-                + "download a language. From then on, Google's library reports how it's used: an ID for this installation, the app "
-                + "with its version and signature, the device's maker and model, the Android version and build, the country, "
-                + "language, time zone and type of network, the languages you download, and for each line the two languages, the "
-                + "number of characters, how long it took, and any errors. The lyrics aren't part of it."
+        return "Google ML Kit translates the lyrics on the device, and they never leave it. Nothing goes to Google until "
+                + "you download a language. From then on, Google's library reports how it's used: an ID for this "
+                + "installation, the app with its version and signature, the device's maker and model, the Android version "
+                + "and build, the country, language and time zone, the type of network and any mobile operator, the languages "
+                + "you download, and for each line when it was translated, the two languages, the number of characters, how "
+                + "long it took, and any errors. The lyrics aren't part of it."
                 + "\n\nTranslations are powered by Google Translate: https://cloud.google.com/translate"
                 + "\n\nTHIS SERVICE MAY CONTAIN TRANSLATIONS POWERED BY GOOGLE. GOOGLE DISCLAIMS ALL WARRANTIES RELATED TO THE TRANSLATIONS,"
                 + " EXPRESS OR IMPLIED, INCLUDING ANY WARRANTIES OF ACCURACY, RELIABILITY, AND ANY IMPLIED WARRANTIES OF MERCHANTABILITY,"
