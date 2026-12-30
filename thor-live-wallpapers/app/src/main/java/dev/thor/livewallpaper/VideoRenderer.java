@@ -321,12 +321,14 @@ final class VideoRenderer {
     }
 
     private void putQuad(Fit.Quad q) {
-        // v = 0 at the bottom of the quad. SurfaceTexture's matrix turns that into the picture.
+        // Fit counts v from the top of the picture, and SurfaceTexture's matrix wants it from the bottom.
+        float top = 1f - q.v0;
+        float bottom = 1f - q.v1;
         float[] d = {
-                q.left, q.bottom, q.u0, q.v1,
-                q.right, q.bottom, q.u1, q.v1,
-                q.left, q.top, q.u0, q.v0,
-                q.right, q.top, q.u1, q.v0
+                q.left, q.bottom, q.u0, bottom,
+                q.right, q.bottom, q.u1, bottom,
+                q.left, q.top, q.u0, top,
+                q.right, q.top, q.u1, top
         };
         if (quad == null || quad.capacity() < d.length) {
             quad = ByteBuffer.allocateDirect(d.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
