@@ -96,7 +96,7 @@ ML Kit's own manifest also has a provider, `MlKitInitProvider`, that starts it w
 | Cyrillic | By the language: Russian, Ukrainian, Belarusian, Bulgarian, Macedonian, and Serbian |
 | Greek, Georgian, and the scripts of Hindi, Marathi, Gujarati, Punjabi, Bengali, Tamil, Telugu, Kannada, and Malayalam | Android's own transliteration, made easier to read |
 
-Of 20,000 everyday Japanese sentences, 94% came out right as a whole, and 98% of the words with kanji. Of 13,500 Chinese ones it was 92%, and 99% of the syllables.
+Of 20,000 everyday Japanese sentences, 94% came out right as a whole, and 98% of the words with kanji. Of 12,700 Chinese ones it was 92%, and 99% of the syllables.
 
 ## Limits
 

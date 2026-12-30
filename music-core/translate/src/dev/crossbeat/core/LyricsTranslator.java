@@ -30,7 +30,8 @@ import java.util.function.LongSupplier;
  * <li>When it's switched on, call {@link #translate}, and show what each line has under the original.
  * <li>When {@link #missing} isn't empty, ask the user first, with the names and sizes, and then call
  *     {@link #download} for each. {@link #translate} works without them too: then there's only the sound.
- * <li>Show {@link #credit} next to translated lines, and {@link #notice} in the settings.
+ * <li>Show the badge {@link #CREDIT_IMAGE} right at translated lines, with {@link #credit} for a screen reader, and
+ *     {@link #notice} in the settings.
  * </ol>
  *
  * <p>Google's library behind this reports to Google how it's used, but not before it's needed. It starts with the
@@ -240,7 +241,7 @@ public final class LyricsTranslator {
         return out;
     }
 
-    /** The short line to show right at translated lyrics, or null when the translator's terms don't ask for one. */
+    /** What the badge {@link #CREDIT_IMAGE} says, in words. */
     public String credit() {
         return "Translated by Google";
     }
