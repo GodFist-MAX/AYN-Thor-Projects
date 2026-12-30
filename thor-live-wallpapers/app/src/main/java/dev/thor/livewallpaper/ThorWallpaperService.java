@@ -150,8 +150,8 @@ public class ThorWallpaperService extends WallpaperService {
             }
             Assignments.State state = Assignments.read(prefs);
             boolean span = state.span();
-            String id = span ? state.spanId : (displayId == Assignments.DISPLAY_BOTTOM ? state.bottomId : state.topId);
-            if (id == null || id.isEmpty()) {
+            String id = state.idOn(displayId);
+            if (id.isEmpty()) {
                 playback.clear();
                 return;
             }

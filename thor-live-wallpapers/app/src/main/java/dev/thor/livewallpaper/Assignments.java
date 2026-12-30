@@ -32,6 +32,24 @@ public final class Assignments {
         public boolean span() {
             return !spanId.isEmpty();
         }
+
+        /** The wallpaper one display plays, or "" for black. A span covers both screens. */
+        public String idOn(int displayId) {
+            if (span()) return spanId;
+            return displayId == DISPLAY_BOTTOM ? bottomId : topId;
+        }
+
+        /**
+         * These assignments with one change. Putting a wallpaper on one screen takes the span down,
+         * because the span would cover it. The other screen goes back to its own wallpaper.
+         */
+        public State with(Target target, String id) {
+            return switch (target) {
+                case TOP -> new State(id, bottomId, "", lkdFps, otherFps);
+                case BOTTOM -> new State(topId, id, "", lkdFps, otherFps);
+                case SPAN -> new State(topId, bottomId, id, lkdFps, otherFps);
+            };
+        }
     }
 
     private Assignments() {
@@ -48,6 +66,16 @@ public final class Assignments {
 
     public static void assign(SharedPreferences prefs, Target target, String id) {
         prefs.edit().putString(key(target), id == null ? "" : id).apply();
+    }
+
+    /** Puts a wallpaper on a target so that it shows. See {@link State#with}. */
+    public static void put(SharedPreferences prefs, Target target, String id) {
+        State next = read(prefs).with(target, id);
+        prefs.edit()
+                .putString(key(Target.TOP), next.topId)
+                .putString(key(Target.BOTTOM), next.bottomId)
+                .putString(key(Target.SPAN), next.spanId)
+                .apply();
     }
 
     public static void setLkdFps(SharedPreferences prefs, int fps) {
