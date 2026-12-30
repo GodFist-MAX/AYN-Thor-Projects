@@ -169,6 +169,8 @@ public final class LyricsTranslatorTest extends Test {
         start();
         SongLyrics spanish = song(SPANISH);
         eq("es", codes(translator.missing(spanish)));
+        // Serbian can't be translated, so there's nothing to download for it.
+        eq("", codes(translator.missing(song("Шта да бројим без тебе\nИмам само твој глас"))));
         translator.setTarget("de");
         eq("de es", codes(translator.missing(spanish)));
         eq(2_000_000L, translator.missing(spanish).get(0).sizeBytes);
