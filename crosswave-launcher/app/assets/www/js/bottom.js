@@ -473,6 +473,7 @@ const Sheets = {
         </div>
       </div>
       <div class="upnext"><div class="slbl">Up Next</div><div class="qlist"></div></div>
+      <div class="btn b-lyrics" data-act="music:lyrics">${miniGlyph('lyrics')}<span>Lyrics</span></div>
       <div class="sh-close" data-cmd="${attr({ t: 'key', k: 'back' })}">✕</div></div>`;
   },
   video(ov) {
@@ -561,6 +562,17 @@ const Bottom = window.Bottom = {
     this.npvEl = $('#npv');
     this.dock = $('#dock');
     this.initTouch();
+    Lyrics.init({
+      host: $('#lyr'),
+      here: below => below,
+      told: () => this.renderDock(),
+      changed: on => { this.stage.classList.toggle('lyrics', on); this.poke(); },
+      left: () => Lyrics.send('/left'),
+      ask: async (label, text) => (await Lyrics.send('/ask', { label, text })).text,
+      awake: () => !this.swallow,
+      tap: () => NB.haptic(8),
+      keepOn: on => NB.keepOn(on),
+    });
     this.loadTheme();
     this.topVisible = !!NB.topVisible();
     if (!this.topVisible) this.awaySince = Date.now();
@@ -593,7 +605,7 @@ const Bottom = window.Bottom = {
     } catch (e) { /* the server is starting; the next view model tries again */ }
   },
 
-  /* Messages from the top screen besides the selection: the quick menu, and keys while it's open. */
+  /* Messages from the top screen besides the selection: the quick menu, and keys while it's open or for the lyrics. */
   event(e) {
     if (!e) return;
     if (e.type === 'quick') {
@@ -601,6 +613,8 @@ const Bottom = window.Bottom = {
       else QuickPanel.hide(true);
     } else if (e.type === 'key') {
       if (!QuickPanel.key(e.k)) NB.toTop(JSON.stringify({ t: 'quick', cmd: 'closed' }));
+    } else if (e.type === 'lyrics') {
+      Lyrics.key(e.k, e.rep);
     }
   },
 
@@ -916,6 +930,7 @@ const Bottom = window.Bottom = {
     $('.c-shuffle', s).className = `cb sm c-shuffle${local ? (src.shuffle ? ' on' : '') : ' gone'}`;
     $('.c-repeat', s).className = `cb sm c-repeat${local ? (src.repeat ? ' on' : '') : ' gone'}`;
     $('.c-repeat', s).dataset.mode = local && src.repeat === 2 ? '1' : '';
+    $('.b-lyrics', s).classList.toggle('gone', !local);
     $('.prog i', s).style.transform = `scaleX(${src && src.duration ? (src.position / src.duration).toFixed(4) : 0})`;
     $('.tp', s).textContent = src ? Fmt.dur(src.position) : '';
     $('.td', s).textContent = src && src.duration ? Fmt.dur(src.duration) : '';
@@ -1008,7 +1023,7 @@ const Bottom = window.Bottom = {
       const age = Date.now() - l.at;
       since.innerHTML = `<i class="live"></i><span>Started ${esc(Fmt.clock(started, h24))} · ${esc(age < 60000 ? 'just now' : dur(age))}</span>`;
     }
-    this.stage.classList.toggle('dim', Date.now() - this.lastTouch > 120000);
+    this.stage.classList.toggle('dim', Date.now() - this.lastTouch > 120000 && !(Lyrics.on && Lyrics.playing));
   },
 
   async pollStatus() {
@@ -1024,20 +1039,20 @@ const Bottom = window.Bottom = {
     const s = this.status || {};
     const src = npSource(s.np);
     const friends = (this.vm && this.vm.friends) || [];
-    const away = !this.topVisible;
-    const key = [src && [src.src, src.title, src.artist, src.playing, src.id], friends, s.friends, s.notifs, away];
+    const away = !this.topVisible, words = src && src.src === 'local';
+    const key = [src && [src.src, src.title, src.artist, src.playing, src.id], friends, s.friends, s.notifs, away, Lyrics.shown];
     if (!this.changed('dock', key)) return;
     const artKey = src ? src.src + '|' + src.title + '|' + (src.id || '') : '';
-    const av = friends.slice(0, 3).map(f => f.avatar ? `<img class="av" src="${esc(f.avatar)}" alt="" onerror="this.remove()">` : `<span class="av">${esc((f.name || '?').charAt(0))}</span>`).join('');
+    const av = friends.slice(0, words ? 1 : 3).map(f => f.avatar ? `<img class="av" src="${esc(f.avatar)}" alt="" onerror="this.remove()">` : `<span class="av">${esc((f.name || '?').charAt(0))}</span>`).join('');
     const playing = friends.filter(f => f.game).length;
     const online = Math.max(s.friends || 0, friends.length);
     this.dock.innerHTML = `
       <div class="dk music" data-act="music:open">
         <div class="art">${src ? `<img src="/img/np?k=${encodeURIComponent(artKey)}" alt="" data-fb="${src.video ? 'video' : 'music'}" onerror="imgFail(this)">` : miniGlyph('music')}</div>
         <div class="txt"><b>${esc(src ? src.title : 'Music')}</b><span>${esc(src ? (src.artist || src.app || '') : 'Nothing playing')}</span></div>
-        <div class="ctl"><i class="pp" data-act="music:toggle">${miniGlyph(src && src.playing ? 'pause' : 'play')}</i><i data-act="music:next">${miniGlyph('next')}</i></div>
+        <div class="ctl">${words ? `<i class="words${Lyrics.shown ? ' on' : ''}" data-act="music:lyrics">${miniGlyph('lyrics')}</i>` : ''}<i class="pp" data-act="music:toggle">${miniGlyph(src && src.playing ? 'pause' : 'play')}</i><i data-act="music:next">${miniGlyph('next')}</i></div>
       </div>
-      <div class="dk friends${away ? ' inert' : ''}" data-cmd="${attr({ t: 'cat', id: 'friends' })}">
+      <div class="dk friends${away ? ' inert' : ''}${words ? ' slim' : ''}" data-cmd="${attr({ t: 'cat', id: 'friends' })}">
         <div class="avs">${av || `<span class="av glyph">${miniGlyph('friends')}</span>`}</div>
         <div class="txt"><b>${online ? online + ' online' : 'Friends'}</b><span>${playing ? playing + ' playing' : online ? 'Tap to see' : 'Nobody online'}</span></div>
       </div>
@@ -1046,6 +1061,7 @@ const Bottom = window.Bottom = {
   },
 
   musicCmd(cmd) {
+    if (cmd === 'lyrics') return Lyrics.show(!Lyrics.shown);
     const src = npSource(this.status && this.status.np);
     if (cmd === 'open') {
       if (src && src.src === 'external' && src.video) return this.openVideo(src);
@@ -1289,6 +1305,8 @@ const Bottom = window.Bottom = {
       if (!t || t.closest('.inert')) return;
       e.stopPropagation();
       NB.haptic(8);
+      // Going somewhere else on this screen puts the lyrics away.
+      if (Lyrics.on && !/^music:(toggle|next|lyrics)$/.test(t.dataset.act)) Lyrics.hide();
       if (t.dataset.act) return this.act(t.dataset.act);
       let cmd;
       try { cmd = JSON.parse(t.dataset.cmd); } catch (err) { return; }

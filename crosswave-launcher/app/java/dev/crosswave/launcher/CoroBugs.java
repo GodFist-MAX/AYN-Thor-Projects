@@ -18,7 +18,7 @@ import java.util.regex.Pattern;
  */
 final class CoroBugs {
     private static final Uri URI = Uri.parse("content://dev.grokbuild.coronamon.bugs");
-    private static final Pattern SCRIPT = Pattern.compile("^(error|rejection)\\[(top|bottom)\\]: (.*?)(?: @(\\S*):(\\d+))?$",
+    private static final Pattern SCRIPT = Pattern.compile("^(error|rejection)\\[(top|bottom|lyrics)\\]: (.*?)(?: @(\\S*):(\\d+))?$",
             Pattern.DOTALL);
     private static final Pattern NOISE = Pattern.compile(
             "^Script error\\.?$|ResizeObserver|Failed to fetch|NetworkError|AbortError|Load failed|net::ERR_");

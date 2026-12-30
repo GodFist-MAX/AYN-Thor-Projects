@@ -1,6 +1,7 @@
 'use strict';
 /* The Music section besides the songs on the device: likes from TikTok, the radio made of them, YouTube, and music
-   extensions. Tunes.java does the work and answers under /api/tunes; this makes the menu's rows from it. */
+   extensions. Tunes.java does the work and answers under /api/tunes; this makes the menu's rows from it. The settings
+   for lyrics are made here too. */
 
 const TUNE_CATEGORY = { song: 'Song', dance: 'Dance', ai_dance: 'AI Dance', other: 'Other' };
 const TUNE_SECTIONS = [['playlists', 'Playlists', 'album'], ['liked', 'Liked', 'star'], ['saved', 'Saved', 'check'], ['uploads', 'Uploads', 'storage']];
@@ -584,6 +585,45 @@ const Tunes = window.Tunes = {
     Panels.confirm(`Pair ${x.label}?`, `Package name:\n${x.packageName}\n\nSHA-256 fingerprint:\n${print}\n\nAny app can use any name. Pair it only if you know where it's from.`,
       () => this.act('/ext', { pkg: x.packageName, do: 'pair', fingerprint: x.fingerprint }), 'Pair');
   },
+
+  // ---------- settings for lyrics (Lyrics.java) ----------
+  lyrics() {
+    return this.folder('lyrics', 'Lyrics', 'lyrics', () => this.lyricsRows(), { fresh: true, sub: 'Online search and translation' });
+  },
+  async lyricsRows() {
+    const s = await this.lyric('/settings');
+    const pick = async () => {
+      const { languages } = await this.lyric('/languages');
+      Panels.choose('Translate Lyrics Into', languages.map(l => ({ value: l.code, label: l.name, checked: l.code === s.target })), code => this.setLyrics('/target', { code }));
+    };
+    return [
+      this.action('lyrics:online', 'Look for Lyrics Online', 'search', () => this.setLyrics('/online', { on: !s.online }), { kind: 'setting', sub: s.online ? 'On' : 'Off' }),
+      this.action('lyrics:target', 'Translate Lyrics Into', 'globe', pick, { kind: 'setting', sub: s.targetName }),
+      this.folder('lyrics:models', 'Downloaded Languages', 'download', () => this.modelRows(), { fresh: true, sub: 'What Google ML Kit needs on this device' }),
+      this.action('lyrics:notice', 'What Google Gets', 'info', async () => Panels.alert('What Google Gets', (await this.lyric('/notice')).notice), { sub: 'About the translation' }),
+    ];
+  },
+  async modelRows() {
+    const { models } = await this.lyric('/models'), order = ['ready', 'downloading', 'missing'];
+    clearTimeout(this.modelT);
+    if (models.some(m => m.state === 'downloading')) this.modelT = setTimeout(() => XMB.stack.some(l => l.folder.id === 'tunes:lyrics:models') && this.update(true), 1000);
+    return models.sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state)).map(m => {
+      const size = Fmt.size(m.sizeBytes), code = { code: m.code };
+      const row = (sub, g, title, text, path, body, yes) => this.action('lyrics:model:' + m.code, m.name, g, () => Panels.confirm(title, text, () => this.setLyrics(path, body), yes), { sub });
+      if (m.state === 'ready') return row(`Downloaded · ${size}`, 'check', `Delete ${m.name}?`, `That frees ${size}. Lyrics in ${m.name} need it to be downloaded again.`, '/delete', code, 'Delete');
+      if (m.state === 'downloading') return row(`Downloading… ${m.doneBytes >= 0 ? Lyrics.percent(m) + ' of ' : ''}${size}`, 'download', `Stop Downloading ${m.name}?`, '', '/cancel', code, 'Stop');
+      return row(m.problem ? m.problem.message : size, 'globe', `Download ${m.name}?`, `Google ML Kit needs it to translate lyrics in ${m.name} on this device. It's ${size}.`, '/download', { codes: [m.code] }, 'Download');
+    });
+  },
+  async lyric(path) { return this.checked(await Api.get('/api/lyrics' + path)); },
+  async setLyrics(path, body) {
+    try {
+      this.checked(await Api.post('/api/lyrics' + path, body));
+    } catch (e) {
+      Panels.error(e.message);
+    }
+    await this.update(true);
+  },
 };
 
 Object.assign(SETTING_HELP, {
@@ -592,5 +632,9 @@ Object.assign(SETTING_HELP, {
   'tunes:waiting': "TikTok's file has no song names. Open a video to hear its song, then give it a title and artist.",
   'tunes:youtube': "Search, your playlists, and your liked videos, with your own Google API key. Videos play in YouTube's own player on the top screen.",
   'tunes:ext': 'Separate apps that give Crosswave more music. Everything else works without one.',
+  'tunes:lyrics': 'Lyrics come from the song itself or from LRCLIB, a free online library. Open the player and press ▼ to see them.',
+  'tunes:lyrics:online': "Asks LRCLIB for lyrics that a song doesn't have in its file. It gets the song's title, artist, and length.",
+  'tunes:lyrics:target': 'The language that goes under the lines once you press Translate with Google in the lyrics.',
+  'tunes:lyrics:models': 'Google ML Kit translates on this device and needs a file for each language. English is always here.',
   'tunes:yt:none': "Songs, albums, and the radio work without YouTube. With it, songs that aren't on this device play as their official video.",
 });

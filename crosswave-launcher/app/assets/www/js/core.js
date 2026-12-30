@@ -36,7 +36,7 @@ const Api = {
   log(msg) { fetch('/api/log', { method: 'POST', body: String(msg) }).catch(() => {}); },
 };
 /* Uncaught errors go to the log and, through Crosswave, to Coronamon's bug log for Grok Build. */
-const PAGE = location.pathname.includes('bottom') ? 'bottom' : 'top';
+const PAGE = ['bottom', 'lyrics'].find(p => location.pathname.includes(p)) || 'top';
 window.addEventListener('error', e => Api.log('error[' + PAGE + ']: ' + e.message + ' @' + e.filename + ':' + e.lineno));
 window.addEventListener('unhandledrejection', e => Api.log('rejection[' + PAGE + ']: ' + (e.reason && (e.reason.stack || e.reason))));
 

@@ -371,6 +371,12 @@ final class Bridge {
         app.settingsChanged();
     }
 
+    /** Keeps the screens on while the page shows the lyrics of a song that plays. */
+    @JavascriptInterface
+    public void keepOn(boolean on) {
+        act.runOnUiThread(() -> act.web.setKeepScreenOn(on));
+    }
+
     /** Something for the bottom page besides the selection (the quick menu opening, a key while it's open). */
     @JavascriptInterface
     public boolean bottomEvent(String json) {

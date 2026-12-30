@@ -1,0 +1,131 @@
+/* The lyrics (js/lyrics.js), in all the places that show them. Sizes are in em, so one number fits them to a place.
+   Everything lies on one dark plate: over anything, pure white and pure black included, text has at least 4.5:1 and
+   symbols 3:1, also in the lines that aren't sung at the moment. */
+.lyr {
+  position: relative; display: flex; flex-direction: column; container-type: inline-size; overflow: hidden;
+  font-size: 20px; line-height: 1.3; color: #fff; background: rgba(5, 9, 20, .88);
+}
+.lyr > * { opacity: 0; }
+.lyr.ready > * { opacity: 1; }
+.lyr button { font: inherit; color: inherit; border: 0; background: none; outline: none; }
+.lyr button:active { filter: brightness(1.4); }
+.lyr [hidden] { display: none; }
+
+.lbtn { flex: none; min-height: 4.1em; padding: 0 1.4em; border-radius: 2em; font-size: 1.05em !important; font-weight: 650 !important; white-space: nowrap; background: rgba(255, 255, 255, .14) !important; }
+/* A symbol stands on its own, with nothing round behind it. Switched on it's bright, and off it's dimmer. */
+.lround { display: flex; align-items: center; justify-content: center; width: 4.1em; padding: 0; background: none !important; }
+.lround:active { transform: scale(.88); }
+.lround svg { width: 2em; height: 2em; }
+.lx-close { font-size: 1.35em !important; width: 3.1em; min-height: 3.1em; }
+.lgo[aria-checked="true"], .ltime .lgo { color: #05070d !important; background: #fff !important; }
+.lyr.entered .at { box-shadow: inset 0 0 0 .15em #fff; }
+
+.lhead { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: .6em; padding: .9em 1em .7em 1.7em; }
+.lnames { flex: 1 1 11em; min-width: 0; }
+.lname, .lfrom { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lname { font-size: 1.45em; font-weight: 650; }
+.lfrom { font-size: 1.05em; color: rgba(255, 255, 255, .78); }
+.lback { display: none; font-size: 2.3em !important; width: 1.8em; min-height: 1.8em; margin-left: -.65em; padding-bottom: .12em; }
+.lyr.paged .lback { display: flex; }
+.lyr.paged .lgo, .lyr.paged .lmenu { display: none; }
+
+.lbody { position: relative; flex: 1; min-height: 0; }
+.llines, .lpage, .lstate { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+.lpage, .lstate, .lyr.paged .llines, .lyr.wordless .llines, .lyr.paged .lstate { visibility: hidden; }
+.lyr.paged .lpage, .lyr.wordless:not(.paged) .lstate { visibility: visible; }
+
+/* ---------- lines ---------- */
+.llines { padding: 0 .5em; }
+/* The first and the last line can get as far as the place where the song is. */
+.llines.synced::before, .llines.synced::after { content: ''; display: block; height: 38%; }
+.ln { padding: .5em 1.2em; border-radius: 1em; }
+.ln p { overflow-wrap: anywhere; text-wrap: pretty; }
+.ln :lang(ko) { word-break: keep-all; }
+.lo { font-size: 2.2em; font-weight: 700; line-height: 1.25; }
+.lr { margin-top: .2em; font-size: 1.3em; }
+.lx { margin-top: .2em; font-size: 1.5em; font-weight: 550; }
+.synced .ln { color: rgba(255, 255, 255, .66); transform: scale(.94); transform-origin: 0 50%; transition: color .3s, transform .4s var(--ease); }
+.synced .ln:has(> .lo:dir(rtl)) { transform-origin: 100% 50%; }
+.synced .ln.cur { color: #fff; transform: none; }
+.llines:not(.synced) .lo { font-size: 1.7em; font-weight: 550; }
+.gap { min-height: 2em; }
+.gap svg { display: block; width: 2em; height: 2em; opacity: .66; }
+.gap.cur svg { opacity: 1; }
+.lite .ln { transition: none !important; }
+.lfollow { position: absolute; right: 1em; bottom: .8em; visibility: hidden; color: #05070d !important; background: #fff !important; box-shadow: 0 .3em 1.2em rgba(0, 0, 0, .6); }
+.lyr.free:not(.paged, .wordless) .lfollow { visibility: visible; }
+
+/* ---------- no lines ---------- */
+.lstate { display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: .9em; padding: 1em 2em; text-align: center; }
+.lstate svg { width: 5em; height: 5em; flex: none; opacity: .8; }
+.lstate b { font-size: 1.8em; font-weight: 600; }
+.lstate p { max-width: 32em; font-size: 1.25em; color: rgba(255, 255, 255, .85); overflow-wrap: anywhere; }
+.lstate div { display: flex; flex-wrap: wrap; justify-content: center; gap: .8em; margin-top: .6em; }
+.lspin { width: 3.4em; height: 3.4em; border-radius: 50%; border: .32em solid rgba(255, 255, 255, .3); border-top-color: #fff; animation: spin .8s linear infinite; }
+
+/* ---------- pages ---------- */
+.lpage { padding: .2em 1.2em 1.2em; }
+.lpage p { padding: .7em .5em; font-size: 1.2em; line-height: 1.45; color: rgba(255, 255, 255, .88); }
+.lopt { position: relative; display: flex; align-items: center; gap: 1em; width: 100%; min-height: 4.4em; margin-bottom: .5em; padding: .7em 1.3em; border-radius: 1.1em; overflow: hidden; text-align: start; background: rgba(255, 255, 255, .08) !important; }
+.lyr.entered .lopt.at { background: rgba(255, 255, 255, .2) !important; }
+.lopt span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.lopt b { display: block; font-size: 1.35em; font-weight: 550; }
+.lopt small { display: block; margin-top: .15em; font-size: 1.05em; color: rgba(255, 255, 255, .8); }
+.lopt i { flex: none; padding: .25em .8em; border-radius: 1em; font-style: normal; font-weight: 650; box-shadow: inset 0 0 0 .1em rgba(255, 255, 255, .7); }
+.lopt em { flex: none; max-width: 45%; font-size: 1.15em; font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, .9); }
+.lopt u { position: absolute; left: 0; bottom: 0; height: .3em; background: #fff; }
+
+/* ---------- timing and the line at the bottom ---------- */
+.ltime { display: none; flex: none; flex-wrap: wrap; align-items: center; gap: .6em; padding: .7em 1em .2em 1.7em; }
+.ltime b { flex: 1 1 7em; font-size: 1.45em; font-variant-numeric: tabular-nums; }
+.lyr.timing .ltime { display: flex; }
+.lfoot { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: .4em 1.4em; min-height: 3.2em; padding: .6em 1.7em .7em; }
+.lyr.bare:not(.translated) .lfoot, .lyr.bare.paged .lfoot { display: none; }
+.lyr.bare:not(.translated) .lbody, .lyr.bare.paged .lbody { margin-bottom: 1em; }
+.lbadge { display: none; flex: none; width: calc(122 * var(--dp)); height: calc(16 * var(--dp)); }
+.lyr.translated:not(.paged) .lbadge { display: block; }
+.lnote { text-align: start; font-weight: 600 !important; }
+.lnote:enabled { text-decoration: underline; text-underline-offset: .25em; }
+.lnote:empty { display: none; }
+.lkeys { display: flex; flex-wrap: wrap; gap: .3em 1.3em; margin-left: auto; color: rgba(255, 255, 255, .88); }
+.lkeys i { display: inline-block; min-width: 1.7em; margin-right: .45em; padding: 0 .4em; border-radius: 1em; box-shadow: inset 0 0 0 .1em currentColor; font-size: .8em; font-style: normal; font-weight: 800; line-height: 1.7; text-align: center; }
+
+/* ---------- the places ---------- */
+/* On the bottom screen (bottom.html), between the tabs and the dock. */
+#lyr { position: absolute; left: 24px; right: 24px; top: 114px; bottom: 190px; z-index: 9; border-radius: 34px; opacity: 0; visibility: hidden; transform: translateY(30px); transition: opacity .25s, visibility .25s, transform .32s var(--ease); }
+#lyr.on { opacity: 1; visibility: visible; transform: none; }
+#stage.lyrics #main, #stage.lyrics #sheet, #stage.lyrics #away, #stage.lyrics #npv { opacity: 0; pointer-events: none; }
+.dk .ctl i.words:not(.on) svg { opacity: .6; }
+.dk.friends.slim { width: 260px; }
+.mus .b-lyrics { position: absolute; right: 34px; top: 384px; height: 76px; padding: 0 14px; border: 0; background: none; box-shadow: none; }
+.b-lyrics.gone { display: none; }
+.upnext:has(+ .b-lyrics:not(.gone)) .slbl { padding: 20px 0; }
+
+/* In the full player on the top screen, with one screen (index.html). The player moves to the left. */
+#music-ov .mlyr { display: none; }
+#music-ov.lyrics .mlyr { position: absolute; display: flex; left: 780px; right: 60px; top: 70px; bottom: 116px; border-radius: 34px; }
+#music-ov.lyrics .mwrap { left: 110px; right: auto; top: 90px; width: 600px; flex-direction: column; align-items: stretch; gap: 34px; }
+#music-ov.lyrics .mart { width: 400px; height: 400px; }
+#music-ov.lyrics .mtext { flex: none; }
+#music-ov.lyrics .mtitle { font-size: 44px; }
+#music-ov.lyrics .martist { font-size: 28px; }
+#music-ov.lyrics .ctrls { gap: 38px; }
+#music-ov.lyrics .bars, #music-ov.reading .own, #music-ov:not(.reading) .away, #music-ov:not(.words) .up { display: none !important; }
+#music-ov .down { display: contents; }
+/* The on-screen keyboard covers the lower half. */
+#stage:has(#music-ov.on) #dialog:has(input) { align-items: flex-start; padding-top: 40px; }
+/* Its backdrop is made from the cover, which can be white. */
+#music-ov .msrc, #music-ov .malbum, #music-ov .times { color: rgba(255, 255, 255, .8); }
+#music-ov .ovhints { color: rgba(255, 255, 255, .85); }
+#music-ov .ctrls .offc { opacity: .6; }
+
+/* Beside YouTube's player (lyrics.html). */
+#beside { height: 100%; font-size: 10px; background: #05070d; }
+/* A narrow place: smaller lines, and the long button gets a row of its own. */
+@container (max-width: 46em) {
+  .lo { font-size: 1.9em; }
+  .lhead { padding-left: 1.2em; }
+  .lyr:not(.paged) .lgo, .lhead .lgo { order: 1; flex: 1 1 100%; }
+  .ln { padding-left: .8em; padding-right: .8em; }
+  .lpage { padding-left: .6em; padding-right: .6em; }
+}

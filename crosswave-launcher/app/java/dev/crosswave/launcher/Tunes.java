@@ -62,7 +62,7 @@ final class Tunes {
     private final TikTokStore store;
     private final PlayHistory history;
     private final YouTube youtube;
-    private final Extensions extensions;
+    final Extensions extensions;
     final GoogleAccount account;
     /** The import or lookup that runs now, or the last one until the page has shown what came of it. */
     private volatile Job job;

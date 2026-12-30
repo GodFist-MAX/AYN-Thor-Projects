@@ -74,6 +74,7 @@ final class Store {
                 "onlineGameInfo", true,
                 "musicDuringGames", false,
                 "musicAllFolders", false,
+                "lyricsTranslate", false,
                 "organizeEpisodes", true,
                 "customBg", "",
                 "romRoot", new File(Environment.getExternalStorageDirectory(), "Roms").getAbsolutePath(),

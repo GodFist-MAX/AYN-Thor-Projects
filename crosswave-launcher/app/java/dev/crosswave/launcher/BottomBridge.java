@@ -39,6 +39,12 @@ final class BottomBridge {
         return f != null;
     }
 
+    /** Keeps the screens on while the page shows the lyrics of a song that plays. */
+    @JavascriptInterface
+    public void keepOn(boolean on) {
+        act.runOnUiThread(() -> act.web.setKeepScreenOn(on));
+    }
+
     /** Sends a command (a JSON object) to the top screen's menu. */
     @JavascriptInterface
     public void toTop(String json) {

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same symbol as "lyrics" in js/icons.js. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="64" android:viewportHeight="64">
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M12,6h40a7,7 0 0 1 7,7v27a7,7 0 0 1 -7,7H32L19,59V47h-7a7,7 0 0 1 -7,-7V13a7,7 0 0 1 7,-7zM15,16v6h34v-6zM15,30v6h22v-6z" />
+</vector>

@@ -53,6 +53,8 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
     private static final long LOAD_MS = 30_000;
     /** How long a video's error stays readable before the queue moves on. */
     private static final long VIDEO_ERROR_MS = 5_000;
+    /** How far a video may be from where it should be before the lyrics hear of it. */
+    private static final long JUMP_MS = 300;
 
     /** What play() hands over when it has to start the service first. A long list doesn't fit in an intent. */
     private static Runnable waiting;
@@ -65,7 +67,7 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
     /** Songs whose video still has to be looked up are passed over, until something plays or the user asks. */
     private boolean searchFails;
     private String title = "", artist = "", album = "";
-    private long duration;
+    private volatile long duration;
     /** The track that plays, is paused, or loads; null once stopped. */
     private volatile Track current;
     /** Goes up whenever another track loads, so that a late answer for the one before is dropped. */
@@ -134,6 +136,13 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
     private static Object pageId(Track t) {
         long id = t.mediaStoreId();
         return id >= 0 ? (Object) id : t.key();
+    }
+
+    /** The current track with all that's known about it by now, or null. A video's length only comes once it plays. */
+    static Track track() {
+        MusicService s = I;
+        Track t = s == null ? null : s.current;
+        return t == null ? null : new Track(t.id, s.title, s.artist, s.album, s.duration, t.isrc, t.artworkUrl, t.source, t.uri, t.youtubeVideoId);
     }
 
     /** Waits a moment for a picture that is still loading, so call it off the main thread. */
@@ -288,7 +297,10 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
         prepared = false;
         artwork = null;
         long id = t.mediaStoreId();
+        Uri u = id >= 0 ? MediaRepo.uri("audio", id) : null;
         if (id < 0) describe(t);
+        else loadMeta(u);
+        Lyrics.get().playing(track());
         if (t.isYouTube()) {
             mp.reset();
             videoPlaying = false;
@@ -298,8 +310,6 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
             return;
         }
         TubeActivity.leave();
-        Uri u = id >= 0 ? MediaRepo.uri("audio", id) : null;
-        if (id >= 0) loadMeta(u);
         try {
             mp.reset();
             mp.setOnPreparedListener(p -> {
@@ -395,12 +405,15 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
         MusicService s = I;
         if (s == null || s.current != t) return;
         boolean changed = playing != s.videoPlaying || length > 0 && length != s.duration;
+        // It loaded for a while, or the user moved it in YouTube's own controls.
+        boolean jumped = Math.abs(pos - s.position()) > JUMP_MS;
         boolean first = playing && !s.prepared;
         s.videoPlaying = playing;
         s.videoPos = pos;
         s.videoAt = SystemClock.elapsedRealtime();
         if (length > 0) s.duration = length;
         if (changed) s.update();
+        else if (jumped) Lyrics.tell();
         if (!first) return;
         s.prepared = true;
         s.works();
@@ -540,6 +553,7 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
         prepared = false;
         current = null;
         artwork = null;
+        Lyrics.get().playing(null);
         am.abandonAudioFocusRequest(focus);
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
@@ -623,6 +637,7 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
         // While a video covers the menu, that page asks on its own only every 15 seconds.
         BottomActivity bottom = App.I.bottom;
         if (bottom != null) bottom.js("window.Bottom&&Bottom.pollStatus()");
+        Lyrics.tell();
     }
 
     private PendingIntent action(String cmd, int code) {

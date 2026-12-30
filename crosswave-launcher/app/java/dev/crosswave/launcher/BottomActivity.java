@@ -35,7 +35,7 @@ import java.io.File;
 public class BottomActivity extends Activity {
     private FramePacer root;
     private WallLayer wall;
-    private WebView web;
+    WebView web;
     private final Handler h = new Handler(Looper.getMainLooper());
     /** Whether this is the system's top resumed activity: this screen holds the system-wide key focus. */
     private boolean topResumed;
@@ -241,6 +241,7 @@ public class BottomActivity extends Activity {
         h.removeCallbacks(reclaim);
         if (web != null) web.onResume();
         wall.resume();
+        Lyrics.tell();
     }
 
     @Override
@@ -261,6 +262,7 @@ public class BottomActivity extends Activity {
     protected void onStop() {
         super.onStop();
         showing = false;
+        Lyrics.tell();
         if (web != null) web.onPause();
         wall.pause();
         h.removeCallbacks(reclaim);
