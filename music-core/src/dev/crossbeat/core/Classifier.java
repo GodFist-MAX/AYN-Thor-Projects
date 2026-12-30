@@ -2,6 +2,9 @@ package dev.crossbeat.core;
 
 import java.text.Normalizer;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
 /**
@@ -35,6 +38,12 @@ public final class Classifier {
             + "|aigenerated|madewithai|aigc|artificialintelligence|inteligenciaartificial|intelligenceartificielle|intelligenzaartificiale|kunstlicheintelligenz|인공지능|人工智能|人工知能"
             + "|deepfake|viggle|^kling$|hailuo|pixverse|seedance");
 
+    /** What a text says. SAID is that there is one at all. */
+    private static final int SAID = 1, SONG_IN_IT = 2, DANCE_IN_IT = 4, AI_IN_IT = 8;
+    /** Most captions share the same few words, and looking at one takes a while. */
+    private static final Map<String, Integer> WORDS = new ConcurrentHashMap<>(), TAGS = new ConcurrentHashMap<>();
+    private static final int MAX_KNOWN = 5000, MAX_LENGTH = 40;
+
     private Classifier() {
     }
 
@@ -47,22 +56,33 @@ public final class Classifier {
      */
     public static Category classify(String caption, List<String> hashtags, Boolean isAi) {
         String text = Words.plain(caption);
-        boolean said = !text.isEmpty(), dance = false, song = false, ai = Boolean.TRUE.equals(isAi) || said && (AI_WORDS.matcher(text).find() || AI_CAPITALS.matcher(caption).find());
-        if (said) for (String word : text.split(" ")) {
-            dance |= has(word, DANCE, NOT_DANCE);
-            song |= has(word, SONG, NOT_SONG);
+        int says = Boolean.TRUE.equals(isAi) ? AI_IN_IT : 0;
+        if (!text.isEmpty()) {
+            says |= SAID;
+            if (AI_WORDS.matcher(text).find() || AI_CAPITALS.matcher(caption).find()) says |= AI_IN_IT;
+            for (String word : text.split(" ")) says |= known(WORDS, word, Classifier::word);
         }
-        if (hashtags != null) for (String hashtag : hashtags) {
-            String tag = Words.joined(hashtag);
-            if (tag.isEmpty()) continue;
-            said = true;
-            dance |= has(tag, DANCE, NOT_DANCE) || DANCE_TAG.matcher(tag).find();
-            song |= has(tag, SONG, NOT_SONG) || SONG_TAG.matcher(tag).find();
-            ai |= AI_TAG.matcher(tag).find() || AI_CAPITALS.matcher(hashtag).find();
-        }
-        if (dance) return ai ? Category.AI_DANCE : Category.DANCE;
-        if (song) return Category.SONG;
-        return said ? Category.OTHER : Category.UNKNOWN;
+        if (hashtags != null) for (String hashtag : hashtags) says |= known(TAGS, hashtag, Classifier::tag);
+        if ((says & DANCE_IN_IT) != 0) return (says & AI_IN_IT) != 0 ? Category.AI_DANCE : Category.DANCE;
+        if ((says & SONG_IN_IT) != 0) return Category.SONG;
+        return (says & SAID) != 0 ? Category.OTHER : Category.UNKNOWN;
+    }
+
+    private static int known(Map<String, Integer> words, String word, Function<String, Integer> look) {
+        if (word.length() > MAX_LENGTH) return look.apply(word);
+        if (words.size() >= MAX_KNOWN) words.clear();
+        return words.computeIfAbsent(word, look);
+    }
+
+    private static int word(String word) {
+        return (has(word, DANCE, NOT_DANCE) ? DANCE_IN_IT : 0) | (has(word, SONG, NOT_SONG) ? SONG_IN_IT : 0);
+    }
+
+    private static int tag(String hashtag) {
+        String tag = Words.joined(hashtag);
+        if (tag.isEmpty()) return 0;
+        return SAID | word(tag) | (DANCE_TAG.matcher(tag).find() ? DANCE_IN_IT : 0) | (SONG_TAG.matcher(tag).find() ? SONG_IN_IT : 0)
+                | (AI_TAG.matcher(tag).find() || AI_CAPITALS.matcher(hashtag).find() ? AI_IN_IT : 0);
     }
 
     private static boolean has(String word, Pattern yes, Pattern not) {

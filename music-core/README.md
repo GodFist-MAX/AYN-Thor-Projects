@@ -4,6 +4,20 @@ The shared music logic of [CrossBeat](../crossbeat) and [Crosswave](../crosswave
 
 It's plain Java for Android 13 (API 33) without any library, in the package `dev.crossbeat.core`. Nothing here is prebuilt: each app compiles these sources together with its own.
 
+| Classes | What they do |
+|---|---|
+| `Track`, `Playlist`, `Page` | A song or video from any source, a playlist, and one page of either, as Java and as the JSON that extensions use |
+| `PlayQueue` | What plays now and next: shuffle, repeat, up next, and saving it for later |
+| `TikTokImport`, `TikTokLink`, `TikTokStore`, `TikTokItem` | Reads TikTok's "Download your data" file (JSON or ZIP) and shared links, and keeps the liked and favorite videos and favorite sounds with the songs you give them |
+| `Classifier`, `Category` | Tells songs, dancing, and AI dancing apart by a video's caption and hashtags |
+| `Radio`, `Song`, `PlayHistory` | Makes a queue from the liked songs: more of what you liked often or lately and of dancing, without repeats |
+| `YouTube`, `YouTubeVideo`, `GoogleAccount`, `TokenSource` | The YouTube Data API with your own key and account: playlists, liked videos, and a search for official videos |
+| `YouTubePlayer` | YouTube's own embedded player in a WebView |
+| `Extensions`, `Extension`, `Identification`, `Lyrics` | Finds, pairs, and asks [music extensions](EXTENSIONS.md) |
+| `MusicException` | Everything that can go wrong, with a code for the app and a sentence to show |
+
+The comment on each class says how to use it.
+
 ## Use it in an app's build.sh
 
 The app folders are also built on their own, outside the repository. So `build.sh` looks for the core in `$MUSIC_CORE`, then next to the app's folder, then in `~/music-core` and `~/Documents/music-core`. After `cd "$(dirname "$0")"`, add:
@@ -28,3 +42,63 @@ find "$CORE/src" app/java "$OUT/gen" -name '*.java' | sed 's/.*/"&"/' > "$OUT/so
 ```
 
 A missing core stops the build with that message.
+
+## What each app takes care of
+
+- **Manifest:** the core needs `android.permission.INTERNET`, and this to see extensions:
+
+```xml
+<queries>
+    <intent><action android:name="dev.crossbeat.action.MUSIC_PROVIDER" /></intent>
+</queries>
+```
+
+- **One of each:** make one `TikTokStore`, `PlayHistory`, `GoogleAccount`, `YouTube`, and `Extensions` for the whole app. What throws `MusicException` reads files or waits for others, so it stays off the main thread.
+- **Import and share:** `TikTokImport.read` takes the stream of the document the user picked, and `TikTokStore.addShared` the text and subject from Android's share menu.
+- **Radio:** `Radio.queue` gives songs on the device as local tracks. The others are YouTube tracks without a video. Look each one up with `YouTube.findTrack` when its turn comes and not all at once, because there are 100 searches a day. Without a setup, `YouTube.musicUrl` still opens the song in YouTube Music.
+- **YouTube's data:** Google allows keeping it for 30 days. The search cache and a restored `PlayQueue` see to that. Anything else that's saved should be the song and not the video that was found for it.
+- **YouTube's player** plays only while it's visible, with nothing over it, and one at a time. When its WebView dies it takes the app's other WebViews with it, so each of those needs an `onRenderProcessGone` that returns true.
+- **YouTube's settings** show `YouTube.status()` with the package name and SHA-1, and link to `YouTube.TERMS_URL`, `PRIVACY_URL`, and `PERMISSIONS_URL`, which Google's terms ask for.
+
+## Set up YouTube
+
+This is optional. Without it, everything but YouTube's search, playlists, and liked videos works, and songs still open in YouTube Music.
+
+The apps use Google's official YouTube Data API with a key and a sign-in of your own, from a free Google Cloud project. Set up each app on its own: Google wants one project for each app, and each app has its own package name and signing key.
+
+1. **See what to register.** The app's YouTube settings show its package name and the SHA-1 of its signing key. On the computer that built the app, this command shows the SHA-1 too. It's for Crosswave, in its folder; for CrossBeat, write `crossbeat` in all three places:
+
+```bash
+keytool -list -v -keystore keys/crosswave.jks -alias crosswave -storepass:file keys/crosswave.pass | grep SHA1
+```
+
+2. **Make a project with an OAuth client.** Sign in to Google Cloud with the account whose playlists you want to see, and open the [setup for personal use](https://console.cloud.google.com/auth/overview/personal). It's made for apps that only you use: Google doesn't have to review them, and the sign-in doesn't end after a week. Create a new project, choose Android as the application type, and enter the package name and the SHA-1.
+3. **Turn on the API.** Open the [YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com) in that project and enable it.
+4. **Make an API key.** On the [Credentials page](https://console.cloud.google.com/apis/credentials), choose Create credentials › API key. Restrict it to the YouTube Data API v3, and to Android apps with the same package name and SHA-1, so that a lost key is of little use to anyone else.
+5. **Enter them in the app.** Type the key in, or fill in a copy of [`youtube-config.example.json`](youtube-config.example.json), pick it in the app, and delete it afterwards. Git ignores the copy when it's called `youtube-config.json`. The client ID is only there for your own notes: Google recognizes the app by its package name and SHA-1. Search works now.
+6. **Sign in** for your playlists and liked videos. Choose the account from step 2; Google refuses any other. The app may only read your YouTube account, never change it.
+
+A new client or key can take from a few minutes to a few hours to work. An app that's signed with another key, for example after a build on another computer, needs a new OAuth client with that key's SHA-1. Google deletes an OAuth client that isn't used for six months.
+
+## Limits
+
+- **TikTok:** the apps never ask TikTok for anything. An export has a date and a link for each video and nothing about the song, caption, or hashtags, so its videos have no song and no category until you, shared text, or an extension gives them one.
+- **Short links:** `vm.tiktok.com`, `vt.tiktok.com`, and `tiktok.com/t/…` links have no video ID in them. Each is kept under its own code, so the same video can be there twice: from its short link, and from an export or its full link.
+- **YouTube search:** Google allows 100 searches a day for each project. Results are cached for 30 days, or 3 when nothing was found, and the settings show how many searches are left. Everything else shares another 10,000 requests a day.
+- **YouTube playback:** only in YouTube's own visible player, or in the YouTube and YouTube Music apps. It never plays in the background or behind a game. Some videos only play on YouTube itself.
+- **Lyrics:** the extension contract has them, but nothing shows them yet.
+
+## Privacy
+
+- An export is read as a stream. Only liked videos, favorite videos, and favorite sounds are kept, in the app's private storage. Messages, comments, login history, and everything else in it are skipped and never stored.
+- The API key, the client ID, and the account's name are encrypted with a key from the Android Keystore, in a folder that backups leave out. Google's sign-in tokens stay with Android. None of this gets into logs or error messages.
+- The key only goes to `youtube.googleapis.com`, and a search goes there without your account. Signing out withdraws the app's access at Google, and removing the setup deletes the key and every cached result.
+- An app tells an extension nothing before you've paired the two, and then only what it asks about: the link of a video, or a track. [The contract](EXTENSIONS.md) has the details.
+
+## Tests
+
+`./test.sh` compiles the core and its tests and runs them on a plain JVM. It needs a JDK 17 or newer, in `JAVA_HOME_17` (default CrossBar's in `~/xmb-launcher/tools/jdk/Contents/Home`), `JAVA_HOME`, or the `PATH`. With `android.jar` in `ANDROID_JAR` and the build-tools in `BUILD_TOOLS`, or where the apps' build scripts look for them, it also compiles the core for Android itself.
+
+- `test/fixtures` has made-up TikTok exports in three layouts. The tests build ZIPs, broken files, and very large ones from scratch.
+- `test/fakes` stands in for Android's classes, with a pretend device where apps are installed, signed, and removed.
+- `test/sample` is the example extension from [EXTENSIONS.md](EXTENSIONS.md). The tests pair the client with it, and check that the page shows the same code.
