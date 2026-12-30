@@ -16,9 +16,33 @@ Nothing in this folder is a Pioneer or Carrozzeria animation, an APK, or a signi
 - `LkdRenderer` draws a `FrameSource` into a `Surface` on its own thread. `setSource(source, fps)` sets the frames and the cap. `pause()`, `resume()`, `attach()`, `detach()` and `release()` are the controls. `Fit.Crop` is `FIT`, `SPAN_TOP` or `SPAN_BOTTOM`.
 - `FrameClock` sleeps until the next frame. A still is drawn once.
 
-`app` is the wallpaper and the picker. Imported files stay in the app's private storage.
+`app` is the wallpaper and the picker. Imported files stay in the app's private storage. The picker's views are in `ui/`, plain Android views with no extra libraries.
 
 `creator/` is the `.lkd` writer, copied forward from `crosswave-launcher/tools/lkd-gen` and extended. The Crosswave copy is unchanged.
+
+## The picker
+
+The top screen plays the wallpaper under the cursor at full size. The bottom screen has the library, where every picture moves, and the buttons. The Top, Bottom and Span cards show what is on each screen right now and choose where the next wallpaper goes. With one screen, or when the second one goes away, everything shares that screen. If you open the picker from the bottom screen, its preview moves to the top one, unless the top one is off.
+
+| Button | In the library | Trying a wallpaper on | In a menu |
+| --- | --- | --- | --- |
+| D-pad or stick | Move | Left and right: another wallpaper | Move. Left and right change a speed |
+| A | Put it on the chosen screen | Put it on and go back | Choose |
+| B | Back to the library, then leave | Go back without changing anything | Back |
+| X | Import | | Close Import |
+| Y | Try it on | Put it on and go back | |
+| L1 and R1 | Top, Bottom or Span | Top, Bottom or Span | |
+| START | Menu: live wallpaper, clear, speeds, delete | | Close the menu |
+
+Trying a wallpaper on shows both screens as they would look with it, without the readouts. By touch, tap a wallpaper to choose it, then tap it again or tap the large preview to try it on. Tap a card to choose a screen.
+
+Putting a wallpaper on one screen turns Span off, because the span would cover it. The other screen goes back to its own wallpaper.
+
+Each screen has its own activity, `PickerActivity` on top and `DeckActivity` on the bottom, so each can hide its own navigation bar. The top one opens and closes the other. The buttons work whichever screen has the focus, and Home on either screen leaves both.
+
+`Filmstrips` decodes small copies of the library on one background thread, only for the tiles on screen and one row either way. The copy of a video is its first 2.4 seconds, and videos go last because they take longest. `ui/Ticker` moves everything from one timer, at most 12 times a second. It stops when nothing on screen moves and while the picker is in the background.
+
+The colors are in `ui/Oel.java`. Text and icons are drawn on solid plates, never straight on a clip, and need at least 4.5:1 contrast with what is around them. `ReadabilityTest` draws the picker over clips in its own colors and measures that from the pixels.
 
 ## Build
 
@@ -26,11 +50,11 @@ Java 17 and Android SDK 34 (build-tools 34). From this directory:
 
 ```sh
 export ANDROID_HOME="$HOME/android-sdk"
-./gradlew :lkd-core:testDebugUnitTest :app:assembleDebug
+./gradlew :lkd-core:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug
 python3 creator/test_roundtrip.py
 ```
 
-The debug APK is `app/build/outputs/apk/debug/app-debug.apk`.
+The debug APK is `app/build/outputs/apk/debug/app-debug.apk`. The app tests run on Robolectric, which downloads its copy of Android 13 the first time.
 
 ## Install on the Thor
 
@@ -41,7 +65,7 @@ adb -s 62dff1b0 install -r app/build/outputs/apk/debug/app-debug.apk
 adb -s 62dff1b0 shell am start -n dev.thor.livewallpaper/.PickerActivity
 ```
 
-In the app: import an `.lkd` (or a gif, pictures, or a video) from storage or an https link, assign it to display 0, display 4, or span, then **Set as live wallpaper**. The system sheet has to be confirmed on the device.
+In the app: press X to import an `.lkd` (or a gif, pictures, or a video) from storage or an https link. Choose Top, Bottom or Span with L1 and R1, and press A to put it there. Then choose **SET AS WALLPAPER** at the top right, or **Set as live wallpaper** in the menu. The system sheet has to be confirmed on the device. After that the button says LIVE.
 
 ```sh
 adb -s 62dff1b0 logcat -s ThorWallpaper:I LkdCore:I
@@ -57,10 +81,11 @@ If Android never starts an engine for the bottom panel, about fifteen seconds af
 No wallpaper engine for display 4 (bottom screen, 1240x1080). Android did not create one, so the bottom screen will not show this wallpaper. Manual check: adb logcat -s ThorWallpaper ; adb shell dumpsys wallpaper ; adb shell dumpsys display
 ```
 
-The picker shows the same gap. `android:supportsMultipleDisplays="true"` is set. Whether AYN actually creates the second engine has to be confirmed on the device.
+The picker shows the same gap: the Bottom card says "not started yet" and the menu says why. `android:supportsMultipleDisplays="true"` is set. Whether AYN actually creates the second engine has to be confirmed on the device.
 
 Still to check on the Thor, with a charger and a short clip so the run is easy to see:
 
+- The picker shows its preview on the top panel and the library on the bottom one. The buttons work after a touch on either panel, no navigation bar covers the bottom row, and Home closes both. After sleep and wake, the picker is still on both.
 - Both panels draw. Display 0 shows its assignment, display 4 shows its own, and span puts one picture across the hinge with the bottom band centered.
 - Opening another app, or turning the screen off, logs `visible=false` for that display and the GPU work stops. Coming back logs `visible=true` and playback continues. Do not use window focus as the signal.
 - A one-frame still logs a single draw and then goes quiet. An `.lkd` at 16 fps draws about 16 times a second, not 60. Note frame time and whether the Adreno stays busy in `adb shell dumpsys gfxinfo dev.thor.livewallpaper` and the battery screen.
