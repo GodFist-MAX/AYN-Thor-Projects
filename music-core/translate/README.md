@@ -104,7 +104,7 @@ Of 20,000 everyday Japanese sentences, 94% came out right as a whole, and 98% of
 - **Between two languages other than English,** ML Kit goes through English and needs both models.
 - **Readings only the singer knows:** a word that's sung in another way than it's usually read gets the usual reading.
 - **Not in Latin letters:** Arabic, Persian, Urdu, Hebrew, and Thai. Their spelling alone doesn't say how they sound.
-- **Telling the language** works by letters and everyday words. In songs of 30 lines it was right for 99.9% of the lines, in songs of 5 lines for 98.4%. Languages that ML Kit doesn't have can pass for a related one, such as Kazakh for Russian.
+- **Telling the language** works by letters and everyday words. With everyday sentences in place of lyrics, it was right for 99.9% of the lines when a song had 30, and for 98.4% when it had 5. Languages that ML Kit doesn't have can pass for a related one, such as Kazakh for Russian.
 - **Without a connection** a download waits. Android goes on with it by itself, sometimes a minute after the connection is back.
 
 ## Libraries and their licenses
