@@ -37,7 +37,6 @@ import java.util.List;
 final class WidgetBoard extends FrameLayout {
     static final int HOST_ID = 0xC055;
     static final int REQ_PICK = 51;
-    static final int REQ_BIND = 52;
     static final int REQ_CONFIG = 53;
 
     private final MainActivity act;
@@ -138,34 +137,17 @@ final class WidgetBoard extends FrameLayout {
     }
 
     boolean onActivityResult(int req, int res, Intent data) {
-        if (req != REQ_PICK && req != REQ_BIND && req != REQ_CONFIG) return false;
-        if (res != Activity.RESULT_OK || data == null && req == REQ_PICK) {
-            dropPending();
-            return true;
-        }
+        if (req != REQ_PICK && req != REQ_CONFIG) return false;
         int id = data != null ? data.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pending) : pending;
         if (id == 0) id = pending;
-        AppWidgetProviderInfo info = manager().getAppWidgetInfo(id);
-        if (req == REQ_PICK) {
-            if (info == null || info.provider == null) {
-                dropPending();
-                return true;
-            }
-            if (!manager().bindAppWidgetIdIfAllowed(id, info.provider)) {
-                pending = id;
-                Intent bind = new Intent(AppWidgetManager.ACTION_APPWIDGET_BIND);
-                bind.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id);
-                bind.putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider);
-                act.startActivityForResult(bind, REQ_BIND);
-                return true;
-            }
-        }
-        if (info == null) {
+        pending = id;
+        // The system's picker has already bound the widget it hands back. Binding it again fails, and the widget with it.
+        AppWidgetProviderInfo info = res == Activity.RESULT_OK ? manager().getAppWidgetInfo(id) : null;
+        if (info == null || info.provider == null) {
             dropPending();
             return true;
         }
-        if (req != REQ_CONFIG && info.configure != null) {
-            pending = id;
+        if (req == REQ_PICK && info.configure != null) {
             Intent cfg = new Intent(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE);
             cfg.setComponent(info.configure);
             cfg.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id);
