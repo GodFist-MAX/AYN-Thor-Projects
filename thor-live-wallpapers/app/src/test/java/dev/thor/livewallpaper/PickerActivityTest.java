@@ -19,8 +19,10 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.view.Display;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 
@@ -468,7 +470,7 @@ public class PickerActivityTest {
         open();
         press(A);
         assertEquals(Library.list(app).get(0).id, stored("slot0"));
-        press(START, UP, DOWN, DOWN, DOWN, DOWN, A, DOWN, A);
+        press(START, UP, DOWN, DOWN, DOWN, DOWN, DOWN, A, DOWN, A);
         assertTrue(says("Deleted one"));
         assertEquals("", stored("slot0"));
         assertEquals(1, Library.list(app).size());
@@ -476,6 +478,38 @@ public class PickerActivityTest {
     }
 
     // Buttons
+
+    @Test
+    public void theMenuChangesTheScale() throws Exception {
+        add("one.lkd");
+        open();
+        press(START, DOWN);
+        assertTrue(says("Scale. Shows all of the picture. Stretch to fill"));
+        press(RIGHT);
+        assertTrue(says("Scale. Keeps its shape, trims edges. Crop/zoom to fill"));
+        assertEquals("crop", stored("scale"));
+        press(A);
+        assertTrue(says("Scale. Shows all of the picture. Stretch to fill"));
+        assertEquals("stretch", stored("scale"));
+    }
+
+    /** There are two scales, so a tap anywhere on that row switches. A speed goes the way of the arrow. */
+    @Test
+    public void theMenuWorksByTouch() throws Exception {
+        add("one.lkd");
+        open();
+        press(START);
+        for (float across : new float[]{0.05f, 0.5f, 0.6f, 0.93f}) {
+            tap("Scale. Shows all of the picture. Stretch to fill", across);
+            assertEquals("at " + across, "crop", stored("scale"));
+            tap("Scale. Keeps its shape, trims edges. Crop/zoom to fill", across);
+            assertEquals("at " + across, "stretch", stored("scale"));
+        }
+        tap(".lkd speed. 16 unless you change it. 16 fps", 0.7f);
+        tap(".lkd speed. 16 unless you change it. 12 fps", 0.93f);
+        tap(".lkd speed. 16 unless you change it. 16 fps", 0.05f);
+        assertTrue(says(".lkd speed. 16 unless you change it. 24 fps"));
+    }
 
     @Test
     public void tryingOnFillsBothScreensUntilB() throws Exception {
@@ -525,6 +559,22 @@ public class PickerActivityTest {
             lower = !lower;
             settle();
         }
+    }
+
+    /** Touches the bottom screen where a view says this, this far across the view. */
+    private void tap(String text, float across) {
+        View view = find(deck.get().getWindow().getDecorView(), text);
+        assertNotNull(text, view);
+        int[] corner = new int[2];
+        view.getLocationInWindow(corner);
+        long now = SystemClock.uptimeMillis();
+        for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+            MotionEvent event = MotionEvent.obtain(now, now, action,
+                    corner[0] + across * view.getWidth(), corner[1] + view.getHeight() / 2f, 0);
+            deck.get().dispatchTouchEvent(event);
+            event.recycle();
+        }
+        settle();
     }
 
     private void answer(Intent asked, Intent data) {

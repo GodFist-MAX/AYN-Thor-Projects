@@ -1,5 +1,6 @@
 package dev.thor.livewallpaper.ui;
 
+import dev.thor.lkd.Fit;
 import dev.thor.livewallpaper.Assignments.Target;
 import dev.thor.livewallpaper.Library;
 
@@ -39,6 +40,11 @@ class Asked implements Deck.Host {
     @Override
     public void delete(Library.Item item) {
         log.add("delete " + item.id);
+    }
+
+    @Override
+    public void setScale(Fit.Scale scale) {
+        log.add("scale " + scale);
     }
 
     @Override

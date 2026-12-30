@@ -46,6 +46,29 @@ public enum Icon {
         p.moveTo(5.7f, 5.7f);
         p.lineTo(18.3f, 18.3f);
     }),
+    /** The corners of a screen, and a picture that reaches its top and bottom. */
+    SCALE(p -> {
+        p.moveTo(2.5f, 8);
+        p.lineTo(2.5f, 4);
+        p.lineTo(6.5f, 4);
+        p.moveTo(17.5f, 4);
+        p.lineTo(21.5f, 4);
+        p.lineTo(21.5f, 8);
+        p.moveTo(21.5f, 16);
+        p.lineTo(21.5f, 20);
+        p.lineTo(17.5f, 20);
+        p.moveTo(6.5f, 20);
+        p.lineTo(2.5f, 20);
+        p.lineTo(2.5f, 16);
+        p.moveTo(12, 5);
+        p.lineTo(12, 19);
+        p.moveTo(8.5f, 8.5f);
+        p.lineTo(12, 5);
+        p.lineTo(15.5f, 8.5f);
+        p.moveTo(8.5f, 15.5f);
+        p.lineTo(12, 19);
+        p.lineTo(15.5f, 15.5f);
+    }),
     SPEED(p -> {
         p.addArc(new RectF(3, 4, 21, 22), 160, 220);
         p.moveTo(12, 13);

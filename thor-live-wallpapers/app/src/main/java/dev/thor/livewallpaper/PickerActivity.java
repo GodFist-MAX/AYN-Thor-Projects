@@ -501,6 +501,12 @@ public class PickerActivity extends Activity
     }
 
     @Override
+    public void setScale(Fit.Scale scale) {
+        Assignments.setScale(prefs, scale);
+        refresh();
+    }
+
+    @Override
     public void setLkdFps(int fps) {
         Assignments.setLkdFps(prefs, fps);
         refresh();

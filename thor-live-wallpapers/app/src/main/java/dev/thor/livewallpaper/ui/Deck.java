@@ -17,6 +17,7 @@ import java.util.Set;
  */
 public final class Deck {
     public static final int COLUMNS = 3;
+    private static final List<Fit.Scale> SCALES = List.of(Fit.Scale.STRETCH, Fit.Scale.CROP);
     private static final int[] LKD_FPS = {8, 12, 16, 24, 30};
     private static final int[] OTHER_FPS = {30, 60};
 
@@ -31,7 +32,7 @@ public final class Deck {
     public enum Action {PUT, TRY_ON, IMPORT, MENU}
 
     /** Every line a sheet can have. {@link #rows()} picks the ones that apply. */
-    public enum Row {FILE, PICTURES, LINK, WAITING, LIVE, CLEAR, LKD_FPS, OTHER_FPS, DELETE, KEEP, CONFIRM_DELETE}
+    public enum Row {FILE, PICTURES, LINK, WAITING, LIVE, CLEAR, SCALE, LKD_FPS, OTHER_FPS, DELETE, KEEP, CONFIRM_DELETE}
 
     public enum Tone {QUIET, DONE, BUSY, PROBLEM}
 
@@ -51,6 +52,8 @@ public final class Deck {
         void clear(Target target);
 
         void delete(Library.Item item);
+
+        void setScale(Fit.Scale scale);
 
         void setLkdFps(int fps);
 
@@ -403,6 +406,7 @@ public final class Deck {
             case MENU -> {
                 out.add(Row.LIVE);
                 if (clearTarget() != null) out.add(Row.CLEAR);
+                out.add(Row.SCALE);
                 out.add(Row.LKD_FPS);
                 out.add(Row.OTHER_FPS);
                 if (current() != null) out.add(Row.DELETE);
@@ -472,6 +476,7 @@ public final class Deck {
                 mode = Mode.BROWSE;
                 if (clear != null) host.clear(clear);
             }
+            case SCALE -> host.setScale(SCALES.get((SCALES.indexOf(assigned.scale) + 1) % SCALES.size()));
             case LKD_FPS -> host.setLkdFps(LKD_FPS[(nearest(LKD_FPS, assigned.lkdFps) + 1) % LKD_FPS.length]);
             case OTHER_FPS -> host.setOtherFps(OTHER_FPS[(nearest(OTHER_FPS, assigned.otherFps) + 1) % OTHER_FPS.length]);
             case DELETE -> open(Mode.DELETE);
@@ -486,6 +491,10 @@ public final class Deck {
 
     private void step(Row picked, int by) {
         switch (picked) {
+            case SCALE -> {
+                Fit.Scale next = SCALES.get(clamp(SCALES.indexOf(assigned.scale) + by, SCALES.size()));
+                if (next != assigned.scale) host.setScale(next);
+            }
             case LKD_FPS -> {
                 int next = LKD_FPS[clamp(nearest(LKD_FPS, assigned.lkdFps) + by, LKD_FPS.length)];
                 if (next != assigned.lkdFps) host.setLkdFps(next);

@@ -9,6 +9,7 @@ import android.text.TextPaint;
 import android.view.MotionEvent;
 import android.view.ViewGroup;
 
+import dev.thor.lkd.Fit;
 import dev.thor.livewallpaper.Assignments;
 import dev.thor.livewallpaper.Library;
 
@@ -198,8 +199,14 @@ final class SheetView extends ViewGroup {
         }
 
         private void tapped() {
-            if (value().isEmpty() || touchX < plate.right - 330f * u) deck.tapRow(row);
-            else deck.tapStep(row, touchX < plate.right - 165f * u ? -1 : 1);
+            // There are two scales, so a tap anywhere switches to the other one.
+            if (row == Deck.Row.SCALE || value().isEmpty() || touchX < plate.right - 2f * side()) deck.tapRow(row);
+            else deck.tapStep(row, touchX < plate.right - side() ? -1 : 1);
+        }
+
+        /** From the end of the row to the middle of its value. The arrows are inside twice this. */
+        private float side() {
+            return (row == Deck.Row.SCALE ? 227f : 165f) * u;
         }
 
         @Override
@@ -212,14 +219,15 @@ final class SheetView extends ViewGroup {
             brush.icon(canvas, icon(), plate.left + 62f * u, cy, 60f * u, lit ? Oel.NIGHT : danger ? Oel.ROSE : Oel.CYAN);
             String value = value();
             float x = plate.left + 118f * u;
-            float room = plate.right - x - (value.isEmpty() ? 24f : 340f) * u;
+            float room = plate.right - x - (value.isEmpty() ? 24f * u : 2f * side() + 10f * u);
             brush.text(canvas, name(), x, cy - 6f * u, room, 40f * u, Brush.HEAVY, ink);
             brush.text(canvas, detail(), x, cy + 38f * u, room, 30f * u, Brush.PLAIN, lit ? Oel.NIGHT : Oel.SOFT);
             if (value.isEmpty()) return;
-            float middle = plate.right - 165f * u;
-            brush.textCentered(canvas, value, middle, cy, 200f * u, 44f * u, Brush.HEAVY, ink);
-            brush.arrow(canvas, middle - 118f * u, cy, 34f * u, false, ink);
-            brush.arrow(canvas, middle + 118f * u, cy, 34f * u, true, ink);
+            float middle = plate.right - side();
+            float arrow = side() - 47f * u;
+            brush.textCentered(canvas, value, middle, cy, 2f * side() - 130f * u, 44f * u, Brush.HEAVY, ink);
+            brush.arrow(canvas, middle - arrow, cy, 34f * u, false, ink);
+            brush.arrow(canvas, middle + arrow, cy, 34f * u, true, ink);
         }
 
         private Icon icon() {
@@ -230,6 +238,7 @@ final class SheetView extends ViewGroup {
                 case WAITING, KEEP -> Icon.BACK;
                 case LIVE -> deck.live() ? Icon.CHECK : Icon.THOR;
                 case CLEAR -> Icon.CLEAR;
+                case SCALE -> Icon.SCALE;
                 case LKD_FPS, OTHER_FPS -> Icon.SPEED;
                 case DELETE, CONFIRM_DELETE -> Icon.DELETE;
             };
@@ -243,6 +252,7 @@ final class SheetView extends ViewGroup {
                 case WAITING -> "Cancel";
                 case LIVE -> "Set as live wallpaper";
                 case CLEAR -> "Clear " + (deck.clearTarget() == null ? "" : Deck.nameOf(deck.clearTarget()));
+                case SCALE -> "Scale";
                 case LKD_FPS -> ".lkd speed";
                 case OTHER_FPS -> "GIF, picture and video speed";
                 case DELETE -> "Delete this wallpaper";
@@ -261,6 +271,7 @@ final class SheetView extends ViewGroup {
                 case WAITING -> "Go back without importing";
                 case LIVE -> deck.live() ? "It is your wallpaper now" : "Android asks you to confirm";
                 case CLEAR -> cleared();
+                case SCALE -> crops() ? "Keeps its shape, trims edges" : "Shows all of the picture";
                 case LKD_FPS -> "16 unless you change it";
                 case OTHER_FPS -> "The most frames drawn each second";
                 case DELETE, CONFIRM_DELETE -> current;
@@ -277,8 +288,13 @@ final class SheetView extends ViewGroup {
             return target == Assignments.Target.SPAN ? "Takes down " + name + " from both screens" : "Takes down " + name;
         }
 
+        private boolean crops() {
+            return deck.assigned().scale == Fit.Scale.CROP;
+        }
+
         private String value() {
             return switch (row) {
+                case SCALE -> crops() ? "Crop/zoom to fill" : "Stretch to fill";
                 case LKD_FPS -> String.format(Locale.US, "%d fps", deck.assigned().lkdFps);
                 case OTHER_FPS -> String.format(Locale.US, "%d fps", deck.assigned().otherFps);
                 default -> "";

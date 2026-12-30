@@ -51,6 +51,7 @@ public class ThorWallpaperServiceTest {
     private final SharedPreferences prefs = app.getSharedPreferences(Assignments.PREFS, Context.MODE_PRIVATE);
     private final ThorWallpaperService service = Robolectric.setupService(ThorWallpaperService.class);
     private final List<WallpaperService.Engine> engines = new ArrayList<>();
+    private final List<Surface> surfaces = new ArrayList<>();
     private String clip;
 
     @Before
@@ -66,6 +67,7 @@ public class ThorWallpaperServiceTest {
     @After
     public void destroyTheEngines() {
         for (WallpaperService.Engine engine : engines) engine.onDestroy();
+        for (Surface surface : surfaces) surface.release();
     }
 
     @Test
@@ -131,6 +133,7 @@ public class ThorWallpaperServiceTest {
         Attached attached = Shadow.extract(engine);
         attached.context = app.createDisplayContext(app.getSystemService(DisplayManager.class).getDisplay(displayId));
         Surface surface = new Surface(new SurfaceTexture(0));
+        surfaces.add(surface);
         SurfaceHolder holder = (SurfaceHolder) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{SurfaceHolder.class},
                 (proxy, method, args) -> method.getName().equals("getSurface") ? surface : null);
         engine.onSurfaceChanged(holder, 0, displayId == Assignments.DISPLAY_BOTTOM ? 1240 : 1920, 1080);

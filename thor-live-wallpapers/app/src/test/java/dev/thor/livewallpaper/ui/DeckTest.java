@@ -239,9 +239,9 @@ public class DeckTest {
     public void theMenuOffersOnlyWhatApplies() {
         Deck deck = deck("", "b", "");
         press(deck, Key.START);
-        assertEquals(List.of(Row.LIVE, Row.LKD_FPS, Row.OTHER_FPS, Row.DELETE), deck.rows());
+        assertEquals(List.of(Row.LIVE, Row.SCALE, Row.LKD_FPS, Row.OTHER_FPS, Row.DELETE), deck.rows());
         press(deck, Key.START, Key.R1, Key.START);
-        assertEquals(List.of(Row.LIVE, Row.CLEAR, Row.LKD_FPS, Row.OTHER_FPS, Row.DELETE), deck.rows());
+        assertEquals(List.of(Row.LIVE, Row.CLEAR, Row.SCALE, Row.LKD_FPS, Row.OTHER_FPS, Row.DELETE), deck.rows());
         press(deck, Key.DOWN, Key.A);
         assertEquals(List.of("clear BOTTOM"), asked.take());
     }
@@ -254,10 +254,26 @@ public class DeckTest {
         assertEquals(List.of("clear SPAN"), asked.take());
     }
 
+    /** Holding a direction must not switch back and forth. */
+    @Test
+    public void leftStretchesRightCropsAndASwitches() {
+        Deck deck = deck("", "", "");
+        press(deck, Key.START, Key.DOWN, Key.LEFT);
+        assertEquals("it stretches already", List.of(), asked.take());
+        press(deck, Key.RIGHT, Key.A);
+        assertEquals(List.of("scale CROP", "scale CROP"), asked.take());
+        deck.update(deck.items(), Demo.state("", "", "", Fit.Scale.CROP), Set.of());
+        press(deck, Key.RIGHT);
+        assertEquals("and now it crops already", List.of(), asked.take());
+        press(deck, Key.LEFT, Key.A);
+        assertEquals(List.of("scale STRETCH", "scale STRETCH"), asked.take());
+        assertEquals(Mode.MENU, deck.mode());
+    }
+
     @Test
     public void leftAndRightChangeTheSpeed() {
         Deck deck = deck("", "", "");
-        press(deck, Key.START, Key.DOWN, Key.RIGHT, Key.LEFT, Key.A);
+        press(deck, Key.START, Key.DOWN, Key.DOWN, Key.RIGHT, Key.LEFT, Key.A);
         assertEquals(List.of("lkd 24", "lkd 12", "lkd 24"), asked.take());
         press(deck, Key.DOWN, Key.LEFT, Key.RIGHT);
         assertEquals("30 is the lowest", List.of("other 60"), asked.take());
@@ -267,7 +283,7 @@ public class DeckTest {
     @Test
     public void deletingAsksFirst() {
         Deck deck = deck("", "", "");
-        press(deck, Key.START, Key.DOWN, Key.DOWN, Key.DOWN, Key.A);
+        press(deck, Key.START, Key.DOWN, Key.DOWN, Key.DOWN, Key.DOWN, Key.A);
         assertEquals(Mode.DELETE, deck.mode());
         press(deck, Key.A);
         assertEquals("the first choice is to keep it", Mode.MENU, deck.mode());
