@@ -566,6 +566,8 @@ html.pioneer .live .rbtns { padding-right: 14px; }
 html.pioneer .live .desc { flex: 0 1 auto; margin-top: 20px; }
 html.pioneer .live:not(.nostrip) .desc { margin-bottom: auto; }
 html.pioneer .desc p { -webkit-mask-image: none; mask-image: none; }
+/* The wheel's note leaves no room for it above a strip, where only its empty plate would show. */
+html.pioneer #stage.wheel .live:not(.nostrip) .desc { visibility: hidden; }
 html.pioneer .gn .rows.sibs { margin-top: 14px; }
 
 html.pioneer .slbl { width: max-content; max-width: 100%; padding: 5px 16px; border-radius: 18px; }
