@@ -32,6 +32,14 @@ html, body {
 /* Span both screens: the lower band of the same .lkd is a GL surface behind this page. */
 html.pioneer, html.pioneer body, html.pioneer #bg-base, html.pioneer #bg-glow { background: transparent !important; }
 html.pioneer .bgimg, html.pioneer #bg-shade { opacity: 0 !important; }
+/* Nothing dims the clip, so the text brings its own contrast: dark plates in place of the light
+   ones, and a shadow where the text sits right on the clip. */
+html.pioneer { --fg2: rgba(255, 255, 255, .9); }
+html.pioneer .help, html.pioneer .m { color: #fff; }
+html.pioneer .row, html.pioneer .trk, html.pioneer .stat, html.pioneer .si, html.pioneer .value, html.pioneer .scb, html.pioneer .rbtn,
+html.pioneer .fcard, html.pioneer .frowi, html.pioneer .frgame, html.pioneer .tab.on, html.pioneer .status .clock { background: rgba(8, 12, 24, .6); }
+html.pioneer #tabs, html.pioneer #tabs .status, html.pioneer #main, html.pioneer .t.big, html.pioneer .awclock { text-shadow: 0 1px 6px #000; }
+html.pioneer .btn.primary { text-shadow: none; }
 #bg-glow { background: radial-gradient(ellipse 90% 55% at 50% 112%, var(--accent), rgba(0, 0, 0, 0) 72%); opacity: .4; }
 /* Pictures arrive pre-blurred (Blur.get); .fx is the fallback for ones that can't be read. */
 .bgimg { background: center/cover no-repeat; opacity: 0; transition: opacity 1s ease; will-change: opacity; }

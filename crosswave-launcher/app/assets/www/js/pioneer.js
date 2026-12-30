@@ -1,8 +1,8 @@
 'use strict';
 /* An .lkd live background. On the Thor a GL surface behind the WebView draws it, so the XMB,
    the Digivice wheel (when that layout is in the page), widgets, scrolling and touch never
-   reach it. This canvas is the same picture for the desktop preview, where there is no GL
-   surface: it sits under the menu and ignores the pointer. */
+   reach it. This canvas is the same picture, without the glow on small clips, for the desktop
+   preview, where there is no GL surface: it sits under the menu and ignores the pointer. */
 
 const Pioneer = {
   on: false,
@@ -17,11 +17,13 @@ const Pioneer = {
   lastDraw: 0,
   speed: 1,
   dim: 1,
+  crop: false,
 
   async apply(s) {
     const id = s && s.pioneerAnim && s.pioneerAnim !== 'off' ? s.pioneerAnim : '';
     this.speed = Number(s && s.pioneerSpeed) || 1;
     this.dim = s && s.pioneerDim != null && s.pioneerDim !== '' ? Number(s.pioneerDim) : 1;
+    this.crop = !!s && s.pioneerScale === 'crop';
     this.on = !!id;
     document.documentElement.classList.toggle('pioneer', this.on);
     let native = false;
@@ -116,13 +118,14 @@ const Pioneer = {
     const img = this.frames[i];
     if (!cv || !img) return;
     const ctx = cv.getContext('2d');
-    const wide = (this.w / this.h) > (cv.width / cv.height);
-    const scale = wide ? Math.min(cv.width / this.w, cv.height / this.h) : Math.max(cv.width / this.w, cv.height / this.h);
-    const dw = this.w * scale, dh = this.h * scale;
+    // Always edge to edge: all of the clip, or with Crop/zoom the middle of it that has the screen's shape.
+    const wider = (this.w / this.h) / (cv.width / cv.height);
+    const sw = this.crop && wider > 1 ? this.w / wider : this.w;
+    const sh = this.crop && wider < 1 ? this.h * wider : this.h;
     ctx.clearRect(0, 0, cv.width, cv.height);
     ctx.save();
     ctx.globalAlpha = this.dim < 0.15 ? 0.15 : Math.min(1, this.dim);
-    ctx.drawImage(img, (cv.width - dw) / 2, (cv.height - dh) / 2, dw, dh);
+    ctx.drawImage(img, (this.w - sw) / 2, (this.h - sh) / 2, sw, sh, 0, 0, cv.width, cv.height);
     ctx.restore();
   },
 };

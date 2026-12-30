@@ -24,6 +24,7 @@ final class LkdDirector {
     private static volatile float speed = 1f;
     private static volatile float dim = 1f;
     private static volatile boolean span;
+    private static boolean crop;
     private static volatile boolean hold = true;
     private static volatile int fpsCap = 60;
     private static int generation;
@@ -82,6 +83,7 @@ final class LkdDirector {
         speed = (float) app.store.num("pioneerSpeed", 1);
         dim = (float) app.store.num("pioneerDim", 1);
         span = app.store.bool("pioneerSpan");
+        crop = LkdFit.CROP.equals(app.store.str("pioneerScale"));
         String id = app.store.str("pioneerAnim");
         if (id == null || id.isEmpty()) id = "off";
         if ("off".equals(id)) {
@@ -108,6 +110,7 @@ final class LkdDirector {
             LkdFile decoded = null;
             try {
                 decoded = LkdFile.decode(read(file));
+                LkdGlow.add(decoded);
             } catch (IOException e) {
                 Log.w(App.TAG, "lkd: " + e.getMessage());
             }
@@ -147,8 +150,8 @@ final class LkdDirector {
     }
 
     private static void publish(App app) {
-        if (top != null) top.show(clip, span ? LkdLayer.Crop.SPAN_TOP : LkdLayer.Crop.COVER, dim);
-        if (bottom != null) bottom.show(span ? clip : null, LkdLayer.Crop.SPAN_BOTTOM, dim);
+        if (top != null) top.show(clip, span ? LkdFit.Part.UPPER : LkdFit.Part.ALL, crop, dim);
+        if (bottom != null) bottom.show(span ? clip : null, LkdFit.Part.LOWER, crop, dim);
         boolean on = clip != null;
         MainActivity m = app.top;
         if (m != null) m.pioneer(on);

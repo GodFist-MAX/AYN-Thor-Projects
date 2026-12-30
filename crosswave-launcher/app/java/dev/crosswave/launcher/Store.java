@@ -65,6 +65,7 @@ final class Store {
                 "pioneerSpeed", 1.0,
                 "pioneerDim", 1.0,
                 "pioneerSpan", false,
+                "pioneerScale", "stretch",
                 "themeWave", false,
                 "waveColor", "auto",
                 "waveOverlay", true,

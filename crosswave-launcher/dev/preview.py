@@ -56,7 +56,7 @@ def defaults():
     return {'theme': 'crosswave', 'themeIcons': True, 'themedIcons': False, 'themeSounds': True, 'themeMusic': True, 'themeMusicVol': 1.0,
             'stickLights': 'theme', 'banners': True, 'notifApps': {}, 'catApps': {}, 'hidden': [], 'bgMode': 'theme', 'themeAnim': True,
             'themeWallSet': '', 'themeLive': 'off', 'pioneerAnim': 'preview', 'pioneerSpeed': 1, 'pioneerDim': 1,
-            'pioneerSpan': False, 'themeWave': False, 'waveColor': 'auto',
+            'pioneerScale': 'stretch', 'pioneerSpan': False, 'themeWave': False, 'waveColor': 'auto',
             'waveOverlay': True, 'rotateSec': 15, 'heroArt': True, 'sounds': True, 'soundVol': 0.6, 'clock24': False, 'showDate': True,
             'downloadArt': True, 'onlineGameInfo': True, 'musicDuringGames': False, 'musicAllFolders': False, 'organizeEpisodes': True,
             'customBg': '', 'romRoot': '/storage/emulated/0/Roms', 'userName': 'Player', 'players': {}, 'perfPreset': 'smooth60', 'devMode': False}

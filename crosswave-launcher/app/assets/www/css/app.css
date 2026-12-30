@@ -295,3 +295,12 @@ html.themed .it.sel .ic.tile, html.themed .it.sel .ic.photo {
   box-shadow: 0 0 0 4px var(--sel0), 0 0 34px var(--glow), 0 14px 32px rgba(0, 0, 0, .6);
 }
 html.themed #boot .bs { color: var(--text2); }
+
+/* With a live background the shades are off and the clip reaches every edge, so the text brings
+   its own contrast. This comes after the theme's colors to win over them. The smaller blur is no
+   more work to draw than the usual one. */
+html.pioneer .cat .lb, html.pioneer .it .t, html.pioneer .it .s, html.pioneer #crumbs, html.pioneer #status, html.pioneer #hints,
+html.pioneer #detail .title, html.pioneer #detail .meta, html.pioneer #detail .desc { text-shadow: 0 1px 6px #000; }
+html.pioneer .it .s, html.pioneer .it.dim .t, html.pioneer #hints, html.pioneer #detail .meta, html.pioneer #detail .desc { color: #fff; }
+html.pioneer #crumbs .c, html.pioneer #crumbs .sep { opacity: 1; }
+html.pioneer #clock { background: rgba(8, 12, 24, .6); }
