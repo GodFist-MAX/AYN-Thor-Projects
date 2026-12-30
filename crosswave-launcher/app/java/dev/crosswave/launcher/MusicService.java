@@ -5,6 +5,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.ContentProviderClient;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.AssetFileDescriptor;
@@ -338,8 +339,9 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
         }
         Tunes.run(() -> {
             AssetFileDescriptor file = null;
-            try {
-                file = getContentResolver().openAssetFileDescriptor(Uri.parse(address), "r", stop);
+            // The unstable kind: with the other one, Android closes this app when the extension crashes.
+            try (ContentProviderClient c = getContentResolver().acquireUnstableContentProviderClient(Uri.parse(address))) {
+                if (c != null) file = c.openAssetFile(Uri.parse(address), "r", stop);
             } catch (Exception ignored) {
                 // null fails below
             }

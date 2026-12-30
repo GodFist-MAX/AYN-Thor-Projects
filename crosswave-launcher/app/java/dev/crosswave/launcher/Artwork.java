@@ -1,11 +1,13 @@
 package dev.crosswave.launcher;
 
+import android.content.ContentProviderClient;
 import android.content.Context;
 import android.content.res.AssetFileDescriptor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.CancellationSignal;
+import android.os.RemoteException;
 import android.os.SystemClock;
 import android.util.Log;
 
@@ -78,12 +80,17 @@ final class Artwork {
             }
         };
         App.I.main.postDelayed(late, LOAD_MS);
-        try (AssetFileDescriptor f = c.getContentResolver().openAssetFileDescriptor(Uri.parse(address), "r", stop)) {
+        Uri u = Uri.parse(address);
+        // The unstable kind: with the other one, Android closes this app when the extension crashes.
+        try (ContentProviderClient p = c.getContentResolver().acquireUnstableContentProviderClient(u);
+             AssetFileDescriptor f = p == null ? null : p.openAssetFile(u, "r", stop)) {
             if (f == null) throw new IOException("no file");
             file.set(f);
             try (InputStream in = f.createInputStream()) {
                 return read(in, until);
             }
+        } catch (RemoteException e) {
+            throw new IOException(e);
         } finally {
             App.I.main.removeCallbacks(late);
         }
