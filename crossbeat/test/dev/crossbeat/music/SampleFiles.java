@@ -3,6 +3,7 @@ package dev.crossbeat.music;
 import android.content.ContentProviderClient;
 import android.content.ContentResolver;
 import android.content.res.AssetFileDescriptor;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.RemoteException;
 
@@ -42,6 +43,11 @@ final class SampleFiles extends ContentResolver {
                 return answer.open(u);
             }
         };
+    }
+
+    @Override
+    public Cursor query(Uri uri, String[] columns, String where, String[] args, String order) {
+        return null;
     }
 
     private static void eq(String want, String got) {
