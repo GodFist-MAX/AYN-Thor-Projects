@@ -69,6 +69,8 @@ public final class App extends Application {
     int tiktokAll, tiktokWaiting;
     /** Counts the changes to the TikTok data, so the radio knows when to draw again. */
     int tiktokEdits;
+    /** The deck's open page. It outlives the deck, which moves between the displays. */
+    int tab = Deck.LIBRARY;
 
     private final List<Listener> listeners = new ArrayList<>();
     private final List<Screen> screens = new ArrayList<>();

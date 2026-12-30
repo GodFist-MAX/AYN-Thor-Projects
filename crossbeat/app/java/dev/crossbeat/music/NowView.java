@@ -58,6 +58,8 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
     private String artist = "", album = "", from = "";
     /** Why the song doesn't play, or null. */
     private StaticLayout note;
+    /** Whether there's a line at the bottom with what comes next, and whether the text is in the middle under the picture. */
+    private boolean strip, middle;
     private int titleTop, columnLeft, columnRight, artistY, albumY, fromY, noteY;
     private String clock = "";
 
@@ -218,39 +220,45 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
         if (w == 0 || h == 0) return;
         boolean on = track != null, watch = playback.video(), full = mode == FULL, away = on && playback.away() != null;
         boolean wide = mode != SIDE && w >= h * 1.45f;
-        float titleSize;
-        int lines;
-        if (watch) {
-            // YouTube asks for at least 200 dp each way.
-            float least = 212 * getResources().getDisplayMetrics().density / scale();
-            float bw = wide ? Math.min(w * 0.68f, 1280) : w - 48, bh = Math.max(bw * 9 / 16, least);
-            float left = wide ? 64 : 24, top = wide ? (h - bh) / 2 - 20 : mode == SIDE ? 96 : 130;
+        middle = !wide && mode != SIDE;
+        if (wide) {
+            float bw = watch ? Math.min(w * 0.68f, 1280) : Math.min(h - 280, w * 0.42f), bh = watch ? Math.max(bw * 9 / 16, least()) : bw;
+            float left = watch ? 64 : 100, top = (h - bh) / 2 - (watch ? 20 : 30);
             box.set(left, top, left + bw, top + bh);
-            columnLeft = wide ? Math.round(box.right) + 56 : 40;
-            titleSize = wide ? 56 : 46;
-            lines = wide ? 4 : 2;
+            columnLeft = Math.round(box.right) + (watch ? 56 : 90);
+            columnRight = w - (watch ? 56 : 100);
         } else {
-            float size = wide ? Math.min(h - 280, w * 0.42f) : mode == SIDE ? Math.min(w - 120, h * 0.56f) : Math.min(w - 160, h * 0.44f);
-            float left = wide ? 100 : (w - size) / 2, top = wide ? (h - size) / 2 - 30 : mode == SIDE ? 92 : 110;
-            box.set(left, top, left + size, top + size);
-            columnLeft = wide ? Math.round(box.right) + 90 : mode == SIDE ? Math.round(box.left) : 80;
-            titleSize = wide ? 88 : mode == SIDE ? 52 : 60;
-            lines = wide ? 3 : 2;
+            columnLeft = watch ? 40 : mode == SIDE ? 60 : 80;
+            columnRight = w - columnLeft;
         }
-        columnRight = w - (wide ? watch ? 56 : 100 : columnLeft);
-        int room = columnRight - columnLeft;
-        title = lay(on ? track.title : "", Type.HEAVY, titleSize, wide && !watch ? 60 : titleSize * 0.8f, room, lines);
+        int room = columnRight - columnLeft, first = Math.min(room, 330);
+        String why = away ? playback.away() : on ? playback.trouble() : "";
+        note = why.isEmpty() ? null : lay(why, Type.MEDIUM, 29, 29, room - 48, wide ? 5 : 2);
+        float titleSize = watch ? wide ? 56 : 46 : wide ? 88 : mode == SIDE ? 52 : 60;
+        title = lay(on ? track.title : "", Type.HEAVY, titleSize, wide && !watch ? 60 : titleSize * 0.8f, room, !wide || note != null ? 2 : watch ? 4 : 3);
         artist = on ? track.artist : "";
         album = on && !track.album.equals(Library.UNKNOWN_ALBUM) ? track.album : "";
         from = on && !playback.from().isEmpty() ? "Playing from " + playback.from() : on ? "Playing" : "";
-        String why = away ? playback.away() : on ? playback.trouble() : "";
-        note = why.isEmpty() ? null : lay(why, Type.MEDIUM, 29, 29, room - 48, wide ? 5 : 2);
-        int noteHeight = note == null ? 0 : note.getHeight() + 12;
 
         float artistSize = artistSize(wide), albumSize = albumSize(wide);
-        int buttons = full ? 176 : 0, bottom = away ? noteHeight + 102 : Math.max(84, noteHeight);
-        int block = (wide ? 52 : 0) + title.getHeight() + Math.round(artistSize * 1.5f) + (album.isEmpty() ? 0 : Math.round(albumSize * 1.5f)) + 34 + bottom + buttons;
-        int y = wide ? Math.round(watch ? (h - block) / 2f : box.centerY() - block / 2f) : Math.round(box.bottom) + (mode == SIDE ? 36 : 44);
+        boolean beside = first + 20 + 210 <= room;
+        int noteHeight = note == null ? 0 : note.getHeight() + 12;
+        // Under the text: the note with the ways to YouTube, or the position. The panel leaves the position to the deck's bar.
+        int under = away ? noteHeight + (beside ? 102 : 202) : note != null ? noteHeight : mode == SIDE ? 0 : 84;
+        int buttons = full ? 176 : 0;
+        int block = (wide ? 52 : 0) + title.getHeight() + Math.round(artistSize * 1.5f) + (album.isEmpty() ? 0 : Math.round(albumSize * 1.5f))
+                + (under > 0 ? 34 + under : 0) + buttons;
+        strip = wide || !full && !(mode == SIDE && away);
+        int y;
+        if (wide) {
+            y = Math.round(watch ? (h - block) / 2f : box.centerY() - block / 2f);
+        } else {
+            int left = h - block - (strip ? 150 : 40) - (mode == SIDE ? 36 : 44);
+            picture(watch, mode == SIDE ? 92 : 60, left);
+            // Nothing lies over the picture, not even a button of this screen.
+            if (mode != SIDE && box.right > w - (full ? 140 : 380)) picture(watch, 140, left);
+            y = Math.round(box.bottom) + (mode == SIDE ? 36 : 44);
+        }
         fromY = y + 28;
         if (wide) y += 52;
         titleTop = y;
@@ -275,13 +283,13 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
         place(seek, columnLeft - Seek.ROOM, y, room + 2 * Seek.ROOM, 72);
         Ui.show(music, away);
         Ui.show(tube, away);
-        int first = Math.min(room, 330);
-        place(music, columnLeft, y + noteHeight, first, 84);
-        if (first + 20 + 210 <= room) place(tube, columnLeft + first + 20, y + noteHeight, 210, 84);
-        else place(tube, columnLeft, y + noteHeight + 100, first, 84);
+        int x = columnLeft + (middle ? (room - first - (beside ? 230 : 0)) / 2 : 0);
+        place(music, x, y + noteHeight, first, 84);
+        if (beside) place(tube, x + first + 20, y + noteHeight, 210, 84);
+        else place(tube, x, y + noteHeight + 100, first, 84);
         for (View v : new View[]{close, shuffle, previous, play, next, repeat}) Ui.show(v, full);
         if (full) {
-            int cy = y + bottom + 40 + 68, mid = (columnLeft + columnRight) / 2, step = Math.min(148, room / 5);
+            int cy = y + under + 40 + 68, mid = (columnLeft + columnRight) / 2, step = Math.min(148, room / 5);
             center(play, mid, cy, 136);
             center(previous, mid - step - 6, cy, 104);
             center(next, mid + step + 6, cy, 104);
@@ -291,6 +299,24 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
         }
         requestLayout();
         invalidate();
+    }
+
+    /** Puts the picture under what's at the top of a tall window, with as much room as the text leaves. */
+    private void picture(boolean watch, int top, int bottom) {
+        float w = width, h = Math.max(160, bottom - top);
+        if (watch) {
+            h = Math.max(least(), Math.min(h, (w - 48) * 9 / 16));
+            w = Math.min(w - 48, Math.max(h * 16 / 9, least()));
+        } else {
+            w = h = Math.min(h, mode == SIDE ? Math.min(w - 120, height * 0.56f) : Math.min(w - 160, height * 0.44f));
+        }
+        float y = top + Math.max(0, bottom - top - h) / 3;
+        box.set((width - w) / 2, y, (width + w) / 2, y + h);
+    }
+
+    /** YouTube asks for at least 200 dp each way. */
+    private float least() {
+        return 212 * getResources().getDisplayMetrics().density / scale();
     }
 
     private float artistSize(boolean wide) {
@@ -321,10 +347,11 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
     }
 
     /** The text as large as it fits in its lines. */
-    private static StaticLayout lay(String s, int weight, float size, float least, int room, int lines) {
+    private StaticLayout lay(String s, int weight, float size, float least, int room, int lines) {
         while (true) {
             TextPaint p = new TextPaint(Type.paint(weight, size, Tone.TEXT));
             StaticLayout l = StaticLayout.Builder.obtain(s, 0, s.length(), p, Math.max(1, room)).setIncludePad(false)
+                    .setAlignment(middle ? Layout.Alignment.ALIGN_CENTER : Layout.Alignment.ALIGN_NORMAL)
                     .setLineSpacing(0, 1.04f).setMaxLines(lines).setEllipsize(TextUtils.TruncateAt.END)
                     .setBreakStrategy(Layout.BREAK_STRATEGY_HIGH_QUALITY).build();
             boolean cut = l.getLineCount() > lines || l.getLineCount() > 0 && l.getEllipsisCount(l.getLineCount() - 1) > 0;
@@ -357,28 +384,30 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
             Ui.outline(c, frame.left, frame.top, frame.right, frame.bottom, 34, 3, Tone.EDGE);
         }
         int room = columnRight - columnLeft;
-        if (wide) line(c, from, Type.paint(Type.MEDIUM, 30, Tone.SOFT), columnLeft, fromY, room);
+        if (wide) line(c, from, Type.paint(Type.MEDIUM, 30, Tone.SOFT), columnLeft, fromY, room, false);
         c.save();
         c.translate(columnLeft, titleTop);
         title.draw(c);
         c.restore();
-        line(c, artist, Type.paint(Type.MEDIUM, artistSize(wide), Tone.TEXT), columnLeft, artistY, room);
-        line(c, album, Type.paint(Type.REGULAR, albumSize(wide), Tone.SOFT), columnLeft, albumY, room);
+        line(c, artist, Type.paint(Type.MEDIUM, artistSize(wide), Tone.TEXT), columnLeft, artistY, room, middle);
+        line(c, album, Type.paint(Type.REGULAR, albumSize(wide), Tone.SOFT), columnLeft, albumY, room, middle);
         if (note != null) {
-            Ui.icon(c, R.drawable.ic_info, columnLeft + 18, noteY + 19, 36, Tone.WARN);
+            float start = note.getWidth();
+            for (int i = 0; i < note.getLineCount(); i++) start = Math.min(start, note.getLineLeft(i));
+            Ui.icon(c, R.drawable.ic_info, columnLeft + start + 18, noteY + 19, 36, Tone.WARN);
             c.save();
             c.translate(columnLeft + 48, noteY);
             note.draw(c);
             c.restore();
         }
-        if (mode != FULL || wide) strip(c, wide, h);
+        if (strip) strip(c, wide, h);
     }
 
     /** What comes next, and the time. */
     private void strip(Canvas c, boolean wide, int h) {
-        float y = h - (wide ? 74 : 92), x = wide ? 100 : box.left, right = getWidth() - (wide ? 100 : x), size = 84;
+        float y = h - (wide ? 74 : 92), x = wide ? 100 : columnLeft, right = getWidth() - (wide ? 100 : x), size = 84;
         if (playback.video() && y - size / 2 < box.bottom + 12) return;
-        if (mode == TOP) {
+        if (mode != SIDE) {
             TextPaint p = Type.digits(Type.BOLD, 40, Tone.TEXT);
             float cw = p.measureText(clock);
             c.drawText(clock, right - cw, y + 14, p);
@@ -394,8 +423,8 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
         }
         Ui.outline(c, frame.left, frame.top, frame.right, frame.bottom, 14, 2, Tone.EDGE);
         float tx = x + size + 24, room = right - tx;
-        line(c, "Up next", Type.paint(Type.MEDIUM, 26, Tone.SOFT), tx, y - 10, room);
-        line(c, Texts.join(upNext.title, upNext.artist), Type.paint(Type.MEDIUM, 32, Tone.TEXT), tx, y + 28, room);
+        line(c, "Up next", Type.paint(Type.MEDIUM, 26, Tone.SOFT), tx, y - 10, room, false);
+        line(c, Texts.join(upNext.title, upNext.artist), Type.paint(Type.MEDIUM, 32, Tone.TEXT), tx, y + 28, room, false);
     }
 
     private void idle(Canvas c, int w, int h) {
@@ -432,9 +461,10 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
         return y + l.getHeight();
     }
 
-    private static void line(Canvas c, String s, TextPaint p, float x, float y, float room) {
+    private static void line(Canvas c, String s, TextPaint p, float x, float y, float room, boolean middle) {
         if (s.isEmpty() || room <= 0) return;
         CharSequence e = TextUtils.ellipsize(s, p, room, TextUtils.TruncateAt.END);
+        if (middle) x += (room - p.measureText(e, 0, e.length())) / 2;
         c.drawText(e, 0, e.length(), x, y, p);
     }
 

@@ -42,12 +42,11 @@ final class Deck extends FrameLayout implements Pad.Target, Host, Playback.Liste
         this.screen = screen;
         this.now = now;
         narrow = w < 1160;
-        boolean tall = w < 1000;
-        int bar = tall ? Controls.TALL : Controls.HEIGHT, bottom = h - EDGE - bar;
+        int bar = narrow ? Controls.TALL : Controls.HEIGHT, bottom = h - EDGE - bar;
         pageWidth = narrow ? w - 2 * EDGE : w - 2 * EDGE - GAP - QUEUE;
         setBackgroundColor(app.look.tone.bg);
 
-        tabs = new Tabs(screen, this::open, this::search, this::first);
+        tabs = new Tabs(screen, narrow, this::open, this::search, this::first);
         addView(tabs, Ui.at(0, 0, w, HEADER));
         area = new FrameLayout(screen);
         addView(area, Ui.at(EDGE, HEADER + 8, pageWidth, bottom - HEADER - 8 - GAP));
@@ -55,7 +54,7 @@ final class Deck extends FrameLayout implements Pad.Target, Host, Playback.Liste
         if (narrow) queue.setVisibility(GONE);
         addView(queue, narrow ? Ui.at(EDGE, HEADER + 8, w - 2 * EDGE, bottom - HEADER - 8 - GAP)
                 : Ui.at(w - EDGE - QUEUE, HEADER + 8, QUEUE, bottom - HEADER - 8 - GAP));
-        controls = new Controls(screen, tall, this::showNow, narrow ? this::toggleQueue : null);
+        controls = new Controls(screen, this::showNow, narrow ? this::toggleQueue : null);
         addView(controls, Ui.at(EDGE, bottom, w - 2 * EDGE, bar));
         notices = new Notices(screen);
         FrameLayout.LayoutParams p = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
@@ -65,7 +64,7 @@ final class Deck extends FrameLayout implements Pad.Target, Host, Playback.Liste
         layer.setVisibility(GONE);
         addView(layer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         addView(notices, p);
-        open(LIBRARY);
+        open(app.tab);
     }
 
     // ---- while its window is visible
@@ -137,7 +136,7 @@ final class Deck extends FrameLayout implements Pad.Target, Host, Playback.Liste
         }
         if (narrow) Ui.show(queue, false);
         if (tab >= 0) pages[tab].shown(false);
-        tab = next;
+        app.tab = tab = next;
         if (pages[tab] == null) {
             pages[tab] = page(tab);
             area.addView(pages[tab], new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));

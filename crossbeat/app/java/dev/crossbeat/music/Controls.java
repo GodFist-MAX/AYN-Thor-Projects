@@ -28,16 +28,16 @@ final class Controls extends ViewGroup {
     private final Seek seek;
     private final Song song;
     private final Btn previous, play, next, shuffle, repeat, queue;
+    /** Two rows: the song has one of its own. */
     private final boolean tall;
 
     /**
-     * @param tall     two rows, for a narrow screen
      * @param open     what a tap on the song does
-     * @param openList shows the queue where it has no panel of its own, or null
+     * @param openList shows the queue on a narrow screen, where it has no panel of its own; else null
      */
-    Controls(Context ctx, boolean tall, Runnable open, Runnable openList) {
+    Controls(Context ctx, Runnable open, Runnable openList) {
         super(ctx);
-        this.tall = tall;
+        tall = openList != null;
         setWillNotDraw(false);
         Playback p = app.playback;
         seek = new Seek(ctx, 27, p::seek);
@@ -55,7 +55,7 @@ final class Controls extends ViewGroup {
         });
         queue = Btn.icon(ctx, Btn.BARE, R.drawable.ic_queue, "Queue", 46, openList);
         for (View v : new View[]{seek, song, previous, play, next, shuffle, repeat}) addView(v);
-        if (openList != null) addView(queue);
+        if (tall) addView(queue);
         refresh();
     }
 

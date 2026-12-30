@@ -17,8 +17,11 @@ final class Tabs extends LinearLayout implements Nav.Zone {
     private final Supplier<Nav.Item> page;
     private int open;
 
-    /** @param page what a move down from a tab lands on */
-    Tabs(Context ctx, IntConsumer choose, Runnable find, Supplier<Nav.Item> page) {
+    /**
+     * @param narrow no room for the app's mark
+     * @param page   what a move down from a tab lands on
+     */
+    Tabs(Context ctx, boolean narrow, IntConsumer choose, Runnable find, Supplier<Nav.Item> page) {
         super(ctx);
         this.page = page;
         setPadding(28, 14, 28, 0);
@@ -29,10 +32,10 @@ final class Tabs extends LinearLayout implements Nav.Zone {
             }
         };
         mark.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        addView(mark, Ui.line(58, 76, 0, 0, 14, 0));
+        if (!narrow) addView(mark, Ui.line(58, 76, 0, 0, 14, 0));
         for (int i = 0; i < NAMES.length; i++) {
             int tab = i;
-            tabs[i] = new Btn(ctx, Btn.BARE, 0, NAMES[i], () -> choose.accept(tab)).text(32);
+            tabs[i] = new Btn(ctx, Btn.BARE, 0, NAMES[i], () -> choose.accept(tab)).text(narrow ? 30 : 32);
             addView(tabs[i], new LayoutParams(LayoutParams.WRAP_CONTENT, 76));
         }
         addView(new View(ctx), new LayoutParams(0, 1, 1));
