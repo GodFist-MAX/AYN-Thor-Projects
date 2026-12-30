@@ -154,7 +154,7 @@ const XMB = {
   },
 
   makeItem(it) {
-    const e = el('div', 'it');
+    const e = el('div', it.cls ? 'it ' + it.cls : 'it');
     const ic = el('div', 'ic');
     const tx = el('div', 'tx');
     e.append(ic, tx);
@@ -398,7 +398,7 @@ const XMB = {
 
   async open(it) {
     if (this.busy) return;
-    if (it.load && !it.children) {
+    if (it.load && (it.fresh || !it.children)) {
       const e = this.visibleEl(it);
       if (e) e.classList.add('loading');
       this.busy = true;

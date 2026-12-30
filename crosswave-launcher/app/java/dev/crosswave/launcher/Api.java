@@ -49,6 +49,7 @@ final class Api {
     }
 
     Resp handle(Req r) throws Exception {
+        if (r.path.startsWith("/api/tunes")) return Tunes.get().handle(r);
         switch (r.path) {
             case "/api/home": return Resp.json(home());
             case "/api/status": return Resp.json(status());

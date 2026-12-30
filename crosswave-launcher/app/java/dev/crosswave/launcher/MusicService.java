@@ -5,8 +5,10 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.ContentProviderClient;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.drawable.Icon;
@@ -18,8 +20,10 @@ import android.media.MediaPlayer;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.net.Uri;
+import android.os.CancellationSignal;
 import android.os.IBinder;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.util.Size;
 
@@ -27,9 +31,12 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.List;
 
-/** Background music player for songs on the device, with a media session and notification. */
+import dev.crossbeat.core.PlayQueue;
+import dev.crossbeat.core.Track;
+
+/** Background music player for songs on the device and tracks from elsewhere, with a media session and notification. */
 public class MusicService extends Service implements MediaPlayer.OnCompletionListener,
         MediaPlayer.OnErrorListener, AudioManager.OnAudioFocusChangeListener {
     static volatile MusicService I;
@@ -40,16 +47,35 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
     private MediaSession session;
     private AudioManager am;
     private AudioFocusRequest focus;
-    private final ArrayList<Long> queue = new ArrayList<>();
-    private int index = -1;
-    private boolean prepared, shuffle, resumeOnGain;
+    /** How many tracks ahead queue() names. The bottom screen lists six. */
+    private static final int NAMED_AHEAD = 6;
+    /** How long a track from elsewhere may take to start. */
+    private static final long LOAD_MS = 30_000;
+    /** How long a video's error stays readable before the queue moves on. */
+    private static final long VIDEO_ERROR_MS = 5_000;
+
+    /** What play() hands over when it has to start the service first. A long list doesn't fit in an intent. */
+    private static Runnable waiting;
+
+    private final PlayQueue queue = new PlayQueue();
+    private boolean prepared, resumeOnGain;
     /** Playing alongside a game, without audio focus (see App.musicMixes). */
     private volatile boolean mixing;
-    private int repeat = 1; // 0 off, 1 all, 2 one
     private int errors;
+    /** Songs whose video still has to be looked up are passed over, until something plays or the user asks. */
+    private boolean searchFails;
     private String title = "", artist = "", album = "";
-    private long duration, currentId = -1;
+    private long duration;
+    /** The track that plays, is paused, or loads; null once stopped. */
+    private volatile Track current;
+    /** Goes up whenever another track loads, so that a late answer for the one before is dropped. */
+    private int load;
     private Bitmap art;
+    /** The current track's picture when it isn't from the library, while it loads and after. */
+    private volatile Artwork artwork;
+    /** What the YouTube player on the top screen last said about the current track, if that's a video. */
+    private boolean videoPlaying;
+    private long videoPos, videoAt;
 
     static void command(Context c, String cmd, String arg) {
         MusicService s = I;
@@ -61,48 +87,84 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
         c.startForegroundService(new Intent(c, MusicService.class).putExtra("cmd", cmd).putExtra("arg", arg));
     }
 
+    /** Plays tracks from anywhere, starting with the one at index. */
+    static void play(Context c, List<Track> tracks, int index, boolean shuffle) {
+        App.I.main.post(() -> {
+            if (I != null) {
+                I.start(tracks, index, shuffle);
+                return;
+            }
+            waiting = () -> I.start(tracks, index, shuffle);
+            c.startForegroundService(new Intent(c, MusicService.class));
+        });
+    }
+
     static JSONObject state() {
         MusicService s = I;
-        if (s == null || s.currentId < 0) return Util.obj("active", false);
-        int pos = 0;
+        Track t = s == null ? null : s.current;
+        if (t == null) return Util.obj("active", false);
+        long pos = 0;
         boolean playing = false;
         try {
-            if (s.prepared) {
-                pos = s.mp.getCurrentPosition();
-                playing = s.mp.isPlaying();
-            }
+            pos = s.position();
+            playing = s.isPlaying();
         } catch (Exception ignored) {
         }
-        return Util.obj("active", true, "id", s.currentId, "title", s.title, "artist", s.artist, "album", s.album,
-                "playing", playing, "position", pos, "duration", s.duration, "index", s.index,
-                "count", s.queue.size(), "shuffle", s.shuffle, "repeat", s.repeat);
+        return Util.obj("active", true, "id", pageId(t), "title", s.title, "artist", s.artist, "album", s.album,
+                "playing", playing, "position", pos, "duration", s.duration, "index", s.queue.index(),
+                "count", s.queue.size(), "shuffle", s.queue.shuffle(), "repeat", s.queue.repeat(), "video", t.isYouTube());
     }
 
-    /** Song ids in play order and the current position, for the bottom screen's Up Next list. */
+    /**
+     * Song ids in play order and the current position, for the bottom screen's Up Next list. The page looks up the
+     * library's songs by id; "tracks" has the names of the others that come next.
+     */
     static JSONObject queue() {
         MusicService s = I;
-        JSONArray ids = new JSONArray();
-        if (s == null) return Util.obj("index", -1, "ids", ids);
-        try {
-            for (Long id : new ArrayList<>(s.queue)) ids.put(id);
-        } catch (RuntimeException ignored) {
-            // changed while copying; the next poll gets a consistent list
+        JSONArray ids = new JSONArray(), tracks = new JSONArray();
+        if (s == null) return Util.obj("index", -1, "ids", ids, "tracks", tracks);
+        for (Track t : s.queue.tracks()) ids.put(pageId(t));
+        for (Track t : s.queue.upNext(NAMED_AHEAD)) {
+            if (t.mediaStoreId() < 0) tracks.put(Util.obj("id", pageId(t), "title", t.title, "artist", t.artist));
         }
-        return Util.obj("index", s.index, "ids", ids);
+        return Util.obj("index", s.queue.index(), "ids", ids, "tracks", tracks);
     }
 
+    /** A library song's MediaStore id as a number, and text for a track from anywhere else. */
+    private static Object pageId(Track t) {
+        long id = t.mediaStoreId();
+        return id >= 0 ? (Object) id : t.key();
+    }
+
+    /** Waits a moment for a picture that is still loading, so call it off the main thread. */
     static Bitmap art() {
         MusicService s = I;
-        return s == null ? null : s.art;
+        if (s == null) return null;
+        Artwork a = s.artwork;
+        return a == null ? s.art : a.await();
     }
 
     static boolean playing() {
         MusicService s = I;
         try {
-            return s != null && s.prepared && s.mp.isPlaying();
+            return s != null && s.isPlaying();
         } catch (Exception e) {
             return false;
         }
+    }
+
+    private boolean onVideo() {
+        Track t = current;
+        return t != null && t.isYouTube();
+    }
+
+    private boolean isPlaying() {
+        return onVideo() ? videoPlaying : prepared && mp.isPlaying();
+    }
+
+    private long position() {
+        if (onVideo()) return videoPos + (videoPlaying ? SystemClock.elapsedRealtime() - videoAt : 0);
+        return prepared ? mp.getCurrentPosition() : 0;
     }
 
     /**
@@ -159,7 +221,7 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
             @Override public void onPause() { pause(); }
             @Override public void onSkipToNext() { next(true); }
             @Override public void onSkipToPrevious() { prev(); }
-            @Override public void onSeekTo(long pos) { if (prepared) mp.seekTo((int) pos); update(); }
+            @Override public void onSeekTo(long pos) { seekTo(pos); }
             @Override public void onStop() { stopAll(); }
         });
         session.setActive(true);
@@ -169,6 +231,9 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
     public int onStartCommand(Intent intent, int flags, int startId) {
         startForeground(NOTIFICATION_ID, notification());
         if (intent != null) handle(intent.getStringExtra("cmd"), intent.getStringExtra("arg"));
+        Runnable start = waiting;
+        waiting = null;
+        if (start != null) start.run();
         return START_NOT_STICKY;
     }
 
@@ -179,42 +244,27 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
                 case "play": {
                     JSONObject o = new JSONObject(arg);
                     JSONArray ids = o.getJSONArray("ids");
-                    queue.clear();
-                    for (int i = 0; i < ids.length(); i++) queue.add(ids.getLong(i));
-                    if (queue.isEmpty()) return;
-                    index = Math.max(0, Math.min(o.optInt("index"), queue.size() - 1));
-                    shuffle = o.optBoolean("shuffle");
-                    if (shuffle) {
-                        Long first = queue.remove(index);
-                        Collections.shuffle(queue);
-                        queue.add(0, first);
-                        index = 0;
-                    }
-                    errors = 0;
-                    playIndex();
+                    List<Track> songs = new ArrayList<>();
+                    for (int i = 0; i < ids.length(); i++) songs.add(Track.local(ids.getLong(i), "", "", "", 0));
+                    start(songs, o.optInt("index"), o.optBoolean("shuffle"));
                     break;
                 }
                 case "toggle":
-                    if (prepared && mp.isPlaying()) pause();
+                    if (isPlaying()) pause();
                     else resume();
                     break;
                 case "pause": pause(); break;
                 case "resume": resume(); break;
                 case "next": next(true); break;
                 case "prev": prev(); break;
-                case "seek":
-                    if (prepared) mp.seekTo(Integer.parseInt(arg));
-                    update();
+                case "seek": seekTo(Integer.parseInt(arg)); break;
+                case "seekBy": {
+                    long to = position() + Integer.parseInt(arg);
+                    seekTo(Math.max(0, duration > 0 ? Math.min(to, duration - 500) : to));
                     break;
-                case "seekBy":
-                    if (prepared) {
-                        int t = mp.getCurrentPosition() + Integer.parseInt(arg);
-                        mp.seekTo(Math.max(0, Math.min(t, (int) duration - 500)));
-                    }
-                    update();
-                    break;
-                case "shuffle": shuffle = !shuffle; update(); break;
-                case "repeat": repeat = (repeat + 1) % 3; update(); break;
+                }
+                case "shuffle": queue.markShuffle(!queue.shuffle()); update(); break;
+                case "repeat": queue.cycleRepeat(); update(); break;
                 case "stop": stopAll(); break;
                 default: break;
             }
@@ -222,27 +272,183 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
         }
     }
 
+    private void start(List<Track> tracks, int at, boolean shuffled) {
+        if (tracks.isEmpty()) return;
+        queue.set(tracks, at, shuffled);
+        works();
+        playIndex();
+    }
+
+    /** Plays the queue's current track. */
     private void playIndex() {
-        if (index < 0 || index >= queue.size()) return;
-        currentId = queue.get(index);
-        Uri u = MediaRepo.uri("audio", currentId);
-        loadMeta(u);
+        Track t = queue.current();
+        if (t == null) return;
+        current = t;
+        load++;
         prepared = false;
+        artwork = null;
+        long id = t.mediaStoreId();
+        if (id < 0) describe(t);
+        if (t.isYouTube()) {
+            mp.reset();
+            videoPlaying = false;
+            videoPos = 0;
+            showVideo();
+            update();
+            return;
+        }
+        TubeActivity.leave();
+        Uri u = id >= 0 ? MediaRepo.uri("audio", id) : null;
+        if (id >= 0) loadMeta(u);
         try {
             mp.reset();
-            mp.setDataSource(this, u);
             mp.setOnPreparedListener(p -> {
                 prepared = true;
-                errors = 0;
-                duration = p.getDuration();
+                works();
+                if (id >= 0 || p.getDuration() > 0) duration = p.getDuration();
                 if (focusGranted()) p.start();
                 update();
+                played();
             });
-            mp.prepareAsync();
+            if (id >= 0) {
+                mp.setDataSource(this, u);
+                mp.prepareAsync();
+            } else {
+                open(t.playableUri());
+            }
         } catch (Exception e) {
             onError(mp, 0, 0);
         }
         update();
+    }
+
+    /** Loads a track from the web or another app. Opening that app's file can take long, so it isn't done here. */
+    private void open(String address) throws Exception {
+        int asked = load;
+        CancellationSignal stop = new CancellationSignal();
+        App.I.main.postDelayed(() -> {
+            if (asked != load || prepared) return;
+            stop.cancel();
+            mp.reset();
+            onError(mp, 0, 0);
+        }, LOAD_MS);
+        if (address != null && !address.startsWith("content://")) {
+            mp.setDataSource(address);
+            mp.prepareAsync();
+            return;
+        }
+        Tunes.run(() -> {
+            AssetFileDescriptor file = null;
+            // The unstable kind: with the other one, Android closes this app when the extension crashes.
+            try (ContentProviderClient c = getContentResolver().acquireUnstableContentProviderClient(Uri.parse(address))) {
+                if (c != null) file = c.openAssetFile(Uri.parse(address), "r", stop);
+            } catch (Exception ignored) {
+                // null fails below
+            }
+            AssetFileDescriptor opened = file;
+            App.I.main.post(() -> {
+                try (AssetFileDescriptor f = opened) {
+                    if (asked != load) return;
+                    mp.setDataSource(f);
+                    mp.prepareAsync();
+                } catch (Exception e) {
+                    onError(mp, 0, 0);
+                }
+            });
+        });
+    }
+
+    /** Shows the current track, a video, in YouTube's player on the top screen, or waits there until it can. */
+    private void showVideo() {
+        // The video asks for audio focus itself. Losing it to the video would pause the queue, which is the video.
+        am.abandonAudioFocusRequest(focus);
+        resumeOnGain = false;
+        Track t = current;
+        if (!playable(t)) return;
+        if (t.youtubeVideoId != null) {
+            TubeActivity.show(t, videoPos);
+            return;
+        }
+        int asked = load;
+        TubeActivity.look(t);
+        Tunes.get().findVideo(t, (found, why) -> {
+            if (asked != load) return;
+            if (found != null) {
+                queue.replace(t, found);
+                playIndex();
+                return;
+            }
+            // What's wrong with this search is wrong with the next one too, and each one counts.
+            searchFails = why != null;
+            TubeActivity.lost(searchFails ? why : "YouTube has no video for “" + t.title + "”");
+            failed(0, 5);
+        });
+    }
+
+    /** A video needs the top screen, so behind a game or another app it can't play. */
+    private boolean playable(Track t) {
+        return !t.isYouTube() || TubeActivity.canShow() && (t.youtubeVideoId != null || !searchFails);
+    }
+
+    /** The YouTube player on the top screen reports on the video it shows. Main thread, like the next three. */
+    static void video(Track t, boolean playing, long pos, long length) {
+        MusicService s = I;
+        if (s == null || s.current != t) return;
+        boolean changed = playing != s.videoPlaying || length > 0 && length != s.duration;
+        boolean first = playing && !s.prepared;
+        s.videoPlaying = playing;
+        s.videoPos = pos;
+        s.videoAt = SystemClock.elapsedRealtime();
+        if (length > 0) s.duration = length;
+        if (changed) s.update();
+        if (!first) return;
+        s.prepared = true;
+        s.works();
+        s.played();
+    }
+
+    static void videoEnded(Track t) {
+        MusicService s = I;
+        if (s == null || s.current != t) return;
+        s.videoPlaying = false;
+        s.next(false);
+    }
+
+    static void videoFailed(Track t) {
+        MusicService s = I;
+        if (s == null || s.current != t) return;
+        s.videoPlaying = false;
+        s.failed(VIDEO_ERROR_MS, 5);
+    }
+
+    /** The player left the screen, for YouTube's app maybe. The queue waits at the video, also when it would have moved on. */
+    static void videoClosed(Track t, long pos) {
+        MusicService s = I;
+        if (s == null || s.current != t) return;
+        s.load++;
+        s.videoPlaying = false;
+        s.videoPos = pos;
+        s.update();
+    }
+
+    /** The radio starts with songs that didn't just play. */
+    private void played() {
+        Track t = current;
+        long id = t.mediaStoreId();
+        Tunes.get().played(id < 0 ? t : Track.local(id, title, artist, album, duration));
+    }
+
+    private void describe(Track t) {
+        title = t.title;
+        artist = t.artist;
+        album = t.album;
+        duration = t.durationMs;
+        art = null;
+        artwork = Artwork.load(this, t.artworkUrl, a -> {
+            if (a != artwork) return;
+            art = a.await();
+            update();
+        });
     }
 
     private void loadMeta(Uri u) {
@@ -267,56 +473,73 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
     }
 
     private void pause() {
-        if (prepared && mp.isPlaying()) mp.pause();
+        if (onVideo()) TubeActivity.pause();
+        else if (prepared && mp.isPlaying()) mp.pause();
         update();
     }
 
     private void resume() {
+        searchFails = false;
+        if (onVideo()) {
+            if (!TubeActivity.play()) showVideo();
+            return;
+        }
         if (!prepared) {
-            if (index >= 0) playIndex();
+            playIndex();
             return;
         }
         if (focusGranted()) mp.start();
         update();
     }
 
+    private void seekTo(long pos) {
+        if (onVideo()) {
+            videoPos = pos;
+            videoAt = SystemClock.elapsedRealtime();
+            TubeActivity.seek(pos);
+        } else if (prepared) {
+            mp.seekTo((int) pos);
+        }
+        update();
+    }
+
     private void next(boolean user) {
-        if (queue.isEmpty()) return;
-        if (repeat == 2 && !user) {
-            playIndex();
+        if (user) searchFails = false;
+        int before = queue.index();
+        Track t = queue.next(user);
+        if (t == null) {
+            update();
             return;
         }
-        index++;
-        if (index >= queue.size()) {
-            if (repeat == 1 || user) {
-                index = 0;
-            } else {
-                index = queue.size() - 1;
-                update();
-                return;
-            }
-        }
+        int first = queue.index();
+        for (int i = queue.size(); i > 0 && t != null && !playable(t); i--) t = queue.next(user);
+        // Only videos follow, and none can play now. Wait at the first, or stay at the one whose search failed.
+        if (t == null || !playable(t)) queue.jump(searchFails ? before : first);
         playIndex();
     }
 
     private void prev() {
         if (queue.isEmpty()) return;
-        if (prepared && mp.getCurrentPosition() > 3000) {
-            mp.seekTo(0);
-            update();
+        if (position() > 3000) {
+            seekTo(0);
             return;
         }
-        index = (index - 1 + queue.size()) % queue.size();
+        searchFails = false;
+        Track t = queue.previous();
+        for (int i = queue.size(); i > 0 && !playable(t); i--) t = queue.previous();
         playIndex();
     }
 
     private void stopAll() {
+        load++;
+        TubeActivity.leave();
         try {
             mp.reset();
         } catch (Exception ignored) {
         }
         prepared = false;
-        currentId = -1;
+        current = null;
+        artwork = null;
         am.abandonAudioFocusRequest(focus);
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
@@ -330,9 +553,24 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
     @Override
     public boolean onError(MediaPlayer p, int what, int extra) {
         prepared = false;
-        if (++errors < Math.min(5, queue.size())) App.I.main.postDelayed(() -> next(false), 300);
-        update();
+        failed(300, 5);
         return true;
+    }
+
+    private void works() {
+        errors = 0;
+        searchFails = false;
+    }
+
+    /** Moves on from a track that can't play, unless as many in a row couldn't either. */
+    private void failed(long afterMs, int most) {
+        int failed = load;
+        if (++errors < Math.min(most, queue.size())) {
+            App.I.main.postDelayed(() -> {
+                if (failed == load) next(false);
+            }, afterMs);
+        }
+        update();
     }
 
     @Override
@@ -364,8 +602,8 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
         boolean playing = false;
         long pos = 0;
         try {
-            playing = prepared && mp.isPlaying();
-            pos = prepared ? mp.getCurrentPosition() : 0;
+            playing = isPlaying();
+            pos = position();
         } catch (Exception ignored) {
         }
         MediaMetadata.Builder md = new MediaMetadata.Builder()
@@ -382,6 +620,9 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
                 .setState(playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, pos, 1f)
                 .build());
         getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, notification());
+        // While a video covers the menu, that page asks on its own only every 15 seconds.
+        BottomActivity bottom = App.I.bottom;
+        if (bottom != null) bottom.js("window.Bottom&&Bottom.pollStatus()");
     }
 
     private PendingIntent action(String cmd, int code) {
@@ -392,7 +633,7 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
     private Notification notification() {
         boolean playing = false;
         try {
-            playing = prepared && mp.isPlaying();
+            playing = isPlaying();
         } catch (Exception ignored) {
         }
         Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
