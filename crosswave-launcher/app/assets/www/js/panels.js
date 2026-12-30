@@ -174,6 +174,12 @@ const Panels = {
     this.shade = $('#detail-shade');
     this.hintsEl = $('#hints');
     this.toastEl = $('#toast');
+    this.stage = $('#stage');
+  },
+
+  /* Over a live background: whether the detail panel's plate reaches up beside the selected row, whose label then stops short of it. */
+  tall() {
+    this.stage.classList.toggle('tall', Pioneer.on && !!this.detailKey && this.detailEl.offsetTop < 505);
   },
 
   detail(it) {
@@ -187,6 +193,7 @@ const Panels = {
     if (!d) {
       p.style.transition = '';
       p.classList.remove('on');
+      this.stage.classList.remove('tall');
       return;
     }
     p.style.transition = 'none';
@@ -211,13 +218,16 @@ const Panels = {
       img.className = 'logo';
       img.onload = () => {
         const t = $('.title', p);
-        if (t && this.detailKey === key) t.replaceWith(img);
+        if (!t || this.detailKey !== key) return;
+        t.replaceWith(img);
+        this.tall();
       };
       img.src = d.logo;
     }
     // Hidden for one frame, then faded in: no forced layout in the middle of navigation.
     this.dr = requestAnimationFrame(() => {
       this.dr = requestAnimationFrame(() => {
+        this.tall();
         p.style.transition = '';
         p.classList.add('on');
       });

@@ -22,7 +22,7 @@ python3 tools/lkd-gen/lkd_gen.py --video clip.mp4 --frames 48 --width 640 --heig
 
 Copy the `.lkd` to `/sdcard/Crosswave/lkd` on the Thor, or pick it in Settings › Theme Settings › Live Background › Import from Storage. An https link can be imported from the same menu. The app does not ship animation files.
 
-A 640×360 loop has the shape of the 1920×1080 top screen, so neither scale stretches or trims it. Keep the left side dark so the menu stays readable. For Span both screens, `--width 960 --height 1080` has the shape of the shared 1920×2160 picture.
+A 640×360 loop has the shape of the 1920×1080 top screen, so neither scale stretches or trims it. It can be bright anywhere: the menu brings its own dark plates. For Span both screens, `--width 960 --height 1080` has the shape of the shared 1920×2160 picture.
 
 ## Web page
 

@@ -32,14 +32,6 @@ html, body {
 /* Span both screens: the lower band of the same .lkd is a GL surface behind this page. */
 html.pioneer, html.pioneer body, html.pioneer #bg-base, html.pioneer #bg-glow { background: transparent !important; }
 html.pioneer .bgimg, html.pioneer #bg-shade { opacity: 0 !important; }
-/* Nothing dims the clip, so the text brings its own contrast: dark plates in place of the light
-   ones, and a shadow where the text sits right on the clip. */
-html.pioneer { --fg2: rgba(255, 255, 255, .9); }
-html.pioneer .help, html.pioneer .m { color: #fff; }
-html.pioneer .row, html.pioneer .trk, html.pioneer .stat, html.pioneer .si, html.pioneer .value, html.pioneer .scb, html.pioneer .rbtn,
-html.pioneer .fcard, html.pioneer .frowi, html.pioneer .frgame, html.pioneer .tab.on, html.pioneer .status .clock { background: rgba(8, 12, 24, .6); }
-html.pioneer #tabs, html.pioneer #tabs .status, html.pioneer #main, html.pioneer .t.big, html.pioneer .awclock { text-shadow: 0 1px 6px #000; }
-html.pioneer .btn.primary { text-shadow: none; }
 #bg-glow { background: radial-gradient(ellipse 90% 55% at 50% 112%, var(--accent), rgba(0, 0, 0, 0) 72%); opacity: .4; }
 /* Pictures arrive pre-blurred (Blur.get); .fx is the fallback for ones that can't be read. */
 .bgimg { background: center/cover no-repeat; opacity: 0; transition: opacity 1s ease; will-change: opacity; }
@@ -534,3 +526,75 @@ html.themed .status .clock { border-color: var(--border); }
 #banner .ba { font-size: 18px; font-weight: 600; color: var(--text2, rgba(255, 255, 255, .62)); }
 #banner b { display: block; font-size: 25px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #banner p { font-size: 20px; color: var(--text2, rgba(255, 255, 255, .62)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- over a live background (Span both screens) ----------
+   As on the top screen (app.css), the clip can be anything from white to black. So whatever sits on it brings a dark
+   plate, and the clip shows between them. This comes after the theme's colors to win over them. */
+html.pioneer { --plate: rgba(8, 12, 24, .8); --rim: inset 0 0 0 1.5px rgba(255, 255, 255, .16); --edge: #f4f1ff; --fg2: rgba(255, 255, 255, .85); }
+html.pioneer #tabs, html.pioneer #tabs .status, html.pioneer #main, html.pioneer .t.big, html.pioneer .awclock { text-shadow: 0 0 3px #000, 0 1px 3px #000; }
+html.pioneer .btn.primary, html.pioneer .start { text-shadow: none; }
+html.pioneer .start { background: linear-gradient(180deg, rgba(255, 255, 255, .75), rgba(255, 255, 255, .5) 62%), var(--accent); color: #04101c; }
+html.pioneer .help, html.pioneer .m { color: rgba(255, 255, 255, .9); }
+html.pioneer .desc .src, html.pioneer .ft em, html.pioneer .frowi > em { color: rgba(255, 255, 255, .75); }
+html.pioneer .row:not(.cur) .chev { color: rgba(255, 255, 255, .75); }
+html.pioneer .dot.off { background: rgba(255, 255, 255, .55); }
+
+html.pioneer #tabs .tabs, html.pioneer #tabs .status, html.pioneer #stage.away #tabs::before,
+html.pioneer .phead, html.pioneer .fhead, html.pioneer .aptop, html.pioneer .gntop, html.pioneer .frtop, html.pioneer .mvtop,
+html.pioneer .vtop, html.pioneer .sgtop, html.pioneer .nt, html.pioneer .live .lrow::before, html.pioneer .desc, html.pioneer .tile,
+html.pioneer .row:not(.cur), html.pioneer .trk:not(.cur), html.pioneer .si, html.pioneer .scb, html.pioneer .fcard, html.pioneer .frowi,
+html.pioneer .fposter, html.pioneer .empty, html.pioneer .slbl, html.pioneer .fhelp, html.pioneer .empty-page .bl, html.pioneer .awcard,
+html.pioneer .awclock, html.pioneer .awbtns .btn, html.pioneer .dk { background: var(--plate); box-shadow: var(--rim); }
+html.pioneer .row.cur, html.pioneer .trk.cur { background: linear-gradient(rgba(255, 255, 255, .14), rgba(255, 255, 255, .14)), var(--plate); }
+
+html.pioneer #tabs .tabs { flex: 0 1 auto; margin-right: auto; border-radius: 46px; }
+html.pioneer .tab { opacity: 1; }
+html.pioneer #tabs .status { padding: 8px 12px; border-radius: 30px; }
+html.pioneer .status .sti.dim { opacity: 1; }
+html.pioneer .status .sti.dim [opacity] { opacity: .5; }
+html.pioneer #tabs::before { left: 20px; padding: 10px 8px 10px 20px; border-radius: 30px; }
+html.pioneer #stage.away #tabs::before { opacity: 1; }
+
+/* Page heads: one plate for the icon, the words and the buttons. */
+html.pioneer .phead, html.pioneer .fhead { margin: 10px 16px 14px; padding: 16px 20px; border-radius: 28px; }
+html.pioneer .aptop, html.pioneer .gntop, html.pioneer .frtop { margin: -24px -16px 0; padding: 22px 20px; border-radius: 30px; }
+html.pioneer .mvtop, html.pioneer .vtop, html.pioneer .sgtop { margin: -12px -10px 0; padding: 16px; border-radius: 30px; }
+html.pioneer .nt { inset: 14px 16px auto; padding: 26px 24px 28px; border-radius: 30px; }
+html.pioneer .live .lrow::before { content: ''; position: absolute; z-index: -1; inset: 68px 0 -10px -22px; border-radius: 26px; }
+html.pioneer .live .rbtns { padding-right: 14px; }
+/* As tall as its text, all of it readable to the last line. */
+html.pioneer .live .desc { flex: 0 1 auto; margin-top: 20px; }
+html.pioneer .live:not(.nostrip) .desc { margin-bottom: auto; }
+html.pioneer .desc p { -webkit-mask-image: none; mask-image: none; }
+html.pioneer .gn .rows.sibs { margin-top: 14px; }
+
+html.pioneer .slbl { width: max-content; max-width: 100%; padding: 5px 16px; border-radius: 18px; }
+html.pioneer .sh-card .slbl { padding: 0; background: none; box-shadow: none; }
+html.pioneer .fhelp { margin-top: 0; padding: 12px 20px; border-radius: 20px; }
+html.pioneer .grid:not(.photos) { gap: 12px; padding: 4px 16px 24px; }
+html.pioneer .tile { padding: 10px 10px 14px; border-radius: 22px; }
+html.pioneer .fposter { width: 136px; padding: 8px 8px 10px; border-radius: 20px; }
+html.pioneer .empty { flex: none; margin: auto; padding: 34px 48px 38px; border-radius: 30px; }
+html.pioneer .empty > svg.g { opacity: .8; }
+html.pioneer .empty-page .bl { padding: 18px 14px 18px 32px; border-radius: 40px; opacity: 1; color: rgba(255, 255, 255, .75); }
+html.pioneer .awclock { padding: 26px 56px 30px; border-radius: 44px; }
+
+/* A thin light line around a theme's own art, so dark art doesn't sink into the plate. */
+html.pioneer .ic.glyph img.orb, html.pioneer .tg img.orb, html.pioneer .ic.app img, html.pioneer .stile.cur .ic.app img, html.pioneer .scb img, html.pioneer .btn .bi, html.pioneer .appicon img {
+  filter: drop-shadow(1.5px 0 0 var(--edge)) drop-shadow(-1.5px 0 0 var(--edge)) drop-shadow(0 1.5px 0 var(--edge)) drop-shadow(0 -1.5px 0 var(--edge));
+}
+html.pioneer .ic.photo, html.pioneer .stile .ic.tile { box-shadow: 0 0 0 2px var(--edge), 0 0 0 6px var(--plate); }
+html.pioneer .stile { position: relative; z-index: 0; }
+html.pioneer .stile:not(.cur) { opacity: 1; }
+html.pioneer .stile .ic:not(.tile):not(.photo)::before { content: ''; position: absolute; z-index: -1; inset: -4px; border-radius: 28px; background: var(--plate); box-shadow: var(--rim); }
+html.pioneer .stile.cur { z-index: 1; }
+html.pioneer .stile.cur .ic.tile, html.pioneer .stile.cur .ic.photo, html.pioneer .stile.cur .ic:not(.tile):not(.photo)::before { box-shadow: 0 0 0 4px #fff, 0 0 0 8px var(--plate); }
+html.pioneer .stile.cur .ic:not(.tile):not(.photo)::before { inset: 0; }
+html.pioneer .phcap { background: linear-gradient(0deg, rgba(8, 12, 24, .85), rgba(8, 12, 24, .8) 60%, rgba(8, 12, 24, 0)); }
+html.pioneer .phcap span { color: rgba(255, 255, 255, .9); }
+
+html.pioneer .dk.inert { opacity: 1; }
+html.pioneer .dk.inert > * { opacity: .8; }
+html.pioneer .dk.icon .n { background: #c81e37; }
+html.pioneer #banner { background-color: rgba(8, 12, 24, .9); }
+html.pioneer .orow.off { opacity: .62; }

@@ -296,11 +296,63 @@ html.themed .it.sel .ic.tile, html.themed .it.sel .ic.photo {
 }
 html.themed #boot .bs { color: var(--text2); }
 
-/* With a live background the shades are off and the clip reaches every edge, so the text brings
-   its own contrast. This comes after the theme's colors to win over them. The smaller blur is no
-   more work to draw than the usual one. */
-html.pioneer .cat .lb, html.pioneer .it .t, html.pioneer .it .s, html.pioneer #crumbs, html.pioneer #status, html.pioneer #hints,
-html.pioneer #detail .title, html.pioneer #detail .meta, html.pioneer #detail .desc { text-shadow: 0 1px 6px #000; }
-html.pioneer .it .s, html.pioneer .it.dim .t, html.pioneer #hints, html.pioneer #detail .meta, html.pioneer #detail .desc { color: #fff; }
-html.pioneer #crumbs .c, html.pioneer #crumbs .sep { opacity: 1; }
-html.pioneer #clock { background: rgba(8, 12, 24, .6); }
+/* ---------- the menu over a live background ----------
+   The clip is a surface of its own under the WebView: backdrop-filter can't see it, and it can be anything from white to
+   black. So each part of the menu brings a dark plate, and the clip shows around them. On a plate over pure white, words
+   stay above 4.5:1 and icons above 3:1. This comes after the theme's colors to win over them. The Digivice wheel hides
+   all of it but the status row, and gives that row a plate of its own. */
+html.pioneer { --plate: rgba(8, 12, 24, .8); --rim: inset 0 0 0 1.5px rgba(255, 255, 255, .16); --edge: #f4f1ff; }
+html.pioneer #xmb .ic:not(.tile):not(.photo)::before, html.pioneer #xmb .tx::before, html.pioneer #xmb .lb,
+html.pioneer #crumbs, html.pioneer #detail, html.pioneer #hints, html.pioneer #stage:not(.digivice) #status {
+  background: var(--plate); box-shadow: var(--rim);
+}
+html.pioneer #xmb .lb, html.pioneer #xmb .t, html.pioneer #xmb .s, html.pioneer #crumbs, html.pioneer #hints,
+html.pioneer #detail .title, html.pioneer #detail .meta, html.pioneer #detail .desc, html.pioneer #stage:not(.digivice) #status {
+  text-shadow: 0 0 3px #000, 0 1px 3px #000;
+}
+
+/* A faded row would fade its plate too (--row, XMB.place), so rows other than the selected one have grayer words. */
+html.pioneer #xmb { --row: 1; }
+html.pioneer #xmb .it.high { opacity: 0 !important; pointer-events: none; }
+html.pioneer #xmb .ic::before, html.pioneer #xmb .tx::before { content: ''; position: absolute; z-index: -1; inset: -6px; border-radius: 50%; }
+html.pioneer #xmb .ic.app:not(.orbapp)::before { border-radius: 40px; }
+html.pioneer #xmb .tx::before { inset: -8px -20px; border-radius: 20px; }
+html.pioneer #xmb .tx { transform-origin: 0 23px; }
+html.pioneer #xmb .t, html.pioneer #xmb .s { max-width: calc(var(--tw, 900px) - 20px); }
+html.pioneer #stage.tall #xmb .sel .t, html.pioneer #stage.tall #xmb .sel .s { max-width: calc(var(--room) - 20px); }
+html.pioneer #xmb .it:not(.sel) .t { color: rgba(255, 255, 255, .8); }
+html.pioneer #xmb .s { color: rgba(255, 255, 255, .88); }
+html.pioneer #xmb .it:not(.sel) .s { position: absolute; transition: none; }
+html.pioneer #xmb .lb { top: 88px; left: 0; width: max-content; padding: 2px 18px; border-radius: 20px; transform: translateX(-50%); }
+html.pioneer .dot.off { background: rgba(255, 255, 255, .55); }
+/* A thin light line around a theme's own art, so dark art doesn't sink into the plate. */
+html.pioneer #xmb img.orb, html.pioneer #xmb .ic.app img, html.pioneer #detail .logo {
+  filter: drop-shadow(2px 0 0 var(--edge)) drop-shadow(-2px 0 0 var(--edge)) drop-shadow(0 2px 0 var(--edge)) drop-shadow(0 -2px 0 var(--edge));
+  transition: none;
+}
+html.pioneer #xmb .ic.tile, html.pioneer #xmb .ic.photo { box-shadow: 0 0 0 4px var(--edge), 0 0 0 12px var(--plate); }
+html.pioneer #xmb .sel .ic.tile, html.pioneer #xmb .sel .ic.photo { box-shadow: 0 0 0 4px #fff, 0 0 0 10px var(--plate); }
+html.pioneer #xmb .ic.photo.round { border-radius: 50%; }
+html.pioneer #xmb .it.loading .ic::after { background: var(--plate); }
+
+/* Each plate reaches past its words, which stay where they are without one. */
+html.pioneer #crumbs { top: 34px; left: 50px; padding: 10px 20px; border-radius: 28px; }
+html.pioneer #crumbs .c, html.pioneer #crumbs .sep { opacity: .8; }
+html.pioneer #crumbs .c.cur { opacity: 1; }
+html.pioneer #stage:not(.digivice) #status { top: 26px; right: 44px; padding: 8px 12px 8px 20px; border-radius: 36px; }
+html.pioneer #stage:not(.digivice) #status .st.dim { opacity: 1; }
+html.pioneer #stage:not(.digivice) #status .st.dim [opacity] { opacity: .5; }
+html.pioneer #avatar { background: linear-gradient(135deg, var(--accent), #0b0f1d 60%); }
+html.pioneer #detail { right: 56px; bottom: 94px; width: 764px; padding: 24px 24px 24px 20px; border-radius: 26px; }
+html.pioneer #detail .meta, html.pioneer #detail .desc { color: rgba(255, 255, 255, .88); }
+html.pioneer #hints { left: 50px; bottom: 30px; padding: 10px 20px; border-radius: 28px; color: #fff; }
+
+/* The panels that open over the menu or the wheel keep their look on a dark base. */
+html.pioneer #dialog .box, html.pioneer #toast { background-color: rgba(8, 12, 24, .9); }
+html.pioneer #opts {
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0), var(--card0, rgba(6, 10, 22, .82)) 20%, var(--card1, rgba(6, 10, 22, .94))),
+    linear-gradient(90deg, rgba(8, 12, 24, 0), rgba(8, 12, 24, .9) 20%);
+}
+html.pioneer #opts .o { color: rgba(255, 255, 255, .86); }
+html.pioneer #opts .o.off { opacity: .62; }
+html.themed.pioneer #opts .o.sel { background: linear-gradient(rgba(8, 12, 24, .55), rgba(8, 12, 24, .55)), linear-gradient(90deg, var(--acc0), rgba(255, 255, 255, .04)); }
