@@ -82,14 +82,6 @@ public final class Library {
             return new File(root, String.format(Locale.US, "frame-%03d.png", index));
         }
 
-        public String label() {
-            String size = width > 0 ? width + "×" + height : "";
-            String count = frames > 1 ? frames + " frames" : "still";
-            if (kind == Kind.VIDEO) count = "video";
-            if (kind == Kind.GIF) count = "gif";
-            return title + " · " + size + " · " + count;
-        }
-
         /** Short text for the kind of file. */
         public String badge() {
             return switch (kind) {

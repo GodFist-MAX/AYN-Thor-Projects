@@ -16,12 +16,29 @@
             android:name=".PickerActivity"
             android:exported="true"
             android:screenOrientation="sensorLandscape"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density">
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden|navigation|touchscreen">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- The deck on the bottom screen. It has its own task, because a task is on one screen only. -->
+        <activity
+            android:name=".DeckActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="dev.thor.livewallpaper.deck"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden|navigation|touchscreen" />
+
+        <activity
+            android:name=".LinkActivity"
+            android:exported="false"
+            android:theme="@style/AppTheme.Link"
+            android:screenOrientation="behind"
+            android:windowSoftInputMode="stateVisible|adjustNothing"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden|navigation|touchscreen" />
 
         <service
             android:name=".ThorWallpaperService"
