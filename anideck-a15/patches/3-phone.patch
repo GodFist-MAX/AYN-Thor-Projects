@@ -1,0 +1,306 @@
+What a phone with one screen and no controller needs: the player turns, subtitles stay near an upright picture, the offline
+message covers no buttons, Android's decoder steps in when the phone's fails, downloads respect Android 15's daily limit, and
+AniDeck keeps running when Android stops the page's process during a source's check.
+
+diff --git a/app/assets/www/app/index.html b/app/assets/www/app/index.html
+--- a/app/assets/www/app/index.html
++++ b/app/assets/www/app/index.html
+@@ -6,6 +6,7 @@
+ <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+ <title>AniDeck</title>
+ <link rel="stylesheet" href="app.css">
++<link rel="stylesheet" href="a15.css">
+ </head>
+ <body>
+ <nav id="rail"></nav>
+diff --git a/app/java/dev/anideck/app/DownloadService.java b/app/java/dev/anideck/app/DownloadService.java
+--- a/app/java/dev/anideck/app/DownloadService.java
++++ b/app/java/dev/anideck/app/DownloadService.java
+@@ -1,6 +1,7 @@
+ package dev.anideck.app;
+ 
+ import android.Manifest;
++import android.app.ForegroundServiceStartNotAllowedException;
+ import android.app.Notification;
+ import android.app.NotificationManager;
+ import android.app.PendingIntent;
+@@ -26,6 +27,8 @@ import java.io.IOException;
+  */
+ public final class DownloadService extends Service {
+     private static final int NOTE_ID = 7301;
++    /** Android's daily time for downloads in the background is used up. The queue goes on when AniDeck is next in front. */
++    static volatile boolean outOfTime;
+ 
+     private Thread worker;
+     private PowerManager.WakeLock wake;
+@@ -37,7 +40,15 @@ public final class DownloadService extends Service {
+     }
+ 
+     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+-        startForeground(NOTE_ID, note("Getting ready to download", null, -1), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
++        try {
++            startForeground(NOTE_ID, note("Getting ready to download", null, -1), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
++            outOfTime = false;
++        } catch (ForegroundServiceStartNotAllowedException e) {
++            Log.w(App.TAG, "downloads have to wait: " + e.getMessage());
++            outOfTime = true;
++            stopSelf();
++            return START_NOT_STICKY;
++        }
+         if (worker == null || !worker.isAlive()) {
+             worker = new Thread(this::work, "downloads");
+             worker.start();
+@@ -45,6 +56,13 @@ public final class DownloadService extends Service {
+         return START_NOT_STICKY;
+     }
+ 
++    @Override public void onTimeout(int startId, int type) {
++        outOfTime = true;
++        if (worker != null) worker.interrupt();
++        stopForeground(STOP_FOREGROUND_REMOVE);
++        stopSelf();
++    }
++
+     private void work() {
+         wake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AniDeck:downloads");
+         wake.acquire(6 * 3600_000L);
+@@ -59,6 +77,10 @@ public final class DownloadService extends Service {
+                     new Downloader(this, job, this::progress).run();
+                     JSONObject r = dl.get(id);
+                     if (r != null && "done".equals(App.str(r, "state"))) notifyDone(r);
++                    if (outOfTime) {
++                        if (r != null && !"done".equals(App.str(r, "state"))) dl.update(id, true, "state", "queued", "note", "", "error", "", "got", 0);
++                        break;
++                    }
+                 } else if ((job = dl.nextEmbed()) != null) {
+                     embed(dl, job);
+                     if (Thread.currentThread().isInterrupted()) break;
+@@ -75,7 +97,7 @@ public final class DownloadService extends Service {
+                 stopForeground(STOP_FOREGROUND_REMOVE);
+                 stopSelf();
+                 // Something queued just as the last one finished.
+-                Downloads.get(this).run();
++                if (!outOfTime) Downloads.get(this).run();
+             });
+         }
+     }
+diff --git a/app/java/dev/anideck/app/MainActivity.java b/app/java/dev/anideck/app/MainActivity.java
+--- a/app/java/dev/anideck/app/MainActivity.java
++++ b/app/java/dev/anideck/app/MainActivity.java
+@@ -573,6 +573,7 @@ public class MainActivity extends Activity implements Net.Listener {
+         ensureBottom();
+         screenMode();
+         if (refocusing) refocusing = false;
++        if (DownloadService.outOfTime) Downloads.get(this).run();
+     }
+ 
+     @Override protected void onPause() {
+@@ -710,8 +711,7 @@ public class MainActivity extends Activity implements Net.Listener {
+     void screenMode() {
+         if (isFinishing()) return;
+         boolean playing = player != null && player.isOpen();
+-        int o = handheld || (playing && Screens.elongated(this))
+-                ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
++        int o = playing ? player.turn.orientation(this) : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+         if (getRequestedOrientation() != o) setRequestedOrientation(o);
+         WindowInsetsController c = getWindow().getInsetsController();
+         if (c == null) return;
+@@ -731,5 +731,22 @@ public class MainActivity extends Activity implements Net.Listener {
+         WindowManager.LayoutParams lp = getWindow().getAttributes();
+         lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+         getWindow().setAttributes(lp);
++        offlineStrip();
++    }
++
++    /** On an upright phone the message covers the page's heading and buttons, so there it's a strip that moves the page down. */
++    private void offlineStrip() {
++        offline.setText("No internet");
++        offline.setGravity(Gravity.CENTER);
++        offline.setPadding(0, dp(3), 0, dp(3));
++        offline.setBackgroundColor(0xFF402A08);
++        offline.setLayoutParams(new FrameLayout.LayoutParams(MATCH, WRAP));
++        root.setClipToPadding(false);
++        root.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
++            int strip = offline.getVisibility() == View.VISIBLE ? offline.getHeight() : 0;
++            if (root.getPaddingTop() == strip) return;
++            root.setPadding(0, strip, 0, 0);
++            offline.setTranslationY(-strip);
++        });
+     }
+ }
+diff --git a/app/java/dev/anideck/app/VideoPlayer.java b/app/java/dev/anideck/app/VideoPlayer.java
+--- a/app/java/dev/anideck/app/VideoPlayer.java
++++ b/app/java/dev/anideck/app/VideoPlayer.java
+@@ -48,7 +48,9 @@ import androidx.media3.common.text.CueGroup;
+ import androidx.media3.datasource.DataSource;
+ import androidx.media3.datasource.DefaultDataSource;
+ import androidx.media3.datasource.okhttp.OkHttpDataSource;
++import androidx.media3.exoplayer.DefaultRenderersFactory;
+ import androidx.media3.exoplayer.ExoPlayer;
++import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
+ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+ import androidx.media3.exoplayer.source.MediaSource;
+ import androidx.media3.exoplayer.source.MergingMediaSource;
+@@ -98,9 +100,11 @@ final class VideoPlayer implements Player.Listener, Casting.Owner {
+     private final LinearLayout topBar, bottomBar, transport;
+     private final SurfaceView surface;
+     private final ImageView playIcon, castArt;
+-    private final TextView subs, title, time, middle, skipChip, optionsBtn, closeBtn, skip85, flash;
++    private final TextView subs, title, time, middle, skipChip, optionsBtn, turnBtn, closeBtn, skip85, flash;
+     private final SeekBar bar;
+     private final Menu menu;
++    /** Which way round the episode shows. */
++    final Turn turn = new Turn();
+     /** A narrow screen (the Razr's cover screen): smaller controls, icon-only buttons. */
+     private boolean compact;
+     private int laidW, laidH, playIconRes;
+@@ -108,6 +112,11 @@ final class VideoPlayer implements Player.Listener, Casting.Owner {
+     private final Runnable tick = this::tick, hide = this::hideControls;
+ 
+     private ExoPlayer exo;
++    private MediaSource source;
++    /** The phone's decoder failed, so Android's own plays until the player closes. */
++    private boolean softDecoder;
++    /** An upright picture leaves room under it, and the subtitles go there. */
++    private boolean subsUnder;
+     /** Streaming: {source, sourceName, anime, episodes, index, a, key}. */
+     private JSONObject item;
+     /** Playing a download: its record. */
+@@ -239,6 +248,14 @@ final class VideoPlayer implements Player.Listener, Casting.Owner {
+         topBar.addView(optionsBtn, new LinearLayout.LayoutParams(WRAP, WRAP));
+         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(WRAP, WRAP);
+         cl.leftMargin = dp(10);
++        turnBtn = button("Turn", v -> {
++            turn.flip(a);
++            a.screenMode();
++            showControls();
++        });
++        turnBtn.setContentDescription("Turn the picture");
++        turnBtn.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.a15_turn, 0, 0, 0);
++        topBar.addView(turnBtn, new LinearLayout.LayoutParams(cl));
+         closeBtn = button("✕   Close", v -> a.closePlayer());
+         topBar.addView(closeBtn, cl);
+         controls.addView(topBar, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP));
+@@ -439,6 +456,9 @@ final class VideoPlayer implements Player.Listener, Casting.Owner {
+             exo.release();
+             exo = null;
+         }
++        source = null;
++        softDecoder = false;
++        turn.release();
+         root.removeView(view);
+         a.screenMode();
+     }
+@@ -450,7 +470,8 @@ final class VideoPlayer implements Player.Listener, Casting.Owner {
+ 
+     private ExoPlayer player() {
+         if (exo == null) {
+-            exo = new ExoPlayer.Builder(a)
++            exo = new ExoPlayer.Builder(a, new DefaultRenderersFactory(a).setEnableDecoderFallback(true)
++                    .setMediaCodecSelector(softDecoder ? MediaCodecSelector.PREFER_SOFTWARE : MediaCodecSelector.DEFAULT))
+                     .setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+                     .setHandleAudioBecomingNoisy(true)
+                     .setWakeMode(C.WAKE_MODE_NETWORK)
+@@ -534,6 +555,7 @@ final class VideoPlayer implements Player.Listener, Casting.Owner {
+     }
+ 
+     private void prepare(MediaSource src) {
++        source = src;
+         ExoPlayer p = player();
+         long start = pendingSeek > 0 ? (long) (pendingSeek * 1000) : 0;
+         pendingSeek = -1;
+@@ -701,6 +723,15 @@ final class VideoPlayer implements Player.Listener, Casting.Owner {
+     @Override public void onPlayerError(PlaybackException e) {
+         Log.w(App.TAG, "player error " + e.getErrorCodeName() + ": " + e.getMessage());
+         if (casting()) return;
++        if (!softDecoder && e.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED) {
++            softDecoder = true;
++            startPaused = !exo.getPlayWhenReady();
++            pendingSeek = position();
++            exo.release();
++            exo = null;
++            prepare(source);
++            return;
++        }
+         String why;
+         switch (e.errorCode) {
+             case PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS: why = "The video server refused the stream"; break;
+@@ -1781,7 +1812,7 @@ final class VideoPlayer implements Player.Listener, Casting.Owner {
+         int own = solo() ? View.VISIBLE : View.GONE;
+         transport.setVisibility(own);
+         skip85.setVisibility(own);
+-        subs.setTranslationY(-dp(64));
++        subs.setTranslationY(subsUnder ? 0 : -dp(64));
+         h.removeCallbacks(hide);
+         h.postDelayed(hide, 3500);
+     }
+@@ -1805,12 +1836,25 @@ final class VideoPlayer implements Player.Listener, Casting.Owner {
+         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) surface.getLayoutParams();
+         int fw = Math.round(vw * k), fh = Math.round(vh * k);
+         subs.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(14, Math.min(22, fh / a.getResources().getDisplayMetrics().density * 0.05f)));
++        placeSubs((hgt + fh) / 2, (hgt - fh) / 2);
+         if (lp.width == fw && lp.height == fh) return;
+         lp.width = fw;
+         lp.height = fh;
+         surface.setLayoutParams(lp);
+     }
+ 
++    /** Over the picture's lower edge, or right under a picture that leaves room there, where the controls don't cover them. */
++    private void placeSubs(int end, int room) {
++        subsUnder = room > dp(150);
++        subs.setTranslationY(subsUnder || controls.getVisibility() != View.VISIBLE ? 0 : -dp(64));
++        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) subs.getLayoutParams();
++        int gravity = Gravity.CENTER_HORIZONTAL | (subsUnder ? Gravity.TOP : Gravity.BOTTOM), top = subsUnder ? end + dp(10) : 0;
++        if (lp.gravity == gravity && lp.topMargin == top) return;
++        lp.gravity = gravity;
++        lp.topMargin = top;
++        subs.setLayoutParams(lp);
++    }
++
+     /** No bottom screen (a phone, or the app moved to the Thor's bottom screen): its touch controls are all here. */
+     private boolean solo() {
+         return App.I.bottom == null;
+@@ -1825,6 +1869,8 @@ final class VideoPlayer implements Player.Listener, Casting.Owner {
+         compact = w < dp(560);
+         optionsBtn.setText(compact ? "☰" : "☰   Options");
+         closeBtn.setText(compact ? "✕" : "✕   Close");
++        turnBtn.setText(compact ? "" : "Turn");
++        turnBtn.setCompoundDrawablePadding(compact ? 0 : dp(8));
+         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, compact ? 14 : 16);
+         topBar.setPadding(dp(compact ? 12 : 24), dp(compact ? 10 : 14), dp(compact ? 10 : 16), dp(28));
+         bottomBar.setPadding(dp(compact ? 12 : 24), dp(28), dp(compact ? 12 : 24), dp(compact ? 10 : 14));
+diff --git a/app/kotlin/eu/kanade/tachiyomi/network/interceptor/Interceptors.kt b/app/kotlin/eu/kanade/tachiyomi/network/interceptor/Interceptors.kt
+--- a/app/kotlin/eu/kanade/tachiyomi/network/interceptor/Interceptors.kt
++++ b/app/kotlin/eu/kanade/tachiyomi/network/interceptor/Interceptors.kt
+@@ -9,6 +9,7 @@ import android.os.Handler
+ import android.os.Looper
+ import android.os.SystemClock
+ import android.webkit.CookieManager
++import android.webkit.RenderProcessGoneDetail
+ import android.webkit.WebResourceError
+ import android.webkit.WebResourceRequest
+ import android.webkit.WebSettings
+@@ -98,6 +99,12 @@ class CloudflareInterceptor(
+                         if (!request.isForMainFrame) return
+                         if (error.errorCode in ERROR_CODES) challengeFound = true else latch.countDown()
+                     }
++
++                    /** Android stopped the page's process, for example to free memory. Without an answer AniDeck stops with it. */
++                    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
++                        latch.countDown()
++                        return true
++                    }
+                 }
+                 loadUrl(origRequestUrl, headers)
+             }
+diff --git a/app/res/values/styles.xml b/app/res/values/styles.xml
+--- a/app/res/values/styles.xml
++++ b/app/res/values/styles.xml
+@@ -7,6 +7,7 @@
+         <item name="android:windowActionBar">false</item>
+         <item name="android:windowFullscreen">true</item>
+         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
++        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+         <item name="android:statusBarColor">@android:color/transparent</item>
+         <item name="android:navigationBarColor">@android:color/black</item>
+         <item name="android:colorAccent">#FF7AA7FF</item>

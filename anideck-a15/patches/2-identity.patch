@@ -1,0 +1,60 @@
+Its own name, provider authority, task and download folder, so it lives beside AniDeck.
+
+diff --git a/app/AndroidManifest.xml b/app/AndroidManifest.xml
+--- a/app/AndroidManifest.xml
++++ b/app/AndroidManifest.xml
+@@ -13,14 +13,9 @@
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+ 
+-    <!-- Coronamon's bug log, for reporting renderer crashes (CoroBugs). -->
+-    <queries>
+-        <provider android:authorities="dev.grokbuild.coronamon.bugs" />
+-    </queries>
+-
+     <application
+         android:name=".App"
+-        android:label="AniDeck"
++        android:label="AniDeck A15 Test"
+         android:icon="@mipmap/ic_launcher"
+         android:theme="@style/AppTheme"
+         android:allowBackup="false"
+@@ -47,7 +42,7 @@
+             android:exported="false"
+             android:launchMode="singleTask"
+             android:excludeFromRecents="true"
+-            android:taskAffinity="dev.anideck.app.bottom"
++            android:taskAffinity="dev.anideck.a15.bottom"
+             android:windowSoftInputMode="adjustResize"
+             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale" />
+ 
+@@ -71,7 +66,7 @@
+         <!-- Recently played and saved shows for CrossBar's bottom screen; Feed checks the caller. -->
+         <provider
+             android:name=".Feed"
+-            android:authorities="dev.anideck.app.feed"
++            android:authorities="dev.anideck.a15.feed"
+             android:exported="true" />
+     </application>
+ </manifest>
+diff --git a/app/java/dev/anideck/app/Downloads.java b/app/java/dev/anideck/app/Downloads.java
+--- a/app/java/dev/anideck/app/Downloads.java
++++ b/app/java/dev/anideck/app/Downloads.java
+@@ -38,7 +38,7 @@ import java.util.concurrent.Executors;
+  * the site version (saved by Android's download manager) stay playable.
+  */
+ final class Downloads {
+-    static final String FOLDER = "AniDeck";
++    static final String FOLDER = "AniDeck A15";
+     private static Downloads instance;
+ 
+     private final Context app;
+@@ -535,7 +535,7 @@ final class Downloads {
+     /** A show's folder in Movies/AniDeck, once its last episode is gone (a folder with files in it won't delete). */
+     private static void dropEmptyFolder(String file) {
+         File dir = file.isEmpty() ? null : new File(file).getParentFile();
+-        if (dir != null && dir.getParentFile() != null && "AniDeck".equals(dir.getParentFile().getName())) dir.delete();
++        if (dir != null && dir.getParentFile() != null && FOLDER.equals(dir.getParentFile().getName())) dir.delete();
+     }
+ 
+     static void deleteTree(File f) {

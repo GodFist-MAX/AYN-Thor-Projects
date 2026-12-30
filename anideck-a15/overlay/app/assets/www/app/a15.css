@@ -1,0 +1,17 @@
+/* Loaded after app.css: AniDeck's buttons and rows, sized for a fingertip on a phone without a controller. */
+.btn, .btn.sm { height: 40px; border-radius: 20px; }
+.btn.sm { padding: 0 13px; font-size: 12.5px; }
+.btn.icon { width: 42px; }
+input.text { height: 42px; border-radius: 21px; }
+.fchip { height: 38px; padding: 0 14px; border-radius: 19px; }
+.opt { min-height: 48px; }
+.field, .ep .main { min-height: 52px; }
+.ep .side { width: 50px; }
+
+/* Upright, the tabs run along the bottom. */
+@media (max-aspect-ratio: 5/4) {
+  :root { --bar: 60px; }
+  #rail .tab { font-size: 9.5px; }
+  .account { flex-wrap: wrap; justify-content: flex-end; }
+  .account .tx { min-width: 190px; }
+}

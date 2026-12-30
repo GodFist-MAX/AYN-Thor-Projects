@@ -1,0 +1,72 @@
+Its own version, package id and signing key, for Android 15 (target 35), and the native library for 32-bit phones too.
+
+diff --git a/build.sh b/build.sh
+--- a/build.sh
++++ b/build.sh
+@@ -13,18 +13,18 @@ BT="$(tool thor-naruto/tools/android-37.0)"
+ AJAR="$(tool xmb-launcher/tools/android-35/android.jar)"
+ KOTLINC="$ROOT/tools/kotlinc/bin/kotlinc"
+ OUT="$ROOT/build"
+-KS="$ROOT/keys/anideck.jks"
+-KSPASS="$ROOT/keys/anideck.pass"
++KS="$A15/keys/anideck-a15.jks"
++KSPASS="$A15/keys/anideck-a15.pass"
+ 
+-VERSION_CODE=$(date +%y%m%d%H)
+-VERSION_NAME="2.0.$(date +%m%d.%H%M)"
++VERSION_CODE=$A15_VERSION_CODE
++VERSION_NAME=$A15_VERSION_NAME
+ 
+ if [ ! -f "$KS" ]; then
+-  mkdir -p "$ROOT/keys"
+-  chmod 700 "$ROOT/keys"
++  mkdir -p "$A15/keys"
++  chmod 700 "$A15/keys"
+   ( umask 077; openssl rand -hex 24 > "$KSPASS" )
+-  keytool -genkeypair -keystore "$KS" -alias anideck -keyalg RSA -keysize 2048 -validity 10000 \
+-    -dname "CN=AniDeck" -storepass:file "$KSPASS" -keypass:file "$KSPASS" >/dev/null
++  keytool -genkeypair -keystore "$KS" -alias anideck-a15 -keyalg RSA -keysize 2048 -validity 10000 \
++    -dname "CN=AniDeck A15 Test" -storepass:file "$KSPASS" -keypass:file "$KSPASS" >/dev/null
+   chmod 600 "$KS"
+ fi
+ 
+@@ -44,14 +44,14 @@ if [ "$(cat libs/dex/.stamp 2>/dev/null)" != "$STAMP" ]; then
+ fi
+ 
+ rm -rf "$OUT"
+-mkdir -p "$OUT/gen" "$OUT/classes" "$OUT/kclasses" "$OUT/dex" "$OUT/assets" "$OUT/apk/lib/arm64-v8a"
++mkdir -p "$OUT/gen" "$OUT/classes" "$OUT/kclasses" "$OUT/dex" "$OUT/assets" "$OUT/apk/lib"
+ cp -R app/assets/. "$OUT/assets/"
+ cp -R libs/assets/. "$OUT/assets/"
+ 
+ "$BT/aapt2" compile --dir app/res -o "$OUT/res.zip"
+ "$BT/aapt2" link -o "$OUT/unsigned.apk" -I "$AJAR" \
+   --manifest app/AndroidManifest.xml --java "$OUT/gen" \
+-  --min-sdk-version 33 --target-sdk-version 33 \
++  --min-sdk-version 33 --target-sdk-version 35 --rename-manifest-package dev.anideck.a15 \
+   --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
+   -0 png -A "$OUT/assets" "$OUT/res.zip" --auto-add-overlay
+ 
+@@ -67,7 +67,7 @@ find "$OUT/classes" "$OUT/kclasses" -name '*.class' > "$OUT/classes.txt"
+ "$BT/d8" --release --min-api 33 --lib "$AJAR" --output "$OUT/dex" @"$OUT/classes.txt" libs/dex/*.dex
+ ( cd "$OUT/dex" && zip -q -j "$OUT/unsigned.apk" classes*.dex )
+ 
+-cp libs/jni/arm64-v8a/*.so "$OUT/apk/lib/arm64-v8a/"
++cp -R libs/jni/. "$OUT/apk/lib/"
+ cp -R libs/res/. "$OUT/apk/"
+ ( cd "$OUT/apk" && zip -q -r "$OUT/unsigned.apk" . )
+ 
+diff --git a/tools/fetch_libs.sh b/tools/fetch_libs.sh
+--- a/tools/fetch_libs.sh
++++ b/tools/fetch_libs.sh
+@@ -81,7 +81,9 @@ echo "$ARTIFACTS" | while read -r sha kind url; do
+     rm -rf "$TMP/aar" && mkdir -p "$TMP/aar"
+     unzip -q -o "$file" -d "$TMP/aar"
+     cp "$TMP/aar/classes.jar" "libs/jars/$name.jar"
+-    [ -d "$TMP/aar/jni/arm64-v8a" ] && { mkdir -p libs/jni/arm64-v8a; cp "$TMP/aar/jni/arm64-v8a/"*.so libs/jni/arm64-v8a/; }
++    for abi in arm64-v8a armeabi-v7a; do
++      [ -d "$TMP/aar/jni/$abi" ] && { mkdir -p "libs/jni/$abi"; cp "$TMP/aar/jni/$abi/"*.so "libs/jni/$abi/"; }
++    done
+     [ -d "$TMP/aar/assets" ] && cp -R "$TMP/aar/assets/." libs/assets/
+   else
+     cp "$file" "libs/jars/$name.jar"
