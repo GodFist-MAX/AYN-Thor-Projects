@@ -28,10 +28,42 @@ final class WidgetDesk {
         int spanY = 1;
     }
 
+    /** The grid the screen has room for. Buttons in large type need wider cells, and so fewer columns. */
+    int cols = COLS;
+    int rows = ROWS;
     boolean listening;
     int nextWidgetId = 1;
     int nextTileId = -1;
     final List<Slot> slots = new ArrayList<>();
+
+    /** The columns, at most {@link #COLS}, that each stay at least {@code need} wide. */
+    static int columns(int width, int need) {
+        return Math.max(1, Math.min(COLS, width / Math.max(1, need)));
+    }
+
+    void fit(int cols, int rows) {
+        this.cols = Math.max(1, Math.min(COLS, cols));
+        this.rows = Math.max(1, Math.min(ROWS, rows));
+    }
+
+    /**
+     * Where each slot is drawn on a grid of this size, as {x, y, columns, rows} in the order of {@link #slots}. A slot
+     * stays in its saved cell when the grid has that cell and it is free, and takes the first gap otherwise; null means
+     * there is no gap left. What is saved doesn't change, so everything goes home when the grid is back to full size.
+     */
+    int[][] arrange(int cols, int rows) {
+        int[][] at = new int[slots.size()][];
+        for (int i = 0; i < at.length; i++) {
+            Slot s = slots.get(i);
+            int w = Math.min(s.spanX, cols), h = Math.min(s.spanY, rows);
+            if (clear(at, s.cellX, s.cellY, w, h, cols, rows)) at[i] = new int[]{s.cellX, s.cellY, w, h};
+        }
+        for (int i = 0; i < at.length; i++) {
+            Slot s = slots.get(i);
+            if (at[i] == null) at[i] = gap(at, Math.min(s.spanX, cols), Math.min(s.spanY, rows), cols, rows);
+        }
+        return at;
+    }
 
     void startListening() {
         listening = true;
@@ -46,32 +78,32 @@ final class WidgetDesk {
         return nextWidgetId++;
     }
 
+    /** Whether one more slot fits. */
+    boolean room() {
+        return gap(arrange(cols, rows), 1, 1, cols, rows) != null;
+    }
+
+    /** Adds a widget, in a smaller cell when its usual size no longer fits. Null when the grid is full. */
     Slot bind(int appWidgetId, String provider, int spanX, int spanY) {
         Slot s = new Slot();
         s.kind = "widget";
         s.appWidgetId = appWidgetId;
         s.provider = provider == null ? "" : provider;
-        s.spanX = clampSpan(spanX);
-        s.spanY = clampSpan(spanY);
-        int[] cell = free(s.spanX, s.spanY);
-        s.cellX = cell[0];
-        s.cellY = cell[1];
-        slots.add(s);
+        if (!add(s, clampSpan(spanX), clampSpan(spanY)) && !add(s, clampSpan(spanX), 1) && !add(s, 1, 1)) return null;
         if (appWidgetId >= nextWidgetId) nextWidgetId = appWidgetId + 1;
         return s;
     }
 
+    /** Adds a tile. Null when the grid is full. */
     Slot pin(String pkg, String shortcut, String label) {
         Slot s = new Slot();
         s.kind = "tile";
-        s.appWidgetId = nextTileId--;
+        s.appWidgetId = nextTileId;
         s.pkg = pkg == null ? "" : pkg;
         s.shortcut = shortcut == null ? "" : shortcut;
         s.label = label == null || label.isEmpty() ? s.pkg : label;
-        int[] cell = free(1, 1);
-        s.cellX = cell[0];
-        s.cellY = cell[1];
-        slots.add(s);
+        if (!add(s, 1, 1)) return null;
+        nextTileId--;
         return s;
     }
 
@@ -91,22 +123,19 @@ final class WidgetDesk {
     }
 
     boolean move(int id, int cellX, int cellY) {
-        Slot s = find(id);
-        if (s == null) return false;
-        if (!inside(cellX, cellY, s.spanX, s.spanY) || overlaps(cellX, cellY, s.spanX, s.spanY, s)) return false;
-        s.cellX = cellX;
-        s.cellY = cellY;
-        return true;
+        int i = slots.indexOf(find(id));
+        if (i < 0) return false;
+        int[][] at = arrange(cols, rows);
+        int[] was = at[i];
+        return was != null && put(at, i, cellX, cellY, was[2], was[3]);
     }
 
     boolean resize(int id, int spanX, int spanY) {
-        Slot s = find(id);
-        if (s == null) return false;
-        int w = clampSpan(spanX), h = clampSpan(spanY);
-        if (!inside(s.cellX, s.cellY, w, h) || overlaps(s.cellX, s.cellY, w, h, s)) return false;
-        s.spanX = w;
-        s.spanY = h;
-        return true;
+        int i = slots.indexOf(find(id));
+        if (i < 0) return false;
+        int[][] at = arrange(cols, rows);
+        int[] was = at[i];
+        return was != null && put(at, i, was[0], was[1], clampSpan(spanX), clampSpan(spanY));
     }
 
     /** One slot a line, fields URL-encoded so labels can hold spaces. */
@@ -149,25 +178,52 @@ final class WidgetDesk {
         }
     }
 
-    private int[] free(int w, int h) {
-        for (int y = 0; y <= ROWS - h; y++) {
-            for (int x = 0; x <= COLS - w; x++) {
-                if (!overlaps(x, y, w, h, null)) return new int[]{x, y};
+    private boolean add(Slot s, int w, int h) {
+        int[][] at = arrange(cols, rows);
+        int[] cell = gap(at, w, h, cols, rows);
+        if (cell == null) return false;
+        keep(at);
+        set(s, cell);
+        slots.add(s);
+        return true;
+    }
+
+    /** Puts one slot in a new place among the others as they are drawn, and saves that. False when the place is taken. */
+    private boolean put(int[][] at, int i, int x, int y, int w, int h) {
+        at[i] = null;
+        if (!clear(at, x, y, w, h, cols, rows)) return false;
+        at[i] = new int[]{x, y, w, h};
+        keep(at);
+        return true;
+    }
+
+    /** An edit starts from what is on screen, so the cells the slots are drawn in become the saved ones. */
+    private void keep(int[][] at) {
+        for (int i = 0; i < at.length; i++) if (at[i] != null) set(slots.get(i), at[i]);
+    }
+
+    private static void set(Slot s, int[] cell) {
+        s.cellX = cell[0];
+        s.cellY = cell[1];
+        s.spanX = cell[2];
+        s.spanY = cell[3];
+    }
+
+    private static int[] gap(int[][] at, int w, int h, int cols, int rows) {
+        for (int y = 0; y <= rows - h; y++) {
+            for (int x = 0; x <= cols - w; x++) {
+                if (clear(at, x, y, w, h, cols, rows)) return new int[]{x, y, w, h};
             }
         }
-        return new int[]{0, 0};
+        return null;
     }
 
-    private boolean inside(int x, int y, int w, int h) {
-        return x >= 0 && y >= 0 && w >= 1 && h >= 1 && x + w <= COLS && y + h <= ROWS;
-    }
-
-    private boolean overlaps(int x, int y, int w, int h, Slot ignore) {
-        for (Slot o : slots) {
-            if (o == ignore) continue;
-            if (x < o.cellX + o.spanX && x + w > o.cellX && y < o.cellY + o.spanY && y + h > o.cellY) return true;
+    private static boolean clear(int[][] at, int x, int y, int w, int h, int cols, int rows) {
+        if (x < 0 || y < 0 || x + w > cols || y + h > rows) return false;
+        for (int[] o : at) {
+            if (o != null && x < o[0] + o[2] && x + w > o[0] && y < o[1] + o[3] && y + h > o[1]) return false;
         }
-        return false;
+        return true;
     }
 
     private static int clampSpan(int n) {

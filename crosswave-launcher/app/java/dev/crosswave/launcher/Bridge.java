@@ -401,11 +401,11 @@ final class Bridge {
         NotifListener.cancelAll();
     }
 
-    /** Digivice layout: which side the wheel is on, and whether the widget panel should show. */
+    /** Digivice layout: which side the wheel is on, whether the widget panel should show, and the look it matches. */
     @JavascriptInterface
-    public void widgetFrame(String dock, String size, boolean on) {
+    public void widgetFrame(String dock, String size, boolean on, String look) {
         act.runOnUiThread(() -> {
-            if (act.widgets != null) act.widgets.frame(dock, size, on);
+            if (act.widgets != null) act.widgets.frame(dock, size, on, look);
         });
     }
 

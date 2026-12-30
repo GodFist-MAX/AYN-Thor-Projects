@@ -11,15 +11,19 @@ import android.content.Intent;
 import android.content.pm.LauncherActivityInfo;
 import android.content.pm.LauncherApps;
 import android.content.pm.ShortcutInfo;
+import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.text.Layout;
+import android.text.TextUtils;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.FrameLayout;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.util.ArrayList;
@@ -33,7 +37,6 @@ import java.util.List;
 final class WidgetBoard extends FrameLayout {
     static final int HOST_ID = 0xC055;
     static final int REQ_PICK = 51;
-    static final int REQ_BIND = 52;
     static final int REQ_CONFIG = 53;
 
     private final MainActivity act;
@@ -44,16 +47,27 @@ final class WidgetBoard extends FrameLayout {
     private boolean restored;
     private String dock = "left";
     private String size = "standard";
+    private String skin = "stranger";
     private int pending;
     private int gridPad;
     private int gridCell;
+    private int gridRow;
     private int gridTop;
+    /** The open side's width with no list in it. */
+    private int openWidth;
+    /** The width both buttons of a cell need, in the system's text size. 0 until measured. */
+    private int buttonsWidth;
     /** Stage pixels the page reserves beside the ring for an open category list. */
     private static final float LIST_STAGE = 512f;
-    /** Stage pixels kept clear at the top for the status row and the Widget/Pin bar. */
-    private static final float TOP_STAGE = 168f;
+    /** Stage pixels kept clear at the top for the status row and the Widget/Pin bar. The page's list starts there too. */
+    private static final float TOP_STAGE = 180f;
+    /** Stage pixels at either side of the grid, so the cells line up with the page's Widget/Pin bar. */
+    private static final float PAD_STAGE = 16f;
+    /** A pinned app's name, in sp: as large as it can be, and the smallest it is made before it is cut short. */
+    private static final int BIG_NAME = 17;
+    private static final int SMALL_NAME = 12;
     private boolean showList;
-    private final List<View> cells = new ArrayList<>();
+    private final List<Cell> cells = new ArrayList<>();
 
     WidgetBoard(MainActivity act) {
         super(act);
@@ -64,9 +78,11 @@ final class WidgetBoard extends FrameLayout {
     }
 
     /** Where the open area sits. Standard is about 55% of 1920; compact leaves the wheel 32%. */
-    void frame(String dockSide, String wheelSize, boolean on) {
+    void frame(String dockSide, String wheelSize, boolean on, String look) {
         dock = "right".equals(dockSide) ? "right" : "left";
         size = "compact".equals(wheelSize) ? "compact" : "standard";
+        skin = "sleuth".equals(look) ? "sleuth" : "stranger";
+        for (Cell c : cells) c.paint();
         active = on;
         if (!on) showList = false;
         setVisibility(on ? VISIBLE : GONE);
@@ -103,6 +119,7 @@ final class WidgetBoard extends FrameLayout {
         float oy = (vh - 1080f * s) / 2f;
         float dockFrac = "compact".equals(size) ? 0.32f : 0.45f;
         float open = 1920f * (1f - dockFrac) * s;
+        openWidth = Math.round(open);
         float list = showList ? LIST_STAGE * s : 0f;
         float x = "right".equals(dock) ? ox : ox + 1920f * dockFrac * s + list;
         int w = Math.max(1, Math.round(open - list));
@@ -120,34 +137,17 @@ final class WidgetBoard extends FrameLayout {
     }
 
     boolean onActivityResult(int req, int res, Intent data) {
-        if (req != REQ_PICK && req != REQ_BIND && req != REQ_CONFIG) return false;
-        if (res != Activity.RESULT_OK || data == null && req == REQ_PICK) {
-            dropPending();
-            return true;
-        }
+        if (req != REQ_PICK && req != REQ_CONFIG) return false;
         int id = data != null ? data.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pending) : pending;
         if (id == 0) id = pending;
-        AppWidgetProviderInfo info = manager().getAppWidgetInfo(id);
-        if (req == REQ_PICK) {
-            if (info == null || info.provider == null) {
-                dropPending();
-                return true;
-            }
-            if (!manager().bindAppWidgetIdIfAllowed(id, info.provider)) {
-                pending = id;
-                Intent bind = new Intent(AppWidgetManager.ACTION_APPWIDGET_BIND);
-                bind.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id);
-                bind.putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider);
-                act.startActivityForResult(bind, REQ_BIND);
-                return true;
-            }
-        }
-        if (info == null) {
+        pending = id;
+        // The system's picker has already bound the widget it hands back. Binding it again fails, and the widget with it.
+        AppWidgetProviderInfo info = res == Activity.RESULT_OK ? manager().getAppWidgetInfo(id) : null;
+        if (info == null || info.provider == null) {
             dropPending();
             return true;
         }
-        if (req != REQ_CONFIG && info.configure != null) {
-            pending = id;
+        if (req == REQ_PICK && info.configure != null) {
             Intent cfg = new Intent(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE);
             cfg.setComponent(info.configure);
             cfg.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id);
@@ -169,6 +169,7 @@ final class WidgetBoard extends FrameLayout {
         if (!LauncherApps.ACTION_CONFIRM_PIN_SHORTCUT.equals(action)
                 && !LauncherApps.ACTION_CONFIRM_PIN_APPWIDGET.equals(action)) return false;
         ensureRestored();
+        if (full()) return true;
         try {
             LauncherApps apps = act.getSystemService(LauncherApps.class);
             LauncherApps.PinItemRequest req = apps == null ? null : apps.getPinItemRequest(intent);
@@ -219,33 +220,42 @@ final class WidgetBoard extends FrameLayout {
         return active || super.onTouchEvent(e);
     }
 
+    /** The activity handles these itself, and the text in the cells keeps the size it was made with. */
+    @Override
+    protected void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        buttonsWidth = 0;
+        if (active) reload();
+    }
+
     @Override
     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
         int w = right - left;
         int h = bottom - top;
-        int pad = dp(14);
-        gridPad = pad;
-        int cell = Math.max(dp(48), (w - pad * 2) / WidgetDesk.COLS);
-        gridCell = cell;
+        int gap = dp(8);
+        int pad = gridPad = Math.round(PAD_STAGE * (h / 1080f));
         gridTop = Math.round(TOP_STAGE * (h / 1080f));
-        for (int i = 0; i < cells.size() && i < desk.slots.size(); i++) {
-            WidgetDesk.Slot s = desk.slots.get(i);
-            View v = cells.get(i);
-            int x = pad + s.cellX * cell;
-            int y = gridTop + s.cellY * cell;
-            int cw = Math.max(dp(48), s.spanX * cell - dp(8));
-            int ch = Math.max(dp(48), s.spanY * cell - dp(8));
+        int room = openWidth - pad * 2;
+        if (room <= 0) return; // The first layout comes before place() has given the open side its size.
+        int cols = WidgetDesk.columns(room, buttonsWidth() + gap);
+        gridCell = room / cols;
+        int rows = Math.max(1, Math.min(WidgetDesk.ROWS, Math.round((h - gridTop) / (float) gridCell)));
+        gridRow = (h - gridTop) / rows;
+        desk.fit(cols, rows);
+        // The strip beside an open list holds fewer columns of the same size, so no cell is ever squeezed.
+        int[][] at = desk.arrange(Math.max(1, Math.min(cols, (w - pad + gap) / gridCell)), rows);
+        for (int i = 0; i < cells.size() && i < at.length; i++) {
+            Cell v = cells.get(i);
+            if (at[i] == null) {
+                v.layout(0, 0, 0, 0);
+                continue;
+            }
+            int x = pad + at[i][0] * gridCell;
+            int y = gridTop + at[i][1] * gridRow;
+            int cw = at[i][2] * gridCell - gap;
+            int ch = at[i][3] * gridRow - gap;
             measureChild(v, MeasureSpec.makeMeasureSpec(cw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(ch, MeasureSpec.EXACTLY));
             v.layout(x, y, x + cw, y + ch);
-            if (v instanceof FrameLayout) {
-                View hostView = ((FrameLayout) v).getChildAt(1);
-                if (hostView instanceof AppWidgetHostView) {
-                    float density = getResources().getDisplayMetrics().density;
-                    int dw = Math.max(40, Math.round(cw / density));
-                    int dh = Math.max(40, Math.round(ch / density));
-                    ((AppWidgetHostView) hostView).updateAppWidgetSize(new Bundle(), dw, dh, dw, dh);
-                }
-            }
         }
     }
 
@@ -272,8 +282,18 @@ final class WidgetBoard extends FrameLayout {
         }
     }
 
+    /** Tells the user when nothing more fits, rather than adding something they can't see. */
+    private boolean full() {
+        if (desk.room()) return false;
+        new AlertDialog.Builder(act).setTitle("No room left")
+                .setMessage("Remove a widget or a pinned app, or make one smaller, then try again.")
+                .setPositiveButton("OK", null).show();
+        return true;
+    }
+
     private void pick() {
         start();
+        if (full()) return;
         pending = host.allocateAppWidgetId();
         Intent pick = new Intent(AppWidgetManager.ACTION_APPWIDGET_PICK);
         pick.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pending);
@@ -282,6 +302,7 @@ final class WidgetBoard extends FrameLayout {
 
     private void pickApp() {
         ensureRestored();
+        if (full()) return;
         LauncherApps apps = act.getSystemService(LauncherApps.class);
         List<LauncherActivityInfo> list = apps == null ? new ArrayList<>() : apps.getActivityList(null, android.os.Process.myUserHandle());
         if (list == null) list = new ArrayList<>();
@@ -337,10 +358,13 @@ final class WidgetBoard extends FrameLayout {
         int[][] sizes = {{1, 1}, {2, 1}, {2, 2}, {1, 2}};
         int at = 0;
         for (int i = 0; i < sizes.length; i++) if (sizes[i][0] == s.spanX && sizes[i][1] == s.spanY) at = i;
-        int[] next = sizes[(at + 1) % sizes.length];
-        if (!desk.resize(id, next[0], next[1])) return;
-        save();
-        requestLayout();
+        for (int i = 1; i < sizes.length; i++) {
+            int[] next = sizes[(at + i) % sizes.length];
+            if (!desk.resize(id, next[0], next[1])) continue;
+            save();
+            requestLayout();
+            return;
+        }
     }
 
     private void openTile(WidgetDesk.Slot s) {
@@ -348,7 +372,8 @@ final class WidgetBoard extends FrameLayout {
         else App.I.apps.launch(s.pkg);
     }
 
-    private boolean drag(int id, View cell, MotionEvent e) {
+    /** Moves a cell by its name. A touch that stays put is a tap on it. */
+    private boolean drag(Cell cell, View name, MotionEvent e) {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 cell.setTag(RTag.of(e.getRawX(), e.getRawY()));
@@ -358,7 +383,8 @@ final class WidgetBoard extends FrameLayout {
                 if (t == null) return true;
                 float dx = e.getRawX() - t.x, dy = e.getRawY() - t.y;
                 if (dx * dx + dy * dy > dp(8) * dp(8)) t.moved = true;
-                if (t.moved) {
+                // Beside an open list the cells are only passing through, so they can't be given a new place there.
+                if (t.moved && !showList) {
                     cell.setTranslationX(dx);
                     cell.setTranslationY(dy);
                 }
@@ -368,17 +394,15 @@ final class WidgetBoard extends FrameLayout {
             case MotionEvent.ACTION_CANCEL: {
                 RTag t = (RTag) cell.getTag();
                 cell.setTag(null);
-                if (t != null && t.moved && gridCell > 0) {
-                    float cx = cell.getLeft() + cell.getTranslationX() + cell.getWidth() / 2f;
-                    float cy = cell.getTop() + cell.getTranslationY() + cell.getHeight() / 2f;
-                    int col = Math.max(0, Math.min(WidgetDesk.COLS - 1, (int) ((cx - gridPad) / gridCell)));
-                    int row = Math.max(0, Math.min(WidgetDesk.ROWS - 1, (int) ((cy - gridTop) / gridCell)));
-                    desk.move(id, col, row);
-                    save();
+                if (t != null && t.moved && !showList && gridCell > 0 && gridRow > 0) {
+                    int col = Math.round((cell.getLeft() + cell.getTranslationX() - gridPad) / gridCell);
+                    int row = Math.round((cell.getTop() + cell.getTranslationY() - gridTop) / gridRow);
+                    if (desk.move(cell.slot.appWidgetId, Math.max(0, col), Math.max(0, row))) save();
                 }
                 cell.setTranslationX(0);
                 cell.setTranslationY(0);
                 requestLayout();
+                if (t != null && !t.moved && e.getActionMasked() == MotionEvent.ACTION_UP) name.performClick();
                 return true;
             }
             default:
@@ -408,68 +432,167 @@ final class WidgetBoard extends FrameLayout {
         requestLayout();
     }
 
-    private FrameLayout widgetCell(WidgetDesk.Slot s, AppWidgetProviderInfo info) {
-        FrameLayout cell = cellShell(s, "Widget");
+    private Cell widgetCell(WidgetDesk.Slot s, AppWidgetProviderInfo info) {
+        AppWidgetHostView hv = null;
         try {
-            AppWidgetHostView hv = host.createView(act, s.appWidgetId, info);
+            hv = host.createView(act, s.appWidgetId, info);
             hv.setAppWidget(s.appWidgetId, info);
-            LayoutParams lp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT);
-            lp.topMargin = dp(36);
-            cell.addView(hv, lp);
         } catch (Exception e) {
             Log.w(App.TAG, "widget view: " + e);
         }
+        return new Cell(s, "Widget", hv);
+    }
+
+    private Cell tileCell(WidgetDesk.Slot s) {
+        Cell cell = new Cell(s, s.label.isEmpty() ? s.pkg : s.label, null);
+        cell.name.setOnClickListener(v -> openTile(s));
         return cell;
     }
 
-    private FrameLayout tileCell(WidgetDesk.Slot s) {
-        FrameLayout cell = cellShell(s, s.label.isEmpty() ? s.pkg : s.label);
-        TextView body = new TextView(act);
-        body.setText(s.label.isEmpty() ? s.pkg : s.label);
-        body.setTextColor(Color.WHITE);
-        body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        body.setGravity(Gravity.CENTER);
-        body.setOnClickListener(v -> openTile(s));
-        LayoutParams lp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT);
-        lp.topMargin = dp(36);
-        cell.addView(body, lp);
-        return cell;
-    }
-
-    private FrameLayout cellShell(WidgetDesk.Slot s, String title) {
-        FrameLayout cell = new FrameLayout(act);
-        cell.setBackgroundColor(0x66101828);
-        LinearLayout head = new LinearLayout(act);
-        head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setBackgroundColor(0x332F6BFF);
-        TextView label = new TextView(act);
-        label.setText(title);
-        label.setTextColor(Color.WHITE);
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        label.setSingleLine(true);
-        label.setPadding(dp(8), 0, dp(4), 0);
-        label.setOnTouchListener((v, e) -> drag(s.appWidgetId, cell, e));
-        TextView resize = chip("Size");
-        resize.setOnClickListener(v -> cycle(s.appWidgetId));
-        TextView remove = chip("Remove");
-        remove.setOnClickListener(v -> removeSlot(s.appWidgetId));
-        head.addView(label, new LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1));
-        head.addView(resize);
-        head.addView(remove);
-        cell.addView(head, new LayoutParams(LayoutParams.MATCH_PARENT, dp(36)));
-        return cell;
-    }
-
-    private TextView chip(String text) {
+    private TextView text(String text, int sp) {
         TextView t = new TextView(act);
         t.setText(text);
         t.setTextColor(Color.WHITE);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        t.setShadowLayer(dp(2), 0, dp(1), 0xE6000000);
         t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(14), dp(8), dp(14), dp(8));
-        t.setBackgroundColor(0x553A4A66);
         return t;
+    }
+
+    private TextView button(String text) {
+        TextView t = text(text, 13);
+        t.setSingleLine(true);
+        t.setPadding(dp(7), 0, dp(7), 0);
+        return t;
+    }
+
+    private int buttonsWidth() {
+        if (buttonsWidth == 0) buttonsWidth = widthOf(button("Size")) + widthOf(button("Remove"));
+        return buttonsWidth;
+    }
+
+    private static int widthOf(View v) {
+        v.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED);
+        return v.getMeasuredWidth();
+    }
+
+    /**
+     * A widget or a pinned app, with its name and its two buttons. The buttons get their own width first, so none is cut
+     * off. A pinned app is its name, large, with the buttons under it. A widget has them above it: in one row when that
+     * leaves the name some room, and in two rows otherwise.
+     */
+    private final class Cell extends ViewGroup {
+        final WidgetDesk.Slot slot;
+        final TextView name;
+        private final TextView resize = button("Size");
+        private final TextView remove = button("Remove");
+        private final AppWidgetHostView widget;
+        private int toldW, toldH;
+        private int nameW, nameH;
+
+        Cell(WidgetDesk.Slot slot, String title, AppWidgetHostView widget) {
+            super(act);
+            this.slot = slot;
+            this.widget = widget;
+            name = text(title, isTile() ? BIG_NAME : 13);
+            name.setMaxLines(1);
+            name.setIncludeFontPadding(false);
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            name.setPadding(dp(8), dp(4), dp(8), dp(4));
+            name.setOnTouchListener((v, e) -> drag(this, v, e));
+            resize.setOnClickListener(v -> cycle(slot.appWidgetId));
+            remove.setOnClickListener(v -> removeSlot(slot.appWidgetId));
+            addView(name);
+            addView(resize);
+            addView(remove);
+            if (widget != null) addView(widget);
+            setClipToOutline(true);
+            paint();
+        }
+
+        private boolean isTile() {
+            return "tile".equals(slot.kind);
+        }
+
+        /** Dark glass with a line in the look's color, as the page draws its own plates. */
+        void paint() {
+            boolean amber = !"sleuth".equals(skin);
+            int line = amber ? 0xFFBE54 : 0x78D0FF;
+            GradientDrawable glass = new GradientDrawable();
+            glass.setColor(amber ? 0xDB0B0805 : 0xDB040A14);
+            glass.setCornerRadius(dp(12));
+            glass.setStroke(Math.max(1, dp(1)), 0xB3000000 | line);
+            setBackground(glass);
+            resize.setBackgroundColor(0x2E000000 | line);
+            remove.setBackgroundColor(0x2E000000 | line);
+        }
+
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            setMeasuredDimension(MeasureSpec.getSize(widthSpec), MeasureSpec.getSize(heightSpec));
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            int w = r - l, h = b - t;
+            if (w <= 0 || h <= 0) return;
+            int bar = dp(36);
+            int sizeW = widthOf(resize), removeW = widthOf(remove);
+            if (isTile()) {
+                fitName(w, h - bar);
+                put(name, 0, 0, w, h - bar);
+                buttons(0, h - bar, w, bar, sizeW, removeW);
+                return;
+            }
+            int head = bar;
+            if (w - sizeW - removeW >= dp(64)) {
+                put(name, 0, 0, w - sizeW - removeW, bar);
+                buttons(w - sizeW - removeW, 0, sizeW + removeW, bar, sizeW, removeW);
+            } else {
+                put(name, 0, 0, w, dp(26));
+                buttons(0, dp(26), w, bar, sizeW, removeW);
+                head += dp(26);
+            }
+            if (widget == null) return;
+            put(widget, 0, head, w, Math.max(0, h - head));
+            float density = getResources().getDisplayMetrics().density;
+            int dw = Math.max(40, Math.round(w / density)), dh = Math.max(40, Math.round((h - head) / density));
+            if (dw == toldW && dh == toldH) return;
+            toldW = dw;
+            toldH = dh;
+            widget.updateAppWidgetSize(new Bundle(), dw, dh, dw, dh);
+        }
+
+        /** Sets a pinned app's name in the largest type that keeps its words whole and all of it in view. */
+        private void fitName(int w, int h) {
+            if (w == nameW && h == nameH) return;
+            nameW = w;
+            nameH = h;
+            int roomW = w - name.getPaddingLeft() - name.getPaddingRight();
+            int roomH = h - name.getPaddingTop() - name.getPaddingBottom();
+            for (int sp = BIG_NAME; sp >= SMALL_NAME; sp--) {
+                name.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+                name.setMaxLines(Math.max(1, roomH / name.getLineHeight()));
+                name.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.UNSPECIFIED);
+                Layout set = name.getLayout();
+                float word = 0;
+                for (String s : name.getText().toString().split("\\s+")) word = Math.max(word, name.getPaint().measureText(s));
+                if (word <= roomW && set.getEllipsisCount(set.getLineCount() - 1) == 0) return;
+            }
+        }
+
+        /** Both buttons side by side, sharing whatever width is left over. */
+        private void buttons(int x, int y, int w, int h, int sizeW, int removeW) {
+            int split = dp(1);
+            int first = sizeW + (w - sizeW - removeW) / 2;
+            put(resize, x, y, first - split, h);
+            put(remove, x + first, y, w - first, h);
+        }
+
+        private void put(View v, int x, int y, int w, int h) {
+            v.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
+            v.layout(x, y, x + w, y + h);
+        }
     }
 
     private void save() {
