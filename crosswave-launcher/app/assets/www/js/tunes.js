@@ -306,7 +306,8 @@ const Tunes = window.Tunes = {
     }
     const can = r.songs.filter(s => s.here || r.youtube), list = can.map(s => s.track), gone = r.songs.length - can.length;
     const rows = [this.action('radio:play', 'Play the Radio', 'radio', () => this.play('/radio'), {
-      sub: can.length ? `A new mix of ${this.num(can.length, 'song')}, with your favorites more often` : 'None of these songs can play yet',
+      sub: can.length ? `A new mix of ${this.num(can.length, 'song')}` : 'None of these songs can play yet',
+      detail: { title: 'Radio', desc: 'A new order every time. The songs behind your favorite videos come more often.', action: 'Play' },
     })];
     if (gone) {
       rows.push(this.action('radio:gone', `${this.num(gone, 'Song')} Not on This Device`, 'youtube', () => XMB.goto('music', ['tunes:youtube']), { sub: 'Set up YouTube to play their official videos' }));
@@ -459,7 +460,7 @@ const Tunes = window.Tunes = {
   },
   settingRows() {
     const y = this.s.youtube, set = y.state !== 'not_configured';
-    const copy = (id, label, value) => this.action(id, label, 'log', () => this.act('/copy', { text: value }, label + ' copied'), { sub: value });
+    const copy = (id, label, g, value) => this.action(id, label, g, () => this.act('/copy', { text: value }, label + ' copied'), { sub: value });
     const rows = [
       this.action('yt:how', 'How to Set It Up', 'info', () => Panels.alert('Set Up YouTube',
         '1. On a computer, open console.cloud.google.com/auth/overview/personal and create a new project with an Android client. Enter the package name and the SHA-1 fingerprint shown here.\n'
@@ -472,8 +473,8 @@ const Tunes = window.Tunes = {
         y.keyHint ? `The saved key ends in ${y.keyHint}. Leave this empty to keep it.` : 'From your own project in the Google Cloud console.', '', 'Save',
         apiKey => apiKey && this.act('/yt', { apiKey }, 'API key saved'), true), { sub: y.keyHint ? `Saved, ends in ${y.keyHint}` : 'Not entered yet' }),
       this.action('yt:file', 'Read Settings From a File', 'folder', () => this.leave('/yt/file'), { sub: 'A JSON file with the API key and client ID' }),
-      copy('yt:package', 'Package Name', y.packageName), copy('yt:sha1', 'SHA-1 Fingerprint', y.sha1),
-      this.action('yt:client', 'Client ID', 'chat', () => this.ask('Client ID', 'Only a note for you: Google knows Crosswave by its package name and SHA-1 fingerprint.', y.clientId, 'Save',
+      copy('yt:package', 'Package Name', 'apps', y.packageName), copy('yt:sha1', 'SHA-1 Fingerprint', 'check', y.sha1),
+      this.action('yt:client', 'Client ID', 'user', () => this.ask('Client ID', 'Only a note for you: Google knows Crosswave by its package name and SHA-1 fingerprint.', y.clientId, 'Save',
         clientId => this.act('/yt', { clientId }, clientId ? 'Client ID saved' : 'Client ID removed')), { sub: y.clientId || 'Optional' }),
     ];
     if (y.account) rows.push(this.action('yt:signout', 'Sign Out', 'power', () => Panels.confirm('Sign Out of YouTube?', `Crosswave forgets ${y.account} and gives its access back to Google.`, () => this.act('/yt/signout', {}, 'Signed out'), 'Sign Out'), { sub: y.account }));

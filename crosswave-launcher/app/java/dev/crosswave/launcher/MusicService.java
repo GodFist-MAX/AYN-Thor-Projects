@@ -61,6 +61,8 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
     /** Playing alongside a game, without audio focus (see App.musicMixes). */
     private volatile boolean mixing;
     private int errors;
+    /** Songs whose video still has to be looked up are passed over, until something plays or the user asks. */
+    private boolean searchFails;
     private String title = "", artist = "", album = "";
     private long duration;
     /** The track that plays, is paused, or loads; null once stopped. */
@@ -272,7 +274,7 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
     private void start(List<Track> tracks, int at, boolean shuffled) {
         if (tracks.isEmpty()) return;
         queue.set(tracks, at, shuffled);
-        errors = 0;
+        works();
         playIndex();
     }
 
@@ -301,7 +303,7 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
             mp.reset();
             mp.setOnPreparedListener(p -> {
                 prepared = true;
-                errors = 0;
+                works();
                 if (id >= 0 || p.getDuration() > 0) duration = p.getDuration();
                 if (focusGranted()) p.start();
                 update();
@@ -372,20 +374,18 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
             if (found != null) {
                 queue.replace(t, found);
                 playIndex();
-            } else if (why == null) {
-                Tunes.say("YouTube has no video for “" + t.title + "”");
-                failed(0, 5);
-            } else {
-                // Every other song that has to be looked up ends the same way, so go through the whole queue once.
-                if (errors == 0) Tunes.say(why);
-                failed(0, Integer.MAX_VALUE);
+                return;
             }
+            // What's wrong with this search is wrong with the next one too, and each one counts.
+            searchFails = why != null;
+            TubeActivity.lost(searchFails ? why : "YouTube has no video for “" + t.title + "”");
+            failed(0, 5);
         });
     }
 
     /** A video needs the top screen, so behind a game or another app it can't play. */
-    private static boolean playable(Track t) {
-        return !t.isYouTube() || TubeActivity.canShow();
+    private boolean playable(Track t) {
+        return !t.isYouTube() || TubeActivity.canShow() && (t.youtubeVideoId != null || !searchFails);
     }
 
     /** The YouTube player on the top screen reports on the video it shows. Main thread, like the next three. */
@@ -401,7 +401,7 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
         if (changed) s.update();
         if (!first) return;
         s.prepared = true;
-        s.errors = 0;
+        s.works();
         s.played();
     }
 
@@ -477,6 +477,7 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
     }
 
     private void resume() {
+        searchFails = false;
         if (onVideo()) {
             if (!TubeActivity.play()) showVideo();
             return;
@@ -501,6 +502,8 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
     }
 
     private void next(boolean user) {
+        if (user) searchFails = false;
+        int before = queue.index();
         Track t = queue.next(user);
         if (t == null) {
             update();
@@ -508,7 +511,8 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
         }
         int first = queue.index();
         for (int i = queue.size(); i > 0 && t != null && !playable(t); i--) t = queue.next(user);
-        if (t == null) queue.jump(first); // Only videos follow, and none can be seen now: wait at the first.
+        // Only videos follow, and none can play now. Wait at the first, or stay at the one whose search failed.
+        if (t == null || !playable(t)) queue.jump(searchFails ? before : first);
         playIndex();
     }
 
@@ -518,6 +522,7 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
             seekTo(0);
             return;
         }
+        searchFails = false;
         Track t = queue.previous();
         for (int i = queue.size(); i > 0 && !playable(t); i--) t = queue.previous();
         playIndex();
@@ -548,6 +553,11 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
         prepared = false;
         failed(300, 5);
         return true;
+    }
+
+    private void works() {
+        errors = 0;
+        searchFails = false;
     }
 
     /** Moves on from a track that can't play, unless as many in a row couldn't either. */

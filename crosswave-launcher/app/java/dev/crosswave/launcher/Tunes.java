@@ -419,21 +419,17 @@ final class Tunes {
     private JSONObject radio() {
         List<Song> songs = songs();
         List<Track> tracks = Radio.tracks(songs, library());
-        boolean videos = youtubeWorks();
         JSONArray a = new JSONArray();
-        int playable = 0;
         for (int i = 0; i < songs.size(); i++) {
             Song s = songs.get(i);
             Track t = tracks.get(i);
             JSONObject o = s.toJson();
-            boolean here = !t.isYouTube();
-            if (here || videos) playable++;
-            Util.put(o, "here", here);
+            Util.put(o, "here", !t.isYouTube());
             Util.put(o, "track", t.toJson());
             Util.put(o, "musicUrl", YouTube.musicUrl(Track.wanted(s.title, s.artist)));
             a.put(o);
         }
-        return Util.obj("songs", a, "playable", playable, "youtube", videos);
+        return Util.obj("songs", a, "youtube", youtubeWorks());
     }
 
     // ---------- YouTube and extensions ----------

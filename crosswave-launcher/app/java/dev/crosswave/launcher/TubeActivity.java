@@ -107,6 +107,12 @@ public class TubeActivity extends Activity implements YouTubePlayer.Listener {
         open.status("Looking for it on YouTube…");
     }
 
+    /** The song that was looked up has no video to show. This stays here when the queue has nothing else either. */
+    static void lost(String why) {
+        Tunes.say(why);
+        if (open != null && open.looking) open.status(why);
+    }
+
     /** The queue moved on to something that isn't a video. */
     static void leave() {
         asked = null;
