@@ -1,5 +1,6 @@
 What a phone with one screen and no controller needs: the player turns, subtitles stay near an upright picture, Android's
-decoder steps in when the phone's fails, and downloads respect Android 15's daily limit.
+decoder steps in when the phone's fails, downloads respect Android 15's daily limit, and AniDeck keeps running when Android
+stops the page's process during a source's check.
 
 diff --git a/app/assets/www/app/index.html b/app/assets/www/app/index.html
 --- a/app/assets/www/app/index.html
@@ -245,6 +246,30 @@ diff --git a/app/java/dev/anideck/app/VideoPlayer.java b/app/java/dev/anideck/ap
          title.setTextSize(TypedValue.COMPLEX_UNIT_SP, compact ? 14 : 16);
          topBar.setPadding(dp(compact ? 12 : 24), dp(compact ? 10 : 14), dp(compact ? 10 : 16), dp(28));
          bottomBar.setPadding(dp(compact ? 12 : 24), dp(28), dp(compact ? 12 : 24), dp(compact ? 10 : 14));
+diff --git a/app/kotlin/eu/kanade/tachiyomi/network/interceptor/Interceptors.kt b/app/kotlin/eu/kanade/tachiyomi/network/interceptor/Interceptors.kt
+--- a/app/kotlin/eu/kanade/tachiyomi/network/interceptor/Interceptors.kt
++++ b/app/kotlin/eu/kanade/tachiyomi/network/interceptor/Interceptors.kt
+@@ -9,6 +9,7 @@ import android.os.Handler
+ import android.os.Looper
+ import android.os.SystemClock
+ import android.webkit.CookieManager
++import android.webkit.RenderProcessGoneDetail
+ import android.webkit.WebResourceError
+ import android.webkit.WebResourceRequest
+ import android.webkit.WebSettings
+@@ -98,6 +99,12 @@ class CloudflareInterceptor(
+                         if (!request.isForMainFrame) return
+                         if (error.errorCode in ERROR_CODES) challengeFound = true else latch.countDown()
+                     }
++
++                    /** Android stopped the page's process, for example to free memory. Without an answer AniDeck stops with it. */
++                    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
++                        latch.countDown()
++                        return true
++                    }
+                 }
+                 loadUrl(origRequestUrl, headers)
+             }
 diff --git a/app/res/values/styles.xml b/app/res/values/styles.xml
 --- a/app/res/values/styles.xml
 +++ b/app/res/values/styles.xml

@@ -153,8 +153,9 @@ final class Report {
         Part p = new Part("Earlier runs", null);
         for (int i = 1; i < runs.length(); i++) {
             JSONObject r = runs.optJSONObject(i), f = r.optJSONObject("pages");
+            long n = f == null ? 0 : f.optLong("n");
             p.line(when(r.optLong("at")), span(r.optLong("front")) + " in front with " + App.str(r, "v") + ". Start-up: " + start(r)
-                    + (f == null ? "" : ". Late frames: " + percent(f.optLong("late"), f.optLong("n"))) + ". Memory at most " + r.optLong("rssMax")
+                    + (n == 0 ? "" : ". Late frames: " + percent(f.optLong("late"), n) + " of " + count(n)) + ". Memory at most " + r.optLong("rssMax")
                     + " MB. Battery at most " + degrees(r.optDouble("tempMax")));
         }
         return p;
@@ -306,7 +307,7 @@ final class Report {
     }
 
     private static String percent(long part, long all) {
-        return all <= 0 ? "none yet" : String.format(Locale.ROOT, "%.1f %%", 100.0 * part / all);
+        return String.format(Locale.ROOT, "%.1f %%", 100.0 * part / all);
     }
 
     private static String degrees(double t) {
