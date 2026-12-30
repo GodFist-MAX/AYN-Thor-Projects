@@ -47,7 +47,7 @@ Everything also works by touch: hold a song for its options. On a keyboard, use 
 | Foreground service, wake lock | Playing on with the screen off | Android grants these by itself |
 | Internet | YouTube, and what a paired extension offers. Nothing else | Android grants this by itself |
 
-When you've said no twice, Android doesn't ask again. The button then opens Android's settings for CrossBeat.
+Answer Android's questions with a tap: the D-pad doesn't get to their buttons. When you've said no twice, Android doesn't ask again. The button then opens Android's settings for CrossBeat.
 
 ## Import your TikTok likes
 

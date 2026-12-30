@@ -159,6 +159,8 @@ abstract class Screen extends Activity {
         for (int i = 0; i < results.length; i++) {
             if (results[i] == PackageManager.PERMISSION_GRANTED) app.prefs.refused(permissions[i], false);
             else if (shouldShowRequestPermissionRationale(permissions[i])) app.prefs.refused(permissions[i], true);
+            // Closed without an answer. Android's focus stays on the frame around the buttons, and A closes that.
+            else if (!app.prefs.refused(permissions[i])) app.notice("Android's question needs a tap, not the D-pad");
         }
         app.library.recheck();
         app.playback.recheck();
