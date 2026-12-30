@@ -12,7 +12,7 @@ Package: `dev.anideck.a15`
 - **Android 14 to 17:** it targets Android 15, so newer phones don't warn that it was made for an older Android. Background downloads stop when they've used up Android 15's daily limit of 6 hours, and go on when you next open AniDeck.
 - **32-bit libraries** next to the 64-bit ones.
 - **Player:** turns with the phone. Its turn button switches between upright and sideways, also with auto-rotate off. Upright, subtitles go right under the picture. When the phone's video decoder fails, Android's own takes over and the episode goes on.
-- **Little memory:** AniDeck keeps running when Android closes the hidden page that passes a source's Cloudflare check.
+- **Little memory:** AniDeck keeps running when Android closes its hidden page for a source's Cloudflare check. Re:ANIME opens a hidden page of its own, which this doesn't cover.
 - **Touch:** larger buttons, rows and tabs. Without internet, a strip above the page says so and covers none of them.
 - **One screen:** a TV that mirrors the phone isn't taken for the Thor's second screen.
 - **Test report:** see below.
