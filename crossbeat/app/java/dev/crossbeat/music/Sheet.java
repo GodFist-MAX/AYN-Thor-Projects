@@ -1,21 +1,25 @@
 package dev.crossbeat.music;
 
 import android.content.Context;
-import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Outline;
+import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+
+import dev.crossbeat.core.Track;
 
 /** Choices, a question, or a form over the deck. The highlight stays inside until it closes. */
 final class Sheet extends FrameLayout {
     private static final int WIDTH = 800;
 
     private final Host host;
-    private final LinearLayout list;
+    private final LinearLayout list, head;
     private final Panel panel;
     private Nav.Item first;
     private Runnable closed;
@@ -50,12 +54,14 @@ final class Sheet extends FrameLayout {
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         list = Ui.column(ctx);
         list.setPadding(32, 34, 32, 30);
-        if (title != null) {
-            list.addView(Ui.text(ctx, title, Type.BOLD, 38, Tone.TEXT), Ui.line(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, 26, 0, 26, 0));
-        }
+        LinearLayout names = Ui.column(ctx);
+        names.addView(Ui.text(ctx, title, Type.BOLD, 38, Tone.TEXT));
         if (sub != null && !sub.isEmpty()) {
-            list.addView(Ui.body(ctx, sub, 28, Tone.SOFT), Ui.line(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, 26, 8, 26, 0));
+            names.addView(Ui.body(ctx, sub, 28, Tone.SOFT), Ui.line(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, 0, 8, 0, 0));
         }
+        head = Ui.row(ctx);
+        head.addView(names, Ui.stretch(LayoutParams.WRAP_CONTENT));
+        list.addView(head, Ui.line(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, 26, 0, 26, 0));
         space(16);
         panel = new Panel(ctx);
         panel.addView(new Pane(ctx, list), new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
@@ -66,13 +72,23 @@ final class Sheet extends FrameLayout {
         return this;
     }
 
-    /** A picture above the title, such as the song's cover. */
-    Sheet art(Bitmap b) {
-        if (b == null) return this;
+    /** The song's cover beside the title. */
+    Sheet cover(Track t) {
         ImageView v = new ImageView(getContext());
-        v.setImageBitmap(b);
+        v.setImageBitmap(App.get.art.small(t, v::setImageBitmap));
         v.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        list.addView(v, 0, Ui.line(120, 120, 26, 0, 0, 20));
+        GradientDrawable edge = new GradientDrawable();
+        edge.setCornerRadius(18);
+        edge.setStroke(2, Tone.EDGE);
+        v.setForeground(edge);
+        v.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline o) {
+                o.setRoundRect(0, 0, view.getWidth(), view.getHeight(), 18);
+            }
+        });
+        v.setClipToOutline(true);
+        head.addView(v, 0, Ui.line(120, 120, 0, 0, 26, 0));
         return this;
     }
 

@@ -62,6 +62,11 @@ final class TikTokPage extends Tab implements Grid.Source {
         root(root);
     }
 
+    @Override
+    Nav.Item first() {
+        return chips.chip(chips.chosen());
+    }
+
     /** What the import is and how to get the file. */
     private View intro() {
         LinearLayout l = Ui.column(getContext());

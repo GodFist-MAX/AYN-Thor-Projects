@@ -29,7 +29,7 @@ final class Pane extends ScrollView {
         if (to != y) smoothScrollTo(0, Math.max(0, to));
     }
 
-    /** One step for text without anything to highlight. False at the end. */
+    /** One step for text that can't be highlighted. False at the end. */
     boolean step(boolean down) {
         if (!canScrollVertically(down ? 1 : -1)) return false;
         smoothScrollBy(0, down ? getHeight() / 3 : -getHeight() / 3);

@@ -9,6 +9,9 @@ import android.widget.SeekBar;
 
 /** Where the song is, with its times. Drag it, or step through it with left and right. */
 final class Seek extends View implements Nav.Item {
+    /** What it needs on both sides of the times, for the highlight around them. */
+    static final int ROOM = 18;
+
     interface Listener {
         void seek(long ms);
     }
@@ -38,7 +41,7 @@ final class Seek extends View implements Nav.Item {
     }
 
     private float side() {
-        return Type.digits(Type.MEDIUM, text, 0).measureText("00:00") + text;
+        return ROOM + Type.digits(Type.MEDIUM, text, 0).measureText(duration < 3_600_000 ? "00:00" : "0:00:00") + text;
     }
 
     private float x(long ms) {
@@ -109,9 +112,9 @@ final class Seek extends View implements Nav.Item {
         TextPaint p = Type.digits(Type.MEDIUM, text, lit || dragging ? Tone.TEXT : Tone.SOFT);
         float base = y - (p.ascent() + p.descent()) / 2;
         long shown = dragging ? target : position;
-        c.drawText(duration > 0 ? Texts.time(shown) : "0:00", 4, base, p);
+        c.drawText(duration > 0 ? Texts.time(shown) : "0:00", ROOM + 4, base, p);
         String total = duration > 0 ? Texts.time(duration) : "0:00";
-        c.drawText(total, w - 4 - p.measureText(total), base, p);
+        c.drawText(total, w - ROOM - 4 - p.measureText(total), base, p);
         Ui.round(c, l, y - 3, w - l, y + 3, 3, t.outline);
         if (duration > 0) {
             Ui.round(c, l, y - 6, at, y + 6, 6, t.accent);

@@ -89,7 +89,7 @@ final class Controls extends ViewGroup {
     protected void onMeasure(int wSpec, int hSpec) {
         int w = MeasureSpec.getSize(wSpec), h = tall ? TALL : HEIGHT;
         setMeasuredDimension(w, h);
-        size(seek, w - 48, 64);
+        size(seek, w - 48 + 2 * Seek.ROOM, 64);
         size(play, 128, 128);
         size(previous, 108, 108);
         size(next, 108, 108);

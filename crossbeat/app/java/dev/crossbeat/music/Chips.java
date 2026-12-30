@@ -39,7 +39,7 @@ final class Chips extends LinearLayout implements Nav.Zone {
     }
 
     @Override
-    public Nav.Item navZone(int dir) {
-        return dir == Nav.UP || dir == Nav.DOWN ? (chosen < 0 ? null : chip(chosen)) : null;
+    public Nav.Item navIn(Nav.Item nearest, int dir) {
+        return (dir == Nav.UP || dir == Nav.DOWN) && chosen >= 0 ? chip(chosen) : null;
     }
 }

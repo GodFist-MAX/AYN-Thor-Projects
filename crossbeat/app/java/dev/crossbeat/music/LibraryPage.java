@@ -53,6 +53,11 @@ final class LibraryPage extends Tab {
     }
 
     @Override
+    Nav.Item first() {
+        return chips.chip(chips.chosen());
+    }
+
+    @Override
     void refresh() {
         boolean more = !app.paired().isEmpty();
         Ui.show(chips.chip(MORE), more);

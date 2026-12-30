@@ -28,6 +28,25 @@ final class NavTest extends Test {
         yes(far(from, near, Nav.DOWN) < far(from, farther, Nav.DOWN));
     }
 
+    void leftAndRightStayNearTheLine() {
+        int[] repeat = {1100, 930, 1188, 1018}, search = {1136, 14, 1212, 90};
+        eq(NEVER, far(repeat, search, Nav.RIGHT));
+        yes(far(repeat, search, Nav.UP) < NEVER);
+        // A row in the queue, and a button in the page beside it that's a little higher.
+        int[] row = {772, 700, 1196, 792}, button = {160, 517, 600, 601};
+        yes(far(row, button, Nav.LEFT) < NEVER);
+    }
+
+    void whatIsAboveIsNotToTheSide() {
+        int[] clear = {1071, 137, 1192, 203}, search = {1136, 14, 1212, 90}, list = {772, 224, 1196, 792}, line = {28, 160, 732, 286};
+        eq(NEVER, far(clear, search, Nav.RIGHT));
+        eq(NEVER, far(clear, list, Nav.LEFT));
+        yes(far(clear, line, Nav.LEFT) < NEVER);
+        yes(far(clear, list, Nav.DOWN) < NEVER);
+        // A taller button in the same row isn't above its neighbor.
+        eq(NEVER, far(new int[]{628, 930, 716, 1018}, new int[]{844, 900, 972, 1028}, Nav.UP));
+    }
+
     void straightOnBeatsSideways() {
         // Down from a tab: the page under it, and not a button next to it that begins a little higher.
         int[] page = {28, 200, 700, 800}, aside = {900, 120, 1000, 180};

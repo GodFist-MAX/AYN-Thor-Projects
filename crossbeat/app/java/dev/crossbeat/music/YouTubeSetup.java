@@ -71,9 +71,10 @@ final class YouTubeSetup extends Level {
         key.hint(s != null && s.keyHint != null ? "Saved, ends in " + s.keyHint : "AIza…");
     }
 
+    /** The steps begin at the top. Whoever has a key already comes for its field. */
     @Override
     Nav.Item first() {
-        return key;
+        return app.youtubeReady() ? key : name;
     }
 
     private void save() {

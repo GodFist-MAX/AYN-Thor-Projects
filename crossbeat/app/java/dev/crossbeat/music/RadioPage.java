@@ -1,5 +1,6 @@
 package dev.crossbeat.music;
 
+import android.text.TextUtils;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -37,6 +38,7 @@ final class RadioPage extends Tab {
     private final Songs list;
     private final TextView text;
     private final LinearLayout head;
+    private final Btn start;
     private final FrameLayout body;
     private Blank blank;
     private Mix mix;
@@ -52,10 +54,13 @@ final class RadioPage extends Tab {
         LinearLayout names = Ui.column(getContext());
         names.addView(Ui.text(getContext(), "Your radio", Type.BOLD, 40, Tone.TEXT));
         text = Ui.text(getContext(), "", Type.REGULAR, 27, Tone.SOFT);
+        text.setSingleLine();
+        text.setEllipsize(TextUtils.TruncateAt.END);
         names.addView(text, Ui.line(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, 0, 5, 0, 0));
         head.addView(names, Ui.stretch(LayoutParams.WRAP_CONTENT));
-        head.addView(new Btn(getContext(), Btn.CARD, R.drawable.ic_refresh, "New mix", () -> make(false)).text(29), Ui.line(LayoutParams.WRAP_CONTENT, 76, 12, 0, 0, 0));
-        head.addView(new Btn(getContext(), Btn.FILLED, R.drawable.ic_play, "Start", this::start).text(29), Ui.line(LayoutParams.WRAP_CONTENT, 76, 12, 0, 0, 0));
+        head.addView(Btn.icon(getContext(), Btn.CARD, R.drawable.ic_refresh, "New mix", 38, () -> make(false)), Ui.line(76, 76, 12, 0, 0, 0));
+        start = new Btn(getContext(), Btn.FILLED, R.drawable.ic_play, "Start", this::start).text(29);
+        head.addView(start, Ui.line(LayoutParams.WRAP_CONTENT, 76, 12, 0, 0, 0));
         root.addView(head, Ui.line(LayoutParams.MATCH_PARENT, 92, 0, 0, 0, 12));
         body = new FrameLayout(getContext());
         root.addView(body, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
@@ -75,6 +80,11 @@ final class RadioPage extends Tab {
         };
         body.addView(list.grid);
         root(root);
+    }
+
+    @Override
+    Nav.Item first() {
+        return start;
     }
 
     @Override
@@ -113,8 +123,8 @@ final class RadioPage extends Tab {
             }
             mix = m;
             int away = m.tracks.size() - m.here;
-            text.setText(Texts.join("From " + Texts.count(m.known, "song", "songs") + " you like",
-                    away == 0 || app.youtubeReady() ? "" : away + " only on YouTube"));
+            text.setText(Texts.join(Texts.count(m.known, "song", "songs") + (away == 0 ? " you like" : ""),
+                    away == 0 ? "" : away + (app.youtubeReady() ? " from YouTube" : " only on YouTube")));
             list.set(m.tracks);
             if (!quiet) app.notice("Mixed again");
         });

@@ -268,7 +268,7 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
         if (watch) place(video, Math.round(box.left), Math.round(box.top), Math.round(box.width()), Math.round(box.height()));
         // In the panel the deck's own bar has all of these already.
         Ui.show(seek, on && note.isEmpty() && mode != SIDE);
-        place(seek, columnLeft, y, room, 72);
+        place(seek, columnLeft - Seek.ROOM, y, room + 2 * Seek.ROOM, 72);
         Ui.show(music, away);
         Ui.show(tube, away);
         int first = Math.min(room, 330);

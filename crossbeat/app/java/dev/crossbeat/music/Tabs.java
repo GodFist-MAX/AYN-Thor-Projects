@@ -6,17 +6,21 @@ import android.view.View;
 import android.widget.LinearLayout;
 
 import java.util.function.IntConsumer;
+import java.util.function.Supplier;
 
-/** The deck's header: the app's mark, the tabs, and the search. A move into it lands on the open tab. */
+/** The deck's header: the app's mark, the tabs, and the search. Up from the page leads to its tab, and down into it. */
 final class Tabs extends LinearLayout implements Nav.Zone {
     private static final String[] NAMES = {"Library", "Radio", "TikTok", "YouTube", "Settings"};
 
     private final Btn[] tabs = new Btn[NAMES.length];
     private final Btn search;
+    private final Supplier<Nav.Item> page;
     private int open;
 
-    Tabs(Context ctx, IntConsumer choose, Runnable find) {
+    /** @param page what a move down from a tab lands on */
+    Tabs(Context ctx, IntConsumer choose, Runnable find, Supplier<Nav.Item> page) {
         super(ctx);
+        this.page = page;
         setPadding(28, 14, 28, 0);
         View mark = new View(ctx) {
             @Override
@@ -53,8 +57,19 @@ final class Tabs extends LinearLayout implements Nav.Zone {
         return search;
     }
 
+    /** Not from the side: what is lower down there comes first. */
     @Override
-    public Nav.Item navZone(int dir) {
-        return dir == Nav.UP ? tabs[open] : null;
+    public boolean navOpen(int dir) {
+        return dir == Nav.UP;
+    }
+
+    @Override
+    public Nav.Item navIn(Nav.Item nearest, int dir) {
+        return dir == Nav.UP && nearest != search ? tabs[open] : null;
+    }
+
+    @Override
+    public Nav.Item navOut(Nav.Item from, int dir) {
+        return dir == Nav.DOWN && from != search ? page.get() : null;
     }
 }

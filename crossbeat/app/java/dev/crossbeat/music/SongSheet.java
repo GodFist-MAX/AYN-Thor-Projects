@@ -12,7 +12,7 @@ final class SongSheet {
     /** @param own adds choices that only the list it came from has, or null */
     static void open(Deck deck, Track t, Consumer<Sheet> own) {
         App app = App.get;
-        Sheet s = new Sheet(deck, t.title, Texts.join(t.artist, t.album)).art(app.art.small(t, b -> {}));
+        Sheet s = new Sheet(deck, t.title, Texts.join(t.artist, t.album)).cover(t);
         if (own != null) own.accept(s);
         else {
             s.choice(R.drawable.ic_queue, "Play next", null, () -> app.playback.playNext(t));

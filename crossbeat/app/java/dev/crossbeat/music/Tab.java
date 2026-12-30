@@ -20,6 +20,11 @@ abstract class Tab extends FrameLayout {
     /** It was just turned to, so what may have changed elsewhere is worth another look. */
     void opened() {}
 
+    /** What a move into the page lands on, or null for whatever is nearest. */
+    Nav.Item first() {
+        return null;
+    }
+
     /** Another song, or another state of it. */
     void playback() {
         for (int i = 0; i < getChildCount(); i++) if (getChildAt(i) instanceof Level) ((Level) getChildAt(i)).playback();

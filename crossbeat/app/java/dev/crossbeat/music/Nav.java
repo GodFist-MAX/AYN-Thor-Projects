@@ -44,9 +44,22 @@ final class Nav {
         default void navEnter(int dir, Rect from) {}
     }
 
-    /** A group that decides itself which of its items a move into it lands on, like the open tab. */
+    /** A group that has a say in where moves into it and out of it land. */
     interface Zone {
-        Item navZone(int dir);
+        /** Whether a move in this direction can come in from outside. */
+        default boolean navOpen(int dir) {
+            return true;
+        }
+
+        /** What a move to this item of the group lands on instead, like the open tab, or null to leave it at that. */
+        default Item navIn(Item nearest, int dir) {
+            return null;
+        }
+
+        /** What a move from this item of the group lands on, like the page under the tabs, or null for the nearest. */
+        default Item navOut(Item from, int dir) {
+            return null;
+        }
     }
 
     private static final class Scope {
@@ -155,6 +168,8 @@ final class Nav {
             return true;
         }
         Item next = nearest(f, dir);
+        // Text above the first item of a page, or under the last one, comes into view before the highlight moves on.
+        if ((dir == UP || dir == DOWN) && (next == null || pane(next) != pane(f)) && pane(f) != null && pane(f).step(dir == DOWN)) return true;
         if (next == null) return false;
         Rect from = rect(f);
         focus(next);
@@ -183,12 +198,24 @@ final class Nav {
 
     private Item nearest(Item from, int dir) {
         ViewGroup root = scopes.peek().root;
-        Rect f = rect(from);
+        for (ViewParent p = ((View) from).getParent(); p != null && p != root; p = p.getParent()) {
+            Item out = p instanceof Zone ? ((Zone) p).navOut(from, dir) : null;
+            if (out != null && usable((View) out, root)) return out;
+        }
+        return nearest(from, dir, root);
+    }
+
+    /** The item in this group that is nearest on that side, or null when there is none. */
+    Item nearest(Item from, int dir, ViewGroup in) {
+        ViewGroup root = scopes.peek().root;
+        Pane page = pane(from);
+        Rect inside = rect(from), outside = new Rect(inside), r = new Rect();
+        if (page != null) hold(outside, page);
         Item best = null;
         long score = Long.MAX_VALUE;
-        for (Item i : items(root)) {
-            if (i == from) continue;
-            long s = distance(f, rect(i), dir);
+        for (Item i : items(in)) {
+            if (i == from || !open(i, from, dir, r)) continue;
+            long s = distance(page != null && pane(i) == page ? inside : outside, r, dir);
             if (s < score) {
                 score = s;
                 best = i;
@@ -197,10 +224,39 @@ final class Nav {
         if (best == null) return null;
         for (ViewParent p = ((View) best).getParent(); p != null && p != root; p = p.getParent()) {
             if (!(p instanceof Zone) || within((View) from, (ViewGroup) p)) continue;
-            Item chosen = ((Zone) p).navZone(dir);
+            Item chosen = ((Zone) p).navIn(best, dir);
             if (chosen != null && usable((View) chosen, root)) best = chosen;
         }
         return best;
+    }
+
+    /** Where an item is, or false when a move from there can't get to it. What a page has out of view is only for its own items. */
+    private boolean open(Item i, Item from, int dir, Rect out) {
+        ViewGroup root = scopes.peek().root;
+        place((View) i, root, out);
+        Rect window = new Rect();
+        for (ViewParent p = ((View) i).getParent(); p != null && p != root; p = p.getParent()) {
+            if (within((View) from, (ViewGroup) p)) return true;
+            if (p instanceof Zone && !((Zone) p).navOpen(dir)) return false;
+            if (!(p instanceof Pane)) continue;
+            place((View) p, root, window);
+            if (!out.intersect(window)) return false;
+        }
+        return true;
+    }
+
+    /** A view's edges in the root. Android's conversion takes off the view's own scroll too, so it starts from there. */
+    private static void place(View v, ViewGroup root, Rect out) {
+        out.set(v.getScrollX(), v.getScrollY(), v.getScrollX() + v.getWidth(), v.getScrollY() + v.getHeight());
+        root.offsetDescendantRectToMyCoords(v, out);
+    }
+
+    /** Moves a rectangle into a view that scrolls. While it still scrolls to the highlight, that is at its edge. */
+    private void hold(Rect r, View v) {
+        Rect box = new Rect();
+        place(v, scopes.peek().root, box);
+        int h = Math.min(r.height(), box.height()), top = Math.max(box.top, Math.min(r.top, box.bottom - h));
+        r.set(r.left, top, r.right, top + h);
     }
 
     /** How far b is from a in this direction, or MAX_VALUE when it isn't on that side. Plain arithmetic, tested. */
@@ -210,7 +266,7 @@ final class Nav {
             case UP: case DOWN: {
                 boolean up = dir == UP;
                 if (up ? bt >= at || (long) bt + bb >= (long) at + ab : bb <= ab || (long) bt + bb <= (long) at + ab) return Long.MAX_VALUE;
-                along = Math.max(0, up ? at - bb : bt - ab);
+                along = up ? at - bb : bt - ab;
                 gap = Math.max(0, Math.max(bl - ar, al - br));
                 off = Math.abs((bl + br) - (al + ar)) / 2;
                 break;
@@ -218,23 +274,29 @@ final class Nav {
             default: {
                 boolean left = dir == LEFT;
                 if (left ? bl >= al || (long) bl + br >= (long) al + ar : br <= ar || (long) bl + br <= (long) al + ar) return Long.MAX_VALUE;
-                along = Math.max(0, left ? al - br : bl - ar);
+                along = left ? al - br : bl - ar;
                 gap = Math.max(0, Math.max(bt - ab, at - bb));
                 off = Math.abs((bt + bb) - (at + ab)) / 2;
+                // Left and right stay near the line. A corner of the screen isn't to the right of a row far below it.
+                if (gap > Math.max(0, along) + 60) return Long.MAX_VALUE;
             }
         }
-        // Something beside the highlighted item counts as far away, however close it is.
-        return along * 10 + gap * 40 + off;
+        // What overlaps it on this axis and not on the other one is on another side of it.
+        if (along < 0 && gap > 0) return Long.MAX_VALUE;
+        // Something off to the side counts as far away, however close it is.
+        return Math.max(0, along) * 10 + gap * 40 + off;
     }
 
     private static long distance(Rect a, Rect b, int dir) {
         return distance(a.left, a.top, a.right, a.bottom, b.left, b.top, b.right, b.bottom, dir);
     }
 
+    /** Where the highlight is on an item. */
     private Rect rect(Item i) {
         Rect r = new Rect();
         i.navRect(r);
         scopes.peek().root.offsetDescendantRectToMyCoords((View) i, r);
+        hold(r, (View) i);
         return r;
     }
 
@@ -258,6 +320,13 @@ final class Nav {
         if (!v.isEnabled() || !within(v, root)) return false;
         for (View x = v; x != root; x = (View) x.getParent()) if (x.getVisibility() != View.VISIBLE) return false;
         return true;
+    }
+
+    /** The page that scrolls with this item, or null. */
+    private static Pane pane(Item i) {
+        ViewParent p = ((View) i).getParent();
+        while (p != null && !(p instanceof Pane)) p = p.getParent();
+        return (Pane) p;
     }
 
     private static boolean within(View v, ViewGroup root) {

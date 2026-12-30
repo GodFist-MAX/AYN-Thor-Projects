@@ -47,7 +47,7 @@ final class Deck extends FrameLayout implements Pad.Target, Host, Playback.Liste
         pageWidth = narrow ? w - 2 * EDGE : w - 2 * EDGE - GAP - QUEUE;
         setBackgroundColor(app.look.tone.bg);
 
-        tabs = new Tabs(screen, this::open, this::search);
+        tabs = new Tabs(screen, this::open, this::search, this::first);
         addView(tabs, Ui.at(0, 0, w, HEADER));
         area = new FrameLayout(screen);
         addView(area, Ui.at(EDGE, HEADER + 8, pageWidth, bottom - HEADER - 8 - GAP));
@@ -227,15 +227,22 @@ final class Deck extends FrameLayout implements Pad.Target, Host, Playback.Liste
         focus(tabs.tab(tab));
     }
 
+    /** What a move into the page lands on. */
+    private Nav.Item first() {
+        if (area.getVisibility() != VISIBLE) return queue.first();
+        View top = pages[tab].top();
+        Nav.Item i = top instanceof Level ? ((Level) top).first() : pages[tab].first();
+        return i != null && ((View) i).isShown() ? i : nav.nearest(tabs.tab(tab), Nav.DOWN, area);
+    }
+
     /** From the page to the queue, to the controls, and back. */
     private void area() {
         if (nav.modal()) return;
         Nav.Item at = nav.current();
         if (at != null && controls.has(at)) {
             if (narrow && queue.getVisibility() == VISIBLE) toggleQueue();
-            View top = pages[tab].top();
-            focus(top instanceof Level ? ((Level) top).first() : tabs.tab(tab));
-            if (!(top instanceof Level)) nav.move(Nav.DOWN, 0);
+            Nav.Item first = first();
+            focus(first != null ? first : tabs.tab(tab));
         } else if (at != null && queue.has(at) || queue.getVisibility() != VISIBLE || queue.first() == null) {
             focus(controls.first());
         } else {
