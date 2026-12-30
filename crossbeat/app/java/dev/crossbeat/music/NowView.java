@@ -163,17 +163,15 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
         Track t = playback.current();
         show(playback.cover());
         track = t;
-        Track coming = playback.queue.peekNext(false);
-        if (coming != null && playback.queue.size() < 2) coming = null;
-        if (coming != upNext) {
-            upNext = coming;
-            Track wanted = coming;
-            nextArt = coming == null ? null : app.art.small(coming, b -> {
-                if (upNext != wanted) return;
-                nextArt = b;
-                invalidate();
-            });
-        }
+        Track coming = playback.queue.size() < 2 ? null : playback.queue.peekNext(false);
+        if (coming != upNext) nextArt = null;
+        upNext = coming;
+        Bitmap small = coming == null ? null : app.art.small(coming, b -> {
+            if (upNext != coming) return;
+            nextArt = b;
+            invalidate();
+        });
+        if (small != null) nextArt = small;
         play.icon(playback.playing() ? R.drawable.ic_pause : R.drawable.ic_play, playback.playing() ? "Pause" : "Play");
         shuffle.on(playback.queue.shuffle());
         int r = playback.queue.repeat();
@@ -231,7 +229,7 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
             columnLeft = watch ? 40 : mode == SIDE ? 60 : 80;
             columnRight = w - columnLeft;
         }
-        int room = columnRight - columnLeft, first = Math.min(room, 330);
+        int room = columnRight - columnLeft, first = Math.min(room, music.natural(84)), second = tube.natural(84);
         String why = away ? playback.away() : on ? playback.trouble() : "";
         note = why.isEmpty() ? null : lay(why, Type.MEDIUM, 29, 29, room - 48, wide ? 5 : 2);
         float titleSize = watch ? wide ? 56 : 46 : wide ? 88 : mode == SIDE ? 52 : 60;
@@ -241,7 +239,7 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
         from = on && !playback.from().isEmpty() ? "Playing from " + playback.from() : on ? "Playing" : "";
 
         float artistSize = artistSize(wide), albumSize = albumSize(wide);
-        boolean beside = first + 20 + 210 <= room;
+        boolean beside = first + 20 + second <= room;
         int noteHeight = note == null ? 0 : note.getHeight() + 12;
         // Under the text: the note with the ways to YouTube, or the position. The panel leaves the position to the deck's bar.
         int under = away ? noteHeight + (beside ? 102 : 202) : note != null ? noteHeight : mode == SIDE ? 0 : 84;
@@ -283,9 +281,9 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
         place(seek, columnLeft - Seek.ROOM, y, room + 2 * Seek.ROOM, 72);
         Ui.show(music, away);
         Ui.show(tube, away);
-        int x = columnLeft + (middle ? (room - first - (beside ? 230 : 0)) / 2 : 0);
+        int x = columnLeft + (middle ? (room - first - (beside ? 20 + second : 0)) / 2 : 0);
         place(music, x, y + noteHeight, first, 84);
-        if (beside) place(tube, x + first + 20, y + noteHeight, 210, 84);
+        if (beside) place(tube, x + first + 20, y + noteHeight, second, 84);
         else place(tube, x, y + noteHeight + 100, first, 84);
         for (View v : new View[]{close, shuffle, previous, play, next, repeat}) Ui.show(v, full);
         if (full) {

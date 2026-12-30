@@ -1,6 +1,5 @@
 package dev.crossbeat.music;
 
-import android.content.Context;
 import android.media.AudioAttributes;
 import android.media.MediaPlayer;
 import android.net.Uri;
@@ -31,13 +30,13 @@ final class LocalPlayer {
     /** The last place it went on from, and when: a player that failed can't tell where it was. */
     private long wentOnAt, wentOnSince;
 
-    LocalPlayer(Context ctx, Uri uri, long at, Listener listener) {
+    LocalPlayer(App app, Uri uri, long at, Listener listener) {
         this.listener = listener;
         startAt = at;
         MediaPlayer p = new MediaPlayer();
         mp = p;
         p.setAudioAttributes(MUSIC);
-        p.setWakeMode(ctx, PowerManager.PARTIAL_WAKE_LOCK);
+        p.setWakeMode(app, PowerManager.PARTIAL_WAKE_LOCK);
         p.setOnPreparedListener(x -> {
             if (mp != p) return;
             ready = true;
@@ -56,15 +55,30 @@ final class LocalPlayer {
             if (mp == p) fail();
             return true;
         });
+        // Another app gives the file, and that can take a while.
+        app.load(() -> open(app, p, uri), (failure, e) -> {
+            if (mp != p || failure == null) return;
+            Log.w(App.TAG, "could not open a song: " + failure);
+            fail();
+        });
+    }
+
+    /** What went wrong, or null. The player may be closed by then, which it answers with an exception as well. */
+    private static String open(App app, MediaPlayer p, Uri uri) {
         try {
-            p.setDataSource(ctx, uri);
+            if (ExtensionFiles.has(uri)) {
+                app.extensionFiles.open(uri, 20, file -> {
+                    p.setDataSource(file);
+                    return true;
+                });
+            } else {
+                p.setDataSource(app, uri);
+            }
             p.prepareAsync();
+            return null;
         } catch (IOException | RuntimeException e) {
-            Log.w(App.TAG, "could not open a song: " + e.getClass().getSimpleName());
-            // Not from inside the constructor: the owner doesn't have this player yet.
-            App.get.main.post(() -> {
-                if (mp == p) fail();
-            });
+            Throwable why = e.getCause() != null ? e.getCause() : e;
+            return why.getClass().getSimpleName();
         }
     }
 

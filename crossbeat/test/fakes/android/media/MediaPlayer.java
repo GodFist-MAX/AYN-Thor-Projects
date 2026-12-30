@@ -1,6 +1,7 @@
 package android.media;
 
 import android.content.Context;
+import android.content.res.AssetFileDescriptor;
 import android.net.Uri;
 
 import java.io.FileNotFoundException;
@@ -29,8 +30,10 @@ public class MediaPlayer {
     /** The files that aren't there any more. */
     public static final Set<String> GONE = new HashSet<>();
 
-    public String source;
-    public boolean playing, released;
+    /** Set on the thread that opens the file. */
+    public volatile String source;
+    public volatile boolean released;
+    public boolean playing;
     public int position;
     private OnPreparedListener prepared;
     private OnCompletionListener completed;
@@ -57,11 +60,20 @@ public class MediaPlayer {
     }
 
     public void setDataSource(Context ctx, Uri uri) throws IOException {
+        check();
         source = uri.toString();
         if (GONE.contains(source)) throw new FileNotFoundException(source);
     }
 
-    public void prepareAsync() {}
+    public void setDataSource(AssetFileDescriptor file) throws IOException {
+        check();
+        if (file.closed) throw new IOException("closed");
+        source = file.name;
+    }
+
+    public void prepareAsync() {
+        check();
+    }
 
     public void start() {
         check();

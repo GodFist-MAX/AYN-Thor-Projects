@@ -150,17 +150,23 @@ final class Controls extends ViewGroup {
         }
 
         void set(Track t) {
-            if (t == track && !title.isEmpty()) return;
+            Bitmap b = t == null ? null : App.get.art.small(t, later -> {
+                if (track == t) art(later);
+            });
+            if (t == track && !title.isEmpty()) {
+                if (b != null) art(b);
+                return;
+            }
             track = t;
             title = t == null ? "Nothing playing" : t.title;
             artist = t == null ? "Pick a song to start" : t.artist;
             setContentDescription(Texts.join(title, artist));
-            art(t == null ? null : App.get.art.small(t, b -> {
-                if (track == t) art(b);
-            }));
+            art(b);
+            invalidate();
         }
 
         private void art(Bitmap b) {
+            if (b != null && b == art) return;
             art = b;
             picture.setShader(b == null ? null : new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
             invalidate();

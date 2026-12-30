@@ -79,6 +79,8 @@ final class Playback {
 
     private State state = State.EMPTY;
     private String from = "";
+    /** Counts the lists that were started, so the rest of an earlier one is told apart. */
+    private int lists;
     /** Why the current song can't play here, or null when it can. */
     private String away;
     /** What went wrong with it. Unlike with a song that can't play here, another try may work. */
@@ -172,7 +174,7 @@ final class Playback {
 
     /** Whether a song can play in this app right now. */
     boolean here(Track t) {
-        if (t.playableUri() != null) return allowed(t);
+        if (t.playableUri() != null) return allowed(t) && app.extensionFiles.offers(Uri.parse(t.playableUri()));
         return screen != null && (t.youtubeVideoId != null || app.youtubeReady());
     }
 
@@ -211,10 +213,27 @@ final class Playback {
     }
 
     private void fresh(String from) {
+        lists++;
         this.from = from;
         failed.clear();
         failures = 0;
         unasked = false;
+    }
+
+    /** Which list this is, for {@link #rest}. */
+    int list() {
+        return lists;
+    }
+
+    /** What hadn't loaded yet when a list started to play. It's too late for that once the user has started another one. */
+    void rest(List<Track> tracks, int list) {
+        if (list != lists || tracks.isEmpty()) return;
+        boolean shuffle = queue.shuffle();
+        // Mixes all of them again, not only the new ones among themselves.
+        queue.setShuffle(false);
+        queue.add(tracks);
+        queue.setShuffle(shuffle);
+        changed();
     }
 
     void playNext(Track t) {
@@ -261,7 +280,7 @@ final class Playback {
 
     void clear() {
         queue.clear();
-        from = "";
+        fresh("");
         open(null, false, 0);
     }
 
@@ -418,9 +437,14 @@ final class Playback {
             if (playAllowed) app.front().ask(Manifest.permission.READ_MEDIA_AUDIO);
             return;
         }
+        Uri song = Uri.parse(t.playableUri());
+        if (!app.extensionFiles.offers(song)) {
+            away("Its extension isn't paired");
+            return;
+        }
         boolean start = play && takeFocus();
         state = start ? State.LOADING : State.PAUSED;
-        local = new LocalPlayer(app, Uri.parse(t.playableUri()), at, new LocalPlayer.Listener() {
+        local = new LocalPlayer(app, song, at, new LocalPlayer.Listener() {
             @Override
             public void ready(long ms) {
                 if (ms > 0) duration = ms;
@@ -442,6 +466,7 @@ final class Playback {
                 long now = SystemClock.elapsedRealtime();
                 if (at >= 0) position = at;
                 state = State.PAUSED;
+                if (ExtensionFiles.has(song)) app.extensionFiles.check(song);
                 // The file is fine when it did open: Android's media service died, or was too busy.
                 if (was && at >= 0 && (secondTry == 0 || now - secondTry > 30_000)) {
                     open(t, true, at);
@@ -664,7 +689,7 @@ final class Playback {
 
     // ---- telling everyone
 
-    private void changed() {
+    void changed() {
         boolean playing = playing();
         if (playing != listening) {
             listening = playing;
@@ -784,6 +809,8 @@ final class Playback {
 
     void save() {
         app.main.removeCallbacks(save);
+        // Until the last queue is back, this one would only overwrite it.
+        if (!restored) return;
         JSONObject o = new JSONObject();
         try {
             o.put("queue", queue.toJson()).put("position", position()).put("from", from);
@@ -814,12 +841,15 @@ final class Playback {
             }
             JSONObject last = o;
             app.main.post(() -> {
-                if (last != null && queue.isEmpty()) {
+                restored = true;
+                if (!queue.isEmpty()) {
+                    // The user already chose something else.
+                    save();
+                } else if (last != null) {
                     queue.restore(last.optJSONObject("queue"));
                     from = last.optString("from");
                     if (!queue.isEmpty()) open(queue.current(), false, Math.max(0, last.optInt("position", 0)));
                 }
-                restored = true;
                 for (Runnable r : waiting) r.run();
                 waiting.clear();
                 relink();
@@ -868,7 +898,8 @@ final class Playback {
         for (Track t : queue.tracks()) {
             i++;
             out.printf(Locale.ROOT, "%s %2d. %s - %s (%s)%n", t == now ? ">" : " ", i, t.title, t.artist,
-                    t.playableUri() != null ? "on this device" : t.youtubeVideoId != null ? "YouTube" : "not on this device");
+                    t.mediaStoreId() >= 0 ? "on this device" : t.playableUri() != null ? "from an extension"
+                            : t.youtubeVideoId != null ? "YouTube" : "not on this device");
         }
     }
 }

@@ -38,7 +38,7 @@ final class Btn extends View implements Nav.Item {
     private boolean round;
     /** With an outline, for a button that stands on artwork. */
     private boolean edge;
-    private int count;
+    private int count, tight;
     private boolean lit;
     private float glow;
     private Runnable click;
@@ -116,6 +116,19 @@ final class Btn extends View implements Nav.Item {
         click = r;
     }
 
+    /** How wide it wants to be at this height. */
+    int natural(int h) {
+        return label == null ? h : Math.round(content(Type.paint(Type.MEDIUM, text, 0)) + h * 0.8f);
+    }
+
+    /** Takes up to this much off its width, but never from its label. For the parent while it measures. */
+    void tight(int h, int px) {
+        px = Math.min(px, label == null ? 0 : (int) (h * 0.3f));
+        if (tight == px) return;
+        tight = px;
+        forceLayout();
+    }
+
     @Override
     public void navFocus(boolean on) {
         lit = on;
@@ -156,7 +169,7 @@ final class Btn extends View implements Nav.Item {
     @Override
     protected void onMeasure(int wSpec, int hSpec) {
         int h = MeasureSpec.getMode(hSpec) == MeasureSpec.UNSPECIFIED ? Math.round(text * 2.6f) : MeasureSpec.getSize(hSpec);
-        int want = label == null ? h : Math.round(content(Type.paint(Type.MEDIUM, text, 0)) + h * 0.8f);
+        int want = natural(h) - tight;
         int w = MeasureSpec.getMode(wSpec) == MeasureSpec.EXACTLY ? MeasureSpec.getSize(wSpec)
                 : MeasureSpec.getMode(wSpec) == MeasureSpec.AT_MOST ? Math.min(want, MeasureSpec.getSize(wSpec)) : want;
         setMeasuredDimension(w, h);

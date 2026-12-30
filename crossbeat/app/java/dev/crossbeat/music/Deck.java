@@ -112,6 +112,7 @@ final class Deck extends FrameLayout implements Pad.Target, Host, Playback.Liste
     public void onData() {
         tabs.count(TIKTOK, app.tiktokWaiting);
         pages[tab].data();
+        queue.refresh();
     }
 
     @Override
@@ -232,6 +233,11 @@ final class Deck extends FrameLayout implements Pad.Target, Host, Playback.Liste
         View top = pages[tab].top();
         Nav.Item i = top instanceof Level ? ((Level) top).first() : pages[tab].first();
         return i != null && ((View) i).isShown() ? i : nav.nearest(tabs.tab(tab), Nav.DOWN, area);
+    }
+
+    /** Another page took the place of the one with the highlight. */
+    void land() {
+        if (!nav.modal()) nav.lend(first());
     }
 
     /** From the page to the queue, to the controls, and back. */

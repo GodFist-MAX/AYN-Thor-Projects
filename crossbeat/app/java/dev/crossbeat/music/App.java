@@ -43,12 +43,14 @@ public final class App extends Application {
 
     final Handler main = new Handler(Looper.getMainLooper());
     final ExecutorService io = Executors.newFixedThreadPool(2), pictures = Executors.newFixedThreadPool(3);
+    /** Pictures from the web or an extension, which can take long. The device's own don't wait behind them. */
+    final ExecutorService downloads = Executors.newFixedThreadPool(4);
     /** The cover of the song that plays never waits behind a list's pictures. */
     final ExecutorService covers = Executors.newSingleThreadExecutor();
     /** One at a time, so two saves of the same file never overtake each other. */
     final ExecutorService disk = Executors.newSingleThreadExecutor();
     /** Google and extensions can keep a caller waiting for long. */
-    private final ExecutorService slow = Executors.newCachedThreadPool();
+    ExecutorService slow = Executors.newCachedThreadPool();
 
     final Look look = new Look();
     Prefs prefs;
@@ -62,6 +64,7 @@ public final class App extends Application {
     GoogleAccount account;
     YouTube youtube;
     Extensions extensions;
+    ExtensionFiles extensionFiles;
 
     /** The last known state of each, so the screens never wait for a file or another app. */
     YouTube.Status youtubeStatus;
@@ -90,12 +93,17 @@ public final class App extends Application {
         account = new GoogleAccount(this);
         youtube = new YouTube(this, account);
         extensions = new Extensions(this);
+        extensionFiles = new ExtensionFiles(this);
         playback = new Playback(this);
-        playback.restore();
+        load(() -> extensions.list(), (l, e) -> {
+            if (l != null) extensionList = l;
+            // The last queue can have songs of an extension, and those only open while it's paired.
+            playback.restore();
+            tell();
+        });
         library.load();
         youtubeChanged();
         tiktokChanged();
-        extensionsChanged();
         getSystemService(DisplayManager.class).registerDisplayListener(new DisplayManager.DisplayListener() {
             @Override
             public void onDisplayAdded(int id) {
@@ -185,7 +193,30 @@ public final class App extends Application {
     void extensionsChanged() {
         load(() -> extensions.list(), (l, e) -> {
             if (l != null) extensionList = l;
+            art.retry();
+            if (playback.away() != null) playback.recheck();
+            else playback.changed();
             tell();
+        });
+    }
+
+    /** Whoever opens the app may come right from an extension, where they approved it. */
+    private void askWaiting() {
+        load(() -> {
+            List<String> paired = new ArrayList<>();
+            for (Extension e : extensions.list()) {
+                if (e.state != Extension.State.WAITING) continue;
+                try {
+                    if (extensions.check(e.packageName).state == Extension.State.PAIRED) paired.add(e.label);
+                } catch (MusicException x) {
+                    // It goes on waiting, and its row in the settings says so.
+                }
+            }
+            return paired;
+        }, (paired, e) -> {
+            if (paired == null || paired.isEmpty()) return;
+            notice("Paired with " + String.join(", ", paired));
+            extensionsChanged();
         });
     }
 
@@ -210,6 +241,7 @@ public final class App extends Application {
         library.recheck();
         playback.recheck();
         extensionsChanged();
+        askWaiting();
         if (screens.size() == 1) youtubeChanged();
     }
 

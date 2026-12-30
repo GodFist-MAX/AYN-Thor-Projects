@@ -13,6 +13,9 @@ import java.util.function.Consumer;
 
 /** A list that comes page by page from YouTube or an extension: playlists, songs, or both. */
 final class Remote extends FrameLayout implements Grid.Source {
+    /** So many songs of a list go into the queue. */
+    private static final int MOST = 500;
+
     private final App app = App.get;
     private final Deck deck;
     private final String from, none;
@@ -95,9 +98,20 @@ final class Remote extends FrameLayout implements Grid.Source {
             return;
         }
         app.notice("Loading all songs");
-        app.load(() -> Page.all(loader, 500), (p, e) -> {
+        app.load(() -> Page.all(loader, MOST), (p, e) -> {
             if (e != null) app.notice(e.getMessage());
             else start(p.tracks, shuffle);
+        });
+    }
+
+    /** Plays from this song on. What hasn't loaded yet joins the queue when it's here. */
+    private void play(int i) {
+        app.playback.play(tracks, i, from);
+        String token = next;
+        int list = app.playback.list(), most = MOST - tracks.size();
+        if (token == null || most <= 0) return;
+        app.load(() -> Page.all(t -> loader.load(t == null ? token : t), most), (p, e) -> {
+            if (p != null) app.playback.rest(p.tracks, list);
         });
     }
 
@@ -139,7 +153,7 @@ final class Remote extends FrameLayout implements Grid.Source {
         r.use(new Row.Use() {
             @Override
             public void click() {
-                app.playback.play(tracks, i, from);
+                play(i);
             }
 
             @Override
@@ -157,7 +171,7 @@ final class Remote extends FrameLayout implements Grid.Source {
     @Override
     public void click(int position) {
         if (position < playlists.size()) open.accept(playlists.get(position));
-        else app.playback.play(tracks, position - playlists.size(), from);
+        else play(position - playlists.size());
     }
 
     @Override
@@ -175,8 +189,8 @@ final class Remote extends FrameLayout implements Grid.Source {
         fetch(token);
     }
 
-    /** A playlist or a list of songs in a level of its own, with buttons that play it. */
-    static Level level(Tab tab, String title, String sub, Remote list) {
+    /** A list in a level of its own. One of songs gets buttons that play it. */
+    static Level level(Tab tab, String title, String sub, Remote list, boolean songs) {
         Level l = new Level(tab, title, sub) {
             @Override
             void playback() {
@@ -193,8 +207,10 @@ final class Remote extends FrameLayout implements Grid.Source {
                 return list.grid.isEnabled() && list.grid.getVisibility() == VISIBLE ? list.grid : super.first();
             }
         };
-        l.icon(Btn.CARD, R.drawable.ic_shuffle, "Shuffle", () -> list.play(true));
-        l.button(Btn.FILLED, R.drawable.ic_play, "Play", () -> list.play(false));
+        if (songs) {
+            l.icon(Btn.CARD, R.drawable.ic_shuffle, "Shuffle", () -> list.play(true));
+            l.button(Btn.FILLED, R.drawable.ic_play, "Play", () -> list.play(false));
+        }
         l.content(list.load());
         return l;
     }

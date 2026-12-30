@@ -52,11 +52,11 @@ final class ExtensionList implements Grid.Source {
         int s = position % SECTIONS.length;
         Extensions all = tab.app.extensions;
         tab.open(Remote.level(tab, NAMES[s], e.label, new Remote(tab.deck, e.label, e.label + " has nothing in this list.",
-                token -> all.library(e.packageName, SECTIONS[s], token), p -> playlist(e, p))));
+                token -> all.library(e.packageName, SECTIONS[s], token), p -> playlist(e, p)), SECTIONS[s] != Extensions.Section.PLAYLISTS));
     }
 
     private void playlist(Extension e, Playlist p) {
         tab.open(Remote.level(tab, p.title, e.label, new Remote(tab.deck, p.title, "This playlist is empty.",
-                token -> tab.app.extensions.playlist(e.packageName, p.id, token), x -> {})));
+                token -> tab.app.extensions.playlist(e.packageName, p.id, token), x -> {}), true));
     }
 }

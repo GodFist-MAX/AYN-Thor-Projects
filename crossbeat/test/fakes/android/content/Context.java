@@ -11,6 +11,7 @@ import java.util.Set;
 /** An app's context with the services that a test gives it. */
 public abstract class Context {
     public File files;
+    public ContentResolver resolver;
     public final Map<Class<?>, Object> services = new HashMap<>();
     /** The permissions that the user hasn't given. */
     public final Set<String> denied = new HashSet<>();
@@ -23,6 +24,10 @@ public abstract class Context {
 
     public File getFilesDir() {
         return files;
+    }
+
+    public ContentResolver getContentResolver() {
+        return resolver;
     }
 
     public final <T> T getSystemService(Class<T> service) {

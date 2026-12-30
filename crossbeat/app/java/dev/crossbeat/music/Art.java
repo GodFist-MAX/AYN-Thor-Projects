@@ -4,6 +4,7 @@ import android.graphics.Bitmap;
 import android.graphics.ImageDecoder;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
+import android.os.SystemClock;
 import android.util.LruCache;
 import android.util.Size;
 
@@ -42,14 +43,27 @@ class Art {
         void ready(Large l);
     }
 
+    /** A cover for a list. A drawn one that stands in for a picture that didn't load is only good until then. */
+    private static final class Small {
+        final Bitmap art;
+        long until;
+
+        Small(Bitmap art, long until) {
+            this.art = art;
+            this.until = until;
+        }
+    }
+
+    /** How long a picture that didn't load is left alone. */
+    static final long AGAIN = 60_000;
     private static final int SMALL = 176, TILE = 360, FULL = 1200;
     private static final int MAX_BYTES = 8 * 1024 * 1024;
 
     private final App app;
-    private final LruCache<String, Bitmap> memory = new LruCache<String, Bitmap>(64 * 1024 * 1024) {
+    private final LruCache<String, Small> memory = new LruCache<String, Small>(64 * 1024 * 1024) {
         @Override
-        protected int sizeOf(String key, Bitmap b) {
-            return b.getAllocationByteCount();
+        protected int sizeOf(String key, Small s) {
+            return s.art.getAllocationByteCount();
         }
     };
     private final Map<String, List<Ready>> waiting = new HashMap<>();
@@ -60,7 +74,10 @@ class Art {
         this.app = app;
     }
 
-    /** The cover for a list, right away when it's in memory; else null, and ready hears about it later. */
+    /**
+     * The cover for a list, right away when it's in memory; else null, and ready hears about it later. A drawn one can
+     * be followed by the real one.
+     */
     Bitmap small(Track t, Ready ready) {
         return get(t, SMALL, ready);
     }
@@ -84,27 +101,38 @@ class Art {
     }
 
     private Bitmap get(String key, Uri song, String url, String seed, int size, Ready ready) {
-        Bitmap b = memory.get(key);
-        if (b != null) return b;
+        Small known = memory.get(key);
+        Bitmap now = known == null ? null : known.art;
+        if (known != null && SystemClock.elapsedRealtime() < known.until) return now;
         List<Ready> others = waiting.get(key);
         if (others != null) {
             others.add(ready);
-            return null;
+            return now;
         }
         others = new ArrayList<>();
         others.add(ready);
         waiting.put(key, others);
-        app.pictures.execute(() -> {
+        (url == null ? app.pictures : app.downloads).execute(() -> {
             Bitmap found = song != null ? thumbnail(song, size) : null;
             if (found == null && url != null) found = remote(url, size);
-            Bitmap done = found != null ? found : Cover.draw(seed, size);
+            boolean failed = found == null && url != null;
+            Bitmap done = found != null ? found : now != null ? now : draw(seed, size);
             app.main.post(() -> {
-                memory.put(key, done);
+                memory.put(key, new Small(done, failed ? SystemClock.elapsedRealtime() + AGAIN : Long.MAX_VALUE));
                 List<Ready> all = waiting.remove(key);
-                if (all != null) for (Ready r : all) r.ready(done);
+                if (all != null && done != now) for (Ready r : all) r.ready(done);
             });
         });
-        return null;
+        return now;
+    }
+
+    /** What didn't load may do so now, such as the covers of an extension that has just been paired. */
+    void retry() {
+        for (Small s : memory.snapshot().values()) if (s.until != Long.MAX_VALUE) s.until = 0;
+    }
+
+    Bitmap draw(String seed, int size) {
+        return Cover.draw(seed, size);
     }
 
     private Bitmap thumbnail(Uri song, int size) {
@@ -131,10 +159,13 @@ class Art {
                 if (art == null) art = thumbnail(Library.uri(t), FULL);
             }
             if (art == null && t.artworkUrl != null) art = remote(t.artworkUrl, FULL);
-            Large l = of(art != null ? art : Cover.draw(seed(t), 900));
+            boolean failed = art == null && t.artworkUrl != null;
+            Large l = of(art != null ? art : draw(seed(t), 900));
             app.main.post(() -> {
                 if (!key.equals(largeKey)) return;
                 large = l;
+                // Then it's asked for again when the song opens the next time.
+                if (failed) largeKey = "";
                 ready.ready(l);
             });
         });
@@ -177,13 +208,15 @@ class Art {
     }
 
     /** A picture from an https or content address that YouTube or an extension gave. */
-    private Bitmap remote(String address, int size) {
+    Bitmap remote(String address, int size) {
         Uri u = Uri.parse(address);
         try {
             if ("content".equals(u.getScheme())) {
-                try (InputStream in = app.getContentResolver().openInputStream(u)) {
-                    return in == null ? null : decode(read(in), size);
-                }
+                return decode(app.extensionFiles.open(u, 6, file -> {
+                    try (InputStream in = file.createInputStream()) {
+                        return read(in);
+                    }
+                }), size);
             }
             if (!"https".equals(u.getScheme())) return null;
             HttpURLConnection c = (HttpURLConnection) new URL(address).openConnection();

@@ -1,6 +1,7 @@
 package dev.crossbeat.music;
 
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.FrameLayout;
 
 /** One tab of the deck. It shows its root, and levels on top of it such as an album: B goes back through them. */
@@ -48,11 +49,16 @@ abstract class Tab extends FrameLayout {
         return visible;
     }
 
-    /** Puts the root in place, under any open level. */
+    /** Puts the root in place, under any open level. When the old one had the highlight, it gets that too. */
     final void root(View v) {
-        if (getChildCount() > 0) removeViewAt(0);
+        View old = root();
+        boolean lit = old instanceof ViewGroup && deck.nav().in((ViewGroup) old);
+        if (old != null) removeViewAt(0);
         addView(v, 0, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         Ui.show(v, getChildCount() == 1);
+        if (lit) v.post(() -> {
+            if (visible && top() == v) deck.land();
+        });
     }
 
     final View root() {
@@ -67,7 +73,7 @@ abstract class Tab extends FrameLayout {
         l.playback();
         // Its views have no size before the next layout, and only then can one be highlighted.
         l.post(() -> {
-            if (visible && top() == l && !deck.nav().modal()) deck.nav().focus(l.first());
+            if (visible && top() == l && !deck.nav().modal()) deck.nav().lend(l.first());
         });
     }
 

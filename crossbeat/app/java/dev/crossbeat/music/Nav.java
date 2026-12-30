@@ -70,7 +70,7 @@ final class Nav {
         Item focus;
         /** Where the highlight last was, or null before it was anywhere. */
         Rect place;
-        /** It moved on by itself because its item went away. */
+        /** The app put it where it is, not the user, and something better may come. */
         boolean adrift;
 
         Scope(ViewGroup root) {
@@ -111,7 +111,13 @@ final class Nav {
         if (from != null) enter(next, LEFT, from);
     }
 
-    /** For what just appeared: it gets the highlight if that has lost its own item. */
+    /** Puts the highlight there for now. What appears before the user moves it can still get it with {@link #offer}. */
+    void lend(Item item) {
+        focus(item);
+        scopes.peek().adrift = true;
+    }
+
+    /** For what just appeared: it gets the highlight unless the user has put that somewhere else. */
     void offer(Item item) {
         if (current() == null || scopes.peek().adrift) focus(item);
     }
@@ -143,8 +149,18 @@ final class Nav {
     /** The highlighted item, or null when it's gone. */
     Item current() {
         Scope s = scopes.peek();
-        if (s.focus != null && !usable((View) s.focus, s.root)) s.focus = null;
+        if (s.focus != null && !usable((View) s.focus, s.root)) {
+            // It may be on the screen again later, and something else has the highlight by then.
+            s.focus.navFocus(false);
+            s.focus = null;
+        }
         return s.focus;
+    }
+
+    /** Whether the highlight is somewhere in this view, or comes back there when the sheet over it closes. */
+    boolean in(ViewGroup v) {
+        Item f = scopes.getLast().focus;
+        return f != null && within((View) f, v);
     }
 
     boolean shown() {

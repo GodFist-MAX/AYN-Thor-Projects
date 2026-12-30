@@ -28,7 +28,7 @@ final class LibraryPage extends Tab {
         super(deck);
         root = Ui.column(getContext());
         LinearLayout bar = Ui.row(getContext());
-        chips = new Chips(getContext(), 30, this::part).add(0, "Songs").add(0, "Albums").add(0, "Artists").add(0, "Extensions");
+        chips = new Chips(getContext(), this::part).add(0, "Songs").add(0, "Albums").add(0, "Artists").add(0, "Extensions");
         bar.addView(chips, Ui.stretch(LayoutParams.WRAP_CONTENT));
         shuffle = Btn.icon(getContext(), Btn.FILLED, R.drawable.ic_shuffle, "Shuffle all songs", 40,
                 () -> app.playback.shuffle(app.library.songs, "All songs"));

@@ -41,18 +41,18 @@ final class TikTokPage extends Tab implements Grid.Source {
         super(deck);
         root = Ui.column(getContext());
         LinearLayout bar = Ui.row(getContext());
-        chips = new Chips(getContext(), 30, p -> {
+        chips = new Chips(getContext(), p -> {
             part = p;
             wanted = PAGE;
             items = Collections.emptyList();
             refresh();
         }).add(0, "Waiting").add(0, "Named").choose(WAITING);
         bar.addView(chips, Ui.stretch(LayoutParams.WRAP_CONTENT));
-        ask = Btn.icon(getContext(), Btn.CARD, R.drawable.ic_extension, "Ask an extension", 40, this::askExtension);
-        bar.addView(ask, Ui.line(72, 72, 12, 0, 0, 0));
         bar.addView(new Btn(getContext(), Btn.CARD, R.drawable.ic_import, "Import", () -> deck.screen().pickExport()).text(29),
-                Ui.line(LayoutParams.WRAP_CONTENT, 72, 12, 0, 0, 0));
+                new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, 72));
         root.addView(bar, Ui.line(LayoutParams.MATCH_PARENT, 72, 0, 0, 0, 16));
+        ask = new Btn(getContext(), Btn.CARD, R.drawable.ic_extension, "", this::askExtension).text(29);
+        root.addView(ask, Ui.line(LayoutParams.MATCH_PARENT, 72, 0, 0, 0, 16));
         body = new FrameLayout(getContext());
         root.addView(body, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
         grid = new Grid(getContext(), 1, Songs.HEIGHT, 0, this);
@@ -99,7 +99,11 @@ final class TikTokPage extends Tab implements Grid.Source {
         chips.chip(WAITING).count(app.tiktokWaiting);
         chips.chip(NAMED).count(app.tiktokAll - app.tiktokWaiting);
         chips.choose(part);
-        Ui.show(ask, part == WAITING && app.tiktokWaiting > 0 && !app.paired().isEmpty());
+        List<Extension> paired = app.paired();
+        // A long name would push the rest of the sentence out of the button.
+        boolean one = paired.size() == 1 && paired.get(0).label.length() <= 20;
+        ask.set(R.drawable.ic_extension, "Let " + (one ? paired.get(0).label : "an extension") + " name their songs");
+        Ui.show(ask, part == WAITING && app.tiktokWaiting > 0 && !paired.isEmpty());
         load();
     }
 
@@ -159,7 +163,16 @@ final class TikTokPage extends Tab implements Grid.Source {
 
     private void askExtension() {
         List<Extension> paired = app.paired();
-        Sheet s = new Sheet(deck, "Who should name the songs?", "The extension gets the links of the videos that wait for a song, one by one.");
+        String gets = " gets the links of the videos that wait for a song, one by one.";
+        if (paired.size() == 1) {
+            Extension e = paired.get(0);
+            new Sheet(deck, "Let " + e.label + " name the songs?", "The extension" + gets).buttons("Not now", "Go ahead", () -> {
+                Sheet.back(deck);
+                app.identifier.start(e);
+            }, false).open();
+            return;
+        }
+        Sheet s = new Sheet(deck, "Who should name the songs?", "The one you choose" + gets);
         for (Extension e : paired) s.choice(R.drawable.ic_extension, e.label, e.packageName, () -> app.identifier.start(e));
         s.open();
     }

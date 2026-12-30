@@ -6,9 +6,11 @@ import android.media.MediaMetadata;
 import android.media.MediaPlayer;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.SystemClock;
 
+import dev.crossbeat.core.Extension;
 import dev.crossbeat.core.PlayHistory;
 import dev.crossbeat.core.PlayQueue;
 import dev.crossbeat.core.Song;
@@ -28,17 +30,36 @@ final class PlaybackTest extends Test {
 
     private final App app = new App();
     private final AudioManager audio = new AudioManager();
+    private final SampleFiles sample = new SampleFiles();
+    /** The extensions at this moment, when the app doesn't know them yet. */
+    private volatile List<Extension> now;
+    /** The song that made the app ask its extension whether they are still paired. */
+    private String checked;
 
     /** Playback in an app that has just started, with nothing in its queue. */
     private Playback playback() {
         App.get = app;
         app.files = dir;
+        app.resolver = sample;
+        // So that settle() waits for the files as well.
+        app.slow = app.io;
         app.services.put(AudioManager.class, audio);
         app.art = new Art(app) {
             @Override
             void large(Track t, LargeReady ready) {}
         };
         app.library = new Library(app);
+        app.extensionFiles = new ExtensionFiles(app) {
+            @Override
+            List<Extension> now() {
+                return now != null ? now : app.extensionList;
+            }
+
+            @Override
+            void check(Uri song) {
+                checked = song.toString();
+            }
+        };
         app.history = new PlayHistory(new File(dir, "played.json"));
         // Forgets a service that another test asked for.
         new PlaybackService().onDestroy();
@@ -55,8 +76,10 @@ final class PlaybackTest extends Test {
     }
 
     /** Plays these, with the first one's file open. */
-    private Playback playing(String... titles) {
+    private Playback playing(String... titles) throws Exception {
         Playback p = playback();
+        p.restore();
+        settle();
         p.play(songs(1, titles), 0, "Signal");
         MediaPlayer.last.ready();
         is(p, titles[0], Playback.State.PLAYING);
@@ -73,19 +96,8 @@ final class PlaybackTest extends Test {
     /** Lets the threads in the background and the main thread finish what they hand each other. */
     private void settle() throws Exception {
         for (int round = 0; round < 3; round++) {
-            CountDownLatch both = new CountDownLatch(2);
-            for (int i = 0; i < 2; i++) {
-                app.io.execute(() -> {
-                    both.countDown();
-                    try {
-                        both.await();
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                    }
-                });
-            }
-            both.await();
-            app.disk.submit(() -> {}).get();
+            drain(app.io, 2);
+            drain(app.disk, 1);
             Handler.pass(0);
         }
     }
@@ -121,7 +133,7 @@ final class PlaybackTest extends Test {
         eq(Arrays.asList(Song.key("Noise", BAND), Song.key("Signal", BAND)), app.history.songs());
     }
 
-    void restsAtTheEndWithoutRepeat() {
+    void restsAtTheEndWithoutRepeat() throws Exception {
         Playback p = playing("Signal");
         p.queue.setRepeat(PlayQueue.REPEAT_OFF);
         MediaPlayer.last.finish();
@@ -133,7 +145,31 @@ final class PlaybackTest extends Test {
         is(p, "Signal", Playback.State.PLAYING);
     }
 
-    void previousGoesToTheStartOfTheSongFirst() {
+    void theRestOfAListJoinsItsQueue() throws Exception {
+        Playback p = playing("Signal", "Noise");
+        int list = p.list();
+        p.rest(songs(3, "Static"), list);
+        eq(3, p.queue.size());
+        is(p, "Signal", Playback.State.PLAYING);
+
+        // With shuffle, all that is still to come gets mixed. The song that plays stays the first one.
+        p.shuffle(true);
+        p.rest(songs(4, "Hum"), list);
+        yes(p.queue.shuffle());
+        eq(0, p.queue.index());
+        eq(4, p.queue.size());
+        is(p, "Signal", Playback.State.PLAYING);
+
+        p.play(songs(9, "Hiss"), 0, "Another");
+        p.rest(songs(5, "Drone"), list);
+        eq(1, p.queue.size());
+        int cleared = p.list();
+        p.clear();
+        p.rest(songs(5, "Drone"), cleared);
+        yes(p.queue.isEmpty());
+    }
+
+    void previousGoesToTheStartOfTheSongFirst() throws Exception {
         Playback p = playing("Signal", "Noise");
         p.next();
         MediaPlayer.last.ready();
@@ -145,7 +181,7 @@ final class PlaybackTest extends Test {
         is(p, "Signal", Playback.State.LOADING);
     }
 
-    void removingTheSongThatPlaysGoesOnWithTheNext() {
+    void removingTheSongThatPlaysGoesOnWithTheNext() throws Exception {
         Playback p = playing("Signal", "Noise");
         p.remove(0);
         MediaPlayer.last.ready();
@@ -159,7 +195,7 @@ final class PlaybackTest extends Test {
 
     // ---- other apps and headphones
 
-    void anotherAppsMusicStopsIt() {
+    void anotherAppsMusicStopsIt() throws Exception {
         Playback p = playing("Signal");
         audio.change(AudioManager.AUDIOFOCUS_LOSS);
         is(p, "Signal", Playback.State.PAUSED);
@@ -167,7 +203,7 @@ final class PlaybackTest extends Test {
         is(p, "Signal", Playback.State.PAUSED);
     }
 
-    void aCallOnlyInterruptsIt() {
+    void aCallOnlyInterruptsIt() throws Exception {
         Playback p = playing("Signal");
         audio.change(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT);
         is(p, "Signal", Playback.State.PAUSED);
@@ -177,7 +213,7 @@ final class PlaybackTest extends Test {
         is(p, "Signal", Playback.State.PLAYING);
     }
 
-    void whatTheUserPausesStaysPaused() {
+    void whatTheUserPausesStaysPaused() throws Exception {
         Playback p = playing("Signal");
         audio.change(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT);
         p.pause();
@@ -212,7 +248,7 @@ final class PlaybackTest extends Test {
         eq(0, app.foregroundServices);
     }
 
-    void pausesWhenTheHeadphonesComeOut() {
+    void pausesWhenTheHeadphonesComeOut() throws Exception {
         Playback p = playing("Signal");
         app.broadcast(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
         is(p, "Signal", Playback.State.PAUSED);
@@ -222,7 +258,7 @@ final class PlaybackTest extends Test {
         eq(1, app.receivers.size());
     }
 
-    void headsetButtonsWork() {
+    void headsetButtonsWork() throws Exception {
         Playback p = playing("Signal", "Noise");
         MediaSession s = p.session();
         yes(s.active);
@@ -348,6 +384,37 @@ final class PlaybackTest extends Test {
         eq(1, app.foregroundServices);
     }
 
+    void anEarlySaveKeepsTheLastQueue() throws Exception {
+        playing("Signal", "Noise").save();
+        settle();
+        Playback next = playback();
+        // The app opens and looks at the extensions, or its service ends, before the last queue is back.
+        next.changed();
+        Handler.pass(1000);
+        next.save();
+        settle();
+        next.restore();
+        settle();
+        is(next, "Signal", Playback.State.PAUSED);
+        eq(2, next.queue.size());
+    }
+
+    void aSongStartedBeforeThatIsTheLastQueueFromThenOn() throws Exception {
+        playing("Signal", "Noise").save();
+        settle();
+        Playback next = playback();
+        next.play(songs(3, "Margins"), 0, "");
+        MediaPlayer.last.ready();
+        Handler.pass(1000);
+        next.restore();
+        settle();
+        is(next, "Margins", Playback.State.PLAYING);
+        next = playback();
+        next.restore();
+        settle();
+        is(next, "Margins", Playback.State.PAUSED);
+    }
+
     void aBrokenFileStartsWithAnEmptyQueue() throws Exception {
         Files.write(new File(dir, "queue.json").toPath(), new byte[]{'{', '"', 0, 7});
         Playback p = playback();
@@ -393,6 +460,63 @@ final class PlaybackTest extends Test {
     }
 
     // ---- songs from elsewhere
+
+    void anExtensionsSongPlaysWhileItIsPaired() throws Exception {
+        Playback p = playback();
+        app.extensionList = SampleFiles.extension(Extension.State.PAIRED);
+        p.play(Arrays.asList(SampleFiles.TRACK, songs(1, "Signal").get(0)), 0, "");
+        is(p, "Paper Boats", Playback.State.LOADING);
+        settle();
+        eq(SampleFiles.SONG, MediaPlayer.last.source);
+        MediaPlayer.last.ready();
+        is(p, "Paper Boats", Playback.State.PLAYING);
+
+        // The user takes the pairing back: its songs are passed, and one that they choose says why.
+        app.extensionList = SampleFiles.extension(Extension.State.AVAILABLE);
+        p.next();
+        is(p, "Signal", Playback.State.LOADING);
+        p.next();
+        is(p, "Signal", Playback.State.LOADING);
+        p.jump(0);
+        is(p, "Paper Boats", Playback.State.PAUSED);
+        eq("Its extension isn't paired", p.away());
+        settle();
+        eq(1, sample.asked.size());
+
+        app.extensionList = SampleFiles.extension(Extension.State.PAIRED);
+        p.recheck();
+        eq(null, p.away());
+        is(p, "Paper Boats", Playback.State.PAUSED);
+        p.toggle();
+        settle();
+        MediaPlayer.last.ready();
+        is(p, "Paper Boats", Playback.State.PLAYING);
+    }
+
+    void asksNothingOfAnExtensionThatWasReplaced() throws Exception {
+        Playback p = playback();
+        app.extensionList = SampleFiles.extension(Extension.State.PAIRED);
+        now = SampleFiles.extension(Extension.State.CHANGED);
+        p.play(Arrays.asList(SampleFiles.TRACK, songs(1, "Signal").get(0)), 0, "");
+        settle();
+        MediaPlayer.last.ready();
+        is(p, "Signal", Playback.State.PLAYING);
+        yes(sample.asked.isEmpty());
+        eq(SampleFiles.SONG, checked);
+    }
+
+    /** The user goes on before the file is there. The late answer then changes nothing. */
+    void aSongThatOpensTooLateStaysQuiet() throws Exception {
+        Playback p = playback();
+        app.extensionList = SampleFiles.extension(Extension.State.PAIRED);
+        p.play(Arrays.asList(SampleFiles.TRACK, songs(1, "Signal").get(0)), 0, "");
+        MediaPlayer late = MediaPlayer.last;
+        p.next();
+        yes(late.released);
+        settle();
+        MediaPlayer.last.ready();
+        is(p, "Signal", Playback.State.PLAYING);
+    }
 
     /** YouTube's player on a screen. */
     private static final class Player implements Playback.Video {

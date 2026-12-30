@@ -35,7 +35,7 @@ final class SongForm extends LinearLayout {
         fits = Ui.column(ctx);
         addView(fits, Ui.line(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, 0, 0, 0, 0));
         addView(Ui.text(ctx, "The video shows", Type.MEDIUM, 25, Tone.SOFT), Ui.line(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, 0, 20, 0, 10));
-        kinds = new Chips(ctx, 29, i -> {
+        kinds = new Chips(ctx, i -> {
             // A second tap takes the choice back.
             category = category == KINDS[i] ? Category.UNKNOWN : KINDS[i];
             kinds();

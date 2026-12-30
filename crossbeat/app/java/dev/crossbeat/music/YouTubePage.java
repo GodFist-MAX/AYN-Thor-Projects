@@ -47,7 +47,7 @@ final class YouTubePage extends Tab {
         root = Ui.column(getContext());
         field = new Field(getContext(), "", "Search YouTube for a song").action(EditorInfo.IME_ACTION_SEARCH).done(() -> search(this.field().text()));
         root.addView(field, Ui.line(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, 0, 0, 0, 14));
-        chips = new Chips(getContext(), 29, this::part).add(0, "Results").add(0, "Playlists").add(0, "Liked videos");
+        chips = new Chips(getContext(), this::part).add(0, "Results").add(0, "Playlists").add(0, "Liked videos");
         root.addView(chips, Ui.line(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, 0, 0, 0, 12));
         body = new FrameLayout(getContext());
         root.addView(body, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
@@ -139,7 +139,7 @@ final class YouTubePage extends Tab {
 
     private void playlist(Playlist p) {
         open(Remote.level(this, p.title, "YouTube playlist", new Remote(deck, p.title, "This playlist has no videos that can play.",
-                token -> app.youtube.playlist(p.id, token), x -> {})));
+                token -> app.youtube.playlist(p.id, token), x -> {}), true));
     }
 
     // ---- the search
