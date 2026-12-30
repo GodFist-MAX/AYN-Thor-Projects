@@ -107,7 +107,8 @@ public final class GoogleAccount implements TokenSource {
         if (!loaded) {
             JSONObject saved = secrets.read(FILE);
             name = saved == null ? null : Json.textOrNull(saved, "name", 320);
-            loaded = true;
+            // What's there and can't be read now may be readable the next time.
+            loaded = saved != null || !secrets.has(FILE);
         }
         return name;
     }

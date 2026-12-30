@@ -168,11 +168,12 @@ public final class YouTube {
     }
 
     private synchronized Settings settings() {
-        if (settings == null) {
-            JSONObject o = secrets.read(SETTINGS);
-            settings = o == null ? new Settings(null, null) : new Settings(Json.textOrNull(o, "apiKey", 300), Json.textOrNull(o, "clientId", 300));
-        }
-        return settings;
+        if (settings != null) return settings;
+        JSONObject o = secrets.read(SETTINGS);
+        Settings s = o == null ? new Settings(null, null) : new Settings(Json.textOrNull(o, "apiKey", 300), Json.textOrNull(o, "clientId", 300));
+        // What's there and can't be read now may be readable the next time.
+        if (o != null || !secrets.has(SETTINGS)) settings = s;
+        return s;
     }
 
     private Settings configured() throws MusicException {
@@ -198,6 +199,8 @@ public final class YouTube {
             throw invalid("This doesn't look like an OAuth client ID. It ends with .apps.googleusercontent.com.");
         synchronized (this) {
             String old = settings().apiKey;
+            if (key.isEmpty() && settings == null)
+                throw new MusicException(MusicException.STORAGE, "The saved API key can't be read right now. Try again, or enter it once more.");
             if (key.isEmpty() && old == null && client.isEmpty()) throw invalid("Enter your YouTube Data API key first.");
             Settings s = new Settings(key.isEmpty() ? old : key, client.isEmpty() ? null : client);
             secrets.write(SETTINGS, Json.put(Json.put(new JSONObject(), "apiKey", s.apiKey), "clientId", s.clientId));
@@ -240,7 +243,12 @@ public final class YouTube {
                 throw new MusicException(MusicException.STORAGE, "The saved search results couldn't be deleted.", e);
             }
         }
-        account.signOut();
+        try {
+            account.signOut();
+        } finally {
+            // Starting over helps, too, when the encryption key itself is broken.
+            secrets.deleteKey();
+        }
     }
 
     /**

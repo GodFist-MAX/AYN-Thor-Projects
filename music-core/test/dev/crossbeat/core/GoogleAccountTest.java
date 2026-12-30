@@ -7,6 +7,7 @@ import android.content.Intent;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Collections;
+import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 
 /** Signing in through Android's accounts, as far as it goes without a Google account. */
@@ -14,13 +15,23 @@ final class GoogleAccountTest extends Test {
     private static final String NAME = "someone@example.com", WANTED = "com.google " + NAME + " oauth2:https://www.googleapis.com/auth/youtube.readonly ";
 
     private final Google google = new Google();
+    private final SecretStore.Keys keys = new SecretStore.Keys() {
+        @Override
+        public SecretKey get(boolean create) {
+            return new SecretKeySpec(new byte[32], "AES");
+        }
+
+        @Override
+        public void delete() {
+        }
+    };
     private Device.App app;
     private GoogleAccount account;
 
     private void start() {
         app = new Device(dir).install("dev.example.player", "Player", "certificate");
         app.accounts = google;
-        account = new GoogleAccount(app, new SecretStore(dir, create -> new SecretKeySpec(new byte[32], "AES")), google);
+        account = new GoogleAccount(app, new SecretStore(dir, keys), google);
     }
 
     private MusicException signIn(String name) {

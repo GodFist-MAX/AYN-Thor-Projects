@@ -111,7 +111,10 @@ public final class Radio {
         }
     }
 
-    /** The songs as tracks to queue: the file from the library where there is one, else {@link Track#wanted}. */
+    /**
+     * The songs as tracks to queue, one for each and in the same order: the file from the library where there is
+     * one, else {@link Track#wanted}. Pass all songs at once, because each call goes through the whole library.
+     */
     public static List<Track> tracks(List<Song> songs, List<Track> library) {
         Map<String, List<Track>> byTitle = new HashMap<>();
         for (Track t : library) byTitle.computeIfAbsent(Song.plainTitle(t.title), k -> new ArrayList<>()).add(t);
