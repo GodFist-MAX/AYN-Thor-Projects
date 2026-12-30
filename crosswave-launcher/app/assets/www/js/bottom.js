@@ -49,6 +49,7 @@ function stars(r) {
 }
 
 function batterySvg(level, charging) {
+  if (Theme.flat) return flatBattery(level, charging);
   const w = Math.round(38 * clamp(level, 0, 100) / 100);
   const low = level <= 15 && !charging;
   return `<svg viewBox="0 0 64 64"><rect x="4" y="19" width="51" height="27" rx="6" fill="none" stroke="#fff" stroke-width="4"/>` +
@@ -57,6 +58,7 @@ function batterySvg(level, charging) {
 }
 
 function wifiSvg(on, level, max) {
+  if (Theme.flat) return flatWifi(on, level, max);
   const n = on ? Math.max(1, Math.round(3 * (level + 1) / Math.max(1, max + 1))) : 0;
   const a = i => (on && i <= n ? 1 : 0.28);
   return `<svg viewBox="0 0 64 64" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round">` +
@@ -136,7 +138,8 @@ function feedHtml(sections) {
 
 function feedItemHtml(x, style) {
   const cmd = x.cmd ? ` data-cmd="${attr(x.cmd)}"` : '';
-  const img = x.img ? `<img${x.pixel ? ' class="px"' : ''} src="${esc(x.img)}" alt="" decoding="async" onerror="this.remove()">` : '';
+  const src = String(x.img || '').startsWith('/img/app?') ? flatIcon(x.img) : x.img;
+  const img = src ? `<img${x.pixel ? ' class="px"' : ''} src="${esc(src)}" alt="" decoding="async" onerror="this.remove()">` : '';
   const prog = x.progress > 0 ? `<div class="fprog"><i style="width:${Math.round(x.progress * 100)}%"></i></div>` : '';
   const when = x.at ? Fmt.ago(x.at) : '';
   if (style === 'posters') return `<div class="fposter"${cmd}><div class="fi">${img}</div><b>${esc(x.title)}</b><span>${esc(x.sub || when)}</span></div>`;
@@ -242,7 +245,7 @@ const Pages = {
       [String(g.count || 0), g.count === 1 ? 'Session' : 'Sessions'], [Fmt.size(g.size) || '—', 'Size'],
     ] : [[a.last ? Fmt.ago(a.last) : 'Never', 'Last played'], [dur(a.fgTime), 'Play time'], ['Android', 'Platform']];
     const sibs = (vm.list.items || []).filter(x => x.kind === it.kind && !String(x.id).startsWith('emu:'));
-    const bannerBg = hero || (g ? '' : cover) || backdropUrl(vm.bg) || '';
+    const bannerBg = hero || (g ? '' : fullIcon(cover)) || backdropUrl(vm.bg) || '';
     const label = vm.depth && g ? `More ${g.short || g.platform} games` : `More in ${vm.path[vm.path.length - 1]}`;
     return `<div class="page live${sibs.length > 1 ? '' : ' nostrip'}">
       <div class="banner${hero ? '' : ' blur'}">
@@ -465,7 +468,7 @@ function pageFor(it) {
 const Sheets = {
   options(ov) {
     return `<div class="sh-card opts"><h3>${esc(ov.title)}</h3><div class="olist scroll">${ov.items.map((o, i) =>
-      `<div class="orow${i === ov.si ? ' sel' : ''}${o.off ? ' off' : ''}" data-cmd="${attr({ t: 'opt', i })}"><span>${esc(o.label)}</span>${o.checked ? '<b>✓</b>' : ''}</div>`).join('')}</div>
+      `<div class="orow${i === ov.si ? ' sel' : ''}${o.off ? ' off' : ''}" data-cmd="${attr({ t: 'opt', i })}"><span>${esc(o.label)}</span>${o.checked ? `<b>${checkMark()}</b>` : ''}</div>`).join('')}</div>
       <div class="sh-foot"><div class="btn ghost" data-cmd="${attr({ t: 'key', k: 'back' })}">Cancel</div></div></div>`;
   },
   dialog(ov) {
@@ -487,7 +490,7 @@ const Sheets = {
         </div>
       </div>
       <div class="upnext"><div class="slbl">Up Next</div><div class="qlist"></div></div>
-      <div class="sh-close" data-cmd="${attr({ t: 'key', k: 'back' })}">✕</div></div>`;
+      <div class="sh-close" data-cmd="${attr({ t: 'key', k: 'back' })}">${closeMark()}</div></div>`;
   },
   video(ov) {
     const c = cmd => attr({ t: 'video', cmd });
@@ -519,7 +522,7 @@ const Sheets = {
 
 /* Now Playing for a video app's session. This screen's own, not a mirror of the top's overlays, so it also works while a game covers the top. */
 function npvHtml(src) {
-  const icon = esc(`/img/app?pkg=${encodeURIComponent(src.pkg)}`);
+  const icon = esc(pkgIcon(src.pkg));
   const c = cmd => `data-act="npv:${cmd}"`;
   return `<div class="sh-card npv">
     <div class="kicker"><img class="appi" src="${icon}" alt="" onerror="this.remove()"><span>Now Playing · ${esc(src.app)}</span></div>
@@ -547,7 +550,7 @@ function npvHtml(src) {
       <div class="btn xl primary b-watch" ${c('watch')}>${miniGlyph('play')}<span>Watch Here</span></div>
       <div class="btn xl b-open" ${c('open')}><img class="bi" src="${icon}" alt="" onerror="this.remove()"><span>Open ${esc(src.app)}</span></div>
     </div>
-    <div class="sh-close" ${c('close')}>✕</div>
+    <div class="sh-close" ${c('close')}>${closeMark()}</div>
   </div>`;
 }
 
@@ -630,7 +633,7 @@ const Bottom = window.Bottom = {
     if (QuickPanel.open) QuickPanel.refresh(true);
     if (!n || Theme.s.banners === false) return;
     const b = $('#banner');
-    b.innerHTML = `<img src="/img/notif?key=${enc(n.key)}" onerror="this.onerror=null;this.src='/img/app?pkg=${enc(n.pkg)}'">`
+    b.innerHTML = `<img src="/img/notif?key=${enc(n.key)}" onerror="this.onerror=null;this.src='${pkgIcon(n.pkg)}'">`
       + `<div class="bt"><div class="ba">${esc(n.app)}</div><b>${esc(n.title)}</b><p>${esc(n.text)}</p></div>`;
     b.dataset.key = n.key;
     b.classList.add('on');
@@ -676,6 +679,7 @@ const Bottom = window.Bottom = {
 
   render() {
     const vm = this.vm;
+    if (Theme.setFlat(!!(vm && vm.wheel && vm.wheel.skin !== 'sleuth'))) this.redraw();
     if (vm && vm.accent && this.changed('accent', vm.accent)) {
       document.documentElement.style.setProperty('--accent', vm.accent);
       document.documentElement.style.setProperty('--accent-fg', lightColor(vm.accent) ? '#10131c' : '#fff');
@@ -697,6 +701,18 @@ const Bottom = window.Bottom = {
     this.stage.classList.toggle('away', !this.topVisible);
   },
 
+  /* Theme.setFlat changed the symbols: forgets what is drawn, so all of it is drawn again. */
+  redraw() {
+    this.keys = {};
+    this.sheetType = this.musicArt = '';
+    if (this.npv) {
+      this.npvEl.innerHTML = npvHtml(this.npv.src);
+      this.npv.art = null;
+    }
+    if (QuickPanel.open) QuickPanel.render();
+    this.renderStatus();
+  },
+
   renderBg() {
     const vm = this.vm;
     let url = '', blur = true;
@@ -707,7 +723,7 @@ const Bottom = window.Bottom = {
     const mirror = backdropUrl(vm && vm.bg);
     if (!this.topVisible) {
       const l = this.launch();
-      url = l ? (l.hero || l.img) : themed ? '' : mirror;
+      url = l ? (l.hero || fullIcon(l.img)) : themed ? '' : mirror;
     } else if (!themed) {
       url = mirror;
     }
@@ -1180,7 +1196,7 @@ const Bottom = window.Bottom = {
     if (!v) return;
     const err = NB.openOnTop(v.pkg);
     if (err) return this.toast(err);
-    this.ownLaunch = { title: v.src.app, sub: v.src.title, img: `/img/app?pkg=${encodeURIComponent(v.pkg)}`, appIcon: true, glyph: 'video', app: v.pkg, at: Date.now() };
+    this.ownLaunch = { title: v.src.app, sub: v.src.title, img: pkgIcon(v.pkg), appIcon: true, glyph: 'video', app: v.pkg, at: Date.now() };
     this.closeVideo();
   },
 

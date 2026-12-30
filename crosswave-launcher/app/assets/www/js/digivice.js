@@ -229,7 +229,7 @@ const Digivice = {
       ? (XMB.stack[XMB.stack.length - 1].folder.label || '')
       : ((XMB.category() || {}).label || '');
     // Moving the selection only marks another row, so the pictures aren't loaded and drawn again on every press.
-    const listed = JSON.stringify([title, Theme.stamp, Theme.orbs, items.map(it => [it.label, it.icon])]);
+    const listed = JSON.stringify([title, Theme.stamp, Theme.orbs, Theme.flat, items.map(it => [it.label, it.icon])]);
     if (listed !== this.listed) {
       this.listed = listed;
       this.fillList(box, title, items);
@@ -400,7 +400,7 @@ const Digivice = {
     this.dial(box, w);
     this.comet(box, w);
     const orbs = $('.dv-orbs', box);
-    const key = cats.map(c => c.id).join('|');
+    const key = [Theme.flat, ...cats.map(c => c.id)].join('|');
     if (orbs.dataset.key !== key) {
       orbs.dataset.key = key;
       orbs.innerHTML = cats.map((c, i) => `<div class="dv-orb" data-i="${i}">${glyph(c.glyph)}</div>`).join('');

@@ -156,15 +156,16 @@ async function setHidden(pkg, on) {
   XMB.setCategories(Model.categories());
 }
 /* The app's icon, or its glass orb with Themed App Icons on. */
+function appImg(a) { return a.mono ? flatIcon(appIconUrl(a)) : appIconUrl(a); }
 function appIcon(a) {
-  return Theme.appThemed(a) ? { img: Theme.appOrb(a), shape: 'sq', style: 'app orbapp' } : { img: appIconUrl(a), shape: 'sq', style: 'app' };
+  return Theme.appThemed(a) ? { img: Theme.appOrb(a), shape: 'sq', style: 'app orbapp' } : { img: appImg(a), shape: 'sq', style: 'app' };
 }
 function appItem(a, o = {}) {
   const g = o.glyph;
   delete o.glyph;
   return mk(props({
     kind: 'app', id: 'app:' + a.pkg, label: a.label, sub: KIND_LABEL[a.kind] || 'App', app: a,
-    icon: g && !Theme.appThemed(a) ? { glyph: g } : appIcon(a),
+    icon: g && !Theme.flat && !Theme.appThemed(a) ? { glyph: g } : appIcon(a),
     detail: { title: a.label, meta: appMeta(a), action: 'Open' },
     run: () => launchApp(a),
     options: () => appOptions(a),
@@ -258,7 +259,7 @@ function platformFolder(p, games) {
   const played = games.reduce((n, g) => n + ((hist['game:' + g.id] || {}).time || 0), 0);
   return folderItem(p.name, p.glyph, {
     id: 'plat:' + p.id, sub: `${emuName} · ${Fmt.plural(games.length, 'game')}`,
-    platform: { id: p.id, name: p.name, short: p.short, glyph: p.glyph, emulator: emuName, emuIcon: emuApp ? appIconUrl(emuApp) : '',
+    platform: { id: p.id, name: p.name, short: p.short, glyph: p.glyph, emulator: emuName, emuIcon: emuApp ? appImg(emuApp) : '',
       emuPkg: emuApp ? p.emulatorPkg : '',
       games: games.length, size: games.reduce((n, g) => n + (g.size || 0), 0), played },
     wallKey: p.id, accent: p.accent, children,
@@ -712,7 +713,7 @@ function notifControls(id, label, socialOnly) {
         const a = Model.app(n.pkg);
         return mk({
           kind: 'setting', id: id + ':' + n.pkg, label: n.label,
-          icon: a ? appIcon(a) : { img: appIconUrl({ pkg: n.pkg, cls: '', updated: n.updated }), shape: 'sq', style: 'app', fallback: 'bell' },
+          icon: a ? appIcon(a) : { img: flatIcon(appIconUrl({ pkg: n.pkg, cls: '', updated: n.updated })), shape: 'sq', style: 'app', fallback: 'bell' },
           get sub() { return notifAllowed(n.pkg) ? 'Notifications On' : 'Notifications Off'; },
           run: async () => {
             const on = !notifAllowed(n.pkg);
@@ -854,7 +855,7 @@ async function saveSetting(key, value) {
   Model.H.settings[key] = value;
   applySettings(Model.H.settings);
   // Icons are drawn when items are made: new ones need the categories rebuilt.
-  if (key === 'themeIcons' || key === 'themedIcons' || key === 'topLayout') XMB.setCategories(Model.categories());
+  if (key === 'themeIcons' || key === 'themedIcons' || key === 'topLayout' || key === 'digiviceSkin') XMB.setCategories(Model.categories());
   XMB.refresh();
   try { await Api.post('/api/settings', { [key]: value }); } catch (e) { Panels.error('Could not save the setting'); }
 }

@@ -1,0 +1,78 @@
+/* The Digivice's Time Stranger look on both screens (html.flat): flat white symbols, amber when they are selected or
+   switched on, and none of them on a disc outside the wheel. Each one brings a dark outline of its own, so it can be
+   read over anything, down to a white video frame. */
+html.flat {
+  --amber: #ffc14a;
+  --lit: drop-shadow(0 0 7px rgba(255, 170, 40, .9));
+  --held: drop-shadow(2px 0 #fff) drop-shadow(-2px 0 #fff) drop-shadow(0 2px #fff) drop-shadow(0 -2px #fff) drop-shadow(0 0 5px rgba(255, 255, 255, .6));
+  --halo: 1.5px 0 1px #000, -1.5px 0 1px #000, 0 1.5px 1px #000, 0 -1.5px 1px #000, 0 0 3px #000;
+  --hug: 2px 0 #070605, -2px 0 #070605, 0 2px #070605, 0 -2px #070605, 1.5px 1.5px #070605, -1.5px 1.5px #070605, 1.5px -1.5px #070605, -1.5px -1.5px #070605;
+}
+html.flat svg.flat { overflow: visible; filter: none; opacity: 1; }
+svg.flat:not(.plain) path { paint-order: stroke; stroke: rgba(7, 6, 5, .84); stroke-width: var(--outline, 7); stroke-linejoin: round; }
+html.flat svg.flat.plain { filter: drop-shadow(1.5px 0 #070605) drop-shadow(-1.5px 0 #070605) drop-shadow(0 1.5px #070605) drop-shadow(0 -1.5px #070605); }
+svg.flat .hot { fill: var(--amber); }
+/* An app's white icon (AppsRepo.flatIcon) has that outline too, and no frame around it. */
+html.flat #stage img[src*="&m=1"] { border-radius: 0; background: none; object-fit: contain; filter: none; }
+html.flat .k { border-radius: 9px; }
+
+/* ---------- top screen ---------- */
+/* The wheel's glass orbs are dark enough. */
+#stage.skin-stranger .dv-orb { --outline: 0; }
+.dv-row.sel svg.flat g { fill: var(--amber); }
+html.flat #avatar { font-size: 40px; font-weight: 800; background: none; box-shadow: none; text-shadow: var(--hug); }
+html.flat #music-ov .ctrls .offc { opacity: 1; }
+html.flat .ctrls .on svg { filter: var(--lit); }
+html.flat .ctrls .on g { fill: var(--amber); }
+html.flat #music-ov .mart svg { opacity: 1; }
+html.flat #video-ov .vstate { background: none; }
+html.flat #video-ov .vstate svg { width: 104px; height: 104px; }
+/* Over a video, a photo or a cover. */
+html.flat :is(#music-ov, #video-ov, #photo-ov) * { text-shadow: var(--halo); }
+html.flat :is(#music-ov, #video-ov, #photo-ov) :is(.msrc, .malbum, .times, .pcap, .ovhints) { color: rgba(255, 255, 255, .88); }
+html.flat #opts .chk svg { display: block; width: 32px; height: 32px; }
+html.flat #opts .chk g { fill: var(--amber); }
+
+/* ---------- bottom screen ---------- */
+html.flat .tab, html.flat .status .sti.dim { opacity: 1; }
+.tab.on svg.flat g, .row.cur svg.flat g, .stile.cur svg.flat g { fill: var(--amber); }
+html.flat .row .chev { color: #fff; }
+html.flat .orow b svg { display: block; width: 34px; height: 34px; }
+html.flat .orow b g { fill: var(--amber); }
+html.flat .cb, html.flat .vplay, html.flat .npv .splay, html.flat .sh-close, html.flat .avs span.av { background: none; box-shadow: none; }
+html.flat .cb svg { width: 54px; height: 54px; }
+html.flat .cb.big svg { width: 84px; height: 84px; }
+html.flat .cb.sm svg { width: 46px; height: 46px; }
+html.flat .cb.big svg g, html.flat .npv .splay svg g { fill: #fff; }
+html.flat .cb.sm.on svg { filter: var(--lit); }
+html.flat .cb.sm.on svg g { fill: var(--amber); }
+html.flat .vplay svg, html.flat .npv .splay svg { width: 92px; height: 92px; margin-left: 0; }
+html.flat .sh-close svg { width: 38px; height: 38px; }
+html.flat #dock .ctl i svg { opacity: 1; }
+html.flat #dock .ctl .on svg { filter: var(--lit); }
+html.flat #dock .ctl .on g { fill: var(--amber); }
+html.flat .avs span.av { font-size: 34px; font-weight: 800; text-shadow: var(--hug); }
+html.flat .avs .av svg { width: 52px; height: 52px; }
+html.flat .frav .ic.glyph, html.flat .people .ic.glyph { border-radius: 0; overflow: visible; box-shadow: none; }
+html.flat #stage .stile.cur img[src*="&m=1"] { filter: drop-shadow(0 0 12px rgba(255, 255, 255, .55)); }
+/* What can't be used stays dimmer, but not too faint to see over a white wallpaper. */
+html.flat .dk.inert { opacity: 1; }
+html.flat .dk.inert > * { opacity: .65; }
+html.flat .npv .cb.off { opacity: .5; }
+/* Text lies right on the wallpaper here, so it has a dark edge too. */
+html.flat #tabs, html.flat #tabs .status, html.flat #main, html.flat #main .t.big, html.flat #away, html.flat .awclock { text-shadow: var(--halo); }
+html.flat #main .btn.primary { text-shadow: none; }
+html.flat #main, html.flat #away { --fg2: rgba(255, 255, 255, .88); }
+html.flat #dock { --fg2: rgba(255, 255, 255, .72); }
+html.flat #main :is(.m, .help, .src, .ft em, .frowi > em, .phcap span), html.flat .awclock .date { color: rgba(255, 255, 255, .9); }
+
+/* ---------- quick menu ---------- */
+html.flat .qt .gl, html.flat .qnp .qb, html.flat .qnp .qb.qfocus, html.flat .qn .nx { background: none; box-shadow: none; }
+html.flat .qt .gl svg, html.flat .qb svg { width: 42px; height: 42px; }
+html.flat .qn .nx { display: grid; place-items: center; }
+html.flat .qn .nx svg { width: 24px; height: 24px; }
+html.flat .qt.on .gl svg { filter: var(--lit); }
+html.flat .qt.on .gl g { fill: var(--amber); }
+/* The button the controller is on: larger, with a white line around its own shape. */
+html.flat .qt.qfocus, html.flat .qb.qfocus, html.flat .nx.qfocus { box-shadow: none !important; }
+html.flat .qt.qfocus .gl svg, html.flat .qb.qfocus svg, html.flat .nx.qfocus svg { transform: scale(1.2); filter: var(--held); }

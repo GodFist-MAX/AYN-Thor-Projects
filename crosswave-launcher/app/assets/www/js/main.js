@@ -17,6 +17,7 @@ const Stage = {
 };
 
 function batterySvg(level, charging) {
+  if (Theme.flat) return flatBattery(level, charging);
   const w = Math.round(38 * clamp(level, 0, 100) / 100);
   const low = level <= 15 && !charging;
   return `<svg viewBox="0 0 64 64"><rect x="4" y="19" width="51" height="27" rx="6" fill="none" stroke="#fff" stroke-width="4"/>` +
@@ -25,6 +26,7 @@ function batterySvg(level, charging) {
 }
 
 function wifiSvg(on, level, max) {
+  if (Theme.flat) return flatWifi(on, level, max);
   const n = on ? Math.max(1, Math.round(3 * (level + 1) / Math.max(1, max + 1))) : 0;
   const a = i => (on && i <= n ? 1 : 0.28);
   return `<svg viewBox="0 0 64 64" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round">` +
@@ -44,10 +46,15 @@ const Status = {
     this.wifi = $('#st-wifi');
     this.bat = $('#st-bat');
     this.clock = $('#clock');
+    this.draw();
+    this.tick();
+  },
+  /* The symbols, again when Theme.setFlat changed them. */
+  draw() {
     $('.sti', this.np).innerHTML = miniGlyph('music');
     $('.sti', this.friends).innerHTML = miniGlyph('friends');
     $('.sti', this.notifs).innerHTML = miniGlyph('bell');
-    this.tick();
+    if (this.last) this.update(this.last);
   },
   /* Redraws the clock and sleeps until the next minute starts. */
   tick() {
@@ -57,6 +64,7 @@ const Status = {
     this.tt = setTimeout(() => this.tick(), 60500 - d.getSeconds() * 1000 - d.getMilliseconds());
   },
   update(s) {
+    this.last = s;
     const bat = `<span class="sti">${batterySvg(s.battery, s.charging)}</span><span class="n">${s.battery}%</span>`;
     if (bat !== this.batHtml) this.bat.innerHTML = this.batHtml = bat;
     const wifi = `<span class="sti">${wifiSvg(s.wifi, s.wifiLevel || 0, s.wifiMax || 4)}</span>`;
@@ -77,6 +85,11 @@ const Status = {
 };
 
 function applySettings(s) {
+  if (Theme.setFlat(s.topLayout === 'digivice' && s.digiviceSkin !== 'sleuth')) {
+    Status.draw();
+    MusicOv.draw();
+    if (QuickPanel.open) QuickPanel.render();
+  }
   Theme.apply(Model.H && Model.H.theme, s);
   if (Perf.set(s.perfPreset)) startPolling();
   Sound.on = s.sounds !== false;

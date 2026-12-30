@@ -16,7 +16,7 @@ import http.server
 import socketserver
 from urllib.parse import urlsplit, parse_qs
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WWW = os.path.join(ROOT, 'app', 'assets', 'www')
@@ -43,6 +43,7 @@ GLYPHS = {'com.android.settings': 'settings', 'com.android.chrome': 'web', 'com.
           'com.twitter.android': 'social', 'com.discord': 'chat', 'org.ppsspp.ppsspp': 'ppsspp', 'me.magnum.melonds': 'melonds',
           'org.azahar_emu.azahar': 'azahar', 'com.retroarch.aarch64': 'retroarch', 'com.example.companion': 'flame',
           'com.android.vending': 'store', 'com.termux': 'terminal', 'pl.solidexplorer2': 'files', 'com.android.deskclock': 'clock'}
+MONO = ('com.google.android.youtube', 'com.android.chrome')
 COLORS = [(232, 67, 60), (60, 140, 232), (40, 180, 120), (240, 180, 40), (150, 90, 220), (30, 30, 30), (230, 120, 40), (240, 240, 240)]
 STATE = {'settings': None}
 
@@ -120,7 +121,7 @@ def apps():
     out = []
     for i, (p, l, k) in enumerate(sorted(SAMPLE, key=lambda x: x[1].lower())):
         out.append({'pkg': p, 'cls': p + '.Main', 'label': l, 'kind': k, 'system': p.startswith('com.android'), 'updated': 1700000000000 + i,
-                    'mono': p in ('com.google.android.youtube', 'com.android.chrome'), 'glyph': GLYPHS.get(p, ''),
+                    'mono': p in MONO, 'glyph': GLYPHS.get(p, ''),
                     'lastUsed': now - i * 3600_000, 'fgTime': (30 - i) * 600_000 if k == 'game' else 0})
     return out
 
@@ -210,6 +211,21 @@ def app_icon(pkg):
     d.text((88, 86), label[:1], fill=fg)
     _cache[pkg] = png(im)
     return _cache[pkg]
+
+
+def flat_icon(pkg):
+    """AppsRepo.flatIcon: the monochrome icon in white with a dark edge, or the usual icon."""
+    if pkg not in MONO:
+        return app_icon(pkg)
+    ink = Image.open(os.path.join(WWW, 'glyphs', GLYPHS[pkg] + '.png')).getchannel('A')
+    ink = ink.crop(ink.getbbox())
+    ink.thumbnail((184, 184), Image.LANCZOS)
+    mask = Image.new('L', (256, 256))
+    mask.paste(ink, ((256 - ink.width) // 2, (256 - ink.height) // 2))
+    im = Image.new('RGBA', mask.size, (7, 6, 5, 0))
+    im.putalpha(mask.filter(ImageFilter.MaxFilter(23)).point(lambda a: a * 84 // 100))
+    im.paste((255, 255, 255, 255), mask=mask)
+    return png(im)
 
 
 def thumb(i, w, h):
@@ -315,7 +331,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                      '.ttf': 'font/ttf', '.otf': 'font/otf', '.woff2': 'font/woff2'}
             return self.send(open(f, 'rb').read(), types.get(os.path.splitext(f)[1], 'application/octet-stream'))
         if p == '/img/app':
-            return self.send(app_icon(q.get('pkg', '')), 'image/png')
+            return self.send((flat_icon if q.get('m') else app_icon)(q.get('pkg', '')), 'image/png')
         if p == '/img/orb':
             return self.send(orb(q.get('k', 'glyph:apps'), int(q.get('s', '256'))), 'image/png')
         if p == '/img/apporb':
