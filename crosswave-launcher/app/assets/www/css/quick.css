@@ -22,7 +22,14 @@
 .qt .gl svg { width: 36px; height: 36px; }
 .qt b { margin-top: 4px; font-size: 16px; font-weight: 600; }
 .qt em { font-style: normal; font-size: 14px; color: var(--text2, rgba(255, 255, 255, .62)); }
-.qt.on .gl { background: linear-gradient(160deg, var(--acc1, #7aa2ff), var(--acc0, #2f6bff)); box-shadow: 0 0 18px var(--glow, rgba(47, 107, 255, .4)); }
+/* Switched on: a dark symbol on the theme's accent. The accent can be any color, so the layers under it bring a dark one
+   up to a middle gray's brightness in its own hue. A brighter one stays as it is. */
+.qt.on .gl {
+  --acc: linear-gradient(160deg, var(--acc1, #7aa2ff), var(--acc0, #2f6bff));
+  background: var(--acc), var(--acc), #808080; background-blend-mode: lighten, color;
+  box-shadow: 0 0 18px var(--glow, rgba(47, 107, 255, .4));
+}
+.qt.on .gl svg { filter: invert(1); }
 .qt.on em { color: var(--text, #fff); }
 .qs { position: relative; display: flex; align-items: center; gap: 18px; height: 74px; padding: 0 20px; border-radius: 26px; background: rgba(255, 255, 255, .06); }
 .qs .gl { display: flex; }
