@@ -14,7 +14,7 @@ public final class LanguageModel {
     public final String code;
     /** What to show, such as Japanese. */
     public final String name;
-    /** What it takes to download, and about what it takes on the device. */
+    /** What it takes to download. On the device it's about a quarter more. */
     public final long sizeBytes;
     public final State state;
     /** How much of it is there while it's downloading, or -1 when that's unknown. */

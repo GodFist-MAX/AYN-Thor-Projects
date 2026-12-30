@@ -1,6 +1,7 @@
 package dev.crossbeat.core;
 
 import android.app.Activity;
+import android.app.DownloadManager;
 import android.content.ContentProvider;
 import android.content.ContentProviderClient;
 import android.content.ContentResolver;
@@ -15,6 +16,7 @@ import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
 import android.content.pm.Signature;
 import android.content.pm.SigningInfo;
+import android.content.res.Resources;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
@@ -82,6 +84,8 @@ final class Device {
         /** Whether the user lets it read the media library. */
         boolean mayReadSongs = true;
         Object accounts;
+        DownloadManager downloads;
+        Resources resources = new Resources();
         /** What startActivity throws, or null. */
         RuntimeException startActivityFails;
         /** Runs when the provider has answered, before the caller gets it. */
@@ -153,7 +157,12 @@ final class Device {
 
         @Override
         public Object getSystemService(String name) {
-            return accounts;
+            return name.equals("DownloadManager") ? downloads : accounts;
+        }
+
+        @Override
+        public Resources getResources() {
+            return resources;
         }
 
         @Override

@@ -6,6 +6,26 @@ This folder is separate from the rest of the core because it needs libraries. `f
 
 It adds about 12.5 MB to an APK for the Thor. The languages aren't part of that: the app downloads each one when the user asks for it, 31 to 48 MB.
 
+## Use it in an app
+
+One `LyricsTranslator` serves the whole app, and the user has one toggle:
+
+1. **Show the toggle** only when `useful` says so. It's false when there's nothing to show, such as for lyrics that are already in the target language.
+2. **When it's on,** call `translate`, and show each line's `romanization` and `translation` under the original. Interrupt its thread when the song changes.
+3. **When `missing` isn't empty,** ask first, with each language's name and size, and then call `download` for each. Until they're there, `translate` gives only the romanization.
+4. **In the settings,** let the user pick the target language from `languages`, and list the `models` with their sizes and a way to delete them. While that page is open, ask for `models` about once a second to show how far a download is.
+
+Everything except `credit` and `notice` may wait for the disk or for a model, so it stays off the main thread.
+
+**Google's terms ask for this** ([translation](https://developers.google.com/ml-kit/language/translation/translation-terms), [attribution](https://docs.cloud.google.com/translate/attribution)):
+
+- The badge `CREDIT_IMAGE` right at translated lines, unchanged and with nothing over it. It's white, for a dark background. `credit()` says the same in words, for a screen reader.
+- A button that says "Translate with Google".
+- `notice()` in the settings. It also says [what Google gets](../README.md#privacy).
+- A line in the app's README that Google Translate powers the translations, with a link to [Cloud Translation](https://cloud.google.com/translate).
+- No permanent copies. The core keeps the last 500 songs, each for 30 days.
+- Only apps for "smartphones, tablets, and laptop and desktop computers", and embedded devices such as TVs only with Google's written permission. A handheld like the Thor isn't named on either side.
+
 ## Use it in an app's build.sh
 
 After `$CORE`, `$BT`, and `$AJAR` are set:
@@ -65,6 +85,27 @@ And inside `<application>`:
 ```
 
 ML Kit's own manifest also has a provider, `MlKitInitProvider`, that starts it with the app. It's left out on purpose: the core starts ML Kit itself, and only when it's needed.
+
+## How lyrics are written in Latin letters
+
+| Script | How |
+|---|---|
+| Japanese | Hepburn with long vowels, as in *Tōkyō*. The words around a character decide how it's read |
+| Korean | Revised Romanization, as it's said: 백마 is *baengma* |
+| Chinese | Pinyin with tones |
+| Cyrillic | By the language: Russian, Ukrainian, Belarusian, Bulgarian, Macedonian, and Serbian |
+| Greek, Georgian, and the scripts of Hindi, Marathi, Gujarati, Punjabi, Bengali, Tamil, Telugu, Kannada, and Malayalam | Android's own transliteration, made easier to read |
+
+Of 20,000 everyday Japanese sentences, 94% came out right as a whole, and 98% of the words with kanji. Of 12,700 Chinese ones it was 92%, and 99% of the syllables.
+
+## Limits
+
+- **How good it is:** Google made ML Kit's translation for casual and simple text. It sees one line at a time, so a sentence over two lines suffers.
+- **Between two languages other than English,** ML Kit goes through English and needs both models.
+- **Readings only the singer knows:** a word that's sung in another way than it's usually read gets the usual reading.
+- **Not in Latin letters:** Arabic, Persian, Urdu, Hebrew, and Thai. Their spelling alone doesn't say how they sound.
+- **Telling the language** works by letters and everyday words. With everyday sentences in place of lyrics, it was right for 99.9% of the lines when a song had 30, and for 98.4% when it had 5. Languages that ML Kit doesn't have can pass for a related one, such as Kazakh for Russian.
+- **Without a connection** a download waits. Android goes on with it by itself, sometimes a minute after the connection is back.
 
 ## Libraries and their licenses
 
