@@ -109,7 +109,7 @@ final class TargetCard extends Panel {
         boolean lit = mine && item() != null;
         Library.Item item = show.item();
         int fps = item == null ? 1 : fps(deck, item);
-        brush.miniScreen(canvas, area, u, lit ? show : new Deck.Show(null, show.crop()), strip, elapsedNs, fps, mine);
+        brush.miniScreen(canvas, area, u, lit ? show : new Deck.Show(null, show.crop(), show.scale()), strip, elapsedNs, fps, mine);
     }
 
     static int fps(Deck deck, Library.Item item) {

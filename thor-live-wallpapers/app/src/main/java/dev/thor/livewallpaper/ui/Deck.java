@@ -36,7 +36,7 @@ public final class Deck {
     public enum Tone {QUIET, DONE, BUSY, PROBLEM}
 
     /** One screen's picture. No item means the screen is black. */
-    public record Show(Library.Item item, Fit.Crop crop) {
+    public record Show(Library.Item item, Fit.Crop crop, Fit.Scale scale) {
     }
 
     /** What the deck asks the activity to do. */
@@ -226,7 +226,7 @@ public final class Deck {
 
     private Show show(Assignments.State state, int displayId) {
         int found = indexOf(state.idOn(displayId));
-        return new Show(found < 0 ? null : items.get(found), Fit.Crop.forDisplay(state.span(), displayId));
+        return new Show(found < 0 ? null : items.get(found), Fit.Crop.forDisplay(state.span(), displayId), state.scale);
     }
 
     // Buttons

@@ -1,5 +1,6 @@
 package dev.thor.livewallpaper;
 
+import dev.thor.lkd.Fit;
 import dev.thor.lkd.LkdDecoder;
 
 import java.io.ByteArrayOutputStream;
@@ -32,7 +33,11 @@ public final class Demo {
     }
 
     public static Assignments.State state(String top, String bottom, String span) {
-        return new Assignments.State(top, bottom, span, 16, 30);
+        return state(top, bottom, span, Fit.Scale.STRETCH);
+    }
+
+    public static Assignments.State state(String top, String bottom, String span, Fit.Scale scale) {
+        return new Assignments.State(top, bottom, span, scale, 16, 30);
     }
 
     public static Filmstrip strip(int width, int height, int frames, Art art) throws IOException {

@@ -2,7 +2,9 @@ package dev.thor.livewallpaper;
 
 import android.content.SharedPreferences;
 
-/** Which file each Thor screen plays, and the frame caps. */
+import dev.thor.lkd.Fit;
+
+/** Which file each Thor screen plays, how it fills the screen, and the frame caps. */
 public final class Assignments {
     public static final String PREFS = "thor_wallpapers";
     public static final int DISPLAY_TOP = 0;
@@ -18,13 +20,16 @@ public final class Assignments {
         public final String topId;
         public final String bottomId;
         public final String spanId;
+        /** Stretch or crop. Either one fills the screen, whatever shape the wallpaper has. */
+        public final Fit.Scale scale;
         public final int lkdFps;
         public final int otherFps;
 
-        State(String topId, String bottomId, String spanId, int lkdFps, int otherFps) {
+        State(String topId, String bottomId, String spanId, Fit.Scale scale, int lkdFps, int otherFps) {
             this.topId = topId == null ? "" : topId;
             this.bottomId = bottomId == null ? "" : bottomId;
             this.spanId = spanId == null ? "" : spanId;
+            this.scale = scale;
             this.lkdFps = lkdFps;
             this.otherFps = otherFps;
         }
@@ -45,9 +50,9 @@ public final class Assignments {
          */
         public State with(Target target, String id) {
             return switch (target) {
-                case TOP -> new State(id, bottomId, "", lkdFps, otherFps);
-                case BOTTOM -> new State(topId, id, "", lkdFps, otherFps);
-                case SPAN -> new State(topId, bottomId, id, lkdFps, otherFps);
+                case TOP -> new State(id, bottomId, "", scale, lkdFps, otherFps);
+                case BOTTOM -> new State(topId, id, "", scale, lkdFps, otherFps);
+                case SPAN -> new State(topId, bottomId, id, scale, lkdFps, otherFps);
             };
         }
     }
@@ -60,6 +65,7 @@ public final class Assignments {
                 prefs.getString("slot0", ""),
                 prefs.getString("slot4", ""),
                 prefs.getString("span", ""),
+                "crop".equals(prefs.getString("scale", "")) ? Fit.Scale.CROP : Fit.Scale.STRETCH,
                 lkdFps(prefs.getInt("fpsLkd", 16)),
                 otherFps(prefs.getInt("fpsOther", 30)));
     }
@@ -76,6 +82,11 @@ public final class Assignments {
                 .putString(key(Target.BOTTOM), next.bottomId)
                 .putString(key(Target.SPAN), next.spanId)
                 .apply();
+    }
+
+    /** Stored in the words Crosswave stores for its own Scale setting. */
+    public static void setScale(SharedPreferences prefs, Fit.Scale scale) {
+        prefs.edit().putString("scale", scale == Fit.Scale.CROP ? "crop" : "stretch").apply();
     }
 
     public static void setLkdFps(SharedPreferences prefs, int fps) {

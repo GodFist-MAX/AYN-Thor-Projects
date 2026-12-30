@@ -2,15 +2,11 @@ package dev.thor.livewallpaper.ui;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.LinearGradient;
-import android.graphics.Paint;
 import android.graphics.RectF;
-import android.graphics.Shader;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
 
-import dev.thor.lkd.Fit;
 import dev.thor.livewallpaper.Assignments;
 import dev.thor.livewallpaper.Assignments.Target;
 import dev.thor.livewallpaper.Filmstrip;
@@ -108,14 +104,12 @@ public final class StageView extends ViewGroup {
         readouts.arrange();
     }
 
-    /** Everything drawn around and over the picture. Text is always on an opaque plate. */
+    /** Everything drawn over the picture, or beside it. Text is always on an opaque plate. */
     private final class Readouts extends View {
-        private final RectF picture = new RectF();
         private final RectF info = new RectF();
         private final RectF map = new RectF();
         private final RectF name = new RectF();
         private final RectF box = new RectF();
-        private final Paint shade = new Paint();
         private final float[] peaks = new float[Filmstrip.BANDS];
         private Library.Item item;
         private Filmstrip strip;
@@ -144,7 +138,6 @@ public final class StageView extends ViewGroup {
             facts = next == null ? "Import a wallpaper to start" : TileView.facts(next) + " · " + rate(next);
             count = next == null ? "" : String.format(Locale.US, "%02d/%02d", deck.index() + 1, deck.items().size());
             setContentDescription("Preview: " + title + ", " + facts);
-            arrange();
             invalidate();
         }
 
@@ -171,14 +164,11 @@ public final class StageView extends ViewGroup {
             return strip == null ? SILENT : strip.levels(elapsedNs, fps());
         }
 
-        /** Works out where the picture and the plates go. */
+        /** Works out where the plates go. */
         void arrange() {
             int w = getWidth();
             int h = getHeight();
             if (w == 0 || h == 0) return;
-            if (item != null && item.width > 0 && item.height > 0) Brush.placed(item.width, item.height, window, Fit.Crop.FIT, picture);
-            else if (strip != null) Brush.placed(strip.width, strip.height, window, Fit.Crop.FIT, picture);
-            else picture.set(window);
             if (whole) {
                 u = Math.min(w / 1920f, h / 1080f);
                 name.set(44f * u, 40f * u, 604f * u, 208f * u);
@@ -199,43 +189,9 @@ public final class StageView extends ViewGroup {
 
         @Override
         protected void onDraw(Canvas canvas) {
-            drawSurround(canvas);
             if (!name.isEmpty()) drawName(canvas);
             drawInfo(canvas);
             drawMap(canvas);
-        }
-
-        /** The picture's light on the black around it, and a neon line along its edges. */
-        private void drawSurround(Canvas canvas) {
-            canvas.save();
-            canvas.clipOutRect(picture);
-            if (!whole) canvas.drawColor(Oel.VOID);
-            if (strip != null) {
-                box.set(whole ? 0 : window.left, whole ? 0 : window.top, whole ? getWidth() : window.right, whole ? getHeight() : window.bottom);
-                brush.spill(canvas, strip.glow(elapsedNs, fps()), box, 0.62f);
-                darken(canvas, box);
-            }
-            canvas.restore();
-            if (picture.top > window.top + 6f * u) {
-                brush.neon(canvas, picture.left, picture.right, picture.top - 5f * u, 5f * u, Oel.BLUE);
-                brush.neon(canvas, picture.left, picture.right, picture.bottom + 5f * u, 5f * u, Oel.BLUE);
-            }
-        }
-
-        /** Fades the spill to black away from the picture. */
-        private void darken(Canvas canvas, RectF area) {
-            if (picture.top > area.top) {
-                shade.setShader(new LinearGradient(0, area.top, 0, picture.top, Oel.VOID, 0, Shader.TileMode.CLAMP));
-                canvas.drawRect(area.left, area.top, area.right, picture.top, shade);
-                shade.setShader(new LinearGradient(0, picture.bottom, 0, area.bottom, 0, Oel.VOID, Shader.TileMode.CLAMP));
-                canvas.drawRect(area.left, picture.bottom, area.right, area.bottom, shade);
-            }
-            if (picture.left > area.left) {
-                shade.setShader(new LinearGradient(area.left, 0, picture.left, 0, Oel.VOID, 0, Shader.TileMode.CLAMP));
-                canvas.drawRect(area.left, area.top, picture.left, area.bottom, shade);
-                shade.setShader(new LinearGradient(picture.right, 0, area.right, 0, 0, Oel.VOID, Shader.TileMode.CLAMP));
-                canvas.drawRect(picture.right, area.top, area.right, area.bottom, shade);
-            }
         }
 
         private void drawName(Canvas canvas) {

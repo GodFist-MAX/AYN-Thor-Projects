@@ -6,10 +6,12 @@ import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
 import android.graphics.Paint;
+import android.graphics.RectF;
 import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 
+import dev.thor.lkd.Fit;
 import dev.thor.livewallpaper.Assignments;
 import dev.thor.livewallpaper.Assignments.Target;
 import dev.thor.livewallpaper.Demo;
@@ -34,7 +36,8 @@ import java.util.Set;
 
 /**
  * Text and icons have at least 4.5:1 contrast with what is behind them, whatever is playing. The
- * clips here have the picker's own colors, which is the worst a clip can do.
+ * clips here have the picker's own colors, which is the worst a clip can do, and in both scales
+ * they fill the whole screen behind the readouts.
  */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 33, shadows = RealEllipsis.class)
@@ -43,6 +46,9 @@ public class ReadabilityTest {
     private static final int[] COLORS = {Oel.INK, Oel.CYAN, Oel.AMBER, Oel.ROSE, Oel.SOFT, Oel.PLATE, 0xFF808080, 0xFF000000};
     private static final String[] NAMES = {"White Noise", "cyan_wave", "A clip with a name that is much too long for one line",
             "ローズ", "Soft & Slow", "plate", "Gray 50%", "Night"};
+    /** Wide, upright and square. No screen has one of these shapes. */
+    private static final int[][] SHAPES = {{256, 64}, {54, 96}, {96, 96}};
+    private static final Fit.Scale[] SCALES = {Fit.Scale.STRETCH, Fit.Scale.CROP};
 
     private static final LinkView.Host NOTHING = new LinkView.Host() {
         @Override
@@ -70,9 +76,8 @@ public class ReadabilityTest {
     @Before
     public void decodeTheClips() throws Exception {
         for (int i = 0; i < COLORS.length; i++) {
-            int color = COLORS[i];
-            // 16:9 fills the top screen, so nothing but the clip is behind the readouts.
-            clips.add(Demo.clip(folder.getRoot(), NAMES[i], 96, 54, 2, (x, y, frame) -> color));
+            int[] shape = SHAPES[i % SHAPES.length];
+            clips.add(Demo.clip(folder.getRoot(), NAMES[i], shape[0], shape[1], 2, Demo.plain(COLORS[i])));
         }
         strips = new Filmstrips(() -> { });
         strips.want(clips);
@@ -87,31 +92,36 @@ public class ReadabilityTest {
 
     @Test
     public void browsingOnTwoScreens() {
-        for (int i = 0; i < clips.size(); i++) {
-            for (Deck.Zone zone : Deck.Zone.values()) {
-                Screens screens = twoScreens(i, "", Set.of(0, 4));
-                move(screens.deck, zone);
-                screens.read();
+        for (Fit.Scale scale : SCALES) {
+            for (int i = 0; i < clips.size(); i++) {
+                for (Deck.Zone zone : Deck.Zone.values()) {
+                    Screens screens = twoScreens(i, "", scale, Set.of(0, 4));
+                    move(screens.deck, zone);
+                    screens.read();
+                }
             }
         }
-        done(8 * 4 * 40);
+        done(2 * 8 * 4 * 40);
     }
 
     @Test
     public void browsingASpan() {
-        for (int i = 0; i < clips.size(); i++) {
-            Screens screens = twoScreens(i, clips.get(i).id, Set.of(0));
-            screens.deck.aim(Target.values()[i % 3]);
-            screens.read();
+        for (Fit.Scale scale : SCALES) {
+            for (int i = 0; i < clips.size(); i++) {
+                Screens screens = twoScreens(i, clips.get(i).id, scale, Set.of(0));
+                screens.deck.aim(Target.values()[i % 3]);
+                screens.read();
+            }
         }
-        done(8 * 40);
+        done(2 * 8 * 40);
     }
 
     @Test
     public void sheetsAndMessages() {
         for (int i = 0; i < clips.size(); i++) {
+            Fit.Scale scale = SCALES[i / 2 % 2];
             for (Deck.Key sheet : new Deck.Key[]{Deck.Key.X, Deck.Key.START}) {
-                Screens screens = twoScreens(i, "", i % 2 == 0 ? Set.of() : Set.of(0));
+                Screens screens = twoScreens(i, "", scale, i % 2 == 0 ? Set.of() : Set.of(0));
                 screens.deck.press(sheet);
                 for (int row = 0; row < screens.deck.rows().size(); row++) {
                     screens.deck.tapStep(screens.deck.rows().get(row), 0);
@@ -121,7 +131,7 @@ public class ReadabilityTest {
                 screens.read();
             }
             for (Deck.Tone tone : Deck.Tone.values()) {
-                Screens screens = twoScreens(i, "", Set.of());
+                Screens screens = twoScreens(i, "", scale, Set.of());
                 screens.deck.say("That file is not an .lkd, gif, picture, or video", tone);
                 screens.read();
             }
@@ -131,38 +141,44 @@ public class ReadabilityTest {
 
     @Test
     public void tryingOn() {
-        for (int i = 0; i < clips.size(); i++) {
-            Screens screens = twoScreens(i, "", Set.of(0, 4));
-            screens.deck.aim(Target.values()[i % 3]);
-            screens.deck.press(Deck.Key.Y);
-            screens.read();
-            assertTrue(screens.lastTexts.contains("Back"));
+        for (Fit.Scale scale : SCALES) {
+            for (int i = 0; i < clips.size(); i++) {
+                for (Target target : Target.values()) {
+                    Screens screens = twoScreens(i, "", scale, Set.of(0, 4));
+                    screens.deck.aim(target);
+                    screens.deck.press(Deck.Key.Y);
+                    screens.read();
+                    assertTrue(screens.lastTexts.contains("Back"));
+                }
+            }
         }
-        done(8 * 9);
+        done(2 * 8 * 3 * 9);
     }
 
     @Test
     public void oneScreen() {
         for (int[] size : new int[][]{{1920, 1080}, {1240, 1080}}) {
-            for (int i = 0; i < clips.size(); i++) {
-                Screens screens = new Screens(i, "", Set.of(0), size[0], size[1]);
-                screens.read();
-                screens.deck.press(Deck.Key.START);
-                screens.read();
-                screens.deck.press(Deck.Key.B);
-                screens.deck.press(Deck.Key.Y);
-                screens.read();
+            for (Fit.Scale scale : SCALES) {
+                for (int i = 0; i < clips.size(); i++) {
+                    Screens screens = new Screens(i, "", scale, Set.of(0), size[0], size[1]);
+                    screens.read();
+                    screens.deck.press(Deck.Key.START);
+                    screens.read();
+                    screens.deck.press(Deck.Key.B);
+                    screens.deck.press(Deck.Key.Y);
+                    screens.read();
+                }
             }
         }
-        done(2 * 8 * 3 * 10);
+        done(2 * 2 * 8 * 3 * 10);
     }
 
     @Test
     public void anEmptyLibrary() {
         clips.clear();
-        twoScreens(-1, "", Set.of()).read();
-        new Screens(-1, "", Set.of(), 1920, 1080).read();
-        new Screens(-1, "", Set.of(), 1240, 1080).read();
+        twoScreens(-1, "", Fit.Scale.STRETCH, Set.of()).read();
+        new Screens(-1, "", Fit.Scale.STRETCH, Set.of(), 1920, 1080).read();
+        new Screens(-1, "", Fit.Scale.STRETCH, Set.of(), 1240, 1080).read();
         done(3 * 15);
     }
 
@@ -205,8 +221,8 @@ public class ReadabilityTest {
         assertEquals(half.problems.toString(), 1, half.problems.size());
     }
 
-    private Screens twoScreens(int chosen, String span, Set<Integer> playing) {
-        return new Screens(chosen, span, playing, 0, 0);
+    private Screens twoScreens(int chosen, String span, Fit.Scale scale, Set<Integer> playing) {
+        return new Screens(chosen, span, scale, playing, 0, 0);
     }
 
     private static void move(Deck deck, Deck.Zone zone) {
@@ -250,7 +266,7 @@ public class ReadabilityTest {
         private final String name;
 
         /** @param width of the only screen, or 0 for the Thor's two */
-        Screens(int chosen, String span, Set<Integer> playing, int width, int height) {
+        Screens(int chosen, String span, Fit.Scale scale, Set<Integer> playing, int width, int height) {
             boolean two = width == 0;
             this.width = two ? 1920 : width;
             this.height = two ? 1080 : height;
@@ -259,22 +275,20 @@ public class ReadabilityTest {
             controls = new DeckView(context, deck, strips, two, () -> { });
             layout = new PickerLayout(context, deck, stage);
             layout.share(two ? null : controls);
-            int color = chosen < 0 ? 0xFF000000 : COLORS[chosen];
-            stageClip = standIn(stage, color);
-            deckClip = standIn(controls, color);
+            stageClip = standIn(stage);
+            deckClip = standIn(controls);
             name = chosen < 0 ? "empty" : NAMES[chosen];
             if (chosen < 0) {
-                deck.update(List.of(), Demo.state("", "", ""), playing);
+                deck.update(List.of(), Demo.state("", "", "", scale), playing);
             } else {
-                deck.update(clips, Demo.state(clips.get(chosen).id, clips.get((chosen + 1) % clips.size()).id, span), playing);
+                deck.update(clips, Demo.state(clips.get(chosen).id, clips.get((chosen + 1) % clips.size()).id, span, scale), playing);
                 deck.focus(clips.get(chosen).id);
             }
         }
 
-        /** The clip itself is on a surface that only exists on a real screen. This is its color. */
-        private View standIn(ViewGroup parent, int color) {
+        /** The clip itself is on a surface that only exists on a real screen. */
+        private View standIn(ViewGroup parent) {
             View view = new View(context);
-            view.setBackgroundColor(color);
             parent.addView(view, 1);
             return view;
         }
@@ -288,14 +302,16 @@ public class ReadabilityTest {
                 lay(layout, width, height);
                 if (two) lay(controls, 1240, 1080);
             }
-            follow(stageClip, stage.surface());
-            follow(deckClip, controls.surface());
+            String where = name + ", " + deck.assigned().scale + ", " + deck.mode() + ", " + deck.zone() + ", " + deck.target();
+            boolean trying = deck.mode() == Deck.Mode.TRY_ON;
+            follow(stageClip, stage.surface(), where, trying ? deck.tryOn(Assignments.DISPLAY_TOP)
+                    : new Deck.Show(deck.current(), Fit.Crop.FIT, deck.assigned().scale));
+            follow(deckClip, controls.surface(), where, deck.tryOn(Assignments.DISPLAY_BOTTOM));
             deckClip.setVisibility(controls.surface().getVisibility());
             stage.tick(2_000_000_000L);
             controls.tick(2_000_000_000L);
             Shadows.shadowOf(Looper.getMainLooper()).idle();
 
-            String where = name + ", " + deck.mode() + ", " + deck.zone() + ", " + deck.target();
             ReadingCanvas top = new ReadingCanvas(width, height, Oel.VOID);
             layout.draw(top);
             lastTexts = new ArrayList<>(top.texts);
@@ -307,7 +323,14 @@ public class ReadabilityTest {
             take(bottom, where + ", bottom");
         }
 
-        private void follow(View clip, View surface) {
+        /** Colors the surface like the clip that is on it, after checking that the clip covers all of it. */
+        private void follow(View clip, View surface, String where, Deck.Show show) {
+            Library.Item item = show.item();
+            RectF screen = new RectF(surface.getLeft(), surface.getTop(), surface.getRight(), surface.getBottom());
+            RectF picture = new RectF(screen);
+            if (item != null) Brush.placed(item.width, item.height, screen, show.crop(), show.scale(), picture);
+            assertTrue(where + " leaves bars: " + picture + " on " + screen, picture.contains(screen));
+            clip.setBackgroundColor(item == null ? 0xFF000000 : COLORS[clips.indexOf(item)]);
             clip.layout(surface.getLeft(), surface.getTop(), surface.getRight(), surface.getBottom());
         }
     }

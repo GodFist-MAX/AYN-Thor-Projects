@@ -7,6 +7,7 @@ import static org.junit.Assert.assertTrue;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import dev.thor.lkd.Fit;
 import dev.thor.livewallpaper.Assignments.Target;
 
 import org.junit.Test;
@@ -45,6 +46,38 @@ public class AssignmentsTest {
         assertEquals("", state.idOn(Assignments.DISPLAY_BOTTOM));
         assertEquals(16, state.lkdFps);
         assertEquals(30, state.otherFps);
+        assertEquals(Fit.Scale.STRETCH, state.scale);
+    }
+
+    /** What a version without the setting leaves behind. */
+    @Test
+    public void wallpapersFromBeforeTheScaleAreStretched() {
+        prefs.edit().putString("slot0", "a").putString("slot4", "b").putString("span", "").putInt("fpsLkd", 24).putInt("fpsOther", 60).commit();
+        Assignments.State state = Assignments.read(prefs);
+        assertEquals("a", state.topId);
+        assertEquals(24, state.lkdFps);
+        assertEquals(Fit.Scale.STRETCH, state.scale);
+    }
+
+    @Test
+    public void theScaleIsKept() {
+        Assignments.setScale(prefs, Fit.Scale.CROP);
+        assertEquals("crop", prefs.getString("scale", null));
+        assertEquals(Fit.Scale.CROP, Assignments.read(prefs).scale);
+        for (Target target : Target.values()) {
+            assertEquals("trying one on", Fit.Scale.CROP, Assignments.read(prefs).with(target, "a").scale);
+            Assignments.put(prefs, target, "a");
+            assertEquals("putting one on", Fit.Scale.CROP, Assignments.read(prefs).scale);
+        }
+        Assignments.setScale(prefs, Fit.Scale.STRETCH);
+        assertEquals("stretch", prefs.getString("scale", null));
+        assertEquals(Fit.Scale.STRETCH, Assignments.read(prefs).scale);
+    }
+
+    @Test
+    public void anUnknownScaleFillsTheScreenToo() {
+        prefs.edit().putString("scale", "letterbox").commit();
+        assertEquals(Fit.Scale.STRETCH, Assignments.read(prefs).scale);
     }
 
     @Test

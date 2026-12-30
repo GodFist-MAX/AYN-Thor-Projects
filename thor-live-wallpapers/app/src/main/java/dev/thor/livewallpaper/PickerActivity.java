@@ -447,9 +447,9 @@ public class PickerActivity extends Activity
             play(topPreview, deck.tryOn(lower ? Assignments.DISPLAY_BOTTOM : Assignments.DISPLAY_TOP));
             if (bottomPreview != null) play(bottomPreview, deck.tryOn(Assignments.DISPLAY_BOTTOM));
         } else if (current == null) {
-            topPreview.show(idle, 16);
+            topPreview.show(idle, deck.assigned().scale, 16);
         } else {
-            play(topPreview, new Deck.Show(current, Fit.Crop.FIT));
+            play(topPreview, new Deck.Show(current, Fit.Crop.FIT, deck.assigned().scale));
         }
     }
 

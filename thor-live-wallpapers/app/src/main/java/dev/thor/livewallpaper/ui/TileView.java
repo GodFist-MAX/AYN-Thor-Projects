@@ -71,7 +71,8 @@ final class TileView extends Panel {
         brush.glass(canvas, glass, 0, u);
         if (strip != null) {
             brush.spill(canvas, strip.glow(elapsedNs, fps), glass, 0.45f);
-            brush.picture(canvas, strip, glass, Fit.Crop.FIT, elapsedNs, fps);
+            // All of it in its own shape, so the library shows what each wallpaper is.
+            brush.picture(canvas, strip, glass, Fit.Crop.FIT, Fit.Scale.LETTERBOX, elapsedNs, fps);
         }
         canvas.restore();
         if (strip == null) {

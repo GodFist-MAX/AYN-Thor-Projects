@@ -7,11 +7,9 @@ import static org.junit.Assert.assertTrue;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.RectF;
 import android.view.SurfaceView;
 import android.view.View;
 
-import dev.thor.lkd.Fit;
 import dev.thor.livewallpaper.Assignments.Target;
 import dev.thor.livewallpaper.Demo;
 import dev.thor.livewallpaper.Filmstrips;
@@ -104,30 +102,28 @@ public class LayoutTest {
         assertFalse(controls.moves());
     }
 
-    /** A wide clip in a span is only along the edge where the screens meet. */
+    /** That edge is what you look at when you try a span on. */
     @Test
-    public void theTryOnButtonsLeaveASpanVisible() {
+    public void theTryOnButtonsStayAwayFromTheEdgeWhereTheScreensMeet() {
         fill(1);
         deck.aim(Target.SPAN);
         deck.press(Deck.Key.Y);
         DeckView shared = new DeckView(context, deck, strips, false, () -> { });
-        assertEquals("one screen", 0, hidden(shared, 1920, Fit.Crop.SPAN_TOP));
-        assertEquals("the bottom one of two", 0, hidden(controls, 1240, Fit.Crop.SPAN_BOTTOM));
+        assertEquals("one screen has the upper half of the picture", 0, hidden(shared, 1920, 540, 1080));
+        assertEquals("the bottom one of two has the lower half", 0, hidden(controls, 1240, 0, 540));
     }
 
-    /** How many rows of the picture are behind the buttons. */
-    private int hidden(DeckView view, int width, Fit.Crop crop) {
+    /** How many of these rows are behind the buttons. */
+    private int hidden(DeckView view, int width, int from, int to) {
         view.show();
         lay(view, width, 1080);
-        RectF picture = new RectF();
-        Brush.placed(256, 64, new RectF(0, 0, width, 1080), crop, picture);
         int rows = 0;
         int seen = 0;
         for (int i = 0; i < view.getChildCount(); i++) {
             View child = view.getChildAt(i);
             if (child.getVisibility() != View.VISIBLE || child instanceof SurfaceView) continue;
             seen++;
-            rows = Math.max(rows, (int) (Math.min(child.getBottom(), picture.bottom) - Math.max(child.getTop(), picture.top)));
+            rows = Math.max(rows, Math.min(child.getBottom(), to) - Math.max(child.getTop(), from));
         }
         assertEquals("the bar and its four buttons", 5, seen);
         return rows;

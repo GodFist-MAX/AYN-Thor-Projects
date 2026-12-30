@@ -27,9 +27,9 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Plays a video into a {@link Surface} with MediaCodec. Frames go to a SurfaceTexture and a
- * letterboxed quad, so the picture is not stretched. Extra frames inside the 30 or 60 fps cap
- * are dropped. The pump sleeps until the next frame is due.
+ * Plays a video into a {@link Surface} with MediaCodec. Frames go to a SurfaceTexture, and
+ * {@link Fit} places them as it does every other picture. Extra frames inside the 30 or 60 fps
+ * cap are dropped. The pump sleeps until the next frame is due.
  */
 final class VideoRenderer {
     private static final String TAG = "ThorWallpaper";
@@ -55,6 +55,7 @@ final class VideoRenderer {
     private int fps = 30;
     private long periodNs = FrameClock.periodNs(30);
     private Fit.Crop crop = Fit.Crop.FIT;
+    private Fit.Scale scale = Fit.Scale.STRETCH;
     private int viewW = 1;
     private int viewH = 1;
     private int videoW = 16;
@@ -102,6 +103,10 @@ final class VideoRenderer {
 
     void setCrop(Fit.Crop crop) {
         onGl(() -> this.crop = crop == null ? Fit.Crop.FIT : crop);
+    }
+
+    void setScale(Fit.Scale scale) {
+        onGl(() -> this.scale = scale);
     }
 
     void attach(Surface surface, int width, int height) {
@@ -299,7 +304,7 @@ final class VideoRenderer {
         GLES20.glViewport(0, 0, viewW, viewH);
         GLES20.glClearColor(0f, 0f, 0f, 1f);
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
-        Fit.Quad q = Fit.place(videoW, videoH, viewW, viewH, crop);
+        Fit.Quad q = Fit.place(videoW, videoH, viewW, viewH, crop, scale);
         putQuad(q);
         GLES20.glUseProgram(program);
         GLES20.glUniformMatrix4fv(uST, 1, false, stMatrix, 0);

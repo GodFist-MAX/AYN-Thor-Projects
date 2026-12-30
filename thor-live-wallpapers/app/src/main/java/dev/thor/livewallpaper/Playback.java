@@ -32,6 +32,7 @@ final class Playback {
     private int width = 1;
     private int height = 1;
     private Fit.Crop crop = Fit.Crop.FIT;
+    private Fit.Scale scale = Fit.Scale.STRETCH;
     private boolean resumed;
     private boolean showingVideo;
 
@@ -63,26 +64,31 @@ final class Playback {
     }
 
     void clear() {
-        play(RgbFrames.black(), 1);
+        play(RgbFrames.black(), scale, 1);
     }
 
     /** Plays frames that are already open. */
-    void play(FrameSource source, int fps) {
+    void play(FrameSource source, Fit.Scale scale, int fps) {
         generation.incrementAndGet();
         crop = Fit.Crop.FIT;
+        this.scale = scale;
         showFrames(source, fps);
     }
 
     /** Moves the picture without starting it over. */
-    void place(Fit.Crop crop) {
+    void place(Fit.Crop crop, Fit.Scale scale) {
         this.crop = crop;
+        this.scale = scale;
         frames.setCrop(crop);
+        frames.setScale(scale);
         video.setCrop(crop);
+        video.setScale(scale);
     }
 
-    void play(Library.Item item, Fit.Crop crop, int fps) {
+    void play(Library.Item item, Fit.Crop crop, Fit.Scale scale, int fps) {
         int gen = generation.incrementAndGet();
         this.crop = crop;
+        this.scale = scale;
         io.execute(() -> {
             try {
                 if (item.kind == Library.Kind.VIDEO) {
@@ -115,6 +121,7 @@ final class Playback {
         video.detach();
         showingVideo = false;
         frames.setCrop(crop);
+        frames.setScale(scale);
         frames.setSource(source, fps);
         if (surface != null) frames.attach(surface, width, height);
         if (resumed) frames.resume();
@@ -125,6 +132,7 @@ final class Playback {
         frames.detach();
         showingVideo = true;
         video.setCrop(crop);
+        video.setScale(scale);
         video.setFile(item.media(), fps);
         if (surface != null) video.attach(surface, width, height);
         if (resumed) video.resume();

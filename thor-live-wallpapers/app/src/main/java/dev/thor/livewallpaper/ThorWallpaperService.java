@@ -164,8 +164,8 @@ public class ThorWallpaperService extends WallpaperService {
             int fps = item.kind == Library.Kind.LKD ? state.lkdFps : state.otherFps;
             Fit.Crop crop = Fit.Crop.forDisplay(span, displayId);
             Log.i(TAG, "display " + displayId + " play " + item.title + " " + item.kind
-                    + " " + item.width + "x" + item.height + " fps " + fps + " " + crop);
-            playback.play(item, crop, fps);
+                    + " " + item.width + "x" + item.height + " fps " + fps + " " + crop + " " + state.scale);
+            playback.play(item, crop, state.scale, fps);
         }
     }
 }

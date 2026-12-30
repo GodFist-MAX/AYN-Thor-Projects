@@ -277,9 +277,9 @@ final class Brush {
     // Pictures
 
     /** Draws a strip the way {@link dev.thor.lkd.LkdRenderer} would on a screen of this shape. */
-    void picture(Canvas canvas, Filmstrip strip, RectF area, Fit.Crop crop, long elapsedNs, int fps) {
+    void picture(Canvas canvas, Filmstrip strip, RectF area, Fit.Crop crop, Fit.Scale scale, long elapsedNs, int fps) {
         Bitmap frame = strip.frame(elapsedNs, fps);
-        placed(strip.width, strip.height, area, crop, box);
+        placed(strip.width, strip.height, area, crop, scale, box);
         canvas.save();
         canvas.clipRect(area);
         image.setAlpha(255);
@@ -287,9 +287,9 @@ final class Brush {
         canvas.restore();
     }
 
-    /** Where a whole picture lands on an area. For a span this is larger than the area. */
-    static void placed(int srcW, int srcH, RectF area, Fit.Crop crop, RectF out) {
-        Fit.Quad q = Fit.place(srcW, srcH, Math.max(1, Math.round(area.width())), Math.max(1, Math.round(area.height())), crop);
+    /** Where a whole picture lands on an area. In a span, or when it is cropped, that is larger than the area. */
+    static void placed(int srcW, int srcH, RectF area, Fit.Crop crop, Fit.Scale scale, RectF out) {
+        Fit.Quad q = Fit.place(srcW, srcH, Math.max(1, Math.round(area.width())), Math.max(1, Math.round(area.height())), crop, scale);
         float left = area.left + (q.left + 1f) / 2f * area.width();
         float right = area.left + (q.right + 1f) / 2f * area.width();
         float top = area.top + (1f - q.top) / 2f * area.height();
@@ -314,7 +314,7 @@ final class Brush {
         float radius = 5f * u;
         screen.set(area);
         glass(canvas, screen, radius, u);
-        if (show.item() != null && strip != null) picture(canvas, strip, screen, show.crop(), elapsedNs, fps);
+        if (show.item() != null && strip != null) picture(canvas, strip, screen, show.crop(), show.scale(), elapsedNs, fps);
         outline(canvas, screen, radius, (chosen ? 4f : 2f) * u, chosen ? Oel.INK : Oel.EDGE);
     }
 

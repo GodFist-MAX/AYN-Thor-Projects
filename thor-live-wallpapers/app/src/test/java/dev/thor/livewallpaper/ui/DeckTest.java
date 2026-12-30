@@ -430,6 +430,18 @@ public class DeckTest {
     }
 
     @Test
+    public void everyScreenShowsTheScaleThatIsSet() {
+        for (Fit.Scale scale : new Fit.Scale[]{Fit.Scale.STRETCH, Fit.Scale.CROP}) {
+            Deck deck = new Deck(asked, Demo.state("", "", ""));
+            deck.update(items("a", "b"), Demo.state("a", "b", "", scale), Set.of());
+            for (int display : new int[]{TOP, BOTTOM}) {
+                assertEquals(scale, deck.on(display).scale());
+                assertEquals("also while trying one on", scale, deck.tryOn(display).scale());
+            }
+        }
+    }
+
+    @Test
     public void aMissingFileIsAnEmptyScreen() {
         Deck deck = deck("gone", "", "");
         assertNull(deck.on(TOP).item());
