@@ -203,10 +203,14 @@ const XMB = {
     const ty = sel ? (e._hasSub ? -40 : -23) : -23;
     const ts = sel ? 1 : 0.8;
     e._tx.style.transform = `translate3d(${tx}px,${ty}px,0) scale(${ts})`;
-    if (underDetail) e._tx.style.setProperty('--tw', Math.max(160, (L.detailX - x - tx) / ts) + 'px');
+    const room = Math.max(160, (L.detailX - x - tx) / ts) + 'px';
+    e._tx.style.setProperty('--room', room);
+    if (underDetail) e._tx.style.setProperty('--tw', room);
     else e._tx.style.removeProperty('--tw');
     e._tx.style.opacity = '1';
-    e.style.opacity = String(op);
+    // A live background sets --row, and hides a row that would run under the breadcrumbs and the status (app.css).
+    e.style.opacity = op ? `var(--row, ${op})` : '0';
+    e.classList.toggle('high', y < 100);
   },
 
   layoutActive(col, items, si, x, depth) {
@@ -263,7 +267,7 @@ const XMB = {
       e.classList.toggle('sel', sel);
       e.style.transform = `translate3d(${x}px,${L.catY}px,0)`;
       e._ic.style.transform = `scale(${sel ? 1 : 0.72})`;
-      e.style.opacity = x < -120 || x > 2040 ? 0 : (sel ? 1 : 0.85);
+      e.style.opacity = x < -120 || x > 2040 ? 0 : (sel ? 1 : 'var(--row, 0.85)');
     });
     this.bar.classList.toggle('hidden', this.stack.length > 0);
   },
