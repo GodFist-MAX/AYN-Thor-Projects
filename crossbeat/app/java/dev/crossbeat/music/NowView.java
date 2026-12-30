@@ -14,7 +14,6 @@ import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.text.format.DateFormat;
-import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -25,10 +24,10 @@ import dev.crossbeat.core.Track;
 import java.util.Date;
 
 /**
- * Now Playing: the artwork, its colors, and the song. It has the top screen to itself, or stands next to the deck
- * on one display, where it also opens in full with buttons of its own.
+ * Now Playing: the artwork, its colors, and the song, with its lyrics beside it if the user likes. It has the top
+ * screen to itself, or stands next to the deck on one display, where it also opens in full with buttons of its own.
  */
-final class NowView extends FrameLayout implements Playback.Listener, Library.Listener, Look.Listener {
+final class NowView extends FrameLayout implements Playback.Listener, Library.Listener, Look.Listener, Songbook.Listener {
     /** On a display of its own, beside the deck, and in full over the deck. */
     static final int TOP = 0, SIDE = 1, FULL = 2;
 
@@ -36,7 +35,8 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
     private final Playback playback = app.playback;
     private final Seek seek;
     private final VideoBox video;
-    private final Btn music, tube, close, previous, play, next, shuffle, repeat, below;
+    private final Btn music, tube, close, previous, play, next, shuffle, repeat, below, words;
+    private final LyricsPane lyrics;
     private int mode;
     private final Runnable tap;
     /** The other screen shows something else than the deck. */
@@ -60,6 +60,11 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
     private StaticLayout note;
     /** Whether there's a line at the bottom with what comes next, and whether the text is in the middle under the picture. */
     private boolean strip, middle;
+    /** The text is to the right of the picture. */
+    private boolean wide;
+    /** The lyrics show, and whether there's room for them. */
+    private boolean sung, fits;
+    private float artistSize, albumSize;
     private int titleTop, columnLeft, columnRight, artistY, albumY, fromY, noteY;
     private String clock = "";
 
@@ -88,7 +93,20 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
         shuffle = Btn.icon(ctx, Btn.CARD, R.drawable.ic_shuffle, "Shuffle", 42, () -> playback.shuffle(!playback.queue.shuffle())).edge();
         repeat = Btn.icon(ctx, Btn.CARD, R.drawable.ic_repeat, "Repeat", 42, playback::cycleRepeat).edge();
         below = new Btn(ctx, Btn.CARD, R.drawable.ic_screens, "Show the library below", shut).text(28).edge();
-        for (View v : new View[]{video, seek, music, tube, close, shuffle, previous, play, next, repeat, below}) addView(v);
+        words = Btn.icon(ctx, Btn.CARD, R.drawable.ic_lyrics, "Lyrics", 42, this::lyrics).edge();
+        lyrics = new LyricsPane(ctx, "Now Playing", () -> this.mode == FULL ? play : seek);
+        for (View v : new View[]{video, seek, music, tube, close, shuffle, previous, play, next, repeat, below, words, lyrics}) addView(v);
+    }
+
+    /** Shows the lyrics beside the song or takes them away. Where there's no room for them, the deck has a page for them. */
+    private void lyrics() {
+        if (fits) app.songbook.shown(!app.songbook.shown());
+        else app.deck(Deck::lyrics);
+    }
+
+    /** B. False when there was nothing to close in the lyrics. */
+    boolean unwind() {
+        return sung && lyrics.unwind();
     }
 
     void alone(boolean on) {
@@ -131,6 +149,7 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
         playback.add(this);
         app.library.add(this);
         app.look.add(this);
+        app.songbook.add(this);
         cover = playback.cover();
         fade = 1;
         onPlayback();
@@ -141,12 +160,18 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
         playback.remove(this);
         app.library.remove(this);
         app.look.remove(this);
+        app.songbook.remove(this);
         removeCallbacks(tick);
     }
 
     @Override
     public void onLibrary() {
         if (track == null) invalidate();
+    }
+
+    @Override
+    public void onLyrics() {
+        if (sung != (fits && app.songbook.shown())) arrange();
     }
 
     @Override
@@ -215,8 +240,32 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
         int w = width, h = height;
         if (w == 0 || h == 0) return;
         boolean on = track != null, watch = playback.video(), full = mode == FULL, away = on && playback.away() != null;
-        boolean wide = mode != SIDE && w >= h * 1.45f;
+        String why = away ? playback.away() : on ? playback.trouble() : "";
+        Split split = on && why.isEmpty() ? new Split(mode, w, h, watch, (int) Math.ceil(least()), mode == TOP && alone ? below.natural(76) : 0,
+                room -> words(room, Split.column(mode, w, h, watch))) : null;
+        fits = split != null && split.fits;
+        sung = fits && app.songbook.shown();
+        words.on(sung);
+        Ui.show(words, on && mode != SIDE);
+        Ui.show(close, full);
+        Ui.show(below, mode == TOP && alone);
+        int corner = w - Split.EDGE - Split.CORNER;
+        place(close, corner, Split.EDGE, Split.CORNER, Split.CORNER);
+        if (full) corner -= Split.CORNER + Split.BETWEEN;
+        place(words, corner, Split.EDGE, Split.CORNER, Split.CORNER);
+        Ui.show(lyrics, sung);
+        if (sung) {
+            beside(split, watch);
+            requestLayout();
+            invalidate();
+            return;
+        }
+        if (on) corner -= Split.BETWEEN;
+        else corner = w - Split.EDGE;
+        wide = mode != SIDE && w >= h * 1.45f;
         middle = !wide && mode != SIDE;
+        artistSize = watch ? 38 : wide ? 48 : 38;
+        albumSize = watch ? 30 : wide ? 36 : 30;
         if (wide) {
             float bw = watch ? Math.min(w * 0.68f, 1280) : Math.min(h - 280, w * 0.42f), bh = watch ? Math.max(bw * 9 / 16, least()) : bw;
             float left = watch ? 64 : 100, top = (h - bh) / 2 - (watch ? 20 : 30);
@@ -228,7 +277,6 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
             columnRight = w - columnLeft;
         }
         int room = columnRight - columnLeft, first = Math.min(room, music.natural(84)), second = tube.natural(84);
-        String why = away ? playback.away() : on ? playback.trouble() : "";
         note = why.isEmpty() ? null : lay(why, Type.MEDIUM, 29, 29, room - 48, wide ? 5 : 2);
         float titleSize = watch ? wide ? 56 : 46 : wide ? 88 : mode == SIDE ? 52 : 60;
         title = lay(on ? track.title : "", Type.HEAVY, titleSize, wide && !watch ? 60 : titleSize * 0.8f, room, !wide || note != null ? 2 : watch ? 4 : 3);
@@ -236,7 +284,6 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
         album = on && !track.album.equals(Library.UNKNOWN_ALBUM) ? track.album : "";
         from = on && !playback.from().isEmpty() ? "Playing from " + playback.from() : on ? "Playing" : "";
 
-        float artistSize = artistSize(wide), albumSize = albumSize(wide);
         boolean beside = first + 20 + second <= room;
         int noteHeight = note == null ? 0 : note.getHeight() + 12;
         // Under the text: the note with the ways to YouTube, or the position. The panel leaves the position to the deck's bar.
@@ -252,7 +299,7 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
             int left = h - block - (strip ? 150 : 40) - (mode == SIDE ? 36 : 44);
             picture(watch, mode == SIDE ? 92 : 60, left);
             // Nothing lies over the picture, not even a button of this screen.
-            if (mode != SIDE && box.right > w - (full ? 140 : 380)) picture(watch, 140, left);
+            if (mode != SIDE && box.right > corner - (mode == TOP && alone ? below.natural(76) : 0) - 20) picture(watch, 140, left);
             y = Math.round(box.bottom) + (mode == SIDE ? 36 : 44);
         }
         fromY = y + 28;
@@ -266,12 +313,7 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
         y += 34;
         noteY = y - 6;
 
-        Ui.show(below, mode == TOP && alone);
-        LayoutParams b = (LayoutParams) below.getLayoutParams();
-        b.gravity = Gravity.TOP | Gravity.END;
-        b.width = LayoutParams.WRAP_CONTENT;
-        b.height = 76;
-        b.topMargin = b.rightMargin = 36;
+        place(below, corner - below.natural(76), Split.EDGE + (Split.CORNER - 76) / 2, below.natural(76), 76);
         Ui.show(video, watch);
         if (watch) place(video, Math.round(box.left), Math.round(box.top), Math.round(box.width()), Math.round(box.height()));
         // In the panel the deck's own bar has all of these already.
@@ -283,18 +325,57 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
         place(music, x, y + noteHeight, first, 84);
         if (beside) place(tube, x + first + 20, y + noteHeight, second, 84);
         else place(tube, x, y + noteHeight + 100, first, 84);
-        for (View v : new View[]{close, shuffle, previous, play, next, repeat}) Ui.show(v, full);
-        if (full) {
-            int cy = y + under + 40 + 68, mid = (columnLeft + columnRight) / 2, step = Math.min(148, room / 5);
-            center(play, mid, cy, 136);
-            center(previous, mid - step - 6, cy, 104);
-            center(next, mid + step + 6, cy, 104);
-            center(shuffle, mid - 2 * step - 4, cy, 88);
-            center(repeat, mid + 2 * step + 4, cy, 88);
-            place(close, w - 36 - 84, 36, 84, 84);
-        }
+        buttons(full, columnLeft, columnRight, y + under + 40 + 68);
         requestLayout();
         invalidate();
+    }
+
+    /** The five buttons in a row, around the middle of this room. */
+    private void buttons(boolean on, int left, int right, int y) {
+        for (View v : new View[]{shuffle, previous, play, next, repeat}) Ui.show(v, on);
+        if (!on) return;
+        int mid = (left + right) / 2, step = Math.min(148, (right - left) / 5);
+        center(play, mid, y, 136);
+        center(previous, mid - step - 6, y, 104);
+        center(next, mid + step + 6, y, 104);
+        center(shuffle, mid - 2 * step - 4, y, 88);
+        center(repeat, mid + 2 * step + 4, y, 88);
+    }
+
+    /** With the lyrics beside it, the song only keeps its picture, title, and artist. */
+    private void beside(Split s, boolean watch) {
+        strip = middle = wide = false;
+        note = null;
+        album = from = "";
+        place(video, s.picture);
+        Ui.show(video, watch);
+        Ui.show(music, false);
+        Ui.show(tube, false);
+        if (s.picture == null) box.setEmpty();
+        else box.set(s.picture.left, s.picture.top, s.picture.right, s.picture.bottom);
+        artist = s.text == null ? "" : track.artist;
+        if (s.text != null) {
+            int high = title.getHeight() + Math.round(artistSize * 1.5f);
+            columnLeft = s.text.left;
+            columnRight = s.text.right;
+            titleTop = s.text.top + Math.max(0, (s.text.height() - high) / 2);
+            artistY = titleTop + title.getHeight() + Math.round(artistSize * 1.12f);
+        }
+        Ui.show(seek, s.seek != null);
+        if (s.seek != null) place(seek, s.seek.left - Seek.ROOM, s.seek.top, s.seek.width() + 2 * Seek.ROOM, s.seek.height());
+        if (s.buttons != null) buttons(true, s.buttons.left, s.buttons.right, (s.buttons.top + s.buttons.bottom) / 2);
+        else buttons(false, 0, 0, 0);
+        int size = below.natural(76);
+        place(below, s.corner > 0 ? columnLeft : width - Split.EDGE - Split.CORNER - Split.BETWEEN - size, Split.EDGE + (Split.CORNER - 76) / 2, size, 76);
+        place(lyrics, s.lyrics);
+        lyrics.corner(s.corner);
+    }
+
+    /** Lays out the title for the lyrics' side and tells how high it is with the artist: two lines of it in a column, or one. */
+    private int words(int room, boolean column) {
+        title = lay(track.title, Type.HEAVY, column ? 52 : 44, column ? 40 : 34, room, column ? 2 : 1);
+        artistSize = column ? 36 : 32;
+        return title.getHeight() + Math.round(artistSize * 1.5f);
     }
 
     /** Puts the picture under what's at the top of a tall window, with as much room as the text leaves. */
@@ -312,22 +393,7 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
 
     /** YouTube asks for at least 200 dp each way. */
     private float least() {
-        return 212 * getResources().getDisplayMetrics().density / scale();
-    }
-
-    private float artistSize(boolean wide) {
-        return playback.video() ? 38 : wide ? 48 : 38;
-    }
-
-    private float albumSize(boolean wide) {
-        return playback.video() ? 30 : wide ? 36 : 30;
-    }
-
-    /** How many real pixels a design pixel is. */
-    private float scale() {
-        View v = this;
-        while (v.getParent() instanceof View && !(v.getParent() instanceof Stage)) v = (View) v.getParent();
-        return v.getScaleY();
+        return Ui.dp(this, 212);
     }
 
     private static void place(View v, int x, int y, int w, int h) {
@@ -336,6 +402,10 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
         p.topMargin = y;
         p.width = w;
         p.height = h;
+    }
+
+    private static void place(View v, Split.Box b) {
+        if (b != null) place(v, b.left, b.top, b.width(), b.height());
     }
 
     private static void center(View v, int x, int y, int size) {
@@ -369,24 +439,24 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
             idle(c, w, h);
             return;
         }
-        boolean wide = mode != SIDE && w >= h * 1.45f;
-        if (!playback.video()) {
-            float in = pressed ? 8 : 0;
+        if (!playback.video() && !box.isEmpty()) {
+            float in = pressed ? 8 : 0, round = Math.min(34, box.height() * 0.16f);
             frame.set(box.left + in, box.top + in, box.right - in, box.bottom - in);
             shade.setColor(0xFF101216);
-            c.drawRoundRect(frame, 34, 34, shade);
-            if (before != null && fade < 1) picture(c, before.art, 1);
-            if (cover != null) picture(c, cover.art, before == null ? 1 : fade);
-            Ui.outline(c, frame.left, frame.top, frame.right, frame.bottom, 34, 3, Tone.EDGE);
+            c.drawRoundRect(frame, round, round, shade);
+            if (before != null && fade < 1) picture(c, before.art, 1, round);
+            if (cover != null) picture(c, cover.art, before == null ? 1 : fade, round);
+            Ui.outline(c, frame.left, frame.top, frame.right, frame.bottom, round, 3, Tone.EDGE);
         }
+        if (sung && mode == SIDE) return;
         int room = columnRight - columnLeft;
         if (wide) line(c, from, Type.paint(Type.MEDIUM, 30, Tone.SOFT), columnLeft, fromY, room, false);
         c.save();
         c.translate(columnLeft, titleTop);
         title.draw(c);
         c.restore();
-        line(c, artist, Type.paint(Type.MEDIUM, artistSize(wide), Tone.TEXT), columnLeft, artistY, room, middle);
-        line(c, album, Type.paint(Type.REGULAR, albumSize(wide), Tone.SOFT), columnLeft, albumY, room, middle);
+        line(c, artist, Type.paint(Type.MEDIUM, artistSize, Tone.TEXT), columnLeft, artistY, room, middle);
+        line(c, album, Type.paint(Type.REGULAR, albumSize, Tone.SOFT), columnLeft, albumY, room, middle);
         if (note != null) {
             float start = note.getWidth();
             for (int i = 0; i < note.getLineCount(); i++) start = Math.min(start, note.getLineLeft(i));
@@ -396,11 +466,11 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
             note.draw(c);
             c.restore();
         }
-        if (strip) strip(c, wide, h);
+        if (strip) strip(c, h);
     }
 
     /** What comes next, and the time. */
-    private void strip(Canvas c, boolean wide, int h) {
+    private void strip(Canvas c, int h) {
         float y = h - (wide ? 74 : 92), x = wide ? 100 : columnLeft, right = getWidth() - (wide ? 100 : x), size = 84;
         if (playback.video() && y - size / 2 < box.bottom + 12) return;
         if (mode != SIDE) {
@@ -475,10 +545,10 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
         image.setAlpha(255);
     }
 
-    private void picture(Canvas c, Bitmap b, float alpha) {
+    private void picture(Canvas c, Bitmap b, float alpha, float round) {
         shader(b);
         image.setAlpha(Math.round(255 * alpha));
-        c.drawRoundRect(frame, 34, 34, image);
+        c.drawRoundRect(frame, round, round, image);
         image.setAlpha(255);
     }
 

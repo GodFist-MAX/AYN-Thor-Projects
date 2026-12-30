@@ -9,6 +9,7 @@ import android.view.View;
 import android.widget.LinearLayout;
 
 import dev.crossbeat.core.Extension;
+import dev.crossbeat.core.LanguageModel;
 import dev.crossbeat.core.MusicException;
 import dev.crossbeat.core.YouTube;
 
@@ -16,7 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Settings, what is set up, and what each part does without it. */
-final class SettingsPage extends Tab {
+final class SettingsPage extends Tab implements Songbook.Listener {
     private final LinearLayout list;
     /** The page is only built again when something on it is different, so the highlight keeps its place. */
     private String built = "";
@@ -32,6 +33,24 @@ final class SettingsPage extends Tab {
     void opened() {
         app.youtubeChanged();
         app.extensionsChanged();
+        app.songbook.look();
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        app.songbook.add(this);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        app.songbook.remove(this);
+    }
+
+    @Override
+    public void onLyrics() {
+        if (visible() && root().getVisibility() == VISIBLE) refresh();
     }
 
     @Override
@@ -57,6 +76,7 @@ final class SettingsPage extends Tab {
                 .append('/').append(app.tiktokWaiting);
         if (y != null) b.append(y.state).append(y.keyHint).append(y.account).append(y.searchesLeft);
         for (Extension e : app.extensionList) b.append(e.packageName).append(e.state);
+        b.append(app.songbook.online()).append(app.songbook.target()).append(app.songbook.languages().size()).append(here());
         return b.toString();
     }
 
@@ -110,11 +130,12 @@ final class SettingsPage extends Tab {
 
         youtube();
         extensions();
+        lyrics();
 
         head("About");
         line(Line.OPENS, R.drawable.ic_info, "Buttons", "What the controller does", () -> open(new Buttons(this)));
-        line(Line.PLAIN, R.drawable.ic_lock, "Your data stays here", "CrossBeat has no account, no ads, and no server. It only goes online for YouTube "
-                + "and for what a paired extension offers.", null);
+        line(Line.PLAIN, R.drawable.ic_lock, "Your data stays here", "CrossBeat has no account, no ads, and no server. It only goes online for YouTube, "
+                + "for lyrics and their languages, and for what a paired extension offers.", null);
         line(Line.PLAIN, 0, "CrossBeat " + version(), "Text is set in Inter, under the SIL Open Font License.", null);
     }
 
@@ -151,6 +172,32 @@ final class SettingsPage extends Tab {
         List<Extension> all = new ArrayList<>(app.extensionList);
         for (Extension e : all) line(Line.OPENS, R.drawable.ic_extension, e.label, ExtensionSheet.state(e), () -> ExtensionSheet.open(deck, e))
                 .warn(e.state == Extension.State.CHANGED || e.state == Extension.State.WAITING);
+    }
+
+    private void lyrics() {
+        Songbook book = app.songbook;
+        head("Lyrics");
+        line(Line.SWITCH, R.drawable.ic_search, "Look for lyrics online", book.online() ? "At LRCLIB, which learns the title, artist, and length of your songs"
+                : "Only those that are on this device or come from an extension", () -> book.online(!book.online())).on(book.online());
+        if (book.languages().isEmpty()) return;
+        line(Line.OPENS, R.drawable.ic_translate, "Translate to", book.targetName(), () -> open(new LanguageLevel(this)));
+        line(Line.OPENS, R.drawable.ic_import, "Languages on this device", here(), () -> open(new ModelsLevel(this)));
+        line(Line.OPENS, R.drawable.ic_info, "About the translation", "Who translates, and what they learn from it", () -> open(new Notice(this)));
+    }
+
+    /** Which languages were downloaded, and what they take. */
+    private String here() {
+        List<LanguageModel> all = app.songbook.models();
+        if (all == null) return "";
+        List<String> names = new ArrayList<>();
+        long size = 0;
+        for (LanguageModel m : all) {
+            if (m.state != LanguageModel.State.READY) continue;
+            names.add(m.name);
+            size += m.sizeBytes;
+        }
+        if (names.isEmpty()) return "Only English, which comes with the app";
+        return Texts.join(names.size() > 3 ? names.size() + " besides English" : Texts.list(names.toArray(new String[0])), Texts.size(size));
     }
 
     private interface Work {
@@ -208,13 +255,23 @@ final class SettingsPage extends Tab {
         }
     }
 
+    /** What the makers of the translation want everyone to know. */
+    private static final class Notice extends Level {
+        Notice(Tab tab) {
+            super(tab, "About the translation", "");
+            LinearLayout l = Ui.column(getContext());
+            for (String s : app.songbook.notice().split("\n+")) if (!s.trim().isEmpty()) l.addView(new Line(getContext(), Line.PLAIN, 0, "", s.trim(), null));
+            content(new Pane(getContext(), l));
+        }
+    }
+
     /** What each button of the controller does. */
     private static final class Buttons extends Level {
         Buttons(Tab tab) {
             super(tab, "Buttons", "On either screen");
             LinearLayout l = Ui.column(getContext());
             String[][] all = {{"D-pad, left stick", "Move the highlight"}, {"Right stick", "Run through a list"}, {"A", "Choose"}, {"B", "Back"},
-                    {"X", "Play or pause"}, {"Y", "More about the highlighted song"}, {"L1, R1", "Tab to the left or right"},
+                    {"X", "Play or pause"}, {"Y", "More about the highlighted song, or about the lyrics"}, {"L1, R1", "Tab to the left or right"},
                     {"L2, R2", "Previous or next song"}, {"Select", "Jump between the page, the queue, and the controls"},
                     {"Start", "Now Playing, or the current song in the queue"}};
             for (String[] b : all) l.addView(new Line(getContext(), Line.PLAIN, 0, b[0], b[1], null));

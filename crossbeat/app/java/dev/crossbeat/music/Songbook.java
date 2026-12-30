@@ -56,6 +56,14 @@ final class Songbook implements Playback.Listener {
             return finder.find(t, again, soFar);
         }
 
+        Track songOf(Track t) {
+            return finder.songOf(t);
+        }
+
+        List<LyricsMatch> search(String title, String artist) throws MusicException {
+            return finder.search(title, artist);
+        }
+
         SongLyrics pick(Track t, LyricsMatch m) throws MusicException {
             return finder.pick(t, m);
         }
@@ -118,6 +126,15 @@ final class Songbook implements Playback.Listener {
 
         void delete(LanguageModel m) {
             translator.delete(m);
+        }
+
+        /** This and the next one don't block. */
+        String credit() {
+            return translator.credit();
+        }
+
+        String notice() {
+            return translator.notice();
         }
     }
 
@@ -214,6 +231,16 @@ final class Songbook implements Playback.Listener {
     }
 
     // ---- what the screens show
+
+    /** Whether Now Playing shows them beside the song. */
+    boolean shown() {
+        return app.prefs.lyrics();
+    }
+
+    void shown(boolean on) {
+        app.prefs.lyrics(on);
+        tell();
+    }
 
     /** The song that the lyrics belong to, or null. */
     Track track() {
@@ -340,6 +367,15 @@ final class Songbook implements Playback.Listener {
         return true;
     }
 
+    /** What a search by hand starts with: a video's title taken apart, for example. */
+    App.Job names(Track t, App.Done<Track> done) {
+        return app.load(() -> core.songOf(t), done);
+    }
+
+    App.Job search(String title, String artist, App.Done<List<LyricsMatch>> done) {
+        return app.load(() -> core.search(title, artist), done);
+    }
+
     // ---- what the user changes. It counts for the song it was meant for, also when another one plays by now
 
     void pick(Track t, LyricsMatch m) {
@@ -454,6 +490,16 @@ final class Songbook implements Playback.Listener {
         return otherwise;
     }
 
+    /** What to say right at translated lines, or null. */
+    String credit() {
+        return core.credit();
+    }
+
+    /** Who translates, and what they learn from it. */
+    String notice() {
+        return core.notice();
+    }
+
     /** Finds out, one after another, whether there's something to translate, what that needs, and the translation. */
     private void translate() {
         if (translation != null) translation.stop();
@@ -526,6 +572,11 @@ final class Songbook implements Playback.Listener {
     }
 
     void online(boolean on) {
+        online(on, null);
+    }
+
+    /** @param then once it's saved, so what comes next can count on it. Or null */
+    void online(boolean on, Runnable then) {
         online = on;
         app.load(inOrder, () -> {
             core.online(on);
@@ -540,6 +591,7 @@ final class Songbook implements Playback.Listener {
                 if (!readers.isEmpty()) again();
             }
             tell();
+            if (e == null && then != null) then.run();
         });
         tell();
     }
@@ -583,7 +635,8 @@ final class Songbook implements Playback.Listener {
 
     private final Runnable look = this::look;
 
-    private void look() {
+    /** Asks how far the downloads are, and keeps asking while that matters to anyone. */
+    void look() {
         app.main.removeCallbacks(look);
         if (looking != null) return;
         looking = app.load(core::models, (now, e) -> {

@@ -21,6 +21,7 @@ final class Line extends View implements Nav.Item {
     private String title, sub;
     private Runnable click;
     private boolean on, lit, warn;
+    /** Either can be missing. */
     private StaticLayout head, body;
 
     Line(Context ctx, int kind, int icon, String title, String sub, Runnable click) {
@@ -94,10 +95,13 @@ final class Line extends View implements Nav.Item {
     @Override
     protected void onMeasure(int wSpec, int hSpec) {
         int w = MeasureSpec.getSize(wSpec), room = Math.max(100, w - (icon != 0 ? ICON : PAD) - (kind == PLAIN ? PAD : END));
-        head = lay(title, new TextPaint(Type.paint(Type.MEDIUM, 32, Tone.TEXT)), room, 1);
+        head = title.isEmpty() ? null : lay(title, new TextPaint(Type.paint(Type.MEDIUM, 32, Tone.TEXT)), room, 1);
         body = sub.isEmpty() ? null : lay(sub, new TextPaint(Type.paint(Type.REGULAR, 27, Tone.SOFT)), room, 1.12f);
-        int h = head.getHeight() + (body == null ? 0 : body.getHeight() + 6) + 2 * 24;
-        setMeasuredDimension(w, Math.max(92, h));
+        setMeasuredDimension(w, Math.max(92, text() + 2 * 24));
+    }
+
+    private int text() {
+        return (head == null ? 0 : head.getHeight()) + (body == null ? 0 : body.getHeight()) + (head == null || body == null ? 0 : 6);
     }
 
     private static StaticLayout lay(String s, TextPaint p, int room, float spacing) {
@@ -110,16 +114,15 @@ final class Line extends View implements Nav.Item {
         Tone t = Ui.tone();
         float w = getWidth(), h = getHeight();
         if (lit || isPressed()) Ui.round(c, 0, 0, w, h, 24, t.high);
-        int text = head.getHeight() + (body == null ? 0 : body.getHeight() + 6);
-        float y = (h - text) / 2;
-        if (icon != 0) Ui.icon(c, icon, ICON / 2f + 2, body == null ? h / 2 : y + head.getHeight() / 2f + 6, 42, warn ? Tone.WARN : t.accent);
+        float y = (h - text()) / 2;
+        if (icon != 0) Ui.icon(c, icon, ICON / 2f + 2, head == null || body == null ? h / 2 : y + head.getHeight() / 2f + 6, 42, warn ? Tone.WARN : t.accent);
         int save = c.save();
         c.translate(icon != 0 ? ICON : PAD, y);
-        head.draw(c);
-        if (body != null) {
+        if (head != null) {
+            head.draw(c);
             c.translate(0, head.getHeight() + 6);
-            body.draw(c);
         }
+        if (body != null) body.draw(c);
         c.restoreToCount(save);
         if (kind == OPENS) {
             c.save();

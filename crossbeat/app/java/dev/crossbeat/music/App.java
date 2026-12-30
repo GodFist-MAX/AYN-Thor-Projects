@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.function.Consumer;
 
 /** What the whole app shares: the library, playback, the music core, and the threads they work on. */
 public final class App extends Application {
@@ -99,6 +100,9 @@ public final class App extends Application {
 
     private final List<Listener> listeners = new ArrayList<>();
     private final List<Screen> screens = new ArrayList<>();
+    /** The deck while it's on a screen, and what to do on it as soon as it is. */
+    private Deck deck;
+    private Consumer<Deck> onDeck;
 
     @Override
     public void onCreate() {
@@ -280,6 +284,34 @@ public final class App extends Application {
     void closed(Screen s) {
         screens.remove(s);
         for (Screen x : new ArrayList<>(screens)) x.others();
+    }
+
+    void opened(Deck d) {
+        deck = d;
+        Consumer<Deck> then = onDeck;
+        onDeck = null;
+        if (then != null) main.post(() -> {
+            if (deck == d) then.accept(d);
+        });
+    }
+
+    void closed(Deck d) {
+        if (deck == d) deck = null;
+    }
+
+    /** Does something on the deck, and brings that back first when another app is in its place. */
+    void deck(Consumer<Deck> then) {
+        if (deck != null) {
+            then.accept(deck);
+            return;
+        }
+        if (front() == null) return;
+        onDeck = then;
+        Screens.openDeck(front());
+        // It didn't come, so it doesn't do this when the user opens it some other time.
+        main.postDelayed(() -> {
+            if (onDeck == then) onDeck = null;
+        }, 4000);
     }
 
     boolean visible(Class<? extends Screen> screen) {

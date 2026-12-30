@@ -18,6 +18,16 @@ final class Texts {
         return h > 0 ? String.format(Locale.ROOT, "%d:%02d:%02d", h, m, s % 60) : String.format(Locale.ROOT, "%d:%02d", m, s % 60);
     }
 
+    /** How far lyrics are moved: 0.4 s later. */
+    static String moved(long ms) {
+        return ms == 0 ? "On time" : String.format(Locale.ROOT, "%.1f s %s", Math.abs(ms) / 1000.0, ms > 0 ? "later" : "earlier");
+    }
+
+    /** What a download takes: 48 MB. */
+    static String size(long bytes) {
+        return Math.max(1, Math.round(bytes / 1e6)) + " MB";
+    }
+
     /** 1 song, 2 songs. */
     static String count(int n, String one, String many) {
         return String.format(Locale.getDefault(), "%,d %s", n, n == 1 ? one : many);

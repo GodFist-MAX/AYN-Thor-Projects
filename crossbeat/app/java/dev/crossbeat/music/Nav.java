@@ -166,6 +166,12 @@ final class Nav {
         return f != null && within((View) f, v);
     }
 
+    /** Whether this view is somewhere that it gets to, now or once a sheet closes. */
+    boolean covers(View v) {
+        for (Scope s : scopes) if (within(v, s.root)) return true;
+        return false;
+    }
+
     /** Nothing here can have the highlight. */
     boolean empty() {
         return items(scopes.peek().root).isEmpty();
@@ -426,7 +432,7 @@ final class Nav {
         return kind.cast(p);
     }
 
-    private static boolean within(View v, ViewGroup root) {
+    static boolean within(View v, ViewGroup root) {
         for (ViewParent p = v.getParent(); p != null; p = p.getParent()) if (p == root) return true;
         return false;
     }
