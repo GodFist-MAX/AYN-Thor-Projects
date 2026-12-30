@@ -90,13 +90,15 @@ A YouTube video plays only while its player is on screen. When you leave CrossBe
 
 ## Extensions
 
-An extension is a separate app that gives CrossBeat playlists, uploads, or related songs, or names the song in a video. None is needed, and none comes with CrossBeat.
+An extension is a separate app that gives CrossBeat playlists, liked and saved songs, or uploads, or names the songs in videos. None is needed, and none comes with CrossBeat.
 
 1. Install the extension, and open Settings › **Extensions**. It's in the list by itself.
 2. Choose it, check its package name and the fingerprint of its certificate, and tap **Pair**.
-3. Approve CrossBeat in the extension as well.
+3. Open the extension from there, and approve CrossBeat in it as well. When you come back, the two are paired.
 
-An extension learns nothing before that. If it's ever signed with another key, CrossBeat stops asking it and says so. **Take back the pairing** ends it at any time.
+Its lists are then in Library › **Extensions**, and playing one puts up to 500 of its songs into the queue. To have it name the songs in your TikTok videos, tap **Let … name their songs** in TikTok › **Waiting**. CrossBeat sends it the links of the waiting videos, up to 500 at a time, and only when you tap that.
+
+An extension learns nothing before you pair it, and its songs and covers open only while it's paired. If it's ever signed with another key, CrossBeat stops asking it and says so. **Take back the pairing** ends it at any time.
 
 To write one, see the [extension contract](../music-core/EXTENSIONS.md), which has a complete example.
 
@@ -126,13 +128,13 @@ Then open CrossBeat from the app list. It opens on both screens and starts with 
 
 ## Development
 
-- `./test.sh` runs the tests on a plain JVM. It needs the same JDK, `android.jar`, and core, and no device. They cover playback (audio focus, headphones, broken files, the saved queue), the contrast of every color on made-up covers, the library's order, and what the d-pad picks. The core has [tests of its own](../music-core/README.md#tests) for the import, the radio, and extensions.
+- `./test.sh` runs the tests on a plain JVM. It needs the same JDK, `android.jar`, and core, and no device. They cover playback (audio focus, headphones, broken files, the saved queue), an extension's files, covers that don't load, the contrast of every color on made-up covers, the library's order, and what the d-pad picks. The core has [tests of its own](../music-core/README.md#tests) for the import, the radio, and extensions.
 - `test/fakes` stands in for Android's player, audio focus, and session, together with the core's `test/fakes`.
 - `adb shell dumpsys activity service dev.crossbeat.music` prints what plays and the whole queue.
 
 ## Limits
 
-- Lyrics aren't shown yet, though the extension contract has them.
+- Lyrics and related songs from extensions aren't shown yet, though the contract has them.
 - Songs that are only on YouTube don't play in the background.
 - TikTok's file doesn't name songs, so that's up to you or an extension.
 
