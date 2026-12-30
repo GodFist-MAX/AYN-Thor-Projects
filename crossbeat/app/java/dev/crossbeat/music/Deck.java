@@ -74,7 +74,7 @@ final class Deck extends FrameLayout implements Pad.Target, Host, Playback.Liste
         @Override
         public void run() {
             controls.tick();
-            postDelayed(this, 250);
+            postDelayed(this, Ui.beat());
         }
     };
 

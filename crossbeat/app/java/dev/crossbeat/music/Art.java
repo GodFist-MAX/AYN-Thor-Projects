@@ -54,7 +54,7 @@ final class Art {
     };
     private final Map<String, List<Ready>> waiting = new HashMap<>();
     private Large large;
-    private String largeKey = "";
+    private volatile String largeKey = "";
 
     Art(App app) {
         this.app = app;
@@ -123,7 +123,8 @@ final class Art {
             return;
         }
         largeKey = key;
-        app.pictures.execute(() -> {
+        app.covers.execute(() -> {
+            if (!key.equals(largeKey)) return;
             Bitmap art = null;
             if (t.mediaStoreId() >= 0) {
                 art = embedded(Library.uri(t));

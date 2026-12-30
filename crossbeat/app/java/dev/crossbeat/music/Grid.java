@@ -34,6 +34,8 @@ final class Grid extends GridView implements Nav.Item {
     private int cursor;
     private boolean lit;
     private int glideTo = -1;
+    /** The row to show at the top as soon as the list is laid out, or -1. */
+    private int placing = -1;
 
     private final BaseAdapter adapter = new BaseAdapter() {
         @Override
@@ -103,8 +105,23 @@ final class Grid extends GridView implements Nav.Item {
         cursor = Math.max(0, Math.min(position, source.count() - 1));
         glideTo = -1;
         removeCallbacks(glide);
-        setSelection(Math.max(0, cursor - columns));
+        placing = Math.max(0, cursor / columns - 1) * columns;
+        requestLayout();
         relight();
+    }
+
+    /** After its content changed, a GridView first goes back to where it was, whatever was asked of it before. */
+    @Override
+    protected void layoutChildren() {
+        super.layoutChildren();
+        if (placing < 0 || getChildCount() == 0 || getHeight() == 0) return;
+        int to = placing;
+        placing = -1;
+        setSelection(to);
+        super.layoutChildren();
+        // It leaves a row alone that is in view already.
+        int left = Math.min(rowTop(to), bottom()) - offset();
+        if (left != 0) scrollListBy(left);
     }
 
     private void relight() {
@@ -196,10 +213,15 @@ final class Grid extends GridView implements Nav.Item {
         if (h <= 0) return;
         int from = glideTo >= 0 ? glideTo : offset(), top = rowTop(cursor), room = Math.min(row, (h - cellHeight) / 2);
         int to = Math.max(top + cellHeight + room - h, Math.min(from, top - room));
-        int end = (source.count() + columns - 1) / columns * row - gap - h;
-        glideTo = Math.max(0, Math.min(to, Math.max(0, end)));
+        glideTo = Math.max(0, Math.min(to, bottom()));
         removeCallbacks(glide);
         glide.run();
+    }
+
+    /** The offset at the end of the list. */
+    private int bottom() {
+        int rows = (source.count() + columns - 1) / columns, h = getHeight() - getPaddingTop() - getPaddingBottom();
+        return Math.max(0, rows * (cellHeight + gap) - gap - h);
     }
 
     private final Runnable glide = new Runnable() {

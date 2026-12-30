@@ -196,7 +196,7 @@ final class Row extends View {
         if (lit) Ui.ring(c, 0, 3, w, h - 3, 22);
         removeCallbacks(beat);
         if (moving) postInvalidateOnAnimation();
-        else if (playing && !paused) postDelayed(beat, BEAT);
+        else if (playing && !paused && Ui.moves()) postDelayed(beat, BEAT);
     }
 
     /** Text cut to fit. The highlighted row scrolls a longer one through, after a moment. */
@@ -207,7 +207,7 @@ final class Row extends View {
             c.drawText(s, x, y, p);
             return false;
         }
-        if (!lit) {
+        if (!lit || !Ui.moves()) {
             CharSequence e = TextUtils.ellipsize(s, p, room, TextUtils.TruncateAt.END);
             c.drawText(e, 0, e.length(), x, y, p);
             return false;
@@ -225,7 +225,7 @@ final class Row extends View {
 
     /** Four bars that move while the song plays and rest while it's paused. */
     private void bars(Canvas c, float x, float y, float size, int color) {
-        float bw = size / 6, time = SystemClock.uptimeMillis() / 1000f;
+        float bw = size / 6, time = Ui.moves() ? SystemClock.uptimeMillis() / 1000f : 0.4f;
         for (int i = 0; i < 4; i++) {
             float v = paused ? 0.34f : 0.3f + 0.7f * (float) Math.abs(Math.sin(time * (2.3 + i * 0.7) + i * 1.9));
             float bx = x + i * (bw * 1.7f), bh = Math.max(bw, size * v);

@@ -44,6 +44,8 @@ public final class App extends Application {
 
     final Handler main = new Handler(Looper.getMainLooper());
     final ExecutorService io = Executors.newFixedThreadPool(2), pictures = Executors.newFixedThreadPool(3);
+    /** The cover of the song that plays never waits behind a list's pictures. */
+    final ExecutorService covers = Executors.newSingleThreadExecutor();
     /** One at a time, so two saves of the same file never overtake each other. */
     final ExecutorService disk = Executors.newSingleThreadExecutor();
     /** Google and extensions can keep a caller waiting for long. */

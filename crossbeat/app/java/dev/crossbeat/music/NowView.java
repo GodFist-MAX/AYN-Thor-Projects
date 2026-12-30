@@ -122,7 +122,7 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
                 clock = now;
                 invalidate();
             }
-            postDelayed(this, 250);
+            postDelayed(this, Ui.beat());
         }
     };
 

@@ -1,5 +1,6 @@
 package dev.crossbeat.music;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -27,6 +28,16 @@ final class Ui {
     }
 
     private Ui() {}
+
+    /** Whether things may move on their own: not when the user turned Android's animations off. */
+    static boolean moves() {
+        return ValueAnimator.areAnimatorsEnabled();
+    }
+
+    /** How often the position of the song is drawn. */
+    static int beat() {
+        return moves() ? 250 : 1000;
+    }
 
     static Tone tone() {
         return App.get.look.tone;
