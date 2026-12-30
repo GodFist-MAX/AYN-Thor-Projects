@@ -14,6 +14,7 @@ It's plain Java for Android 13 (API 33) in the package `dev.crossbeat.core`, wit
 | `YouTube`, `YouTubeVideo`, `GoogleAccount`, `TokenSource` | The YouTube Data API with your own key and account: playlists, liked videos, and a search for official videos |
 | `YouTubePlayer` | YouTube's own embedded player in a WebView |
 | `LyricsFinder`, `SongLyrics`, `LyricsLine`, `LyricsMatch` | [Finds a song's lyrics](#lyrics), tells which line is sung now, and keeps what you correct |
+| `LyricsTranslator`, `Language`, `LanguageModel`, `LineExtra` | [Translates lyrics and writes them in Latin letters](translate/README.md), line by line and on the device |
 | `Extensions`, `Extension`, `Identification`, `Lyrics` | Finds, pairs, and asks [music extensions](EXTENSIONS.md) |
 | `MusicException` | Everything that can go wrong, with a code for the app and a sentence to show |
 
@@ -56,7 +57,7 @@ Translated and romanized lyrics need a few libraries, and are in a folder of the
 </queries>
 ```
 
-- **One of each:** make one `TikTokStore`, `PlayHistory`, `GoogleAccount`, `YouTube`, `Extensions`, and `LyricsFinder` for the whole app. What throws `MusicException` reads files or waits for others, so it stays off the main thread.
+- **One of each:** make one `TikTokStore`, `PlayHistory`, `GoogleAccount`, `YouTube`, `Extensions`, `LyricsFinder`, and `LyricsTranslator` for the whole app. What throws `MusicException` reads files or waits for others, so it stays off the main thread.
 - **Import and share:** `TikTokImport.read` takes the stream of the document the user picked, and `TikTokStore.addShared` the text and subject from Android's share menu.
 - **Radio:** `Radio.queue` gives songs on the device as local tracks. The others are YouTube tracks without a video. Look each one up with `YouTube.findTrack` when its turn comes and not all at once, because there are 100 searches a day. Without a setup, `YouTube.musicUrl` still opens the song in YouTube Music.
 - **YouTube's data:** Google allows keeping it for 30 days. The search cache and a restored `PlayQueue` see to that. Anything else that's saved should be the song and not the video that was found for it.
@@ -113,13 +114,14 @@ LRCLIB's rules are kept: the app says who it is, sends one request at a time, wa
 - The API key, the client ID, and the account's name are encrypted with a key from the Android Keystore, in a folder that backups leave out. Google's sign-in tokens stay with Android. None of this gets into logs or error messages.
 - The key only goes to `youtube.googleapis.com`, and a search goes there without your account. Signing out withdraws the app's access at Google, and removing the setup deletes the key and every cached result.
 - LRCLIB learns the title, artist, and length of a song that has no synced lyrics on the device, once you open its lyrics. For a file without tags, title and artist come from its name. It also learns what you type into the search for lyrics, and sees the app's name and version and, as every server does, your internet address. One switch in the app turns all of this off. It's on at first.
+- Google ML Kit translates the lyrics on the device, and they never leave it. Nothing goes to Google until you download a language. From then on, Google's library reports how it's used: an ID for this installation, the app with its version and signature, the device's maker and model, the Android version and build, the country, language and time zone, the type of network and any mobile operator, the languages you download, and for each line when it was translated, the two languages, the number of characters, how long it took, and any errors. The lyrics aren't part of it.
 - An app tells an extension nothing before you've paired the two, and then only what it asks about: the link of a video, or a track. [The contract](EXTENSIONS.md) has the details.
 
 ## Tests
 
-`./test.sh` compiles the core and its tests and runs them on a plain JVM. It needs a JDK 17 or newer, in `JAVA_HOME_17` (default CrossBar's in `~/xmb-launcher/tools/jdk/Contents/Home`), `JAVA_HOME`, or the `PATH`. With `android.jar` in `ANDROID_JAR` and the build-tools in `BUILD_TOOLS`, or where the apps' build scripts look for them, it also compiles the core for Android itself.
+`./test.sh` compiles the core and its tests and runs them on a plain JVM. It needs a JDK 17 or newer, in `JAVA_HOME_17` (default CrossBar's in `~/xmb-launcher/tools/jdk/Contents/Home`), `JAVA_HOME`, or the `PATH`. With `android.jar` in `ANDROID_JAR` and the build-tools in `BUILD_TOOLS`, or where the apps' build scripts look for them, it also compiles the core for Android itself. The first run downloads the [libraries for translated lyrics](translate/README.md#libraries-and-their-licenses).
 
 - `test/fixtures` has made-up TikTok exports in three layouts. The tests build ZIPs, broken files, and very large ones from scratch.
 - `test/fakes` stands in for Android's classes, with a pretend device where apps are installed, signed, and removed.
-- All lyrics in the tests are made up, and a pretend LRCLIB answers. No test uses the network.
+- All lyrics in the tests are made up, and a pretend LRCLIB and a pretend translator answer. No test uses the network. ML Kit itself needs a device.
 - `test/sample` is the example extension from [EXTENSIONS.md](EXTENSIONS.md). The tests pair the client with it, and check that the page shows the same code.
