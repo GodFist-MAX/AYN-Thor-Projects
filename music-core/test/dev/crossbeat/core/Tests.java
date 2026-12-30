@@ -19,7 +19,7 @@ public final class Tests {
             JsonStreamTest.class, TikTokLinkTest.class, TikTokImportTest.class, TikTokStoreTest.class, ClassifierTest.class,
             RadioTest.class, YouTubeTest.class, SongMatchTest.class, GoogleAccountTest.class, HttpTest.class,
             YouTubePlayerTest.class, ExtensionsTest.class, LrcTest.class, EncodingTest.class, TagsTest.class,
-            LrclibTest.class, LyricsFinderTest.class);
+            LrclibTest.class, LyricsFinderTest.class, LanguagesTest.class, RomanizationTest.class);
 
     private Tests() {
     }
