@@ -33,7 +33,7 @@ const GLYPHS = {
   refresh: `<path d="M32 8a24 24 0 1 0 23.4 29.3h-7.3A17 17 0 1 1 32 15c4.6 0 8.8 1.8 11.9 4.8L37 26.7h20V6.8l-7.9 7.9A23.9 23.9 0 0 0 32 8z"/>`,
   search: `<circle cx="27" cy="27" r="17"/><circle cx="27" cy="27" r="10.5" ${D}/><rect x="38" y="35" width="8" height="24" rx="3" transform="rotate(-45 42 47)"/>`,
   palette: `<path d="M32 6C17 6 6 17 6 31c0 13 10 23 22 23 4 0 5-2.4 4-5-1.2-3 .6-6 4-6h7c8 0 15-6 15-15C58 15 46 6 32 6z"/><g ${D}><circle cx="20" cy="27" r="4.5"/><circle cx="29" cy="17" r="4.5"/><circle cx="41" cy="18" r="4.5"/><circle cx="48" cy="28" r="4.5"/></g>`,
-  sound: `<path d="M8 24h10l14-12v40L18 40H8z"/><g ${DS} stroke-width="4" stroke-linecap="round" fill="none" stroke="#fff" stroke-opacity="1"><path d="M40 23q6 9 0 18"/><path d="M46 16q11 16 0 32"/></g>`,
+  sound: `<path d="M8 24h10l14-12v40L18 40H8z"/><g fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"><path d="M40 23q6 9 0 18"/><path d="M46 16q11 16 0 32"/></g>`,
   display: `<circle cx="32" cy="32" r="11"/><g stroke="#fff" stroke-width="4.5" stroke-linecap="round">${[0, 45, 90, 135, 180, 225, 270, 315].map(a => `<path d="M32 9v6" transform="rotate(${a} 32 32)"/>`).join('')}</g>`,
   stick: `<circle cx="32" cy="32" r="18"/><circle cx="32" cy="32" r="13" ${D}/><circle cx="32" cy="32" r="9.5"/><circle cx="32" cy="32" r="5" ${D}/><g stroke="#fff" stroke-width="4" stroke-linecap="round">${[0, 45, 90, 135, 180, 225, 270, 315].map(a => `<path d="M32 4.5v4.5" transform="rotate(${a} 32 32)"/>`).join('')}</g>`,
   wifi: `<path d="M32 50a5 5 0 1 0 0 .1z"/><g fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round"><path d="M21 39a15 15 0 0 1 22 0"/><path d="M13 30a26 26 0 0 1 38 0"/><path d="M5 21a37 37 0 0 1 54 0"/></g>`,
