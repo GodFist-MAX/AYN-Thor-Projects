@@ -286,7 +286,7 @@ public class TubeActivity extends Activity implements YouTubePlayer.Listener {
 
     private void playing(boolean on) {
         playing = on;
-        playButton.setImageResource(on ? R.drawable.ic_pause : R.drawable.ic_play);
+        FlatIcon.put(playButton, on ? R.drawable.ic_pause : R.drawable.ic_play);
         if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
@@ -362,11 +362,16 @@ public class TubeActivity extends Activity implements YouTubePlayer.Listener {
         MusicService.command(this, cmd, null);
     }
 
-    /** Puts the D-pad on a button, or back on the video with -1. */
+    /**
+     * Puts the D-pad on a button, or back on the video with -1. A white ring on the button's face shows it. FlatIcon takes
+     * that face away, and draws a selected symbol with a line in its own shape.
+     */
     private void move(int to) {
         at = Math.min(to, buttons.size() - 1);
         for (int i = 0; i < buttons.size(); i++) {
-            ((GradientDrawable) buttons.get(i).getTag()).setStroke(i == at ? dp(3) : 0, Color.WHITE);
+            View b = buttons.get(i);
+            b.setSelected(i == at);
+            ((GradientDrawable) b.getTag()).setStroke(i == at ? dp(3) : 0, Color.WHITE);
         }
     }
 
@@ -466,11 +471,11 @@ public class TubeActivity extends Activity implements YouTubePlayer.Listener {
 
     private ImageButton icon(LinearLayout row, int image, String label, View.OnClickListener l) {
         ImageButton b = new ImageButton(this);
-        b.setImageResource(image);
         b.setContentDescription(label);
         b.setScaleType(ImageView.ScaleType.FIT_CENTER);
         b.setPadding(dp(11), dp(11), dp(11), dp(11));
         add(row, b, dp(48), l);
+        FlatIcon.put(b, image);
         return b;
     }
 
