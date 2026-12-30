@@ -50,5 +50,7 @@ html.themed #stage:has(.it.deep) #opts .o.sel {
 
 /* ---------- bottom screen ---------- */
 #main.tunes::before { content: ''; position: absolute; left: 0; right: 0; top: -104px; bottom: -176px; background: rgba(5, 9, 20, .84); }
+/* The wheel's line under the tabs moves the pages down, and the shade still starts at the screen's edge. */
+#stage.wheel #main.tunes::before { top: -186px; }
 #main.tunes .row .ts { color: rgba(255, 255, 255, .85); }
 #main.tunes .row:not(.cur) .chev { color: rgba(255, 255, 255, .7); }
