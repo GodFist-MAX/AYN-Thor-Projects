@@ -1,6 +1,5 @@
 package dev.crossbeat.music;
 
-import android.app.Activity;
 import android.app.Application;
 import android.hardware.display.DisplayManager;
 import android.os.Handler;
@@ -68,6 +67,8 @@ public final class App extends Application {
     YouTube.Status youtubeStatus;
     List<Extension> extensionList = Collections.emptyList();
     int tiktokAll, tiktokWaiting;
+    /** Counts the changes to the TikTok data, so the radio knows when to draw again. */
+    int tiktokEdits;
 
     private final List<Listener> listeners = new ArrayList<>();
     private final List<Screen> screens = new ArrayList<>();
@@ -174,6 +175,7 @@ public final class App extends Application {
                 tiktokAll = n[0];
                 tiktokWaiting = n[1];
             }
+            tiktokEdits++;
             tell();
         });
     }
@@ -199,15 +201,14 @@ public final class App extends Application {
     // ---- the windows that are visible, the latest one first
 
     void opened(Screen s) {
-        if (screens.isEmpty()) {
-            // Meanwhile the user may have been in Android's settings, or installed an extension.
-            library.recheck();
-            extensionsChanged();
-            youtubeChanged();
-        }
         screens.remove(s);
         screens.add(0, s);
         for (Screen x : new ArrayList<>(screens)) x.others();
+        // Android's settings or an installer may have covered this one, while the other screen stayed open.
+        library.recheck();
+        playback.recheck();
+        extensionsChanged();
+        if (screens.size() == 1) youtubeChanged();
     }
 
     void closed(Screen s) {
@@ -232,7 +233,7 @@ public final class App extends Application {
     }
 
     /** A visible window to start other screens from, or null. */
-    Activity front() {
+    Screen front() {
         return screens.isEmpty() ? null : screens.get(0);
     }
 

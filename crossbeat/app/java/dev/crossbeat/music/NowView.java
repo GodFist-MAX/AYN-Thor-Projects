@@ -55,7 +55,9 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
     private Track track, upNext;
     private Bitmap nextArt;
     private StaticLayout title;
-    private String artist = "", album = "", from = "", note = "";
+    private String artist = "", album = "", from = "";
+    /** Why the song doesn't play, or null. */
+    private StaticLayout note;
     private int titleTop, columnLeft, columnRight, artistY, albumY, fromY, noteY;
     private String clock = "";
 
@@ -237,14 +239,16 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
         }
         columnRight = w - (wide ? watch ? 56 : 100 : columnLeft);
         int room = columnRight - columnLeft;
-        title = lay(on ? track.title : "", titleSize, wide && !watch ? 60 : titleSize * 0.8f, room, lines);
+        title = lay(on ? track.title : "", Type.HEAVY, titleSize, wide && !watch ? 60 : titleSize * 0.8f, room, lines);
         artist = on ? track.artist : "";
         album = on && !track.album.equals(Library.UNKNOWN_ALBUM) ? track.album : "";
         from = on && !playback.from().isEmpty() ? "Playing from " + playback.from() : on ? "Playing" : "";
-        note = away ? playback.away() : on ? playback.trouble() : "";
+        String why = away ? playback.away() : on ? playback.trouble() : "";
+        note = why.isEmpty() ? null : lay(why, Type.MEDIUM, 29, 29, room - 48, wide ? 5 : 2);
+        int noteHeight = note == null ? 0 : note.getHeight() + 12;
 
         float artistSize = artistSize(wide), albumSize = albumSize(wide);
-        int buttons = full ? 176 : 0, bottom = away ? 150 : 84;
+        int buttons = full ? 176 : 0, bottom = away ? noteHeight + 102 : Math.max(84, noteHeight);
         int block = (wide ? 52 : 0) + title.getHeight() + Math.round(artistSize * 1.5f) + (album.isEmpty() ? 0 : Math.round(albumSize * 1.5f)) + 34 + bottom + buttons;
         int y = wide ? Math.round(watch ? (h - block) / 2f : box.centerY() - block / 2f) : Math.round(box.bottom) + (mode == SIDE ? 36 : 44);
         fromY = y + 28;
@@ -256,7 +260,7 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
         albumY = y + Math.round(albumSize * 0.98f);
         if (!album.isEmpty()) y += Math.round(albumSize * 1.5f);
         y += 34;
-        noteY = y + 22;
+        noteY = y - 6;
 
         Ui.show(below, mode == TOP && alone);
         LayoutParams b = (LayoutParams) below.getLayoutParams();
@@ -267,14 +271,14 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
         Ui.show(video, watch);
         if (watch) place(video, Math.round(box.left), Math.round(box.top), Math.round(box.width()), Math.round(box.height()));
         // In the panel the deck's own bar has all of these already.
-        Ui.show(seek, on && note.isEmpty() && mode != SIDE);
+        Ui.show(seek, on && note == null && mode != SIDE);
         place(seek, columnLeft - Seek.ROOM, y, room + 2 * Seek.ROOM, 72);
         Ui.show(music, away);
         Ui.show(tube, away);
         int first = Math.min(room, 330);
-        place(music, columnLeft, y + 48, first, 84);
-        if (first + 20 + 210 <= room) place(tube, columnLeft + first + 20, y + 48, 210, 84);
-        else place(tube, columnLeft, y + 148, first, 84);
+        place(music, columnLeft, y + noteHeight, first, 84);
+        if (first + 20 + 210 <= room) place(tube, columnLeft + first + 20, y + noteHeight, 210, 84);
+        else place(tube, columnLeft, y + noteHeight + 100, first, 84);
         for (View v : new View[]{close, shuffle, previous, play, next, repeat}) Ui.show(v, full);
         if (full) {
             int cy = y + bottom + 40 + 68, mid = (columnLeft + columnRight) / 2, step = Math.min(148, room / 5);
@@ -316,10 +320,10 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
         place(v, x - size / 2, y - size / 2, size, size);
     }
 
-    /** The title as large as it fits in its lines. */
-    private static StaticLayout lay(String s, float size, float least, int room, int lines) {
+    /** The text as large as it fits in its lines. */
+    private static StaticLayout lay(String s, int weight, float size, float least, int room, int lines) {
         while (true) {
-            TextPaint p = new TextPaint(Type.paint(Type.HEAVY, size, Tone.TEXT));
+            TextPaint p = new TextPaint(Type.paint(weight, size, Tone.TEXT));
             StaticLayout l = StaticLayout.Builder.obtain(s, 0, s.length(), p, Math.max(1, room)).setIncludePad(false)
                     .setLineSpacing(0, 1.04f).setMaxLines(lines).setEllipsize(TextUtils.TruncateAt.END)
                     .setBreakStrategy(Layout.BREAK_STRATEGY_HIGH_QUALITY).build();
@@ -360,9 +364,12 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
         c.restore();
         line(c, artist, Type.paint(Type.MEDIUM, artistSize(wide), Tone.TEXT), columnLeft, artistY, room);
         line(c, album, Type.paint(Type.REGULAR, albumSize(wide), Tone.SOFT), columnLeft, albumY, room);
-        if (!note.isEmpty()) {
-            Ui.icon(c, R.drawable.ic_info, columnLeft + 18, noteY - 9, 36, Tone.WARN);
-            line(c, note, Type.paint(Type.MEDIUM, 29, Tone.TEXT), columnLeft + 48, noteY, room - 48);
+        if (note != null) {
+            Ui.icon(c, R.drawable.ic_info, columnLeft + 18, noteY + 19, 36, Tone.WARN);
+            c.save();
+            c.translate(columnLeft + 48, noteY);
+            note.draw(c);
+            c.restore();
         }
         if (mode != FULL || wide) strip(c, wide, h);
     }

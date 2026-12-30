@@ -165,6 +165,7 @@ abstract class Screen extends Activity {
             else if (shouldShowRequestPermissionRationale(permissions[i])) app.prefs.refused(permissions[i], true);
         }
         app.library.recheck();
+        app.playback.recheck();
         app.tell();
     }
 

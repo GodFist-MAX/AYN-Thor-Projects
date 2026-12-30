@@ -178,7 +178,7 @@ final class TikTokPage extends Tab implements Grid.Source {
         Row r = old instanceof Row ? (Row) old : new Row(getContext(), Songs.HEIGHT);
         TikTokItem i = items.get(position);
         Category c = i.category();
-        r.text(Likes.title(i), Likes.sub(i), "").art(null, Likes.icon(i)).tag(Likes.icon(c), Likes.name(c));
+        r.text(Likes.title(i), Likes.sub(i), Likes.end(i)).art(null, Likes.icon(i)).tag(Likes.icon(c), Likes.name(c));
         r.use(new Row.Use() {
             @Override
             public void click() {
@@ -213,7 +213,7 @@ final class TikTokPage extends Tab implements Grid.Source {
     @Override
     public boolean options(int position) {
         TikTokItem i = items.get(position);
-        Sheet s = new Sheet(deck, Likes.title(i), Likes.sub(i));
+        Sheet s = new Sheet(deck, Likes.title(i), i.isIdentified() ? Texts.join(i.artist, Likes.when(i)) : Likes.sub(i));
         s.choice(R.drawable.ic_edit, i.isIdentified() ? "Correct its song" : "Name its song", null, () -> click(position));
         if (i.isIdentified()) {
             s.choice(R.drawable.ic_play, "Play it", null, () -> with(i, t -> app.playback.play(Collections.singletonList(t), 0, "TikTok likes")));

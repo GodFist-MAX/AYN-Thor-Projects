@@ -1,5 +1,6 @@
 package dev.crossbeat.music;
 
+import android.Manifest;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -82,6 +83,8 @@ final class Playback {
     private String away;
     /** What went wrong with it. Unlike with a song that can't play here, another try may work. */
     private String trouble = "";
+    /** It's a file that the user hasn't let the app read, and whether it plays once they do. */
+    private boolean forbidden, playAllowed;
     /** It came by itself, after the one before or as the start of a mix. */
     private boolean unasked;
     private Art.Large cover;
@@ -169,8 +172,12 @@ final class Playback {
 
     /** Whether a song can play in this app right now. */
     boolean here(Track t) {
-        if (t.playableUri() != null) return true;
+        if (t.playableUri() != null) return allowed(t);
         return screen != null && (t.youtubeVideoId != null || app.youtubeReady());
+    }
+
+    private boolean allowed(Track t) {
+        return t.mediaStoreId() < 0 || Library.allowed(app);
     }
 
     // ---- choosing
@@ -377,6 +384,7 @@ final class Playback {
         secondTry = 0;
         away = null;
         trouble = "";
+        forbidden = false;
         position = at;
         positionAt = SystemClock.elapsedRealtime();
         duration = t == null ? 0 : t.durationMs;
@@ -401,6 +409,15 @@ final class Playback {
     }
 
     private void openLocal(Track t, boolean play, long at) {
+        if (!allowed(t)) {
+            state = State.PAUSED;
+            dropFocus();
+            forbidden = true;
+            playAllowed = play && app.front() != null;
+            trouble = "CrossBeat needs your permission to play the music on this device";
+            if (playAllowed) app.front().ask(Manifest.permission.READ_MEDIA_AUDIO);
+            return;
+        }
         boolean start = play && takeFocus();
         state = start ? State.LOADING : State.PAUSED;
         local = new LocalPlayer(app, Uri.parse(t.playableUri()), at, new LocalPlayer.Listener() {
@@ -528,8 +545,15 @@ final class Playback {
 
     /** Something that kept the song from playing here may be different now. */
     void recheck() {
-        if (away != null) open(current(), false, position);
-        else changed();
+        if (away != null) {
+            open(current(), false, position);
+        } else if (forbidden && allowed(current())) {
+            open(current(), playAllowed, position);
+        } else {
+            if (playAllowed && forbidden) app.notice(trouble);
+            playAllowed = false;
+            changed();
+        }
     }
 
     void videoState(boolean playing, boolean loading) {

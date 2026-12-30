@@ -3,13 +3,17 @@ package android.content;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** An app's context with the services that a test gives it. */
 public abstract class Context {
     public File files;
     public final Map<Class<?>, Object> services = new HashMap<>();
+    /** The permissions that the user hasn't given. */
+    public final Set<String> denied = new HashSet<>();
     /** What listens for {@link #broadcast}. */
     public final List<BroadcastReceiver> receivers = new ArrayList<>();
     /** How often it asked for a foreground service. */
@@ -23,6 +27,10 @@ public abstract class Context {
 
     public final <T> T getSystemService(Class<T> service) {
         return service.cast(services.get(service));
+    }
+
+    public int checkSelfPermission(String permission) {
+        return denied.contains(permission) ? -1 : 0;
     }
 
     public Intent registerReceiver(BroadcastReceiver r, IntentFilter filter) {

@@ -11,8 +11,13 @@ final class SongSheet {
 
     /** @param own adds choices that only the list it came from has, or null */
     static void open(Deck deck, Track t, Consumer<Sheet> own) {
+        open(deck, t, "", own);
+    }
+
+    /** @param why the list has this song, for a line of its own */
+    static void open(Deck deck, Track t, String why, Consumer<Sheet> own) {
         App app = App.get;
-        Sheet s = new Sheet(deck, t.title, Texts.join(t.artist, t.album)).cover(t);
+        Sheet s = new Sheet(deck, t.title, Texts.join(t.artist, t.album) + (why.isEmpty() ? "" : "\n" + why)).cover(t);
         if (own != null) own.accept(s);
         else {
             s.choice(R.drawable.ic_queue, "Play next", null, () -> app.playback.playNext(t));

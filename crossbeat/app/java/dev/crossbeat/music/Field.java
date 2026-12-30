@@ -3,6 +3,7 @@ package dev.crossbeat.music;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Rect;
+import android.graphics.drawable.GradientDrawable;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
@@ -62,6 +63,10 @@ final class Field extends FrameLayout implements Nav.Item {
         edit.setOnFocusChangeListener((v, on) -> {
             if (on) {
                 typing = this;
+                GradientDrawable caret = new GradientDrawable();
+                caret.setColor(Ui.tone().accent);
+                caret.setSize(5, 0);
+                edit.setTextCursorDrawable(caret);
                 // The highlight waits here, hidden, for when the keyboard is gone.
                 Pad.touched(this);
                 edit.post(this::lift);

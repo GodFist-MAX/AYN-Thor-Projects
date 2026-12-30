@@ -69,13 +69,19 @@ final class RadioPage extends Tab {
             void describe(Row r, int position, Track t) {
                 Song s = mix.songs.get(position);
                 boolean dance = s.category == Category.DANCE || s.category == Category.AI_DANCE;
-                r.text(t.title, Texts.join(t.artist, Likes.why(s, System.currentTimeMillis())), t.durationMs > 0 ? Texts.time(t.durationMs) : "");
+                r.text(t.title, t.artist, Likes.brief(s, System.currentTimeMillis()));
                 r.tag(dance ? Likes.icon(s.category) : 0, dance ? Likes.name(s.category) : null);
             }
 
             @Override
             public void click(int position) {
                 app.playback.playInOrder(mix.tracks, position, true, "your radio");
+            }
+
+            @Override
+            public boolean options(int position) {
+                SongSheet.open(deck, mix.tracks.get(position), Likes.why(mix.songs.get(position), System.currentTimeMillis()), null);
+                return true;
             }
         };
         body.addView(list.grid);
@@ -90,7 +96,7 @@ final class RadioPage extends Tab {
     @Override
     void refresh() {
         int known = app.tiktokAll - app.tiktokWaiting;
-        if (known != madeFrom || madeWith != app.library.songs) make(true);
+        if (outdated()) make(true);
         boolean empty = known == 0;
         Ui.show(head, !empty);
         Ui.show(list.grid, !empty);
@@ -108,11 +114,15 @@ final class RadioPage extends Tab {
         body.addView(blank, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
     }
 
+    private boolean outdated() {
+        return madeFrom != app.tiktokEdits || madeWith != app.library.songs;
+    }
+
     /** @param quiet when the app asks for it and not the user */
     private void make(boolean quiet) {
         if (mixing) return;
         mixing = true;
-        madeFrom = app.tiktokAll - app.tiktokWaiting;
+        madeFrom = app.tiktokEdits;
         madeWith = app.library.songs;
         List<Track> library = madeWith;
         app.load(() -> draw(app, library), (m, e) -> {
@@ -127,6 +137,7 @@ final class RadioPage extends Tab {
                     away == 0 ? "" : away + (app.youtubeReady() ? " from YouTube" : " only on YouTube")));
             list.set(m.tracks);
             if (!quiet) app.notice("Mixed again");
+            if (outdated()) make(true);
         });
     }
 

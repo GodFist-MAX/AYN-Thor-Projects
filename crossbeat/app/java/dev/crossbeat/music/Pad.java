@@ -43,8 +43,11 @@ final class Pad {
     private boolean leftDown, rightDown;
 
     static void target(Target t) {
+        Target was = target();
         targets.remove(t);
         targets.add(t);
+        // Two highlights at once would leave the user guessing which one the buttons move.
+        if (was != null && was != target()) was.nav().hide();
     }
 
     static void release(Target t) {

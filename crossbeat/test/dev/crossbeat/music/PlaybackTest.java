@@ -1,5 +1,6 @@
 package dev.crossbeat.music;
 
+import android.Manifest;
 import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.MediaPlayer;
@@ -302,6 +303,29 @@ final class PlaybackTest extends Test {
         MediaPlayer.last.ready();
         is(p, "Signal", Playback.State.PLAYING);
         eq(10_000L, p.position());
+    }
+
+    void waitsForThePermissionToReadMusic() {
+        app.denied.add(Manifest.permission.READ_MEDIA_AUDIO);
+        Playback p = playback();
+        List<Track> songs = songs(1, "Signal", "Noise");
+        p.play(songs, 0, "Signal");
+        is(p, "Signal", Playback.State.PAUSED);
+        eq(null, MediaPlayer.last);
+        no(p.here(songs.get(0)));
+        yes(p.trouble().contains("permission"));
+        // Another song on the device needs it as well.
+        p.next();
+        is(p, "Noise", Playback.State.PAUSED);
+        eq(null, MediaPlayer.last);
+        // It was given somewhere else: nothing plays before the user asks for it.
+        app.denied.clear();
+        p.recheck();
+        is(p, "Noise", Playback.State.PAUSED);
+        eq("", p.trouble());
+        p.toggle();
+        MediaPlayer.last.ready();
+        is(p, "Noise", Playback.State.PLAYING);
     }
 
     // ---- the last queue
