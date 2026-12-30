@@ -212,8 +212,9 @@ public final class YouTubePlayer {
             case "state":
                 if (a == 0) show(State.ENDED);
                 else if (a == 1) show(State.PLAYING);
-                else if (a == 2 || a == 5) show(State.PAUSED);
                 else if (a == 3) show(State.BUFFERING);
+                // -1 comes when a video starts to load, and again when it's paused before its first picture.
+                else if (a == 2 || a == 5 || a == -1 && (state != State.LOADING || !wantsPlay)) show(State.PAUSED);
                 break;
             case "time":
                 // In case the app forgot to say so.

@@ -188,14 +188,30 @@ final class YouTubePlayerTest extends Test {
         page(1, "state", 1, 0);
         page(1, "state", 2, 0);
         page(1, "state", 5, 0);
-        page(1, "state", -1, 0);
         page(1, "state", 0, 0);
+        page(1, "state", 9, 0);
         page(1, "time", -1, 200);
         page(1, "time", 1, 1e300);
         page(1, "time", Double.NaN, 1);
         page(1, "something else", 1, 1);
         page(1, null, 1, 1);
         eq(Arrays.asList("1250/200500", "BUFFERING", "PLAYING", "PAUSED", "ENDED"), heard());
+    }
+
+    void pausingBeforeTheFirstPictureCounts() throws Exception {
+        playing();
+        player.load(B, true);
+        page(2, "state", -1, 0);
+        page(2, "state", 3, 0);
+        eq(Arrays.asList("LOADING", "BUFFERING"), heard());
+        // On the player itself, so the app didn't ask for it.
+        page(2, "state", -1, 0);
+        eq(Collections.singletonList("PAUSED"), heard());
+
+        player.load(A, true);
+        player.pause();
+        page(3, "state", -1, 0);
+        eq(Arrays.asList("LOADING", "PAUSED"), heard());
     }
 
     void newsAboutTheVideoBeforeIsDropped() throws Exception {
