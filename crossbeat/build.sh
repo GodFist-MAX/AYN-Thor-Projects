@@ -10,7 +10,7 @@ tool() { for base in "$HOME" "$HOME/Documents"; do [ -e "$base/$1" ] && { echo "
 music_core() {
   local d
   for d in "${MUSIC_CORE:-}" "$(pwd -P)/../music-core" "$HOME/music-core" "$HOME/Documents/music-core"; do
-    if [ -n "$d" ] && [ -d "$d/src/dev/crossbeat/core" ]; then (cd "$d" && pwd -P); return; fi
+    if [ -n "$d" ] && [ -d "$d/src/dev/crossbeat/core" ] && [ -d "$d/translate/src" ]; then (cd "$d" && pwd -P); return; fi
   done
   echo "music-core wasn't found. Put it next to this folder, or set MUSIC_CORE to where it is." >&2
   return 1
@@ -44,7 +44,7 @@ rm -rf "$OUT"; mkdir -p "$OUT/gen" "$OUT/classes" "$OUT/dex"
   --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
   -0 ttf -A app/assets "$OUT/res.zip" --auto-add-overlay
 
-find "$CORE/src" app/java "$OUT/gen" -name '*.java' | sed 's/.*/"&"/' > "$OUT/sources.txt"
+find "$CORE/src" "$CORE/translate/src" app/java "$OUT/gen" -name '*.java' | sed 's/.*/"&"/' > "$OUT/sources.txt"
 javac --release 17 -encoding UTF-8 -nowarn -Xlint:-options -classpath "$AJAR" -d "$OUT/classes" @"$OUT/sources.txt"
 
 find "$OUT/classes" -name '*.class' > "$OUT/classes.txt"
