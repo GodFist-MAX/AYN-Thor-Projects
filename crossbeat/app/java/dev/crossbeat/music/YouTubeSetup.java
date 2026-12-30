@@ -21,15 +21,16 @@ final class YouTubeSetup extends Level {
         super(tab, "Set up YouTube", "Your own key, kept encrypted on this device");
         LinearLayout all = Ui.column(getContext());
         YouTube.Status s = app.youtubeStatus;
-        String[] steps = {"On a computer, open console.cloud.google.com and make a new project for CrossBeat. Google asks for one project per app.",
-                "Turn on the YouTube Data API v3 for it. Then make an API key under Credentials, and limit it to that API.",
-                "Only for your playlists and likes: fill in the consent screen, add yourself as a test user, and make an OAuth client for Android with the two lines below.",
-                "Enter the key here, or put it in a JSON file as the README shows and choose that."};
-        for (int i = 0; i < 3; i++) all.addView(new Step(getContext(), i + 1, steps[i]));
+        String[] steps = {"On a computer, open console.cloud.google.com/auth/overview/personal with the Google account whose playlists you want to see. "
+                + "Make a new project just for CrossBeat: Google asks for one per app.",
+                "Choose Android as the application type there, and enter these two lines.",
+                "In the same project, turn on the YouTube Data API v3. Then make an API key under Credentials, and limit it to that API and to the two lines above.",
+                "Enter the key here, or put it in a JSON file as CrossBeat's README shows and choose that."};
+        for (int i = 0; i < 2; i++) all.addView(new Step(getContext(), i + 1, steps[i]));
         String name = s == null ? getContext().getPackageName() : s.packageName, sha1 = s == null ? "" : s.sha1;
         all.addView(copy("Package name", name));
-        all.addView(copy("SHA-1 of this app's key", sha1.isEmpty() ? "Not known yet" : sha1));
-        all.addView(new Step(getContext(), 4, steps[3]));
+        all.addView(copy("SHA-1 of the key that signed this app", sha1.isEmpty() ? "Not known yet" : sha1));
+        for (int i = 2; i < 4; i++) all.addView(new Step(getContext(), i + 1, steps[i]));
 
         String saved = s != null && s.keyHint != null ? "Saved, ends in " + s.keyHint : "AIza…";
         key = new Field(getContext(), "API key", saved).literal();
