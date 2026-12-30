@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="report">Test report</string>
+
+    <!-- The test report keeps the status and navigation bars, in the app's own dark color. -->
+    <style name="ReportTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/a15_dark</item>
+        <item name="android:colorBackground">@color/a15_dialog</item>
+        <item name="android:statusBarColor">@color/a15_dark</item>
+        <item name="android:navigationBarColor">@color/a15_dark</item>
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+        <item name="android:colorAccent">#FF7AA7FF</item>
+    </style>
+    <color name="a15_dark">#FF0B0B12</color>
+    <color name="a15_dialog">#FF1C1C28</color>
+</resources>

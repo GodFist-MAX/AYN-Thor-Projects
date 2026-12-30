@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An upright phone playing a video, over "A15". -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.9" android:scaleY="0.9">
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="3"
+            android:pathData="M46,24h16a5,5 0 0,1 5,5v32a5,5 0 0,1 -5,5h-16a5,5 0 0,1 -5,-5v-32a5,5 0 0,1 5,-5z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M50,38.2v13.6a1.2,1.2 0 0,0 1.8,1l10.4,-6.8a1.2,1.2 0 0,0 0,-2l-10.4,-6.8a1.2,1.2 0 0,0 -1.8,1z" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M40.5,84L44.5,73L48.5,84M41.9,80.3h5.2M52.5,75.2L55.5,73V84M67,73h-6.2l-0.6,4.9c1,-0.8 2.2,-1.2 3.3,-1.2c2.2,0 3.9,1.6 3.9,3.7s-1.7,3.7 -3.9,3.7c-1.6,0 -3,-0.8 -3.7,-2" />
+    </group>
+</vector>

@@ -1,0 +1,148 @@
+The test report: what it listens to, and the way to it in Settings and on the app's icon.
+
+diff --git a/app/AndroidManifest.xml b/app/AndroidManifest.xml
+--- a/app/AndroidManifest.xml
++++ b/app/AndroidManifest.xml
+@@ -14,7 +14,7 @@
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+ 
+     <application
+-        android:name=".App"
++        android:name=".A15App"
+         android:label="AniDeck A15 Test"
+         android:icon="@mipmap/ic_launcher"
+         android:theme="@style/AppTheme"
+@@ -35,8 +35,16 @@
+                 <action android:name="android.intent.action.MAIN" />
+                 <category android:name="android.intent.category.LAUNCHER" />
+             </intent-filter>
++            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+         </activity>
+ 
++        <activity
++            android:name=".ReportActivity"
++            android:exported="false"
++            android:label="@string/report"
++            android:theme="@style/ReportTheme"
++            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode" />
++
+         <activity
+             android:name=".BottomActivity"
+             android:exported="false"
+diff --git a/app/assets/www/app/app.js b/app/assets/www/app/app.js
+--- a/app/assets/www/app/app.js
++++ b/app/assets/www/app/app.js
+@@ -1917,6 +1917,7 @@
+     const draw = () => keepFocus(() => {
+       const L = S.library, acct = L && L.account;
+       let h = header('Settings');
++      h += '<button class="field" data-act="report"><span class="lbl">Test report<small>How AniDeck runs on this phone, to look at and share</small></span></button>';
+       h += '<div class="fsec">Playback</div>';
+       h += sw('autoNext', 'Play the next episode', 'When an episode ends');
+       h += sw('autoSkip', 'Skip intros and recaps', `On sources that mark them; otherwise ${S.pad ? 'X skips 85 s' : 'the player’s +85 s button skips ahead'}`);
+@@ -1938,7 +1939,7 @@
+       h += sw('showNsfw', 'Show 18+ extensions', 'In the extension list');
+       h += `<button class="field" data-go="#/extensions"><span class="lbl">Manage extensions<small>${S.sources.length} source${S.sources.length === 1 ? '' : 's'} installed</small></span></button>`;
+       h += '<div class="fsec">About</div>';
+-      h += `<div class="field info"><span class="lbl">AniDeck ${esc(S.version || '')}. Shows come from Aniyomi extensions (Yūzōnō repo); episodes stream and download straight from each source.</span></div>`;
++      h += `<div class="field info"><span class="lbl">AniDeck A15 Test ${esc(S.version || '')}. Shows come from Aniyomi extensions (Yūzōnō repo); episodes stream and download straight from each source.</span></div>`;
+       p.el.innerHTML = h;
+     });
+     p.el.addEventListener('click', async (e) => {
+@@ -1951,7 +1952,8 @@
+           S.settings = await api('set', { key: d.pick, value: v }).catch(() => S.settings);
+           draw();
+         });
+-      } else if (d.act === 'login') return B.login();
++      } else if (d.act === 'report') return B.report();
++      else if (d.act === 'login') return B.login();
+       else if (d.act === 'uname') return askUserName();
+       else if (d.act === 'signout') return confirmSheet('Sign out of AniList?', 'Your lists leave AniDeck; nothing changes on AniList.', 'Sign out', () => B.signOut());
+       else return;
+diff --git a/app/assets/www/app/index.html b/app/assets/www/app/index.html
+--- a/app/assets/www/app/index.html
++++ b/app/assets/www/app/index.html
+@@ -15,5 +15,6 @@
+ <div id="sheet" role="dialog"></div>
+ <script src="/nav.js"></script>
+ <script src="app.js"></script>
++<script src="a15.js"></script>
+ </body>
+ </html>
+diff --git a/app/java/dev/anideck/app/MainActivity.java b/app/java/dev/anideck/app/MainActivity.java
+--- a/app/java/dev/anideck/app/MainActivity.java
++++ b/app/java/dev/anideck/app/MainActivity.java
+@@ -211,6 +211,7 @@ public class MainActivity extends Activity implements Net.Listener {
+ 
+         @Override public void onPageFinished(WebView v, String url) {
+             pageReady = true;
++            Perf.get().pageLoaded(MainActivity.this, v);
+             if (pendingRoute != null) {
+                 String r = pendingRoute;
+                 pendingRoute = null;
+@@ -297,6 +298,14 @@ public class MainActivity extends Activity implements Net.Listener {
+             h.post(() -> moveTaskToBack(true));
+         }
+ 
++        @JavascriptInterface public void report() {
++            h.post(() -> startActivity(new Intent(MainActivity.this, ReportActivity.class)));
++        }
++
++        @JavascriptInterface public void busy(int n, double ms, double longest) {
++            Perf.get().pageBusy(n, ms, longest);
++        }
++
+         @JavascriptInterface public String info() {
+             return App.obj("version", App.I.versionName(), "net", App.I.net.online(), "dev", App.I.prefs.getBoolean("dev", false),
+                     "bottom", App.I.bottom != null, "phone", !handheld, "pad", Pad.connected(), "device", App.device()).toString();
+diff --git a/app/java/dev/anideck/app/VideoPlayer.java b/app/java/dev/anideck/app/VideoPlayer.java
+--- a/app/java/dev/anideck/app/VideoPlayer.java
++++ b/app/java/dev/anideck/app/VideoPlayer.java
+@@ -105,6 +105,7 @@ final class VideoPlayer implements Player.Listener, Casting.Owner {
+     private final Menu menu;
+     /** Which way round the episode shows. */
+     final Turn turn = new Turn();
++    private final PlayLog log = Perf.get().plays;
+     /** A narrow screen (the Razr's cover screen): smaller controls, icon-only buttons. */
+     private boolean compact;
+     private int laidW, laidH, playIconRes;
+@@ -421,6 +422,7 @@ final class VideoPlayer implements Player.Listener, Casting.Owner {
+         error = note = "";
+         allFailed = reported = ended = autoSkipped = false;
+         vw = vh = 0;
++        log.begin(rec != null);
+         lastStamp = "";
+         subs.setText("");
+         skipChip.setVisibility(View.GONE);
+@@ -445,6 +447,7 @@ final class VideoPlayer implements Player.Listener, Casting.Owner {
+         }
+         stopPlayback();
+         gen++;
++        log.end();
+         item = rec = null;
+         lastSent = "";
+         pstate = "idle";
+@@ -477,6 +480,7 @@ final class VideoPlayer implements Player.Listener, Casting.Owner {
+                     .setWakeMode(C.WAKE_MODE_NETWORK)
+                     .build();
+             exo.addListener(this);
++            exo.addAnalyticsListener(log);
+             exo.setVideoSurfaceView(surface);
+             String subLang = App.I.prefs.getString("subLang", "en"), audioLang = App.I.prefs.getString("audioLang", "ja");
+             exo.setTrackSelectionParameters(exo.getTrackSelectionParameters().buildUpon()
+@@ -556,6 +560,7 @@ final class VideoPlayer implements Player.Listener, Casting.Owner {
+ 
+     private void prepare(MediaSource src) {
+         source = src;
++        log.loading();
+         ExoPlayer p = player();
+         long start = pendingSeek > 0 ? (long) (pendingSeek * 1000) : 0;
+         pendingSeek = -1;
+@@ -725,6 +730,7 @@ final class VideoPlayer implements Player.Listener, Casting.Owner {
+         if (casting()) return;
+         if (!softDecoder && e.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED) {
+             softDecoder = true;
++            log.softened();
+             startPaused = !exo.getPlayWhenReady();
+             pendingSeek = position();
+             exo.release();

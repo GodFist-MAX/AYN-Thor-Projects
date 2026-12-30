@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A long press on AniDeck's icon opens the test report, also when AniDeck itself doesn't open. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="report"
+        android:icon="@drawable/a15_report"
+        android:shortcutShortLabel="@string/report">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="dev.anideck.a15"
+            android:targetClass="dev.anideck.app.ReportActivity" />
+    </shortcut>
+</shortcuts>

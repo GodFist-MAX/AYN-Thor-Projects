@@ -7,6 +7,7 @@ Software I made for my AYN Thor with [Grok Build](https://x.ai/cli). The Thor is
 | [CrossBar](crossbar-launcher/) | A PSP/PS3 XMB-style home launcher for both screens, with a game library, emulator launching, and 30/60 FPS presets |
 | [Crosswave](crosswave-launcher/) | CrossBar's XMB launcher in the Crosswave theme (or any Cocoon theme), with a quick menu, notification controls, categories you choose apps for, and a one-screen mode |
 | [AniDeck](anideck/) | A two-screen anime app built on Aniyomi extensions, with its own player, offline downloads, controller support and AniList lists |
+| [AniDeck A15 Test](anideck-a15/) | AniDeck for the Samsung Galaxy A15, with a test report that shows how it runs |
 | [Coronamon](coronamon/) | An on-screen companion that installs, updates and watches over the apps made for the Thor |
 | [Turnip drivers](turnip-drivers/) | Thor-tuned Mesa Turnip from StevenMXZ v27.0.0-R4-patch, packaged for AdrenoTools |
 | [Thor Finder](thor-finder/) | Shows the Thor's storage in macOS Finder over USB |
