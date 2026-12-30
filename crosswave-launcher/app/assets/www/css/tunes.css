@@ -11,7 +11,7 @@
 }
 #xmb .it.tunes.sel .tx::before { left: -184px; top: -36px; height: 152px; border-radius: 76px; }
 /* The menu fades the rows above the selection, and that would fade the plate as well. */
-#xmb .it.tunes[style*="opacity: 0.6"] { opacity: .85 !important; }
+#xmb .it.tunes[style*=" 0.6"] { opacity: .85 !important; }
 
 /* Inside them everything is shaded instead. */
 #xmb::before { content: ''; position: absolute; inset: 0; background: rgba(5, 9, 20, .84); opacity: 0; transition: opacity .3s; }
