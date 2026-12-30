@@ -57,16 +57,17 @@ final class WidgetBoard extends FrameLayout {
     private int openWidth;
     /** The width both buttons of a cell need, in the system's text size. 0 until measured. */
     private int buttonsWidth;
-    /** Stage pixels the page reserves beside the ring for an open category list. */
-    private static final float LIST_STAGE = 512f;
     /** Stage pixels kept clear at the top for the status row and the Widget/Pin bar. The page's list starts there too. */
     private static final float TOP_STAGE = 180f;
-    /** Stage pixels at either side of the grid, so the cells line up with the page's Widget/Pin bar. */
+    /** Stage pixels at either side of the grid, so the cells line up with the page's Widget/Pin bar. The list has them too. */
     private static final float PAD_STAGE = 16f;
     /** A pinned app's name, in sp: as large as it can be, and the smallest it is made before it is cut short. */
     private static final int BIG_NAME = 17;
     private static final int SMALL_NAME = 12;
-    private boolean showList;
+    /** Stage pixels the page's open category list is wide. 0 when none is open. */
+    private int listWidth;
+    /** The widest that list can be, in stage pixels, and still leave one whole column. The page reads it from its own thread. */
+    private volatile int listRoom;
     private final List<Cell> cells = new ArrayList<>();
 
     WidgetBoard(MainActivity act) {
@@ -84,18 +85,22 @@ final class WidgetBoard extends FrameLayout {
         skin = "sleuth".equals(look) ? "sleuth" : "stranger";
         for (Cell c : cells) c.paint();
         active = on;
-        if (!on) showList = false;
+        if (!on) listWidth = 0;
         setVisibility(on ? VISIBLE : GONE);
         if (on && started) start();
         if (!on) stop();
         place(getRootWidth(), getRootHeight());
     }
 
-    /** The page is showing a category list in the open area, so the host leaves that strip. */
-    void showList(boolean on) {
-        if (showList == on) return;
-        showList = on;
+    /** The page is showing a category list this wide in the open area, so the host leaves that strip. */
+    void showList(int width) {
+        if (listWidth == width) return;
+        listWidth = width;
         place(getRootWidth(), getRootHeight());
+    }
+
+    int listRoom() {
+        return listRoom;
     }
 
     void pickWidget() { pick(); }
@@ -120,7 +125,7 @@ final class WidgetBoard extends FrameLayout {
         float dockFrac = "compact".equals(size) ? 0.32f : 0.45f;
         float open = 1920f * (1f - dockFrac) * s;
         openWidth = Math.round(open);
-        float list = showList ? LIST_STAGE * s : 0f;
+        float list = listWidth > 0 ? (listWidth + PAD_STAGE * 2) * s : 0f;
         float x = "right".equals(dock) ? ox : ox + 1920f * dockFrac * s + list;
         int w = Math.max(1, Math.round(open - list));
         int h = Math.max(1, Math.round(1080f * s));
@@ -241,6 +246,7 @@ final class WidgetBoard extends FrameLayout {
         gridCell = room / cols;
         int rows = Math.max(1, Math.min(WidgetDesk.ROWS, Math.round((h - gridTop) / (float) gridCell)));
         gridRow = (h - gridTop) / rows;
+        listRoom = (int) ((room - pad - gridCell) * (1080f / h));
         desk.fit(cols, rows);
         // The strip beside an open list holds fewer columns of the same size, so no cell is ever squeezed.
         int[][] at = desk.arrange(Math.max(1, Math.min(cols, (w - pad + gap) / gridCell)), rows);
@@ -384,7 +390,7 @@ final class WidgetBoard extends FrameLayout {
                 float dx = e.getRawX() - t.x, dy = e.getRawY() - t.y;
                 if (dx * dx + dy * dy > dp(8) * dp(8)) t.moved = true;
                 // Beside an open list the cells are only passing through, so they can't be given a new place there.
-                if (t.moved && !showList) {
+                if (t.moved && listWidth == 0) {
                     cell.setTranslationX(dx);
                     cell.setTranslationY(dy);
                 }
@@ -394,7 +400,7 @@ final class WidgetBoard extends FrameLayout {
             case MotionEvent.ACTION_CANCEL: {
                 RTag t = (RTag) cell.getTag();
                 cell.setTag(null);
-                if (t != null && t.moved && !showList && gridCell > 0 && gridRow > 0) {
+                if (t != null && t.moved && listWidth == 0 && gridCell > 0 && gridRow > 0) {
                     int col = Math.round((cell.getLeft() + cell.getTranslationX() - gridPad) / gridCell);
                     int row = Math.round((cell.getTop() + cell.getTranslationY() - gridTop) / gridRow);
                     if (desk.move(cell.slot.appWidgetId, Math.max(0, col), Math.max(0, row))) save();
@@ -440,7 +446,8 @@ final class WidgetBoard extends FrameLayout {
         } catch (Exception e) {
             Log.w(App.TAG, "widget view: " + e);
         }
-        return new Cell(s, "Widget", hv);
+        String name = info.loadLabel(act.getPackageManager());
+        return new Cell(s, name == null || name.isEmpty() ? "Widget" : name, hv);
     }
 
     private Cell tileCell(WidgetDesk.Slot s) {
@@ -478,8 +485,8 @@ final class WidgetBoard extends FrameLayout {
 
     /**
      * A widget or a pinned app, with its name and its two buttons. The buttons get their own width first, so none is cut
-     * off. A pinned app is its name, large, with the buttons under it. A widget has them above it: in one row when that
-     * leaves the name some room, and in two rows otherwise.
+     * off. A pinned app is its name, large, with the buttons under it. A widget has them above it: in one row when its
+     * whole name fits beside the buttons, and in rows of their own otherwise.
      */
     private final class Cell extends ViewGroup {
         final WidgetDesk.Slot slot;
@@ -495,7 +502,7 @@ final class WidgetBoard extends FrameLayout {
             this.slot = slot;
             this.widget = widget;
             name = text(title, isTile() ? BIG_NAME : 13);
-            name.setMaxLines(1);
+            name.setMaxLines(2);
             name.setIncludeFontPadding(false);
             name.setEllipsize(TextUtils.TruncateAt.END);
             name.setPadding(dp(8), dp(4), dp(8), dp(4));
@@ -544,14 +551,16 @@ final class WidgetBoard extends FrameLayout {
                 buttons(0, h - bar, w, bar, sizeW, removeW);
                 return;
             }
-            int head = bar;
-            if (w - sizeW - removeW >= dp(64)) {
-                put(name, 0, 0, w - sizeW - removeW, bar);
-                buttons(w - sizeW - removeW, 0, sizeW + removeW, bar, sizeW, removeW);
+            int head = bar, beside = w - sizeW - removeW;
+            if (beside >= widthOf(name)) {
+                put(name, 0, 0, beside, bar);
+                buttons(beside, 0, sizeW + removeW, bar, sizeW, removeW);
             } else {
-                put(name, 0, 0, w, dp(26));
-                buttons(0, dp(26), w, bar, sizeW, removeW);
-                head += dp(26);
+                name.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.UNSPECIFIED);
+                int top = Math.max(dp(26), name.getMeasuredHeight());
+                put(name, 0, 0, w, top);
+                buttons(0, top, w, bar, sizeW, removeW);
+                head += top;
             }
             if (widget == null) return;
             put(widget, 0, head, w, Math.max(0, h - head));
