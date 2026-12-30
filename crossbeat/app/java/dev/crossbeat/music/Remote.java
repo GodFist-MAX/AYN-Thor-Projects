@@ -64,6 +64,7 @@ final class Remote extends FrameLayout implements Grid.Source {
                 if (count() > 0) app.notice(e.getMessage());
                 else say(new Blank(getContext(), R.drawable.ic_warning, "That didn't work", e.getMessage())
                         .button(Btn.FILLED, R.drawable.ic_refresh, "Try again", this::again));
+                if (blank != null) offer(blank.first());
                 return;
             }
             boolean first = !loaded;
@@ -74,14 +75,16 @@ final class Remote extends FrameLayout implements Grid.Source {
             next = p.nextPageToken == null || p.nextPageToken.equals(token) ? null : p.nextPageToken;
             grid.refresh();
             say(count() == 0 && next == null ? new Blank(getContext(), R.drawable.ic_song, "Nothing here", none) : null);
-            if (first && count() > 0 && isShown() && !deck.nav().modal() && deck.nav().current() == null) deck.nav().focus(grid);
+            if (first && count() > 0) offer(grid);
         });
     }
 
+    private void offer(Nav.Item item) {
+        if (isShown() && !deck.nav().modal()) deck.nav().offer(item);
+    }
+
     private void say(Blank b) {
-        if (blank != null) removeView(blank);
-        blank = b;
-        if (b != null) addView(b, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        blank = Blank.swap(this, blank, b);
         Ui.show(grid, b == null);
     }
 

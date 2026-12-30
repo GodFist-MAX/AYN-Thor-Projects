@@ -79,9 +79,7 @@ final class SearchLevel extends Level implements Grid.Source {
         grid.refresh();
         String text = q.isEmpty() ? "Type a few letters. It looks through the music on this device."
                 : "Nothing on this device matches. YouTube may have it.";
-        if (blank != null) body.removeView(blank);
-        blank = found.isEmpty() ? new Blank(getContext(), R.drawable.ic_search, q.isEmpty() ? "Find something to play" : "No match", text) : null;
-        if (blank != null) body.addView(blank, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        blank = Blank.swap(body, blank, found.isEmpty() ? new Blank(getContext(), R.drawable.ic_search, q.isEmpty() ? "Find something to play" : "No match", text) : null);
         Ui.show(grid, blank == null);
     }
 

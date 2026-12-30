@@ -124,12 +124,10 @@ final class TikTokPage extends Tab implements Grid.Source {
             }
             items = l != null ? l : new ArrayList<>();
             grid.refresh();
-            if (blank != null) body.removeView(blank);
-            blank = !items.isEmpty() ? null : e != null ? new Blank(getContext(), R.drawable.ic_warning, "That didn't work", e.getMessage())
+            blank = Blank.swap(body, blank, !items.isEmpty() ? null : e != null ? new Blank(getContext(), R.drawable.ic_warning, "That didn't work", e.getMessage())
                     : named ? new Blank(getContext(), R.drawable.ic_edit, "No songs named yet", "Give a video its title and artist, and it joins your radio.")
                     : new Blank(getContext(), R.drawable.ic_check, "Every video has its song", "They all play in your radio.")
-                    .button(Btn.FILLED, R.drawable.ic_radio, "Open the radio", () -> deck.open(Deck.RADIO));
-            if (blank != null) body.addView(blank, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+                    .button(Btn.FILLED, R.drawable.ic_radio, "Open the radio", () -> deck.open(Deck.RADIO)));
             Ui.show(grid, blank == null);
         });
     }

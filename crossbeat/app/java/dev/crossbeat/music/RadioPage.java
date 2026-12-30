@@ -100,18 +100,20 @@ final class RadioPage extends Tab {
         boolean empty = known == 0;
         Ui.show(head, !empty);
         Ui.show(list.grid, !empty);
-        if (blank != null) body.removeView(blank);
-        blank = null;
-        if (!empty) return;
-        blank = app.tiktokAll == 0
+        blank = Blank.swap(body, blank, empty ? nothing() : null);
+    }
+
+    /** What the radio needs first. */
+    private Blank nothing() {
+        Blank b = app.tiktokAll == 0
                 ? new Blank(getContext(), R.drawable.ic_radio, "A radio from your TikTok likes",
                 "Bring in the videos you liked and name their songs. The radio plays what you like often and lately, and dances a little more.")
                 .button(Btn.FILLED, R.drawable.ic_import, "Bring in your likes", () -> deck.open(Deck.TIKTOK))
                 : new Blank(getContext(), R.drawable.ic_radio, "Name a song to start the radio",
                 Texts.count(app.tiktokWaiting, "video is", "videos are") + " waiting for a title and artist.")
                 .button(Btn.FILLED, R.drawable.ic_edit, "Name their songs", () -> deck.open(Deck.TIKTOK));
-        if (!app.library.songs.isEmpty()) blank.button(Btn.CARD, R.drawable.ic_shuffle, "Shuffle your library", () -> app.playback.shuffle(app.library.songs, "All songs"));
-        body.addView(blank, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        if (!app.library.songs.isEmpty()) b.button(Btn.CARD, R.drawable.ic_shuffle, "Shuffle your library", () -> app.playback.shuffle(app.library.songs, "All songs"));
+        return b;
     }
 
     private boolean outdated() {

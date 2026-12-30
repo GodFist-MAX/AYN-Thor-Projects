@@ -69,9 +69,8 @@ final class Controls extends ViewGroup {
 
     void refresh() {
         Playback p = app.playback;
-        Track t = p.current();
         boolean away = p.away() != null;
-        song.set(t, p.cover() == null ? null : p.cover().art);
+        song.set(p.current());
         play.icon(away ? R.drawable.ic_open : p.playing() ? R.drawable.ic_pause : R.drawable.ic_play,
                 away ? "Open in YouTube Music" : p.playing() ? "Pause" : "Play");
         shuffle.on(p.queue.shuffle());
@@ -136,6 +135,7 @@ final class Controls extends ViewGroup {
         private final Paint picture = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final Matrix fit = new Matrix();
         private final Runnable open;
+        private Track track;
         private Bitmap art;
         private String title = "", artist = "";
         private boolean lit;
@@ -149,14 +149,20 @@ final class Controls extends ViewGroup {
             });
         }
 
-        void set(Track t, Bitmap b) {
+        void set(Track t) {
+            if (t == track && !title.isEmpty()) return;
+            track = t;
             title = t == null ? "Nothing playing" : t.title;
             artist = t == null ? "Pick a song to start" : t.artist;
             setContentDescription(Texts.join(title, artist));
-            if (b != art) {
-                art = b;
-                picture.setShader(b == null ? null : new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
-            }
+            art(t == null ? null : App.get.art.small(t, b -> {
+                if (track == t) art(b);
+            }));
+        }
+
+        private void art(Bitmap b) {
+            art = b;
+            picture.setShader(b == null ? null : new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
             invalidate();
         }
 

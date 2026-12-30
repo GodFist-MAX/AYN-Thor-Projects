@@ -62,9 +62,16 @@ final class Nav {
         }
     }
 
+    /** How long a highlight whose item went away waits for a better idea, and for a button that was meant for the item. */
+    private static final int PATIENCE = 600;
+
     private static final class Scope {
         final ViewGroup root;
         Item focus;
+        /** Where the highlight last was, or null before it was anywhere. */
+        Rect place;
+        /** It moved on by itself because its item went away. */
+        boolean adrift;
 
         Scope(ViewGroup root) {
             this.root = root;
@@ -74,9 +81,39 @@ final class Nav {
     private final ArrayDeque<Scope> scopes = new ArrayDeque<>();
     /** Hidden while the user touches the screen. */
     private boolean shown = true;
+    private boolean settling;
 
     Nav(ViewGroup root) {
         scopes.push(new Scope(root));
+        root.getViewTreeObserver().addOnGlobalLayoutListener(this::laidOut);
+    }
+
+    /** Remembers where the highlight is. Once its item is gone, such as with the text it stood in, it goes to what is nearest. */
+    private void laidOut() {
+        Scope s = scopes.peek();
+        if (current() != null) s.place = rect(s.focus);
+        else if (shown && s.place != null && !settling) settling = s.root.postDelayed(this::settle, PATIENCE);
+    }
+
+    private void settle() {
+        settling = false;
+        if (!shown || current() != null) return;
+        rescue();
+        scopes.peek().adrift = true;
+    }
+
+    private void rescue() {
+        Scope s = scopes.peek();
+        Item next = near();
+        if (next == null) return;
+        Rect from = s.place;
+        focus(next);
+        if (from != null) enter(next, LEFT, from);
+    }
+
+    /** For what just appeared: it gets the highlight if that has lost its own item. */
+    void offer(Item item) {
+        if (current() == null || scopes.peek().adrift) focus(item);
     }
 
     /** Keeps the highlight inside a sheet until {@link #pop}. */
@@ -103,7 +140,7 @@ final class Nav {
         return scopes.size() > 1;
     }
 
-    /** The highlighted item, or the first one there is when that one is gone. */
+    /** The highlighted item, or null when it's gone. */
     Item current() {
         Scope s = scopes.peek();
         if (s.focus != null && !usable((View) s.focus, s.root)) s.focus = null;
@@ -124,6 +161,8 @@ final class Nav {
         if (item == null || !within((View) item, s.root)) return;
         if (s.focus != item && s.focus != null) s.focus.navFocus(false);
         s.focus = item;
+        s.place = rect(item);
+        s.adrift = false;
         if (shown) item.navFocus(true);
         reveal(item);
     }
@@ -134,6 +173,8 @@ final class Nav {
             Scope s = scopes.peek();
             if (s.focus != null && s.focus != item) s.focus.navFocus(false);
             s.focus = item;
+            s.place = rect(item);
+            s.adrift = false;
         }
         hide();
     }
@@ -150,20 +191,46 @@ final class Nav {
         Item f = current();
         if (f != null && shown) return false;
         shown = true;
-        if (f == null) f = first();
         if (f != null) focus(f);
+        else rescue();
         return true;
     }
 
-    private Item first() {
-        List<Item> all = items(scopes.peek().root);
-        return all.isEmpty() ? null : all.get(0);
+    /** What is in view and nearest to where the highlight was, or the first item before it was anywhere. */
+    private Item near() {
+        Scope s = scopes.peek();
+        Item best = null;
+        long score = Long.MAX_VALUE;
+        Rect r = new Rect(), window = new Rect(), p = s.place;
+        for (Item i : items(s.root)) {
+            if (p == null) return i;
+            place((View) i, s.root, r);
+            Pane page = pane(i);
+            if (page != null) {
+                place(page, s.root, window);
+                if (!r.intersect(window)) continue;
+            }
+            long d = apart(p.left, p.top, p.right, p.bottom, r.left, r.top, r.right, r.bottom);
+            if (d < score) {
+                score = d;
+                best = i;
+            }
+        }
+        return best == null ? null : into(best, null, UP);
+    }
+
+    /** How far two items are from each other in any direction. Their nearest edges count more than their middles. */
+    static long apart(int al, int at, int ar, int ab, int bl, int bt, int br, int bb) {
+        long x = Math.max(0, Math.max(bl - ar, al - br)), y = Math.max(0, Math.max(bt - ab, at - bb));
+        long mx = ((bl + br) - (al + ar)) / 2, my = ((bt + bb) - (at + ab)) / 2;
+        return (x * x + y * y) * 16 + mx * mx + my * my;
     }
 
     boolean move(int dir, int repeat) {
         if (reveal()) return true;
         Item f = current();
         if (f.navMove(dir, repeat)) {
+            scopes.peek().adrift = false;
             reveal(f);
             return true;
         }
@@ -221,9 +288,15 @@ final class Nav {
                 best = i;
             }
         }
-        if (best == null) return null;
-        for (ViewParent p = ((View) best).getParent(); p != null && p != root; p = p.getParent()) {
-            if (!(p instanceof Zone) || within((View) from, (ViewGroup) p)) continue;
+        return best == null ? null : into(best, from, dir);
+    }
+
+    /** What a move from there to this item lands on: the groups it comes into have a say. */
+    private Item into(Item item, Item from, int dir) {
+        ViewGroup root = scopes.peek().root;
+        Item best = item;
+        for (ViewParent p = ((View) item).getParent(); p != null && p != root; p = p.getParent()) {
+            if (!(p instanceof Zone) || from != null && within((View) from, (ViewGroup) p)) continue;
             Item chosen = ((Zone) p).navIn(best, dir);
             if (chosen != null && usable((View) chosen, root)) best = chosen;
         }

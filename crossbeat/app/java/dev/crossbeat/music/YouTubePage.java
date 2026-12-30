@@ -35,6 +35,8 @@ final class YouTubePage extends Tab {
     private String asked = "";
     private boolean searching;
     private MusicException error;
+    /** How the key ends that Google refused. With another key the search runs again. */
+    private String refused;
     private int part = PLAYLISTS;
     /** Whose playlists are on screen, to load them again for another account. */
     private String account;
@@ -104,24 +106,18 @@ final class YouTubePage extends Tab {
             playlists = liked = null;
         }
         Ui.show(chips.chip(RESULTS), !asked.isEmpty());
-        part(part);
+        if (refused != null && !refused.equals(s.keyHint)) search(asked);
+        else part(part);
     }
 
     private void part(int p) {
         part = p == RESULTS && asked.isEmpty() ? PLAYLISTS : p;
         chips.choose(part);
-        if (blank != null) body.removeView(blank);
-        blank = null;
         boolean in = account != null;
-        if (part == RESULTS) results();
-        else if (!in) {
-            boolean again = app.youtubeStatus.state == YouTube.State.SIGN_IN_AGAIN;
-            say(new Blank(getContext(), R.drawable.ic_lock, again ? "Google asks you to sign in again" : "Sign in to see them",
-                    "CrossBeat asks to read your YouTube playlists and liked videos. It can't change anything.")
-                    .button(Btn.FILLED, 0, "Sign in with Google", () -> deck.screen().pickAccount()));
-        } else if (part == PLAYLISTS && playlists == null) {
+        blank = Blank.swap(body, blank, part == RESULTS ? noResults() : in ? null : signedOut());
+        if (in && part == PLAYLISTS && playlists == null) {
             playlists = add(new Remote(deck, "YouTube", "You have no playlists on YouTube.", app.youtube::playlists, this::playlist));
-        } else if (part == LIKED && liked == null) {
+        } else if (in && part == LIKED && liked == null) {
             liked = add(new Remote(deck, "Liked on YouTube", "You haven't liked a video on YouTube.", app.youtube::liked, x -> {}));
         }
         Ui.show(found, part == RESULTS && blank == null);
@@ -134,9 +130,11 @@ final class YouTubePage extends Tab {
         return r.load();
     }
 
-    private void say(Blank b) {
-        blank = b;
-        body.addView(b, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+    private Blank signedOut() {
+        boolean again = app.youtubeStatus.state == YouTube.State.SIGN_IN_AGAIN;
+        return new Blank(getContext(), R.drawable.ic_lock, again ? "Google asks you to sign in again" : "Sign in to see them",
+                "CrossBeat asks to read your YouTube playlists and liked videos. It can't change anything.")
+                .button(Btn.FILLED, 0, "Sign in with Google", () -> deck.screen().pickAccount());
     }
 
     private void playlist(Playlist p) {
@@ -157,6 +155,7 @@ final class YouTubePage extends Tab {
         searching = true;
         asked = query;
         error = null;
+        refused = null;
         videos = Collections.emptyList();
         found.refresh();
         part = RESULTS;
@@ -164,19 +163,26 @@ final class YouTubePage extends Tab {
         app.load(() -> app.youtube.search(query), (l, e) -> {
             searching = false;
             error = e;
+            if (e != null && e.code.equals(MusicException.REFUSED)) refused = app.youtubeStatus.keyHint;
             videos = l != null ? l : Collections.emptyList();
             found.refresh();
             app.youtubeChanged();
-            if (visible() && part == RESULTS && !videos.isEmpty() && !deck.nav().modal()) post(() -> deck.nav().focus(found));
+            if (part != RESULTS) return;
+            part(part);
+            if (!visible() || deck.nav().modal()) return;
+            if (blank == null) post(() -> deck.nav().focus(found));
+            else deck.nav().offer(blank.first());
         });
     }
 
-    private void results() {
-        if (searching) say(new Blank(getContext(), R.drawable.ic_search, "Searching YouTube", null));
-        else if (error != null) {
-            say(new Blank(getContext(), R.drawable.ic_warning, "That didn't work", error.getMessage())
-                    .button(Btn.CARD, R.drawable.ic_open, "Search in YouTube Music", () -> Links.open(deck.screen(), Track.wanted(asked, ""), true)));
-        } else if (videos.isEmpty()) say(new Blank(getContext(), R.drawable.ic_search, "No videos", "YouTube has nothing for “" + asked + "”."));
+    /** Why there are no results, or null when there are some. */
+    private Blank noResults() {
+        if (searching) return new Blank(getContext(), R.drawable.ic_search, "Searching YouTube", null);
+        if (error == null) return videos.isEmpty() ? new Blank(getContext(), R.drawable.ic_search, "No videos", "YouTube has nothing for “" + asked + "”.") : null;
+        Blank b = new Blank(getContext(), R.drawable.ic_warning, "That didn't work", error.getMessage());
+        if (refused != null) b.button(Btn.FILLED, R.drawable.ic_key, "Check the setup", () -> open(new YouTubeSetup(this)));
+        else if (!error.code.equals(MusicException.SEARCH_LIMIT)) b.button(Btn.FILLED, R.drawable.ic_refresh, "Try again", () -> search(asked));
+        return b.button(Btn.CARD, R.drawable.ic_open, "Search in YouTube Music", () -> Links.open(deck.screen(), Track.wanted(asked, ""), true));
     }
 
     @Override

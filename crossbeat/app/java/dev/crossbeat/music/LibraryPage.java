@@ -22,7 +22,6 @@ final class LibraryPage extends Tab {
     private final Grid albums, artists;
     private ExtensionList extensions;
     private Blank blank;
-    private String blankFor = "";
     private int part = SONGS;
 
     LibraryPage(Deck deck) {
@@ -74,8 +73,7 @@ final class LibraryPage extends Tab {
         artists.refresh();
         if (extensions != null) extensions.refresh();
         boolean empty = part != MORE && app.library.songs.isEmpty();
-        if (empty) blank();
-        if (blank != null) Ui.show(blank, empty);
+        blank = Blank.swap(body, blank, empty ? nothing() : null);
         Ui.show(shuffle, !app.library.songs.isEmpty() && part != MORE);
         Ui.show(songs.grid, !empty && part == SONGS);
         Ui.show(albums, !empty && part == ALBUMS);
@@ -84,34 +82,26 @@ final class LibraryPage extends Tab {
     }
 
     /** Says why there is no music, and what to do about it. */
-    private void blank() {
-        String why = app.library.state + "/" + app.library.hidden;
-        if (blank != null && why.equals(blankFor)) return;
-        blankFor = why;
-        if (blank != null) body.removeView(blank);
+    private Blank nothing() {
         switch (app.library.state) {
             case NO_PERMISSION:
-                blank = new Blank(getContext(), R.drawable.ic_lock, "CrossBeat can't see your music yet",
+                return new Blank(getContext(), R.drawable.ic_lock, "CrossBeat can't see your music yet",
                         "Android asks before an app may read the songs on this device. Everything else works without it.")
                         .button(Btn.FILLED, 0, "Allow", () -> deck.screen().ask(Manifest.permission.READ_MEDIA_AUDIO));
-                break;
             case LOADING:
-                blank = new Blank(getContext(), R.drawable.ic_song, "Looking for your music", null);
-                break;
+                return new Blank(getContext(), R.drawable.ic_song, "Looking for your music", null);
             case FAILED:
-                blank = new Blank(getContext(), R.drawable.ic_warning, "Android's media library didn't answer", "Try again in a moment.")
+                return new Blank(getContext(), R.drawable.ic_warning, "Android's media library didn't answer", "Try again in a moment.")
                         .button(Btn.FILLED, R.drawable.ic_refresh, "Try again", app.library::load);
-                break;
             default:
-                blank = new Blank(getContext(), R.drawable.ic_song, "No songs on this device yet",
+                Blank b = new Blank(getContext(), R.drawable.ic_song, "No songs on this device yet",
                         "Copy music to the Music folder on this device or its SD card. It shows up here by itself.")
                         .button(Btn.FILLED, R.drawable.ic_refresh, "Look again", app.library::load);
-                if (app.library.hidden > 0) blank.button(Btn.CARD, 0, "Show " + Texts.count(app.library.hidden, "short clip", "short clips"), () -> {
+                return app.library.hidden == 0 ? b : b.button(Btn.CARD, 0, "Show " + Texts.count(app.library.hidden, "short clip", "short clips"), () -> {
                     app.prefs.everything(true);
                     app.library.load();
                 });
         }
-        body.addView(blank, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
     }
 
     @Override

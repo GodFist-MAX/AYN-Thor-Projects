@@ -60,6 +60,22 @@ final class NavTest extends Test {
         eq(NEVER, far(PLAY, bar, Nav.DOWN));
     }
 
+    private static long apart(int[] a, int[] b) {
+        return Nav.apart(a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3]);
+    }
+
+    void aLostHighlightStaysNearItsPlace() {
+        // The same button in a new text, and one that moved down a little.
+        eq(0L, apart(CHIP, CHIP));
+        int[] button = {200, 500, 560, 584}, lower = {200, 540, 560, 624}, under = {130, 610, 630, 694}, search = {1136, 14, 1212, 90};
+        yes(apart(button, lower) < apart(button, under));
+        yes(apart(button, under) < apart(button, CHIP));
+        yes(apart(button, CHIP) < apart(button, search));
+        // A wide row right under it is nearer than a small button farther away, though its middle isn't.
+        int[] row = {560, 600, 2000, 690}, small = {200, 800, 300, 860};
+        yes(apart(button, row) < apart(button, small));
+    }
+
     void somethingInTheWayOnlyCountsFromTheMiddle() {
         // The chip is wider than the tab above it and stands more to the left, and can still be reached.
         yes(far(TAB, CHIP, Nav.DOWN) < NEVER);

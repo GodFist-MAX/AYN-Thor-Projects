@@ -20,7 +20,7 @@ final class Chips extends LinearLayout implements Nav.Zone {
     Chips add(int icon, String label) {
         int i = getChildCount();
         Btn b = new Btn(getContext(), Btn.CARD, icon, label, () -> choose.accept(i)).text(text);
-        addView(b, Ui.line(LayoutParams.WRAP_CONTENT, Math.round(text * 2.35f), i == 0 ? 0 : 12, 0, 0, 0));
+        addView(b, Ui.line(LayoutParams.WRAP_CONTENT, Math.round(text * 2.35f), 0, 0, 12, 0));
         return this;
     }
 
