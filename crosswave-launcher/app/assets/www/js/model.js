@@ -1006,12 +1006,13 @@ function settingsCat() {
   });
   const lights = (H.device || {}).joystickLights;
   const music = folderItem('Media Settings', 'music', {
-    id: 'set:music', sub: 'Music folders, music during games, downloads', children: [
+    id: 'set:music', sub: 'Music folders, music during games, lyrics, downloads', children: [
       setting('Include All Audio Folders', 'musicAllFolders', ONOFF, 'music'),
       setting('Music During Games', 'musicDuringGames', ONOFF, 'game'),
       setting('Organize Downloaded Episodes', 'organizeEpisodes', ONOFF, 'video'),
       actionItem('Clear Recently Played Media', 'trash', () => { Native.clearMediaHistory(); Panels.toast('Cleared what media apps played', 'trash'); },
         { id: 'set:mediahist', sub: 'Shown on media apps\' pages on the bottom screen' }),
+      Tunes.lyrics(),
     ],
   });
   const sys = (label, g, which, o = {}) => actionItem(label, g, () => report(Native.openSettings(which)), props({ id: 'sys:' + which }, o));

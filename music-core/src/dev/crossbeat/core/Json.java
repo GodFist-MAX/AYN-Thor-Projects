@@ -24,13 +24,27 @@ final class Json {
      */
     static JSONObject parse(String s) {
         try {
-            JsonStream check = new JsonStream(new ByteArrayInputStream(s.getBytes(StandardCharsets.UTF_8)));
-            check.skip();
-            check.end();
+            check(s);
             return new JSONObject(s);
         } catch (IOException | JSONException e) {
             return null;
         }
+    }
+
+    /** The same for a list. */
+    static JSONArray parseArray(String s) {
+        try {
+            check(s);
+            return new JSONArray(s);
+        } catch (IOException | JSONException e) {
+            return null;
+        }
+    }
+
+    private static void check(String s) throws IOException {
+        JsonStream stream = new JsonStream(new ByteArrayInputStream(s.getBytes(StandardCharsets.UTF_8)));
+        stream.skip();
+        stream.end();
     }
 
     static JSONObject put(JSONObject o, String key, Object value) {

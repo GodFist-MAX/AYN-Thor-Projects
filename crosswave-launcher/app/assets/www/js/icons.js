@@ -48,6 +48,7 @@ const GLYPHS = {
   shuffle: `<g fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18h9c12 0 18 28 30 28h7"/><path d="M6 46h9c5 0 8.6-5 11.8-10.6M33 26c3-4.8 6.6-8 12-8h7"/></g><path d="M50 10l10 8-10 8zM50 38l10 8-10 8z"/>`,
   repeat: `<g fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 34v-6a10 10 0 0 1 10-10h30"/><path d="M54 30v6a10 10 0 0 1-10 10H14"/></g><path d="M48 9l10 9-10 9zM16 37 6 46l10 9z"/>`,
   play: `<path d="M18 9 54 32 18 55z"/>`,
+  lyrics: `<path fill-rule="evenodd" d="M12 6h40a7 7 0 0 1 7 7v27a7 7 0 0 1-7 7H32L19 59V47h-7a7 7 0 0 1-7-7V13a7 7 0 0 1 7-7zM15 16v6h34v-6zM15 30v6h22v-6z"/>`,
   pause: `<rect x="15" y="10" width="12" height="44" rx="2"/><rect x="37" y="10" width="12" height="44" rx="2"/>`,
   next: `<path d="M8 12 34 32 8 52z"/><path d="M31 12 57 32 31 52z"/>`,
   prev: `<path d="M56 12 30 32l26 20z"/><path d="M33 12 7 32l26 20z"/>`,

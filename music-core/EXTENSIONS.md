@@ -173,7 +173,7 @@ The request is the same as for `related`. The answer has one of these, both, or 
 {"syncedLyrics":"[00:12.00]First line\n[00:15.30]Second line","plainLyrics":"First line\nSecond line"}
 ```
 
-`syncedLyrics` is in the LRC format. Neither app shows lyrics yet.
+`syncedLyrics` is in the LRC format. The app asks you when it finds no synced lyrics in the song's own file or at [LRCLIB](https://lrclib.net). For a video called "The Samples - First Light (Official Video)", `title` is then First Light, and `artist` The Samples. The app keeps synced lyrics for 60 days and plain ones for 7. After `not_found` or an empty answer, it asks again when 3 days have passed.
 
 ## Track and Playlist
 

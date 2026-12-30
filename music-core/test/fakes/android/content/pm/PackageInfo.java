@@ -1,6 +1,6 @@
 package android.content.pm;
 
 public class PackageInfo {
-    public String packageName;
+    public String packageName, versionName;
     public SigningInfo signingInfo;
 }

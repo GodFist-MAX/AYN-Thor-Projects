@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.view.Display;
+import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 
 import org.json.JSONObject;
@@ -37,6 +38,13 @@ final class BottomBridge {
         boolean video = WallLayer.isVideo(rel);
         act.runOnUiThread(() -> act.setWall(f, video));
         return f != null;
+    }
+
+    /** Keeps the screens on while the page shows the lyrics of a song that plays. */
+    @JavascriptInterface
+    public void keepOn(boolean on) {
+        int flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
+        act.runOnUiThread(() -> act.getWindow().setFlags(on ? flag : 0, flag));
     }
 
     /** Sends a command (a JSON object) to the top screen's menu. */

@@ -69,15 +69,16 @@ const MusicOv = {
           <div class="times"><span class="tpos"></span><span class="tdur"></span></div>
           <div class="ctrls">
             <span class="c-shuffle">${miniGlyph('shuffle')}</span><span class="c-prev">${miniGlyph('prev')}</span>
-            <span class="big c-play"></span><span class="c-next">${miniGlyph('next')}</span><span class="c-repeat">${miniGlyph('repeat')}</span>
+            <span class="big c-play"></span><span class="c-next">${miniGlyph('next')}</span><span class="c-repeat">${miniGlyph('repeat')}</span><span class="c-lyrics">${miniGlyph('lyrics')}</span>
           </div>
         </div>
       </div>
+      <div class="mlyr"></div>
       <div class="bars">${'<i></i>'.repeat(56)}</div>
-      <div class="ovhints"><span class="h"><span class="k">A</span>Play/Pause</span><span class="h"><span class="k">◀▶</span>Previous/Next</span><span class="h local"><span class="k">L1</span><span class="k">R1</span>Seek</span><span class="h local"><span class="k">X</span>Shuffle</span><span class="h local"><span class="k">Y</span>Repeat</span><span class="h"><span class="k">B</span>Back</span></div>`;
+      <div class="ovhints"><span class="h own"><span class="k">A</span>Play/Pause</span><span class="h own"><span class="k">◀▶</span>Previous/Next</span><span class="h away">The controller is in the lyrics</span><span class="h local"><span class="k">L1</span><span class="k">R1</span>Seek</span><span class="h own local"><span class="k">X</span>Shuffle</span><span class="h own local"><span class="k">Y</span>Repeat</span><span class="h own local"><span class="k">▼</span><span class="down"></span></span><span class="h own local up"><span class="k">▲</span>Hide Lyrics</span><span class="h own"><span class="k">B</span>Back</span><span class="h away"><span class="k">☰</span>Close</span></div>`;
     this.localHints = [...e.querySelectorAll('.ovhints .local')];
     this.r = {};
-    for (const c of ['mbg', 'mart', 'msrc', 'mtitle', 'martist', 'malbum', 'tpos', 'tdur', 'c-play', 'c-shuffle', 'c-repeat', 'c-prev', 'c-next']) this.r[c] = $('.' + c, e);
+    for (const c of ['mbg', 'mart', 'msrc', 'mtitle', 'martist', 'malbum', 'tpos', 'tdur', 'c-play', 'c-shuffle', 'c-repeat', 'c-prev', 'c-next', 'c-lyrics', 'down']) this.r[c] = $('.' + c, e);
     this.bar = $('.prog i', e);
     this.bars = [...e.querySelectorAll('.bars i')];
     this.phase = this.bars.map(() => [Math.random() * 6.28, 1.5 + Math.random() * 3.5]);
@@ -86,6 +87,21 @@ const MusicOv = {
     this.r['c-next'].addEventListener('click', () => Media.control('next'));
     this.r['c-shuffle'].addEventListener('click', () => this.key('x'));
     this.r['c-repeat'].addEventListener('click', () => this.key('options'));
+    this.r['c-lyrics'].addEventListener('click', () => Lyrics.show(!Lyrics.shown));
+    Lyrics.init({
+      host: $('.mlyr', e),
+      here: below => this.open_ && !below,
+      told: () => {
+        if (!Lyrics.shown || Lyrics.below !== LyricsOv.below) LyricsOv.close();
+        this.render();
+      },
+      changed: on => e.classList.toggle('lyrics', on),
+      left: () => LyricsOv.close(),
+      ask: (title, value) => new Promise(done => Dialog.open({
+        title, value, input: 'text', buttons: [{ label: 'OK', run: done }, { label: 'Cancel', cancel: true, run: () => done() }],
+      })),
+      keepOn: on => Native.keepOn(on),
+    });
   },
   open() {
     if (this.open_) return;
@@ -98,11 +114,14 @@ const MusicOv = {
     Media.refreshNp();
     this.poll = setInterval(() => Media.refreshNp(), 1500);
     this.anim = setInterval(() => this.tick(), Perf.battery ? 500 : 120);
+    Lyrics.place();
     Companion.sync();
   },
   close(silent) {
     if (!this.open_) return;
     this.open_ = false;
+    LyricsOv.close();
+    Lyrics.place();
     this.el.classList.remove('on');
     Overlay.pop(this);
     clearInterval(this.poll);
@@ -126,6 +145,10 @@ const MusicOv = {
         Native.music(k === 'x' ? 'shuffle' : 'repeat', '');
         Sound.play('move');
         return setTimeout(() => Media.refreshNp(), 250);
+      case 'down':
+        if (Lyrics.shown) return LyricsOv.open();
+        return local ? Lyrics.show(true) : Sound.play('bump');
+      case 'up': return Lyrics.shown ? Lyrics.show(false) : Sound.play('bump');
       case 'back': case 'start': return this.close();
       default: return null;
     }
@@ -134,6 +157,9 @@ const MusicOv = {
     const s = Media.source();
     const r = this.r;
     this.localHints.forEach(h => { h.style.display = s && s.src === 'local' ? '' : 'none'; });
+    this.el.classList.toggle('words', Lyrics.shown);
+    setText(r.down, Lyrics.shown ? 'Go to Lyrics' : 'Lyrics');
+    r['c-lyrics'].className = 'c-lyrics ' + (!s || s.src !== 'local' ? 'gone' : Lyrics.shown ? 'on' : 'offc');
     if (!s) {
       r.msrc.textContent = 'Music';
       r.mtitle.textContent = 'Nothing playing';
@@ -163,7 +189,7 @@ const MusicOv = {
       img.onload = () => {
         r.mart.innerHTML = '';
         r.mart.style.backgroundImage = `url("${url}")`;
-        Blur.get(url, { w: 192, h: 108, blur: 6, filter: 'saturate(1.5) brightness(.55)' })
+        Blur.get(url, { w: 192, h: 108, blur: 6, filter: 'saturate(1.4) brightness(.3)' })
           .then(u => { if (this.artKey === key) r.mbg.style.backgroundImage = `url("${u}")`; }, () => {});
       };
       img.onerror = () => {
@@ -190,6 +216,37 @@ const MusicOv = {
       const v = on ? 0.12 + 0.75 * Math.abs(Math.sin(t * f + ph) * Math.sin(t * f * 0.37 + ph * 2)) : 0.06;
       e.style.transform = `scaleY(${v.toFixed(3)})`;
     });
+  },
+};
+
+/* While this is on top, the controller is in the lyrics: on the bottom screen, or with one screen in the full player. */
+const LyricsOv = {
+  on: false,
+  open() {
+    this.on = true;
+    this.below = Lyrics.below;
+    Overlay.push(this);
+    this.send('enter');
+    this.mark();
+  },
+  close() {
+    if (!this.on) return;
+    this.on = false;
+    Overlay.pop(this);
+    this.send('leave');
+    this.mark();
+  },
+  mark() {
+    MusicOv.el.classList.toggle('reading', this.on);
+    Sound.play('move');
+    Companion.sync();
+  },
+  send(k, rep) {
+    if (this.below) Native.bottomEvent(JSON.stringify({ type: 'lyrics', k, rep: !!rep }));
+    else Lyrics.key(k, !!rep);
+  },
+  key(k, rep) {
+    return ['l1', 'r1', 'prev', 'next', 'playpause', 'start'].includes(k) ? MusicOv.key(k) : this.send(k, rep);
   },
 };
 

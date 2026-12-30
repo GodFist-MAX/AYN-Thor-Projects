@@ -8,6 +8,7 @@ import android.os.Vibrator;
 import android.provider.DocumentsContract;
 import android.provider.Settings;
 import android.view.Display;
+import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 
 import org.json.JSONArray;
@@ -369,6 +370,13 @@ final class Bridge {
     @JavascriptInterface
     public void settingsChanged() {
         app.settingsChanged();
+    }
+
+    /** Keeps the screens on while the page shows the lyrics of a song that plays. */
+    @JavascriptInterface
+    public void keepOn(boolean on) {
+        int flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
+        act.runOnUiThread(() -> act.getWindow().setFlags(on ? flag : 0, flag));
     }
 
     /** Something for the bottom page besides the selection (the quick menu opening, a key while it's open). */

@@ -24,7 +24,10 @@ import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
@@ -33,6 +36,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
@@ -43,10 +47,21 @@ import dev.crossbeat.core.YouTubePlayer;
 /**
  * YouTube's own player on the top screen, for the videos in the music queue. Nothing is drawn over it, and the video
  * stops when something else covers it. The row below it works the queue, or hands the video to one of YouTube's apps.
+ * With one screen, the lyrics lie beside the video.
  */
 public class TubeActivity extends Activity implements YouTubePlayer.Listener {
     private static final long STEP_MS = 10_000, SEEK_PAUSE_MS = 200;
     private static final int PLAIN = 0x26FFFFFF;
+    /** How strong a symbol is that's switched off. */
+    private static final int OFF = 153;
+    /** The lyrics take this part of the width, as long as the video keeps the size YouTube recommends at least. */
+    private static final float LYRICS_PART = 0.38f;
+    private static final int LYRICS_MIN_DP = 240, VIDEO_MIN_DP = 480;
+    /** These work the player while the controller is in the lyrics, too. */
+    private static final List<String> PLAYER_KEYS = Arrays.asList("l1", "r1", "prev", "next", "playpause", "start");
+    private static final String HINTS = "A  Play/Pause     ◀ ▶  10 s     L1 R1  Previous/Next     ▼  Buttons     X  YouTube     Y  YouTube Music     B  Close",
+            ROW_HINTS = "A  Press     ◀ ▶  Choose     ▼  Lyrics     L1 R1  Previous/Next     ▲ B  Back to the Video",
+            LYRICS_HINTS = "The controller is in the lyrics     L1 R1  Previous/Next     B  Back to the Video";
 
     /** The player that's open, from onCreate to onDestroy. This and all below belong to the main thread. */
     private static TubeActivity open;
@@ -56,15 +71,22 @@ public class TubeActivity extends Activity implements YouTubePlayer.Listener {
 
     private YouTubePlayer player;
     private WebView web;
+    private LinearLayout stage;
     private FrameLayout picture;
+    /** The page with the lyrics beside the video, while they belong there. */
+    private WebView lyrics;
+    /** Whether the controller is in the lyrics, beside the video or on the bottom screen. */
+    private boolean reading;
+    /** Whether the video goes on once the user has typed. */
+    private boolean goesOn;
     /** The queue's current track, or null once the queue moved on from this player. */
     private Track track;
     private long position, duration, soughtAt;
     /** looking: there's no video for the track yet, so what the player says is about the one before. */
     private boolean visible, playing, failed, looking;
     private String status = "";
-    private TextView title, line;
-    private ImageButton playButton;
+    private TextView title, line, hints;
+    private ImageButton playButton, lyricsButton;
     private final List<View> buttons = new ArrayList<>();
     /** The button the D-pad is on, or -1 while it works the video. */
     private int at = -1;
@@ -141,6 +163,88 @@ public class TubeActivity extends Activity implements YouTubePlayer.Listener {
         open.write();
     }
 
+    // ---------- lyrics ----------
+
+    /** Lyrics.tell(): whether the lyrics belong beside the video, and what their page should know. */
+    static void lyrics(boolean beside, String news) {
+        if (open == null || open.player == null) return;
+        if (!beside) open.closeLyrics();
+        else if (open.lyrics == null) open.openLyrics();
+        if (!Lyrics.shown) open.read(false);
+        open.lyricsButton.setImageAlpha(Lyrics.shown ? 255 : OFF);
+        js(news);
+    }
+
+    /** Runs in the lyrics beside the video. */
+    static void js(String code) {
+        if (open != null && open.lyrics != null) open.lyrics.evaluateJavascript(code, null);
+    }
+
+    /** The controller comes back from the lyrics. False when this player isn't in front. */
+    static boolean lyricsLeft() {
+        if (open == null || !open.visible || open.isFinishing()) return false;
+        if (open.reading) {
+            open.read(false);
+            open.move(open.buttons.indexOf(open.lyricsButton));
+        }
+        return true;
+    }
+
+    /** A text field covers this screen for a while. Nothing may lie over YouTube's player, so it stops and goes out of sight. */
+    static void typing(boolean on) {
+        if (open == null || open.web == null || on == (open.web.getAlpha() == 0)) return;
+        if (on) {
+            open.goesOn = open.playing;
+            open.player.pause();
+        }
+        open.web.setAlpha(on ? 0 : 1);
+        if (!on && open.goesOn) open.player.play();
+    }
+
+    private void openLyrics() {
+        lyrics = new WebView(this);
+        lyrics.setBackgroundColor(Color.BLACK);
+        lyrics.setFocusable(View.NOT_FOCUSABLE);
+        lyrics.setVerticalScrollBarEnabled(false);
+        lyrics.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        WebSettings s = lyrics.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setTextZoom(100);
+        s.setNeedInitialFocus(false);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        lyrics.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                CoroBugs.rendererGone(TubeActivity.this, "lyrics", d.didCrash());
+                App.I.main.post(() -> {
+                    closeLyrics();
+                    Lyrics.tell();
+                });
+                return true;
+            }
+        });
+        int all = getResources().getDisplayMetrics().widthPixels;
+        int width = Math.max(dp(LYRICS_MIN_DP), Math.min(Math.round(all * LYRICS_PART), all - dp(VIDEO_MIN_DP)));
+        stage.addView(lyrics, new LinearLayout.LayoutParams(width, -1));
+        lyrics.loadUrl(App.I.server.url("/app/lyrics.html?t=" + App.I.server.token));
+    }
+
+    private void closeLyrics() {
+        if (lyrics == null) return;
+        stage.removeView(lyrics);
+        lyrics.destroy();
+        lyrics = null;
+    }
+
+    /** Hands the controller to the lyrics, or takes it back. */
+    private void read(boolean on) {
+        if (reading == on) return;
+        reading = on;
+        move(-1);
+        Lyrics.key(on ? "enter" : "leave", false);
+    }
+
     // ---------- lifecycle ----------
 
     @Override
@@ -163,6 +267,8 @@ public class TubeActivity extends Activity implements YouTubePlayer.Listener {
         super.onStart();
         visible = true;
         if (web != null) web.onResume();
+        if (lyrics != null) lyrics.onResume();
+        Lyrics.tell();
     }
 
     @Override
@@ -178,6 +284,8 @@ public class TubeActivity extends Activity implements YouTubePlayer.Listener {
         if (player == null) return;
         player.hidden();
         web.onPause();
+        if (lyrics != null) lyrics.onPause();
+        read(false);
         playing(false);
         if (track != null) MusicService.videoClosed(track, position);
         // Still here when the screen comes back on, but not after a visit to another app.
@@ -187,6 +295,7 @@ public class TubeActivity extends Activity implements YouTubePlayer.Listener {
     @Override
     protected void onDestroy() {
         if (open == this) open = null;
+        closeLyrics();
         if (player != null) closePlayer();
         super.onDestroy();
     }
@@ -195,6 +304,8 @@ public class TubeActivity extends Activity implements YouTubePlayer.Listener {
         web = new WebView(this);
         web.setBackgroundColor(Color.BLACK);
         web.setFocusable(View.NOT_FOCUSABLE);
+        // Else the page's first button gets a frame whenever this window comes back.
+        web.getSettings().setNeedInitialFocus(false);
         picture.addView(web);
         player = new YouTubePlayer(web, this);
     }
@@ -324,6 +435,10 @@ public class TubeActivity extends Activity implements YouTubePlayer.Listener {
     }
 
     private void key(String k, boolean repeat) {
+        if (reading && !PLAYER_KEYS.contains(k)) {
+            Lyrics.key(k, repeat);
+            return;
+        }
         boolean right = "right".equals(k);
         if (right || "left".equals(k)) {
             if (at >= 0) move(Math.max(0, right ? at + 1 : at - 1));
@@ -337,7 +452,11 @@ public class TubeActivity extends Activity implements YouTubePlayer.Listener {
                 else buttons.get(at).performClick();
                 break;
             case "playpause": case "start": command("toggle"); break;
-            case "down": if (at < 0) move(buttons.indexOf(playButton)); break;
+            case "down":
+                if (at < 0) move(buttons.indexOf(playButton));
+                else if (Lyrics.shown) read(true);
+                else Lyrics.show(true);
+                break;
             case "up": move(-1); break;
             case "l1": case "prev": command("prev"); break;
             case "r1": case "next": command("next"); break;
@@ -368,6 +487,7 @@ public class TubeActivity extends Activity implements YouTubePlayer.Listener {
         for (int i = 0; i < buttons.size(); i++) {
             ((GradientDrawable) buttons.get(i).getTag()).setStroke(i == at ? dp(3) : 0, Color.WHITE);
         }
+        hints.setText(reading ? LYRICS_HINTS : at < 0 ? HINTS : ROW_HINTS);
     }
 
     /** Hands the video to one of YouTube's apps, or to what opens its links when that app isn't here. */
@@ -411,8 +531,10 @@ public class TubeActivity extends Activity implements YouTubePlayer.Listener {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.BLACK);
+        stage = new LinearLayout(this);
         picture = new PlayerActivity.Fit(this);
-        root.addView(picture, new LinearLayout.LayoutParams(-1, 0, 1));
+        stage.addView(picture, new LinearLayout.LayoutParams(0, -1, 1));
+        root.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
 
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -427,6 +549,9 @@ public class TubeActivity extends Activity implements YouTubePlayer.Listener {
         icon(row, R.drawable.ic_prev, "Previous", v -> command("prev"));
         playButton = icon(row, R.drawable.ic_play, "Play or pause", v -> command("toggle"));
         icon(row, R.drawable.ic_next, "Next", v -> command("next"));
+        lyricsButton = icon(row, R.drawable.ic_lyrics, "Lyrics", v -> Lyrics.show(!Lyrics.shown));
+        // Only the symbol itself says whether it's on.
+        ((GradientDrawable) lyricsButton.getTag()).setColor(Color.TRANSPARENT);
         LinearLayout apps = new LinearLayout(this);
         apps.setGravity(Gravity.END);
         word(apps, "YouTube", v -> openIn(YouTube.YOUTUBE_APP));
@@ -436,8 +561,7 @@ public class TubeActivity extends Activity implements YouTubePlayer.Listener {
         row.setPadding(dp(24), dp(8), dp(24), 0);
         root.addView(row);
 
-        TextView hints = text(12, 0xB3FFFFFF, false);
-        hints.setText("A  Play/Pause     ◀ ▶  10 s     L1 R1  Previous/Next     ▼  Buttons     X  YouTube     Y  YouTube Music     B  Close");
+        hints = text(12, 0xB3FFFFFF, false);
         hints.setGravity(Gravity.CENTER);
         hints.setPadding(0, dp(4), 0, dp(8));
         root.addView(hints, new LinearLayout.LayoutParams(-1, -2));

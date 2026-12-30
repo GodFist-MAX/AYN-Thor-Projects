@@ -37,7 +37,7 @@ const SETTING_HELP = {
   'set:onlineGameInfo': 'Looks up game descriptions on Wikipedia when Cocoon has none. Only the game title is sent.',
   'set:emus': 'Choose which emulator runs each system.',
   'set:accounts': 'Connect Steam, Discord and YouTube to see friends and new videos.',
-  'set:music': 'Which folders count as music, music while you play, joystick lights that match what\'s playing, and where downloaded episodes go.',
+  'set:music': 'Which folders count as music, music while you play, lyrics, joystick lights that match what\'s playing, and where downloaded episodes go.',
   'set:organizeEpisodes': 'When LibreTorrent finishes an episode, it moves to Movies, one folder per show and season, named like "Show - S01E02 - Title" so episodes play in order. Episode titles come from TVmaze; only the show name is sent. Off: downloads stay in Download.',
   'set:musicAllFolders': 'Off: only the Music folder. On: every audio file on the Thor.',
   'set:musicDuringGames': 'On: Crosswave music keeps playing over games and emulators, and stops when other media starts. Off: music pauses when a game starts.',
@@ -172,7 +172,7 @@ function overlayVM() {
     return { type: 'dialog', title: ($('h2', Dialog.box) || {}).textContent || '', text: p ? p.textContent : '',
       input: !!Dialog.input, bi: Dialog.bi, buttons: Dialog.buttons.map(b => b.label) };
   }
-  if (o === MusicOv) return { type: 'music' };
+  if (o === MusicOv || o === LyricsOv) return { type: 'music' };
   if (o === VideoOv) {
     const v = VideoOv.list[VideoOv.i] || {}, e = VideoOv.v;
     return { type: 'video', title: v.title ? videoTitle(v) : '', id: v.id, i: VideoOv.i, n: VideoOv.list.length,
@@ -277,7 +277,7 @@ const Companion = {
 
   /* A touch on the bottom screen. */
   command(c) {
-    if (Overlay.top() && !['opt', 'dialog', 'video', 'photo', 'music', 'key'].includes(c.t)) Overlay.closeAll();
+    if (Overlay.top() && !['opt', 'dialog', 'video', 'photo', 'music', 'lyrics', 'key'].includes(c.t)) Overlay.closeAll();
     switch (c.t) {
       case 'key': return CB.key(c.k, false);
       case 'select': return XMB.selectId(c.id, c.run);
@@ -288,6 +288,7 @@ const Companion = {
       case 'opt': return Overlay.top() === Opts ? Opts.pick(c.i) : null;
       case 'dialog': return Overlay.top() === Dialog ? Dialog.pick(c.i) : null;
       case 'music': return c.cmd === 'open' ? Media.openMusic() : MusicOv.key(c.cmd);
+      case 'lyrics': return LyricsOv.close();
       case 'video': return Overlay.top() === VideoOv ? VideoOv.key(c.cmd) : null;
       case 'photo': return Overlay.top() === PhotoOv ? PhotoOv.jump(c.i) : null;
       case 'shortcut': Companion.launched(XMB.current()); return startShortcut(c.pkg, c.id);

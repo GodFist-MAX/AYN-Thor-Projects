@@ -27,6 +27,10 @@ Package: `dev.crosswave.launcher`. It installs next to CrossBar and keeps its ow
   - **Radio:** a mix of the songs you named under TikTok, with more of those you liked often or lately. A song that's on the Thor plays from there. The others play as their official YouTube video, once YouTube is set up.
   - **YouTube:** search, your playlists and your liked videos, with your own free key from Google ([how to set it up](../music-core/README.md#set-up-youtube)). A video plays in YouTube's own player on the top screen and stops when something covers it, or opens in the YouTube or YouTube Music app.
   - **Music Extensions:** separate apps that bring their own songs and playlists, once you've paired them in both apps. Anyone can [write one](../music-core/EXTENSIONS.md).
+- **Lyrics:** the words of the song that plays, from its own file, an `.lrc` file next to it, [LRCLIB](https://lrclib.net), or an extension. The line that's sung is lit, and the page scrolls along.
+  - **Where:** on the bottom screen, from the dock or with ▼ in the player, also while a game or another app runs on the top screen. With one screen, they're beside the player, or beside YouTube's player and never over it. A video's lyrics follow the video.
+  - **When they're wrong or missing:** look for others by title and artist, move the lines earlier or later, or say that the song has none. Crosswave keeps that for the song, and Undo takes it back.
+  - **Translate with Google:** puts how a line sounds and what it means under each line, in English until you pick another language. [How that works, and what Google gets](#lyrics-and-their-translation).
 - **Quick menu (Select, or tap the status on the bottom screen):** Wi-Fi, Bluetooth, Quiet (Do Not Disturb), stick lights, theme music, one or two screens, and Settings; brightness and volume sliders; what's playing, with its controls; and your notifications with their buttons (Y dismisses one, a sideways swipe too). It opens on the bottom screen and the controller still drives it from the top. Wi-Fi and Bluetooth switch through [Shizuku](https://github.com/RikkaApps/Shizuku) once it has said yes to Crosswave; without it they open Android's own panel.
 - **Notification controls:** Friends › Notification Controls and Network › Notification Controls list social apps such as X, YouTube, Discord and Twitch with an on/off switch each. Settings › Notification Settings has the same for every app, and Pop-up Banners: new notifications slide in on the bottom screen.
 - **One-screen mode (Settings › System Settings › Screens, or the quick menu):** the bottom screen goes back to Android's launcher, and the quick menu and banners show on the top screen.
@@ -51,6 +55,8 @@ The same as CrossBar's, with Select for the quick menu.
 
 In the YouTube player, A plays or pauses, ◀ ▶ skip 10 seconds, L1 and R1 go to the previous and next track, ▼ moves to the buttons, X opens the video in YouTube and Y in YouTube Music, and B closes the player.
 
+▼ in the player shows the lyrics, and ▼ again goes into them. There, ▲ ▼ move from line to line, A plays from that line, X translates, and Y opens the options. B follows the song again after you've scrolled, and then goes back to the player. L1, R1 and Start stay the player's. When you move the lines' timing, ◀ ▶ go by 0.1 seconds and ▲ ▼ by 1. Over a game, the lyrics take only touches, and the game keeps the controller.
+
 With a controller, switch Android's file picker to its list view. In its grid view, the d-pad doesn't get past the first file.
 
 ## Requirements
@@ -69,6 +75,7 @@ With a controller, switch Android's file picker to its list view. In its grid vi
 - Python 3, which `tools/walls.py --index` uses to rebuild the wallpaper index
 - the Android NDK at `NDK` (default `~/thor-turnip/android-ndk-r29`) for the video player's sound decoder: `tools/build_audio.sh` downloads FFmpeg 7.1.5, checks its checksum and builds `libcbaudio.so` once (FFmpeg stays out of the repository)
 - the Shizuku API 13.1.5 client (Apache-2.0); `libs/fetch_shizuku.sh` downloads it from Maven Central and checks its checksums, and the build runs it when the jars are missing
+- Google ML Kit's on-device translation and a Japanese dictionary, for the lyrics; the music core's [`translate/fetch_libs.sh`](../music-core/translate/README.md) downloads them the first time and checks their checksums. For an emulator on a PC, build with `LYRICS_ABIS="arm64-v8a x86_64" ./build.sh`
 
 The first build creates a signing key in `keys/`. Keep it private and backed up; builds signed with another key can't update an installed copy.
 
@@ -90,6 +97,14 @@ Crosswave reads `/sdcard/Crosswave/config.json` for Steam, Discord and YouTube k
 
 Music › YouTube has a key of its own. It's entered in YouTube Settings there and stays encrypted in the app's private storage.
 
+## Lyrics and their translation
+
+**LRCLIB** is a free database that its users fill. It learns the title, artist and length of a song that has no synced lyrics on the Thor, once you open its lyrics, and what you type into the search. It also sees Crosswave's name and version and, as every server does, your internet address. Settings › Media Settings › Lyrics turns that off. LRCLIB has no license for commercial use, and the lyrics belong to their authors and publishers.
+
+**The translation** is powered by Google Translate ([Cloud Translation](https://cloud.google.com/translate)). English comes with the app. Every other language is a download of 31 to 48 MB, and Crosswave shows its size and asks before it gets one. The same settings list the downloaded languages and delete them.
+
+Google ML Kit translates the lyrics on the device, and they never leave it. Nothing goes to Google until you download a language. From then on, Google's library reports how it's used: an ID for this installation, the app with its version and signature, the device's maker and model, the Android version and build, the country, language and time zone, the type of network and any mobile operator, the languages you download, and for each line when it was translated, the two languages, the number of characters, how long it took, and any errors. The lyrics aren't part of it.
+
 ## Making themes
 
 A theme is a folder with a `theme.json`, in Cocoon's format (`wallpapers/`, `folder_art/`, `icons/`, `smart_folders/`, `icon_overlays/`, `sounds/`, `music/`). Crosswave also reads:
@@ -103,7 +118,7 @@ A theme is a folder with a `theme.json`, in Cocoon's format (`wallpapers/`, `fol
 
 ## Development
 
-- `dev/preview.py` serves both pages with made-up data, so the UI can be worked on in a desktop browser. `dev/preview_tunes.py` has the part for Music's TikTok, Radio, YouTube and extensions.
+- `dev/preview.py` serves both pages with made-up data, so the UI can be worked on in a desktop browser. `dev/preview_tunes.py` has the part for Music's TikTok, Radio, YouTube and extensions. It has no lyrics.
 - `dev/shoot.py top|bottom OUT.png [key:NAME | tap:X,Y | drag:… | eval:JS ...]` drives the preview in headless Chrome, with stand-ins for the Android side, and saves a screenshot.
 - `dev/dual.sh`, `dev/shot.sh`, `dev/perf.py`, `dev/cdp.py`, `dev/connect.sh` and `dev/devserver.py` work as in CrossBar, on the Thor.
 - `adb shell setprop debug.crosswave.cast HOST:PORT` adds a receiver at that address to the player's Cast to TV list, for testing with [AniDeck's stand-in Chromecast](../anideck/README.md#development) through `adb reverse tcp:8009 tcp:8009`. It's cleared on reboot.
@@ -117,6 +132,7 @@ A theme is a folder with a `theme.json`, in Cocoon's format (`wallpapers/`, `fol
 
 - The menu, both screens and most of the native code are [CrossBar](../crossbar-launcher/)'s.
 - The Crosswave theme (glass icons, wave wallpapers, interface sounds and music) is original, first made for Cocoon.
+- The lyrics that aren't in a song's own file come from [LRCLIB](https://lrclib.net) and the people who fill it. What translates and romanizes them is listed [with its licenses](../music-core/translate/README.md#libraries-and-their-licenses).
 - [Inter](https://rsms.me/inter/) by Rasmus Andersson, under the SIL Open Font License (`app/assets/www/fonts/LICENSE.txt`), as in CrossBar.
 
 ## History
@@ -128,3 +144,4 @@ A theme is a folder with a `theme.json`, in Cocoon's format (`wallpapers/`, `fol
 - **2026-12-08:** Themes can bring more than one set of category backgrounds (theme.json "wallpaper_sets"), chosen in Settings › Theme Settings › Theme Backgrounds, where All of Them takes turns between every set. Themes can also bring live wallpapers (theme.json "live_wallpapers"): videos that play natively behind every category when Settings › Theme Settings › Live Wallpaper turns one on (off by default), and pause while a game or app covers the menu. The theme's own moving light stays off over video wallpapers.
 - **2026-12-29:** The video player casts: Y › Cast to TV… lists the Chromecasts and TVs with Chromecast built in on the same Wi-Fi, and the video carries on there from where it was. The Thor serves the file (MP4, MKV or WebM; the TV plays its first sound track), its text subtitles as WebVTT and its thumbnail, and keeps serving with the screen off. The player becomes the remote: A, ◀ ▶, ▲ ▼, L1 and R1 work the TV, the next video in the folder follows, Y switches the TV's subtitles or stops casting (carrying on here from the TV's spot), X or Home makes a small remote over the menu, and B stops casting and closes the player.
 - **2026-12-30:** Music plays more than the songs on the Thor: videos you liked on TikTok (import the file with your data or share a link, then give each one its title and artist), a Radio of those songs, YouTube (search, playlists and liked videos with your own API key, in YouTube's own player on the top screen or in its apps) and Music Extensions (separate apps, paired on both sides). It all plays in one queue, and the rest works without YouTube and without an extension. The logic comes from the shared [music core](../music-core/), which `build.sh` now needs. Also fixes the bottom screen's Up Next: its rows no longer run into each other, and it no longer comes back empty after an options panel. The speaker symbol shows its sound waves, which were too dark to see.
+- **2026-12-30:** Lyrics: the words of the song that plays, line by line, on the bottom screen (also over a game), beside the player with one screen, and beside YouTube's player. They come from the song's own file or from LRCLIB. A wrong match can be replaced, moved in time or removed, and Translate with Google puts how each line sounds and what it means under it, with Google ML Kit on the device. Also makes the full player's small text and its switched-off symbols strong enough to read over a white cover.
