@@ -77,22 +77,13 @@ public class MainActivity extends Activity {
             if (stickDir == null) return;
             key(stickDir, true);
             long wait = 95;
-            if (digiviceOn()) {
-                long held = SystemClock.uptimeMillis() - stickHeldAt;
-                wait = Math.max(48, 250 - held / 6 - (long) (stickMag * 80));
-            }
+            if (digiviceOn()) wait = StickNav.heldRepeatMs(SystemClock.uptimeMillis() - stickHeldAt, stickMag);
             h.postDelayed(this, wait);
         }
     };
 
     private boolean digiviceOn() {
         return "digivice".equals(App.I.store.str("topLayout"));
-    }
-
-    /** A stick past the deadzone, as a d-pad direction. Null while it rests inside the deadzone. */
-    private static String axisDir(float x, float y, float dead) {
-        if (Math.abs(x) < dead && Math.abs(y) < dead) return null;
-        return Math.abs(x) >= Math.abs(y) ? (x > 0 ? "right" : "left") : (y > 0 ? "down" : "up");
     }
 
     @Override
@@ -182,6 +173,7 @@ public class MainActivity extends Activity {
             }
         });
         root.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        if (widgets != null) widgets.bringToFront();
         web.requestFocus();
         load();
     }
@@ -273,18 +265,16 @@ public class MainActivity extends Activity {
             float mag = 0;
             boolean hatRecentlyKeyed = SystemClock.uptimeMillis() - lastDpadKey < 400;
             if (digiviceOn()) {
-                // Right stick is Z/RZ on most pads, RX/RY on others. Either one turns the ring.
-                float zx = e.getAxisValue(MotionEvent.AXIS_Z), zy = e.getAxisValue(MotionEvent.AXIS_RZ);
-                float rx = e.getAxisValue(MotionEvent.AXIS_RX), ry = e.getAxisValue(MotionEvent.AXIS_RY);
-                if (Math.hypot(rx, ry) > Math.hypot(zx, zy)) { zx = rx; zy = ry; }
-                float dead = 0.22f;
+                // Right stick X is Z on most pads and RX on others. Y is not read: it must not rotate the ring or send up/down.
+                float zx = e.getAxisValue(MotionEvent.AXIS_Z);
+                float rx = e.getAxisValue(MotionEvent.AXIS_RX);
+                float rightX = Math.abs(rx) >= Math.abs(zx) ? rx : zx;
                 if (!hatRecentlyKeyed && (Math.abs(hx) > 0.5f || Math.abs(hy) > 0.5f)) {
                     d = Math.abs(hx) >= Math.abs(hy) ? (hx > 0 ? "right" : "left") : (hy > 0 ? "down" : "up");
                     mag = 1f;
                 } else {
-                    float magL = (float) Math.hypot(x, y), magR = (float) Math.hypot(zx, zy);
-                    if (magL >= magR && magL > dead) { d = axisDir(x, y, dead); mag = magL; }
-                    else if (magR > dead) { d = axisDir(zx, zy, dead); mag = magR; }
+                    d = StickNav.digivice(x, rightX, StickNav.DEADZONE);
+                    mag = d == null ? 0f : Math.max(Math.abs(x), Math.abs(rightX));
                 }
             } else if (!hatRecentlyKeyed && (Math.abs(hx) > 0.5f || Math.abs(hy) > 0.5f)) {
                 d = Math.abs(hx) > Math.abs(hy) ? (hx > 0 ? "right" : "left") : (hy > 0 ? "down" : "up");
@@ -298,7 +288,7 @@ public class MainActivity extends Activity {
                 if (d != null) {
                     stickHeldAt = SystemClock.uptimeMillis();
                     key(d, false);
-                    h.postDelayed(stickRepeat, digiviceOn() ? Math.max(80, (long) (230 - mag * 110)) : 360);
+                    h.postDelayed(stickRepeat, digiviceOn() ? StickNav.firstRepeatMs(mag) : 360);
                 }
             } else if (d != null) {
                 stickMag = mag;

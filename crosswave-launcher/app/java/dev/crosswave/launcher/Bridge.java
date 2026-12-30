@@ -373,6 +373,28 @@ final class Bridge {
         });
     }
 
+    /** The category list is open beside the ring, so the widget host leaves that strip. */
+    @JavascriptInterface
+    public void widgetList(boolean on) {
+        act.runOnUiThread(() -> {
+            if (act.widgets != null) act.widgets.showList(on);
+        });
+    }
+
+    @JavascriptInterface
+    public void pickWidget() {
+        act.runOnUiThread(() -> {
+            if (act.widgets != null) act.widgets.pickWidget();
+        });
+    }
+
+    @JavascriptInterface
+    public void pinApp() {
+        act.runOnUiThread(() -> {
+            if (act.widgets != null) act.widgets.pinApp();
+        });
+    }
+
     /** The page applied a theme or changed a setting the native side follows (lights, theme music, frame rate). */
     @JavascriptInterface
     public void settingsChanged() {

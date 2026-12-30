@@ -27,8 +27,8 @@ import java.util.List;
 
 /**
  * The open side of the Digivice layout. Real home-screen widgets and pinned app tiles live here,
- * over the wallpaper. The view covers only that side, so a touch on a widget hits this host and a
- * touch on the wheel hits the WebView.
+ * over the wallpaper and over the page. The Widget/Pin bar itself is drawn by the page, under the
+ * status row, so this host starts its grid below that row and steps aside while a category list is open.
  */
 final class WidgetBoard extends FrameLayout {
     static final int HOST_ID = 0xC055;
@@ -48,7 +48,11 @@ final class WidgetBoard extends FrameLayout {
     private int gridPad;
     private int gridCell;
     private int gridTop;
-    private LinearLayout toolbar;
+    /** Stage pixels the page reserves beside the ring for an open category list. */
+    private static final float LIST_STAGE = 512f;
+    /** Stage pixels kept clear at the top for the status row and the Widget/Pin bar. */
+    private static final float TOP_STAGE = 168f;
+    private boolean showList;
     private final List<View> cells = new ArrayList<>();
 
     WidgetBoard(MainActivity act) {
@@ -64,11 +68,23 @@ final class WidgetBoard extends FrameLayout {
         dock = "right".equals(dockSide) ? "right" : "left";
         size = "compact".equals(wheelSize) ? "compact" : "standard";
         active = on;
+        if (!on) showList = false;
         setVisibility(on ? VISIBLE : GONE);
         if (on && started) start();
         if (!on) stop();
         place(getRootWidth(), getRootHeight());
     }
+
+    /** The page is showing a category list in the open area, so the host leaves that strip. */
+    void showList(boolean on) {
+        if (showList == on) return;
+        showList = on;
+        place(getRootWidth(), getRootHeight());
+    }
+
+    void pickWidget() { pick(); }
+
+    void pinApp() { pickApp(); }
 
     void onHostStart() {
         started = true;
@@ -87,8 +103,9 @@ final class WidgetBoard extends FrameLayout {
         float oy = (vh - 1080f * s) / 2f;
         float dockFrac = "compact".equals(size) ? 0.32f : 0.45f;
         float open = 1920f * (1f - dockFrac) * s;
-        float x = "right".equals(dock) ? ox : ox + 1920f * dockFrac * s;
-        int w = Math.max(1, Math.round(open));
+        float list = showList ? LIST_STAGE * s : 0f;
+        float x = "right".equals(dock) ? ox : ox + 1920f * dockFrac * s + list;
+        int w = Math.max(1, Math.round(open - list));
         int h = Math.max(1, Math.round(1080f * s));
         int left = Math.round(x);
         int top = Math.round(oy);
@@ -192,6 +209,12 @@ final class WidgetBoard extends FrameLayout {
     }
 
     @Override
+    public boolean dispatchTouchEvent(MotionEvent e) {
+        if (!active || e.getY() < gridTop) return false;
+        return super.dispatchTouchEvent(e);
+    }
+
+    @Override
     public boolean onTouchEvent(MotionEvent e) {
         return active || super.onTouchEvent(e);
     }
@@ -199,17 +222,12 @@ final class WidgetBoard extends FrameLayout {
     @Override
     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
         int w = right - left;
+        int h = bottom - top;
         int pad = dp(14);
-        int barH = dp(48);
         gridPad = pad;
-        if (toolbar != null) {
-            measureChild(toolbar, MeasureSpec.makeMeasureSpec(w - pad * 2, MeasureSpec.EXACTLY),
-                    MeasureSpec.makeMeasureSpec(barH, MeasureSpec.EXACTLY));
-            toolbar.layout(pad, pad, w - pad, pad + barH);
-        }
         int cell = Math.max(dp(48), (w - pad * 2) / WidgetDesk.COLS);
         gridCell = cell;
-        gridTop = pad + barH + dp(10);
+        gridTop = Math.round(TOP_STAGE * (h / 1080f));
         for (int i = 0; i < cells.size() && i < desk.slots.size(); i++) {
             WidgetDesk.Slot s = desk.slots.get(i);
             View v = cells.get(i);
@@ -371,21 +389,6 @@ final class WidgetBoard extends FrameLayout {
     private void reload() {
         removeAllViews();
         cells.clear();
-        toolbar = new LinearLayout(act);
-        toolbar.setOrientation(LinearLayout.HORIZONTAL);
-        toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        TextView add = chip("Widget");
-        add.setOnClickListener(v -> pick());
-        TextView pin = chip("Pin");
-        pin.setOnClickListener(v -> pickApp());
-        toolbar.addView(add);
-        toolbar.addView(pin);
-        if (desk.slots.isEmpty()) {
-            TextView hint = chip("Widgets and pinned apps");
-            hint.setTextColor(0x99FFFFFF);
-            toolbar.addView(hint);
-        }
-        addView(toolbar);
         List<Integer> dead = new ArrayList<>();
         for (WidgetDesk.Slot s : new ArrayList<>(desk.slots)) {
             if ("widget".equals(s.kind)) {

@@ -103,7 +103,7 @@ svg.g { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 5p
 .tab .tg { width: 50px; height: 50px; flex: none; }
 .tab .tl { max-width: 0; overflow: hidden; white-space: nowrap; font-size: 23px; font-weight: 650; }
 .tab.on { opacity: 1; padding-right: 22px; background: rgba(255, 255, 255, .16); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .42), 0 0 26px rgba(255, 255, 255, .12); }
-.tab.on .tl { max-width: 150px; text-overflow: ellipsis; }
+.tab.on .tl { max-width: 280px; }
 #tabs .status { display: flex; align-items: center; gap: 8px; flex: none; font-size: 22px; font-weight: 600; text-shadow: 0 2px 8px rgba(0, 0, 0, .6); }
 .status .sti { display: flex; }
 .status .sti svg { width: 34px; height: 34px; }

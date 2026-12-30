@@ -27,6 +27,8 @@ const Digivice = {
   trail: 0,
   raf: 0,
   bound: false,
+  /* Down or A opens the category's items beside the ring. Up or B leaves them. */
+  browsing: false,
 
   init() {
     if (this.bound) return;
@@ -36,11 +38,14 @@ const Digivice = {
     let x0 = 0, y0 = 0, spin0 = 0, moved = false, active = false;
     const samples = [];
     const turn = dir => {
-      if (!this.on || !XMB.cats.length || XMB.stack.length) return;
+      if (!this.on || !XMB.cats.length || this.browsing || XMB.stack.length) return;
       this.nudge(dir);
     };
+    const widget = $('#dv-widget'), pin = $('#dv-pin');
+    if (widget) widget.addEventListener('click', () => Native.pickWidget());
+    if (pin) pin.addEventListener('click', () => Native.pinApp());
     box.addEventListener('pointerdown', e => {
-      if (!this.on || XMB.stack.length) return;
+      if (!this.on || this.browsing || XMB.stack.length) return;
       active = true;
       moved = false;
       x0 = e.clientX;
@@ -116,6 +121,10 @@ const Digivice = {
     st.classList.toggle('dock-right', this.dock === 'right');
     st.classList.toggle('size-compact', this.size === 'compact');
     st.classList.toggle('size-standard', this.size !== 'compact');
+    if (!this.on && this.browsing) {
+      this.browsing = false;
+      this.renderList();
+    }
     if (this.on) this.draw();
     if (typeof Native.widgetFrame === 'function') Native.widgetFrame(this.dock, this.size, this.on);
   },
@@ -126,6 +135,10 @@ const Digivice = {
     const id = (XMB.category() || {}).id;
     const i = XMB.cats.findIndex(c => c.id === id);
     if (i < 0 || this.publishing) return;
+    if (this.browsing && this.mod(Math.round(this.spin)) !== i) {
+      this.browsing = false;
+      this.renderList();
+    }
     if (!this.placed) {
       this.spin = this.goal = i;
       this.shown = i;
@@ -147,13 +160,68 @@ const Digivice = {
     return { skin: this.skin, id: cat.id || '', label: cat.label || '', note: DIGIVICE_NOTES[cat.id] || '' };
   },
 
-  /* D-pad and stick, while a folder is not open. True when the wheel took the key.
-     Right and down turn the ring the same way a swipe to the right does. */
+  /* Left and right rotate the ring. Down and A open its items. Up and B leave them.
+     Stick Y never arrives here: the native side only turns stick X into left or right. */
   key(k) {
-    if (!this.on || !XMB.cats.length || XMB.stack.length) return false;
-    if (k === 'right' || k === 'down') { this.nudge(1); return true; }
-    if (k === 'left' || k === 'up') { this.nudge(-1); return true; }
+    if (!this.on || !XMB.cats.length) return false;
+    if (this.browsing) {
+      if (k === 'up') {
+        if (XMB.index() <= 0) this.backOut();
+        else XMB.key('up');
+        return true;
+      }
+      if (k === 'down') { XMB.key('down'); return true; }
+      if (k === 'ok') { XMB.key('ok'); return true; }
+      if (k === 'back') { this.backOut(); return true; }
+      if (k === 'left' || k === 'right') return true;
+      return false;
+    }
+    if (XMB.stack.length) return false;
+    if (k === 'right') { this.nudge(1); return true; }
+    if (k === 'left') { this.nudge(-1); return true; }
+    if (k === 'down' || k === 'ok') { this.enter(); return true; }
+    if (k === 'up' || k === 'back') return true;
     return false;
+  },
+
+  enter() {
+    this.browsing = true;
+    this.renderList();
+  },
+
+  backOut() {
+    if (XMB.stack.length) {
+      XMB.back();
+      return;
+    }
+    this.browsing = false;
+    this.renderList();
+  },
+
+  renderList() {
+    const box = $('#dv-list');
+    const stage = $('#stage');
+    const on = this.on && this.browsing;
+    if (stage) stage.classList.toggle('browsing', on);
+    if (typeof Native.widgetList === 'function') Native.widgetList(on);
+    if (!box) return;
+    if (!on) {
+      box.innerHTML = '';
+      return;
+    }
+    const items = XMB.list();
+    const si = XMB.index();
+    const title = XMB.stack.length
+      ? (XMB.stack[XMB.stack.length - 1].folder.label || '')
+      : ((XMB.category() || {}).label || '');
+    box.innerHTML = `<div class="dv-list-title">${esc(title)}</div>` + items.map((it, i) =>
+      `<div class="dv-row${i === si ? ' sel' : ''}"><span class="dv-row-ic">${iconGlyph((it.icon && it.icon.glyph) || 'folder', 64)}</span>` +
+      `<span class="dv-row-t">${esc(it.label || '')}</span></div>`).join('');
+    const sel = box.querySelector('.dv-row.sel');
+    if (!sel) return;
+    const top = sel.offsetTop, bottom = top + sel.offsetHeight;
+    if (top < box.scrollTop) box.scrollTop = top;
+    else if (bottom > box.scrollTop + box.clientHeight) box.scrollTop = bottom - box.clientHeight;
   },
 
   /* +1 moves the orbs toward the right of the screen. */

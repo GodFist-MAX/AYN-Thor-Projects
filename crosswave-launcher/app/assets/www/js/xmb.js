@@ -282,6 +282,7 @@ const XMB = {
     const parts = [this.category().label, ...this.stack.map(s => s.folder.label)];
     const crumbs = parts.map((p, i) => `<span class="c${i === parts.length - 1 ? ' cur' : ''}${p.length > 16 ? ' long' : ''}">${esc(p)}</span>`).join('<span class="sep">›</span>');
     if (crumbs !== this.crumbsHtml) this.crumbs.innerHTML = this.crumbsHtml = crumbs;
+    if (typeof Digivice !== 'undefined' && Digivice.browsing) Digivice.renderList();
   },
 
   /* Re-renders labels of visible items (settings values, now playing). */
