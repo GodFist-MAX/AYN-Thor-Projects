@@ -147,7 +147,8 @@ const Digivice = {
       this.draw();
       return;
     }
-    if (this.mod(Math.round(this.goal)) === i) {
+    // With that category already in front, a turn still under way is a newer push and carries on.
+    if (this.mod(Math.round(this.spin)) === i || this.mod(Math.round(this.goal)) === i) {
       this.draw();
       return;
     }
