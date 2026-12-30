@@ -11,6 +11,7 @@ Software I made for my AYN Thor with [Grok Build](https://x.ai/cli). The Thor is
 | [Turnip drivers](turnip-drivers/) | Thor-tuned Mesa Turnip from StevenMXZ v27.0.0-R4-patch, packaged for AdrenoTools |
 | [Thor Finder](thor-finder/) | Shows the Thor's storage in macOS Finder over USB |
 | [Thor tools](thor-tools/) | Small helpers for scripting the Thor over adb |
+| [Thor live wallpapers](thor-live-wallpapers/) | A dual-screen live wallpaper (display 0 and display 4) and an .lkd creator |
 
 ## Timeline
 
