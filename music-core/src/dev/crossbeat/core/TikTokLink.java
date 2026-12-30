@@ -41,6 +41,17 @@ public final class TikTokLink {
         this.address = address;
     }
 
+    /** A link from the store by its {@link #key}. Only sounds and short links have an address of their own there. */
+    static TikTokLink stored(String key, String author, String url) {
+        for (Kind k : Kind.values()) {
+            String start = k.name().toLowerCase(Locale.ROOT) + ":";
+            if (!key.startsWith(start) || key.length() == start.length()) continue;
+            if (k != Kind.VIDEO && url == null) return null;
+            return new TikTokLink(k, key.substring(start.length()), author, k == Kind.VIDEO ? null : url);
+        }
+        return null;
+    }
+
     /** The link in this address, or null when it isn't one to a TikTok video or sound. */
     public static TikTokLink parse(String url) {
         if (url == null || url.length() > MAX_LINK) return null;
