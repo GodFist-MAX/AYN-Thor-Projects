@@ -242,7 +242,7 @@ final class Report {
     // ---- words and numbers ----
 
     private static String start(JSONObject r) {
-        if (!r.has("first")) return "not measured, AniDeck was already running in the background";
+        if (!r.has("first")) return "not measured" + (r.has("unmeasured") ? ", " + App.str(r, "unmeasured") : "");
         return secs(r.optLong("first")) + " to the first frame" + (r.has("page") ? ", " + secs(r.optLong("page")) + " to the home page" : "");
     }
 

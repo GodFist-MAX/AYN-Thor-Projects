@@ -47,6 +47,7 @@ final class Perf implements Application.ActivityLifecycleCallbacks, Window.OnFra
     /** When Android was asked to start the app, and whether that was to open it (not a background check for episodes). */
     private final long asked = Process.getStartRequestedUptimeMillis();
     private boolean opened;
+    private volatile String unmeasured;
     private volatile long first, page;
     private long frontSince;
     private boolean crashedLastTime;
@@ -103,6 +104,7 @@ final class Perf implements Application.ActivityLifecycleCallbacks, Window.OnFra
         ActivityManager.RunningAppProcessInfo me = new ActivityManager.RunningAppProcessInfo();
         ActivityManager.getMyMemoryState(me);
         opened = me.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND;
+        if (!opened) unmeasured = "AniDeck was already running in the background";
         bg.post(() -> {
             load();
             App.put(run, "v", app.versionName());
@@ -118,8 +120,10 @@ final class Perf implements Application.ActivityLifecycleCallbacks, Window.OnFra
     // ---- start-up and frames ----
 
     @Override public void onActivityCreated(Activity a, Bundle b) {
-        // The report opened from its own shortcut: the pages' start isn't the app's any more.
-        if (!(a instanceof MainActivity)) opened = opened && first > 0;
+        if (a instanceof MainActivity || !opened || first > 0) return;
+        // The report's own shortcut started AniDeck, so the pages' start later on isn't the app's.
+        opened = false;
+        unmeasured = "the test report was opened first";
     }
 
     @Override public void onActivityPostCreated(Activity a, Bundle b) {
@@ -196,6 +200,7 @@ final class Perf implements Application.ActivityLifecycleCallbacks, Window.OnFra
     private void measure() {
         App.put(run, "front", front);
         if (first > 0) App.put(run, "first", first);
+        else if (unmeasured != null) App.put(run, "unmeasured", unmeasured);
         if (page > 0) App.put(run, "page", page);
         App.put(run, "pages", pageFrames.json());
         App.put(run, "player", playerFrames.json());

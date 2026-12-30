@@ -105,14 +105,17 @@ final class Stops {
     static List<Stop> list(Context c, long since, JSONArray notes) {
         List<Stop> out = new ArrayList<>();
         File[] files = files(c);
-        for (ApplicationExitInfo x : exits(c)) {
+        List<ApplicationExitInfo> exits = exits(c);
+        for (ApplicationExitInfo x : exits) {
             String why = x.getTimestamp() > since ? why(x) : null;
-            if (why == null) continue;
+            ApplicationExitInfo twin = twin(exits, x);
+            if (why == null || recordOnly(x) && twin != null) continue;
             boolean used = x.getImportance() <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE;
-            StringBuilder b = new StringBuilder(why).append(used ? ", while in use" : ", in the background after you left it");
+            StringBuilder b = new StringBuilder(why);
+            if (!recordOnly(x)) b.append(used ? ", while in use" : ", in the background after you left it");
             if (x.getRss() > 0) b.append(". AniDeck held ").append(x.getRss() >> 10).append(" MB");
             String more = x.getReason() == ApplicationExitInfo.REASON_CRASH ? written(files, x.getTimestamp())
-                    : x.getReason() == ApplicationExitInfo.REASON_CRASH_NATIVE ? nativeThread(x)
+                    : x.getReason() == ApplicationExitInfo.REASON_CRASH_NATIVE ? nativeThread(twin == null ? x : twin)
                     : x.getReason() == ApplicationExitInfo.REASON_ANR ? mainThread(x) : "";
             if (!more.isEmpty()) b.append('\n').append(more);
             out.add(new Stop(x.getTimestamp(), b.toString()));
@@ -134,12 +137,26 @@ final class Stops {
         return out;
     }
 
+    /** Android lists a crash in native code twice when writing its record took over 10 seconds: how it ended, and the record alone. */
+    private static ApplicationExitInfo twin(List<ApplicationExitInfo> exits, ApplicationExitInfo x) {
+        for (ApplicationExitInfo y : exits) {
+            if (y.getPid() == x.getPid() && y.getReason() == ApplicationExitInfo.REASON_CRASH_NATIVE && x.getReason() == y.getReason()
+                    && recordOnly(x) != recordOnly(y) && Math.abs(x.getTimestamp() - y.getTimestamp()) < 600_000) return y;
+        }
+        return null;
+    }
+
+    /** Without the signal, and without saying whether AniDeck was in use. */
+    private static boolean recordOnly(ApplicationExitInfo x) {
+        return x.getReason() == ApplicationExitInfo.REASON_CRASH_NATIVE && x.getStatus() == 0;
+    }
+
     /** Null for an end that was asked for: swiped away, updated or stopped in Settings. */
     private static String why(ApplicationExitInfo x) {
         String said = x.getDescription() == null ? "" : x.getDescription();
         switch (x.getReason()) {
             case ApplicationExitInfo.REASON_CRASH: return "Crash";
-            case ApplicationExitInfo.REASON_CRASH_NATIVE: return "Crash in native code, signal " + x.getStatus();
+            case ApplicationExitInfo.REASON_CRASH_NATIVE: return "Crash in native code" + (recordOnly(x) ? "" : ", signal " + x.getStatus());
             case ApplicationExitInfo.REASON_ANR: return "Stopped answering";
             case ApplicationExitInfo.REASON_LOW_MEMORY: return "Closed by Android to free memory";
             case ApplicationExitInfo.REASON_FREEZER: return "Closed by Android while it was paused";
