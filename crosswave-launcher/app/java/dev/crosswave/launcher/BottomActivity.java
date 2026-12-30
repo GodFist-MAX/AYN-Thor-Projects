@@ -170,7 +170,7 @@ public class BottomActivity extends Activity {
         if (on) wall.show(null, false);
         else wall.show(savedWall, savedVideo);
         if (web != null) web.setBackgroundColor(on || wall.active() ? Color.TRANSPARENT : Color.BLACK);
-        js("document.documentElement.classList.toggle('pioneer'," + on + ")");
+        js("document.documentElement?.classList.toggle('pioneer'," + on + ")");
     }
 
     /**

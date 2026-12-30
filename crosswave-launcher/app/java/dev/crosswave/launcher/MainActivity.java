@@ -281,7 +281,7 @@ public class MainActivity extends Activity {
     /** The page goes transparent where the .lkd surface, behind this WebView, should show. */
     void pioneer(boolean on) {
         if (web != null) web.setBackgroundColor(on || wall.active() ? Color.TRANSPARENT : Color.BLACK);
-        js("document.documentElement.classList.toggle('pioneer'," + on + ")");
+        js("document.documentElement?.classList.toggle('pioneer'," + on + ")");
     }
 
     /** The theme's moving wallpaper (a video or GIF file) behind the page, or null; from the page through Bridge.wall. */
@@ -308,7 +308,8 @@ public class MainActivity extends Activity {
         hideSystemUi();
         if (refocusing) {
             refocusing = false;
-            return;
+            // Past a second onPause took it for a real one, and the menu would stay marked as covered.
+            if (!App.I.topAway) return;
         }
         App.I.store.returned();
         App.I.back(true);
