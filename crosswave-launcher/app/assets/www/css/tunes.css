@@ -19,9 +19,10 @@
 #xmb .it.deep .tx::before { content: none; }
 /* The rows above the selection go out of sight before they reach the path at the top. */
 #stage:has(.it.deep) #crumbs { isolation: isolate; }
+/* This shade reaches past the screen's edges, so it covers the top from wherever the path's own plate starts. */
 #stage:has(.it.deep) #crumbs::before {
-  content: ''; position: absolute; z-index: -1; left: -70px; top: -44px; width: 1920px; height: 150px;
-  background: linear-gradient(rgb(5, 9, 20) 62%, rgba(5, 9, 20, 0));
+  content: ''; position: absolute; z-index: -1; left: -100px; top: -60px; width: 2020px; height: 172px;
+  background: linear-gradient(rgb(5, 9, 20) 112px, rgba(5, 9, 20, 0));
 }
 #stage:has(.it.deep) #crumbs .c { opacity: .85; }
 #stage:has(.it.deep) #crumbs .c.cur { opacity: 1; }
