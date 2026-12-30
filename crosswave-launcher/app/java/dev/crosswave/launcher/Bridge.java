@@ -37,6 +37,42 @@ final class Bridge {
         return f != null;
     }
 
+    /** Plays an imported .lkd behind the page. False when the page should draw it itself (the desktop preview). */
+    @JavascriptInterface
+    public boolean lkd(String id) {
+        act.runOnUiThread(() -> LkdDirector.apply(app));
+        return LkdLibrary.find(app, id) != null;
+    }
+
+    /** Storage picker. The file lands in /sdcard/Crosswave/lkd and the page is told its name. */
+    @JavascriptInterface
+    public void pickLkd() {
+        act.runOnUiThread(() -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            try {
+                act.startActivityForResult(i, MainActivity.REQ_LKD);
+            } catch (Exception e) {
+                act.js("window.CB&&CB.toast('Could not open storage')");
+            }
+        });
+    }
+
+    /** Downloads one .lkd from an https link the user typed. The link is not stored. */
+    @JavascriptInterface
+    public void importLkdUrl(String url) {
+        app.io.execute(() -> {
+            try {
+                File saved = LkdLibrary.importUrl(act, url);
+                act.js("window.CB&&CB.pioneerImported(" + org.json.JSONObject.quote(saved.getName()) + ")");
+            } catch (Exception e) {
+                act.js("window.CB&&CB.toast('Could not import that link')");
+            }
+        });
+    }
+
     @JavascriptInterface
     public String launchApp(String pkg) {
         app.opening(true, app.apps.isGame(pkg));

@@ -25,7 +25,12 @@ THEMES = os.path.join(ROOT, 'app', 'assets', 'themes')
 THEME_DIR = os.path.abspath(os.environ.get('PREVIEW_THEME') or os.path.join(THEMES, 'crosswave'))
 THEME_ID = os.path.basename(THEME_DIR)
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
+sys.path.insert(0, os.path.join(ROOT, 'tools', 'lkd-gen'))
 import make_glyphs  # noqa: E402
+import lkd_gen  # noqa: E402
+
+# A generated sample, not a Pioneer clip. The page plays it behind the menu when pioneerAnim is preview.
+SAMPLE_LKD = lkd_gen.pack(lkd_gen.demo_frames(480, 270, 12))
 
 SAMPLE = [
     ('com.android.chrome', 'Chrome', 'network'), ('com.google.android.youtube', 'YouTube', 'video'),
@@ -50,7 +55,8 @@ STATE = {'settings': None}
 def defaults():
     return {'theme': 'crosswave', 'themeIcons': True, 'themedIcons': False, 'themeSounds': True, 'themeMusic': True, 'themeMusicVol': 1.0,
             'stickLights': 'theme', 'banners': True, 'notifApps': {}, 'catApps': {}, 'hidden': [], 'bgMode': 'theme', 'themeAnim': True,
-            'themeWallSet': '', 'themeLive': 'off', 'themeWave': False, 'waveColor': 'auto',
+            'themeWallSet': '', 'themeLive': 'off', 'pioneerAnim': 'preview', 'pioneerSpeed': 1, 'pioneerDim': 1,
+            'pioneerSpan': False, 'themeWave': False, 'waveColor': 'auto',
             'waveOverlay': True, 'rotateSec': 15, 'heroArt': True, 'sounds': True, 'soundVol': 0.6, 'clock24': False, 'showDate': True,
             'downloadArt': True, 'onlineGameInfo': True, 'musicDuringGames': False, 'musicAllFolders': False, 'organizeEpisodes': True,
             'customBg': '', 'romRoot': '/storage/emulated/0/Roms', 'userName': 'Player', 'players': {}, 'perfPreset': 'smooth60', 'devMode': False}
@@ -307,6 +313,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send(routes[p]())
         if p == '/dev/vm':
             return self.send(Handler.vm.encode())
+        if p == '/lkd/preview.lkd':
+            return self.send(SAMPLE_LKD, 'application/octet-stream')
+        if p == '/api/lkd':
+            return self.send([{'id': 'preview', 'name': 'Preview'}])
         if p == '/theme/file':
             f = os.path.normpath(os.path.join(THEME_DIR, q.get('p', '')))
             if not f.startswith(THEME_DIR + os.sep) or not os.path.isfile(f):

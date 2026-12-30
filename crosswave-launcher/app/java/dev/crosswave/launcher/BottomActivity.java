@@ -67,6 +67,7 @@ public class BottomActivity extends Activity {
         });
         applyPerf();
         createWebView();
+        LkdDirector.bindBottom(this, root);
         hideSystemUi();
         // After an update MainActivity.ensureBottom starts the companion as an ordinary task, and Home
         // on this screen later starts the system's own home task: keep only the newest.
@@ -147,10 +148,29 @@ public class BottomActivity extends Activity {
         return showing;
     }
 
+    private File savedWall;
+    private boolean savedVideo;
+    private boolean pioneerOn;
+
     /** The theme's moving wallpaper (a video or GIF file) behind the page, or null; from the page through BottomBridge.wall. */
     void setWall(File f, boolean video) {
-        wall.show(f, video);
-        if (web != null) web.setBackgroundColor(wall.active() ? Color.TRANSPARENT : Color.BLACK);
+        savedWall = f;
+        savedVideo = video;
+        if (pioneerOn) wall.show(null, false);
+        else wall.show(f, video);
+        if (web != null) web.setBackgroundColor(pioneerOn || wall.active() ? Color.TRANSPARENT : Color.BLACK);
+    }
+
+    /**
+     * Span puts the shared .lkd on this screen. The theme's own moving wallpaper has to stop, or it
+     * keeps a second surface in front of the animation.
+     */
+    void pioneer(boolean on) {
+        pioneerOn = on;
+        if (on) wall.show(null, false);
+        else wall.show(savedWall, savedVideo);
+        if (web != null) web.setBackgroundColor(on || wall.active() ? Color.TRANSPARENT : Color.BLACK);
+        js("document.documentElement.classList.toggle('pioneer'," + on + ")");
     }
 
     /**
@@ -241,6 +261,7 @@ public class BottomActivity extends Activity {
         h.removeCallbacks(reclaim);
         if (web != null) web.onResume();
         wall.resume();
+        LkdDirector.bottomRunning(true);
     }
 
     @Override
@@ -248,6 +269,7 @@ public class BottomActivity extends Activity {
         super.onResume();
         hideSystemUi();
         applyPerf();
+        LkdDirector.glPause(false, false);
         App.I.back(false);
         // Starting here moves system-wide focus to this display; give it back to the menu.
         App.I.bottomFocus = true;
@@ -263,6 +285,8 @@ public class BottomActivity extends Activity {
         showing = false;
         if (web != null) web.onPause();
         wall.pause();
+        LkdDirector.glPause(false, true);
+        LkdDirector.bottomRunning(false);
         h.removeCallbacks(reclaim);
         h.postDelayed(reclaim, 700);
     }
@@ -287,6 +311,7 @@ public class BottomActivity extends Activity {
     @Override
     protected void onDestroy() {
         h.removeCallbacksAndMessages(null);
+        LkdDirector.unbindBottom();
         wall.clear();
         if (App.I.bottom == this) App.I.bottom = null;
         if (web != null) web.destroy();

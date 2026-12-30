@@ -69,6 +69,7 @@ public class App extends Application {
         MusicService.mixChanged();
         themeMusic.homeVisible(false);
         lights.refresh();
+        if (onTop) LkdDirector.note();
     }
 
     /** The menu on that screen is back in front, or what it was opening failed to start. */
@@ -80,6 +81,7 @@ public class App extends Application {
         }
         MusicService.mixChanged();
         lights.refresh();
+        if (onTop) LkdDirector.note();
     }
 
     void topPaused() {
@@ -87,6 +89,7 @@ public class App extends Application {
         topAway = true;
         MusicService.mixChanged();
         lights.refresh();
+        LkdDirector.note();
     }
 
     void settingsChanged() {
@@ -98,6 +101,7 @@ public class App extends Application {
             if (m != null) m.applyPerf();
             BottomActivity b = bottom;
             if (b != null) b.applyPerf();
+            LkdDirector.apply(this);
         });
     }
 

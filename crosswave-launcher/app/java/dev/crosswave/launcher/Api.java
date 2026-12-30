@@ -78,6 +78,8 @@ final class Api {
             case "/api/sysinfo": return Resp.json(sysInfo());
             case "/api/googletv": return Resp.json(GoogleTv.downloads(app));
             case "/api/appfeed": return Resp.json(app.feeds.get(r.q("pkg")));
+            case "/api/lkd": return Resp.json(lkdList());
+            case "/lkd/file": return lkdFile(r.q("name"));
             case "/api/settings":
                 if ("POST".equals(r.method)) {
                     app.store.update(new JSONObject(r.bodyText()));
@@ -137,6 +139,26 @@ final class Api {
         } catch (Exception e) {
             return def;
         }
+    }
+
+    private JSONArray lkdList() {
+        JSONArray a = new JSONArray();
+        for (File f : LkdLibrary.list(app)) {
+            JSONObject o = new JSONObject();
+            String name = f.getName().replaceFirst("(?i)\\.lkd$", "").replace('_', ' ');
+            Util.put(o, "id", f.getName());
+            Util.put(o, "name", name);
+            a.put(o);
+        }
+        return a;
+    }
+
+    private Resp lkdFile(String name) {
+        File f = LkdLibrary.find(app, name);
+        if (f == null) return Resp.text(404, "not found");
+        Resp res = Resp.file(f, "application/octet-stream");
+        res.header("Cache-Control", "no-cache");
+        return res;
     }
 
     private static Resp image(byte[] b, String type) {
