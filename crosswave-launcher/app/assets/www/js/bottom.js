@@ -85,6 +85,20 @@ function imgAlt(img) {
   if (img.dataset.alt) img.src = img.dataset.alt;
 }
 
+/* Names wrap between words. A word too long for its tile gets smaller, down to 15 px, before it breaks in the middle. */
+function fitWords(page) {
+  const names = [...page.querySelectorAll('.tile .tl, .ft b, .fposter b')];
+  for (const e of names) e.style.cssText = 'overflow-wrap: normal';
+  const sizes = names.map(e => (e.scrollWidth > e.clientWidth ? parseFloat(getComputedStyle(e).fontSize) * e.clientWidth / e.scrollWidth : 0));
+  names.forEach((e, i) => { if (sizes[i]) e.style.cssText = `font-size: ${Math.max(15, Math.floor(sizes[i]))}px`; });
+}
+
+/* Makes a name smaller, down to min px, until its box holds all of it. */
+function shrink(name, box, min) {
+  name.style.fontSize = '';
+  for (let px = parseFloat(getComputedStyle(name).fontSize) - 1; px >= min && box.scrollHeight > box.clientHeight; px--) name.style.fontSize = px + 'px';
+}
+
 /* Scrolls a strip or list so the child is centered, without moving any outer container. */
 function centerIn(box, child) {
   if (!box || !child) return;
@@ -561,6 +575,8 @@ const Bottom = window.Bottom = {
     this.npvEl = $('#npv');
     this.dock = $('#dock');
     this.initTouch();
+    new ResizeObserver(() => this.settle()).observe(this.main);
+    document.fonts.addEventListener('loadingdone', () => this.settle());
     this.loadTheme();
     this.topVisible = !!NB.topVisible();
     if (!this.topVisible) this.awaySince = Date.now();
@@ -786,6 +802,36 @@ const Bottom = window.Bottom = {
     this.main.classList.toggle('tunes', String(it.id).startsWith('tunes:'));
     const page = this.swap(Pages[pageFor(it)](vm, it), !same);
     this.fill(page, vm, it);
+    this.settle();
+  },
+
+  /* Item names are never cut, so where one gets long something else gives way: its size in the dock and on the away card,
+     a little of a game's banner, the end of a movie's description, or the songs farthest from the selected one. A page
+     that is still too tall scrolls. It all depends on the room and the font, so this runs again when they change. */
+  settle() {
+    const song = $('.music b', this.dock), away = $('.aw', this.away), page = this.main.querySelector('.page:not(.out)');
+    if (song) shrink(song, song, 16);
+    if (away) shrink($('.t', away), away, 28);
+    if (!page) return;
+    fitWords(page);
+    const tall = () => page.scrollHeight > page.clientHeight;
+    const banner = $('.banner', page), help = $('.mvinfo .help', page), songs = [...page.querySelectorAll('.trk')];
+    if (banner) {
+      banner.style.height = '';
+      const title = $('.linfo .t', page), more = title.offsetHeight - parseFloat(getComputedStyle(title).lineHeight);
+      const give = Math.min(more, 50, 76 - $('.desc', page).offsetHeight);
+      if (give > 0) banner.style.height = banner.offsetHeight - give + 'px';
+    }
+    if (help) {
+      const info = help.parentElement, poster = info.previousElementSibling;
+      help.style.webkitLineClamp = '';
+      for (let n = 4; n && tall() && info.offsetHeight > poster.offsetHeight; n--) help.style.webkitLineClamp = n;
+    }
+    const at = songs.findIndex(x => x.classList.contains('cur'));
+    for (const x of songs) x.style.display = '';
+    for (const { x, far } of songs.map((x, i) => ({ x, far: Math.abs(i - at) })).sort((a, b) => b.far - a.far)) {
+      if (far && tall()) x.style.display = 'none';
+    }
   },
 
   /* Replaces the page; a different item slides in, the same item updates in place. */
@@ -870,7 +916,9 @@ const Bottom = window.Bottom = {
   async fillFeed(page, pkg) {
     const f = await this.cached('feed:' + pkg, '/api/appfeed?pkg=' + encodeURIComponent(pkg), 15000);
     const box = page.isConnected && $('.feed .fj', page);
-    if (box && f.sections && f.sections.length) box.innerHTML = feedHtml(f.sections);
+    if (!box || !f.sections || !f.sections.length) return;
+    box.innerHTML = feedHtml(f.sections);
+    this.settle();
   },
 
   async cached(key, url, ttl = 0) {
@@ -1001,6 +1049,7 @@ const Bottom = window.Bottom = {
       <div class="awclock"><div class="time"></div><div class="date"></div><div class="bat"></div></div>
       <div class="awbtns"><div class="btn" data-act="showTop">${miniGlyph('home')}<span>Return to Crosswave</span></div></div>
     </div>`;
+    this.settle();
     this.tick();
   },
 
@@ -1059,6 +1108,7 @@ const Bottom = window.Bottom = {
       </div>
       <div class="dk icon${away ? ' inert' : ''}" data-cmd="${attr({ t: 'goto', cat: 'friends', path: ['friends:notifs'] })}">${miniGlyph('bell')}${s.notifs ? `<span class="n">${s.notifs}</span>` : ''}<span class="l">Alerts</span></div>
       <div class="dk icon" ${away ? 'data-act="showTop"' : `data-cmd="${attr({ t: 'home' })}"`}>${miniGlyph('home')}<span class="l">Home</span></div>`;
+    this.settle();
   },
 
   musicCmd(cmd) {

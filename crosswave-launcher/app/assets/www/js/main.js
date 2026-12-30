@@ -322,7 +322,13 @@ async function boot() {
   setTimeout(() => loadSocial(false), 6000);
   awaitMovieTitles(H, 4);
   setInterval(() => loadSocial(false), 60000);
-  setTimeout(() => $('#boot').classList.add('out'), Math.max(0, 2400 - (Date.now() - t0)));
+  setTimeout(async () => {
+    const logo = $('#boot');
+    logo.classList.add('out');
+    // The widgets lie over the page, so they wait until the logo has faded.
+    await Promise.allSettled(logo.getAnimations().map(a => a.finished));
+    Native.logoGone();
+  }, Math.max(0, 2400 - (Date.now() - t0)));
 }
 
 boot();

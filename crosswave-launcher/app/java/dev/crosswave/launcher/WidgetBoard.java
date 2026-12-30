@@ -43,6 +43,8 @@ final class WidgetBoard extends FrameLayout {
     private final WidgetDesk desk = new WidgetDesk();
     private AppWidgetHost host;
     private boolean active;
+    /** The page still shows its startup logo, which this panel would lie on top of. */
+    private boolean covered = true;
     private boolean started;
     private boolean restored;
     private String dock = "left";
@@ -86,10 +88,20 @@ final class WidgetBoard extends FrameLayout {
         for (Cell c : cells) c.paint();
         active = on;
         if (!on) listWidth = 0;
-        setVisibility(on ? VISIBLE : GONE);
+        show();
         if (on && started) start();
         if (!on) stop();
         place(getRootWidth(), getRootHeight());
+    }
+
+    /** True while the page starts, false once its startup logo has faded. */
+    void cover(boolean on) {
+        covered = on;
+        show();
+    }
+
+    private void show() {
+        setVisibility(!active ? GONE : covered ? INVISIBLE : VISIBLE);
     }
 
     /** The page is showing a category list this wide in the open area, so the host leaves that strip. */

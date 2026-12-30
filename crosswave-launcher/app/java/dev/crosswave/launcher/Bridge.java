@@ -409,6 +409,14 @@ final class Bridge {
         });
     }
 
+    /** The startup logo has faded, so the widget panel, which lies over the page, can show. */
+    @JavascriptInterface
+    public void logoGone() {
+        act.runOnUiThread(() -> {
+            if (act.widgets != null) act.widgets.cover(false);
+        });
+    }
+
     /** The category list beside the ring is this wide, or 0 when it is closed, so the widget host leaves that strip. */
     @JavascriptInterface
     public void widgetList(int width) {

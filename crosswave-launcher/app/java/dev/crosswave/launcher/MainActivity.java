@@ -182,6 +182,7 @@ public class MainActivity extends Activity {
     }
 
     void load() {
+        if (widgets != null) widgets.cover(true);
         LocalServer srv = App.I.server;
         web.loadUrl(srv.url("/app/index.html?t=" + srv.token));
     }

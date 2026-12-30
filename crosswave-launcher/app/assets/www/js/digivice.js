@@ -47,6 +47,13 @@ const Digivice = {
     // The widgets move over by the width the list really has, which a theme's font can still change once it has loaded.
     const list = $('#dv-list');
     if (list && typeof Native.widgetList === 'function') new ResizeObserver(() => Native.widgetList(list.offsetWidth)).observe(list);
+    // XMB.initTouch leaves every touch to the wheel, so the rows take their own taps. A drag scrolls the list instead.
+    if (list) list.addEventListener('click', e => {
+      const row = e.target.closest('.dv-row');
+      if (!row || Overlay.top()) return;
+      Bg.poke();
+      XMB.tap([...list.querySelectorAll('.dv-row')].indexOf(row));
+    });
     box.addEventListener('pointerdown', e => {
       if (!this.on || this.browsing || XMB.stack.length) return;
       active = true;
@@ -209,6 +216,7 @@ const Digivice = {
     if (stage) stage.classList.toggle('browsing', on);
     if (!box) return;
     if (!on) {
+      if (this.near) this.near.disconnect();
       box.innerHTML = this.listed = '';
       return;
     }
@@ -220,11 +228,12 @@ const Digivice = {
     const title = XMB.stack.length
       ? (XMB.stack[XMB.stack.length - 1].folder.label || '')
       : ((XMB.category() || {}).label || '');
-    const html = `<div class="dv-list-title">${esc(title)}</div>` + items.map(it =>
-      `<div class="dv-row"><span class="dv-row-ic">${iconGlyph((it.icon && it.icon.glyph) || 'folder', 128)}</span>` +
-      `<span class="dv-row-t">${esc(it.label || '')}</span></div>`).join('');
     // Moving the selection only marks another row, so the pictures aren't loaded and drawn again on every press.
-    if (html !== this.listed) box.innerHTML = this.listed = html;
+    const listed = JSON.stringify([title, Theme.stamp, Theme.orbs, items.map(it => [it.label, it.icon])]);
+    if (listed !== this.listed) {
+      this.listed = listed;
+      this.fillList(box, title, items);
+    }
     const was = box.querySelector('.dv-row.sel'), sel = box.querySelectorAll('.dv-row')[si];
     if (was && was !== sel) was.classList.remove('sel');
     if (!sel) return;
@@ -234,6 +243,25 @@ const Digivice = {
     const top = si ? sel.offsetTop - edge : 0, bottom = sel.offsetTop + sel.offsetHeight + edge;
     if (top < box.scrollTop) box.scrollTop = top;
     else if (bottom > box.scrollTop + box.clientHeight) box.scrollTop = bottom - box.clientHeight;
+  },
+
+  /* A row gets the picture the XMB shows for its item, but only once it is near the part on screen: a list can hold
+     every song on the device. */
+  fillList(box, title, items) {
+    if (this.near) this.near.disconnect();
+    box.classList.toggle('wide', items.some(it => it.icon && !it.icon.glyph && it.icon.shape === 'wide'));
+    box.innerHTML = `<div class="dv-list-title">${esc(title)}</div>` + items.map(it =>
+      `<div class="dv-row"><span class="dv-row-ic"><span class="ic"></span></span>` +
+      `<span class="dv-row-t">${esc(it.label || '')}</span></div>`).join('');
+    const icons = new Map([...box.querySelectorAll('.ic')].map((ic, i) => [ic, items[i].icon]));
+    this.near = new IntersectionObserver((seen, near) => {
+      for (const { target, isIntersecting } of seen) {
+        if (!isIntersecting) continue;
+        near.unobserve(target);
+        XMB.fillIcon(target, icons.get(target));
+      }
+    }, { root: box, rootMargin: '400px 0px' });
+    for (const ic of icons.keys()) this.near.observe(ic);
   },
 
   /* +1 moves the orbs toward the right of the screen. */
@@ -322,6 +350,7 @@ const Digivice = {
     this.publish();
     this.draw();
     if (this.dragging || Math.abs(this.goal - this.spin) > 0.003) this.ensureLoop();
+    else this.lastTick = 0;
   },
 
   /* Tell the menu, and the bottom screen, once a new orb owns the front slot. */
