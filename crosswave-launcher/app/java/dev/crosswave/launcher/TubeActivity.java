@@ -552,7 +552,6 @@ public class TubeActivity extends Activity implements YouTubePlayer.Listener {
         lyricsButton = icon(row, R.drawable.ic_lyrics, "Lyrics", v -> Lyrics.show(!Lyrics.shown));
         // Only the symbol itself says whether it's on.
         ((GradientDrawable) lyricsButton.getTag()).setColor(Color.TRANSPARENT);
-        lyricsButton.setImageAlpha(Lyrics.shown ? 255 : OFF);
         LinearLayout apps = new LinearLayout(this);
         apps.setGravity(Gravity.END);
         word(apps, "YouTube", v -> openIn(YouTube.YOUTUBE_APP));
