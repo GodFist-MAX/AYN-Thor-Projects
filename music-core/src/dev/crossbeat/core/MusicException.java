@@ -53,7 +53,7 @@ public final class MusicException extends Exception {
     /** Extension: earlier calls are still waiting for it. */
     public static final String BUSY = "busy";
 
-    /** One of the constants, or the code an extension answered with. */
+    /** One of the constants, or from an extension also invalid_request, not_found, rate_limited, or internal. */
     public final String code;
 
     public MusicException(String code, String message) {

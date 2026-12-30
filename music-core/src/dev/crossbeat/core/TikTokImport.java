@@ -146,7 +146,7 @@ public final class TikTokImport {
             else json(limited(in));
             progress(true);
         } catch (Stopped e) {
-            throw new MusicException(MusicException.CANCELLED, "The import was stopped. Nothing was changed.");
+            throw stopped();
         } catch (TooLarge e) {
             throw new MusicException(MusicException.TOO_LARGE, "This file is far larger than a TikTok export. Nothing was imported.");
         } catch (ZipException e) {
@@ -157,7 +157,8 @@ public final class TikTokImport {
         } catch (JsonStream.Malformed | EOFException | IllegalArgumentException e) {
             throw damaged(e);
         } catch (IOException e) {
-            throw new MusicException(MusicException.STORAGE, "The file couldn't be read.", e);
+            // Some streams close themselves when their thread is interrupted.
+            throw Thread.currentThread().isInterrupted() ? stopped() : new MusicException(MusicException.STORAGE, "The file couldn't be read.", e);
         }
         if (found.isEmpty()) throw new MusicException(MusicException.NOTHING_FOUND,
                 "There are no likes, favorite videos, or favorite sounds in this file. Ask TikTok for all of your data.");
@@ -172,6 +173,10 @@ public final class TikTokImport {
         }
         int[] stored = store.merge(found.values(), maxItems);
         return new Result(liked, favorites, sounds, stored[0], stored[1], stored[2] + badLinks);
+    }
+
+    private static MusicException stopped() {
+        return new MusicException(MusicException.CANCELLED, "The import was stopped. Nothing was changed.");
     }
 
     private static MusicException damaged(Exception e) {

@@ -1,0 +1,79 @@
+{
+  "App Settings": {
+    "Block List": {"BlockList": [{"Date": "2026-01-05 10:00:00", "UserName": "PRIVATE_blocked_user"}]},
+    "Settings": {"SettingsMap": {"App Language": "en", "Interests": "PRIVATE interests", "Private Account": "Enabled"}}
+  },
+  "Comment": {
+    "Comments": {
+      "CommentsList": [
+        {"date": "2026-02-01 08:00:00", "comment": "PRIVATE comment about \"a song\" {[,]}", "photo": "N/A", "url": ""}
+      ]
+    }
+  },
+  "Direct Message": {
+    "Direct Messages": {
+      "ChatHistory": {
+        "Chat History with PRIVATE_friend:": [
+          {"Date": "2026-02-02 09:00:00", "From": "PRIVATE_friend", "Content": "PRIVATE message, look: https://www.tiktokv.com/share/video/7900000000000000001/"},
+          {"Date": "2026-02-02 09:01:00", "From": "example_user", "Content": "https://www.tiktokv.com/share/video/7900000000000000002/", "Link": "https://www.tiktokv.com/share/video/7900000000000000002/"}
+        ]
+      }
+    }
+  },
+  "Likes and Favorites": {
+    "Favorite Collection": {"FavoriteCollectionList": null},
+    "Favorite Effects": {"FavoriteEffectsList": [{"Date": "2026-01-20 12:00:00", "EffectLink": "https://www.tiktok.com/sticker/PRIVATE-effect-1"}]},
+    "Favorite Hashtags": {"FavoriteHashtagList": [{"Date": "2026-01-20 12:00:00", "Link": "https://www.tiktok.com/tag/PRIVATEtag"}]},
+    "Favorite Sounds": {
+      "FavoriteSoundList": [
+        {"Date": "2026-03-01 07:30:00", "Link": "https://m.tiktok.com/h5/share/music/6800000000000000001.html"},
+        {"Date": "2026-02-11 21:15:09", "Link": "https://www.tiktok.com/music/original-sound-6800000000000000002"}
+      ]
+    },
+    "Favorite Videos": {
+      "FavoriteVideoList": [
+        {"Date": "2026-04-02 18:00:00", "Link": "https://www.tiktokv.com/share/video/7100000000000000002/"},
+        {"Date": "2026-04-01 18:00:00", "Link": "https://www.tiktokv.com/share/video/7100000000000000005/"}
+      ]
+    },
+    "Like List": {
+      "ItemFavoriteList": [
+        {"date": "2026-05-04 20:11:12", "link": "https://www.tiktokv.com/share/video/7100000000000000001/"},
+        {"date": "2026-05-03 19:00:00", "link": "https://www.tiktokv.com/share/video/7100000000000000002/"},
+        {"date": "2026-05-02 06:07:08", "link": "https:\/\/www.tiktokv.com\/share\/video\/7100000000000000003\/"},
+        {"date": "2026-05-01 00:00:00", "link": "https://www.tiktokv.com/share/video/7100000000000000001/"},
+        {"date": "2026-04-30 23:59:59", "link": "https://www.example.com/not-a-video"}
+      ]
+    }
+  },
+  "Profile And Settings": {
+    "Profile Info": {
+      "ProfileMap": {
+        "birthDate": "PRIVATE birthday",
+        "emailAddress": "PRIVATE@example.com",
+        "telephoneNumber": "PRIVATE +1 555 0100",
+        "userName": "example_user",
+        "likesReceived": 12
+      }
+    }
+  },
+  "Your Activity": {
+    "Login History": {
+      "LoginHistoryList": [
+        {"Date": "2026-05-05 05:05:05 UTC", "IP": "192.0.2.10", "DeviceModel": "PRIVATE device", "DeviceSystem": "Android 13", "NetworkType": "Wi-Fi", "Carrier": "PRIVATE carrier"}
+      ]
+    },
+    "Searches": {"SearchList": [{"Date": "2026-05-05 05:06:00", "SearchTerm": "PRIVATE search"}]},
+    "Share History": {
+      "ShareHistoryList": [
+        {"Date": "2026-05-05 05:07:00", "SharedContent": "video", "Link": "https://www.tiktokv.com/share/video/7900000000000000003/", "Method": "PRIVATE method"}
+      ]
+    },
+    "Watch History": {
+      "VideoList": [
+        {"Date": "2026-05-05 05:08:00", "Link": "https://www.tiktokv.com/share/video/7900000000000000004/"},
+        {"Date": "2026-05-05 05:08:30", "Link": "https://www.tiktokv.com/share/video/7100000000000000001/"}
+      ]
+    }
+  }
+}

@@ -17,7 +17,7 @@ public final class Extension {
         PAIRED,
         /** Its certificate or package isn't the approved one any more. Nothing is asked of it until it's revoked. */
         CHANGED,
-        /** Paired, but not installed any more. */
+        /** Paired, but not installed any more, or no longer an extension. */
         MISSING
     }
 
