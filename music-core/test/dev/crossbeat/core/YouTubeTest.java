@@ -9,6 +9,7 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.security.KeyStoreException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -28,11 +29,20 @@ final class YouTubeTest extends Test {
     /** Stands in for the Android Keystore of one device. */
     private static final class Keys implements SecretStore.Keys {
         private SecretKey key;
+        /** As when the Keystore is busy, or the key in it broken. */
+        private boolean fails;
 
         @Override
-        public SecretKey get(boolean create) {
+        public SecretKey get(boolean create) throws KeyStoreException {
+            if (fails) throw new KeyStoreException("made up");
             if (key == null && create) key = new SecretKeySpec(Signers.digest("SHA-256", utf8("key " + System.nanoTime())), "AES");
             return key;
+        }
+
+        @Override
+        public void delete() {
+            key = null;
+            fails = false;
         }
     }
 
@@ -211,6 +221,32 @@ final class YouTubeTest extends Test {
         eq(YouTube.State.SIGNED_OUT, youtube.status().state);
     }
 
+    void aKeystoreThatFailsForAMomentLosesNothing() throws Exception {
+        signedIn();
+        start();
+        keys.fails = true;
+        for (int i = 0; i < 2; i++) {
+            eq(YouTube.State.NOT_CONFIGURED, youtube.status().state);
+            eq(null, youtube.status().account);
+            // Without the saved key it can't tell which one to keep.
+            fails(MusicException.STORAGE, () -> youtube.configure("", null));
+            fails(MusicException.STORAGE, () -> youtube.configure(KEY, null));
+        }
+        keys.fails = false;
+        eq(YouTube.State.READY, youtube.status().state);
+        eq(NAME, youtube.status().account);
+        eq(CLIENT, youtube.status().clientId);
+
+        // When it's broken for good, removing the setup makes room for a new key.
+        start();
+        keys.fails = true;
+        youtube.clearConfiguration();
+        youtube.configure(KEY, CLIENT);
+        eq(YouTube.State.SIGNED_OUT, youtube.status().state);
+        start();
+        eq("0001", youtube.status().keyHint);
+    }
+
     private static List<File> files(File folder) {
         List<File> out = new ArrayList<>();
         for (File f : folder.listFiles()) {
@@ -226,6 +262,7 @@ final class YouTubeTest extends Test {
         youtube.search("First Light");
         youtube.clearConfiguration();
         eq(Collections.emptyList(), files(dir));
+        eq(null, keys.key);
         eq(YouTube.State.NOT_CONFIGURED, youtube.status().state);
         eq(null, youtube.status().account);
         eq("token=" + TOKEN, google.form);
