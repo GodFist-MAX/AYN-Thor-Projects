@@ -62,6 +62,9 @@ final class Nav {
         }
     }
 
+    /** Counts more than any distance on a screen. */
+    private static final long OUTSIDE = 1L << 40;
+
     /** How long a highlight whose item went away waits for a better idea, and for a button that was meant for the item. */
     private static final int PATIENCE = 600;
 
@@ -288,13 +291,14 @@ final class Nav {
     Item nearest(Item from, int dir, ViewGroup in) {
         ViewGroup root = scopes.peek().root;
         Pane page = pane(from);
+        Tab tab = around(from, Tab.class);
         Rect inside = rect(from), outside = new Rect(inside), r = new Rect();
         if (page != null) hold(outside, page);
         Item best = null;
         long score = Long.MAX_VALUE;
         for (Item i : items(in)) {
             if (i == from || !open(i, from, dir, r)) continue;
-            long s = distance(page != null && pane(i) == page ? inside : outside, r, dir);
+            long s = distance(page != null && pane(i) == page ? inside : outside, r, dir, tab != null && !within((View) i, tab));
             if (s < score) {
                 score = s;
                 best = i;
@@ -344,8 +348,12 @@ final class Nav {
         r.set(r.left, top, r.right, top + h);
     }
 
-    /** How far b is from a in this direction, or MAX_VALUE when it isn't on that side. Plain arithmetic, tested. */
-    static long distance(int al, int at, int ar, int ab, int bl, int bt, int br, int bb, int dir) {
+    /**
+     * How far b is from a in this direction, or MAX_VALUE when it isn't on that side. Plain arithmetic, tested.
+     *
+     * @param leaves b isn't in the tab that a is in. Down goes through all of a tab first, also to what is off to the side
+     */
+    static long distance(int al, int at, int ar, int ab, int bl, int bt, int br, int bb, int dir, boolean leaves) {
         long along, gap, off;
         switch (dir) {
             case UP: case DOWN: {
@@ -369,11 +377,11 @@ final class Nav {
         // What overlaps it on this axis and not on the other one is on another side of it.
         if (along < 0 && gap > 0) return Long.MAX_VALUE;
         // Something off to the side counts as far away, however close it is.
-        return Math.max(0, along) * 10 + gap * 40 + off;
+        return Math.max(0, along) * 10 + gap * 40 + off + (leaves && dir == DOWN ? OUTSIDE : 0);
     }
 
-    private static long distance(Rect a, Rect b, int dir) {
-        return distance(a.left, a.top, a.right, a.bottom, b.left, b.top, b.right, b.bottom, dir);
+    private static long distance(Rect a, Rect b, int dir, boolean leaves) {
+        return distance(a.left, a.top, a.right, a.bottom, b.left, b.top, b.right, b.bottom, dir, leaves);
     }
 
     /** Where the highlight is on an item. */
@@ -409,9 +417,13 @@ final class Nav {
 
     /** The page that scrolls with this item, or null. */
     private static Pane pane(Item i) {
+        return around(i, Pane.class);
+    }
+
+    private static <T> T around(Item i, Class<T> kind) {
         ViewParent p = ((View) i).getParent();
-        while (p != null && !(p instanceof Pane)) p = p.getParent();
-        return (Pane) p;
+        while (p != null && !kind.isInstance(p)) p = p.getParent();
+        return kind.cast(p);
     }
 
     private static boolean within(View v, ViewGroup root) {

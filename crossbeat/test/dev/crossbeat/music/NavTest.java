@@ -6,7 +6,12 @@ final class NavTest extends Test {
             TAB = {270, 20, 400, 84}, CHIP = {28, 112, 172, 184};
 
     private static long far(int[] from, int[] to, int dir) {
-        return Nav.distance(from[0], from[1], from[2], from[3], to[0], to[1], to[2], to[3], dir);
+        return Nav.distance(from[0], from[1], from[2], from[3], to[0], to[1], to[2], to[3], dir, false);
+    }
+
+    /** The same for an item outside of the tab with the highlight. */
+    private static long out(int[] from, int[] to, int dir) {
+        return Nav.distance(from[0], from[1], from[2], from[3], to[0], to[1], to[2], to[3], dir, true);
     }
 
     private static final long NEVER = Long.MAX_VALUE;
@@ -51,6 +56,19 @@ final class NavTest extends Test {
         // Down from a tab: the page under it, and not a button next to it that begins a little higher.
         int[] page = {28, 200, 700, 800}, aside = {900, 120, 1000, 180};
         yes(far(TAB, page, Nav.DOWN) < far(TAB, aside, Nav.DOWN));
+    }
+
+    void downGoesThroughTheWholeTabFirst() {
+        // The first start: Songs, the button that lets the app see the music, and the bar under the tab.
+        int[] songs = {28, 114, 168, 182}, allow = {306, 609, 454, 693}, bar = {34, 844, 1206, 908};
+        yes(far(songs, bar, Nav.DOWN) < far(songs, allow, Nav.DOWN));
+        yes(far(songs, allow, Nav.DOWN) < out(songs, bar, Nav.DOWN));
+        // Nothing else is under the button, so the bar is next, and up from there leads back.
+        yes(out(allow, bar, Nav.DOWN) < NEVER);
+        yes(far(bar, allow, Nav.UP) < NEVER);
+        // What is above is never under it, and only down cares about the tab.
+        eq(NEVER, out(allow, songs, Nav.DOWN));
+        eq(far(allow, TAB, Nav.UP), out(allow, TAB, Nav.UP));
     }
 
     void overlappingItemsStillCount() {
