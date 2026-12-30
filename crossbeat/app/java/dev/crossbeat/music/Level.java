@@ -63,6 +63,11 @@ class Level extends LinearLayout {
         return b;
     }
 
+    /** Takes the buttons away while there is nothing they could do. */
+    final void buttons(boolean on) {
+        Ui.show(buttons, on);
+    }
+
     /** What stands under the title, in place of what stood there. */
     final void content(View v) {
         if (content == v) return;
@@ -90,6 +95,6 @@ class Level extends LinearLayout {
     /** What gets the highlight when it opens. */
     Nav.Item first() {
         if (grid != null && grid.isEnabled()) return grid;
-        return buttons.getChildCount() > 0 ? (Btn) buttons.getChildAt(0) : close;
+        return buttons.getChildCount() > 0 && buttons.getVisibility() == VISIBLE ? (Btn) buttons.getChildAt(0) : close;
     }
 }

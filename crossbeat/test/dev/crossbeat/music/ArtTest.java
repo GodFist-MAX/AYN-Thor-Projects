@@ -2,7 +2,6 @@ package dev.crossbeat.music;
 
 import android.graphics.Bitmap;
 import android.os.Handler;
-import android.os.SystemClock;
 
 import dev.crossbeat.core.Track;
 
@@ -47,43 +46,40 @@ final class ArtTest extends Test {
         for (int i = 0; i < 3; i++) {
             row(song("https://example.com/1.jpg"));
             eq(real, shown);
-            SystemClock.now += Art.AGAIN;
+            art.retry();
         }
         eq(1, asked.get());
     }
 
-    void oneThatDidNotLoadIsTriedAgainAfterAWhile() throws Exception {
+    void oneThatDidNotLoadIsAskedForAgain() throws Exception {
         Track t = song("https://example.com/1.jpg");
-        row(t);
-        eq(drawn, shown);
-        answer = real;
-        SystemClock.now += Art.AGAIN - 1;
-        row(t);
-        eq(drawn, shown);
+        for (int i = 0; i < 3; i++) {
+            row(t);
+            eq(drawn, shown);
+        }
+        // Not each time a row is drawn.
         eq(1, asked.get());
-        SystemClock.now++;
+        art.retry();
+        row(t);
+        eq(drawn, shown);
+        eq(2, asked.get());
+        answer = real;
+        art.retry();
         // The row shows the drawn one until then.
         eq(drawn, art.small(t, later -> {}));
         row(t);
         eq(real, shown);
-        eq(2, asked.get());
-    }
-
-    void orAtOnceAfterAPairing() throws Exception {
-        Track t = song("https://example.com/1.jpg");
-        row(t);
-        answer = real;
         art.retry();
         row(t);
-        eq(real, shown);
+        eq(3, asked.get());
     }
 
     void aSongWithoutAPictureKeepsItsDrawnOne() throws Exception {
-        row(song(null));
-        art.retry();
-        SystemClock.now += Art.AGAIN;
-        row(song(null));
-        eq(drawn, shown);
+        for (int i = 0; i < 2; i++) {
+            row(song(null));
+            eq(drawn, shown);
+            art.retry();
+        }
         eq(0, asked.get());
     }
 }

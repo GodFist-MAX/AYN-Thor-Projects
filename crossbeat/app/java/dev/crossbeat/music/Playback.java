@@ -352,8 +352,9 @@ final class Playback {
             }
             passed++;
         }
-        if (user && passed > 0) {
-            open(queue.next(true), true, 0);
+        if (passed > 0) {
+            // None of them can. The one it ends on says why.
+            open(user ? queue.next(true) : current(), user, 0);
             return;
         }
         // The end of the queue: rest at the start of the last song.
@@ -415,16 +416,29 @@ final class Playback {
             changed();
             return;
         }
-        app.art.large(t, l -> {
-            if (current() == null || !current().key().equals(t.key())) return;
-            cover = l;
-            app.look.show(l.tone);
-            changed();
-        });
         if (t.playableUri() != null) openLocal(t, play, at);
         else if (t.youtubeVideoId != null) openVideo(t, play, at);
         else find(t, play, mine);
         changed();
+        showCover();
+    }
+
+    private void showCover() {
+        Track t = current();
+        if (t == null) return;
+        app.art.large(t, l -> {
+            if (l == cover || current() == null || !current().key().equals(t.key())) return;
+            cover = l;
+            app.look.show(l.tone);
+            changed();
+        });
+    }
+
+    /** Asks for the covers again that didn't load. The lists do that when they hear of a change. */
+    void showCovers() {
+        app.art.retry();
+        changed();
+        showCover();
     }
 
     private void openLocal(Track t, boolean play, long at) {
@@ -581,6 +595,14 @@ final class Playback {
         }
     }
 
+    /** An extension was paired, or its pairing ended. Its song plays on if the file is open. */
+    void extensionsChanged() {
+        Track t = current();
+        boolean gone = t != null && local == null && t.playableUri() != null && !app.extensionFiles.offers(Uri.parse(t.playableUri()));
+        if (away != null || gone) open(t, false, position);
+        showCovers();
+    }
+
     void videoState(boolean playing, boolean loading) {
         if (!onVideo) return;
         position = position();
@@ -689,7 +711,7 @@ final class Playback {
 
     // ---- telling everyone
 
-    void changed() {
+    private void changed() {
         boolean playing = playing();
         if (playing != listening) {
             listening = playing;

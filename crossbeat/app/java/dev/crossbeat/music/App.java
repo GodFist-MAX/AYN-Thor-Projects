@@ -193,9 +193,7 @@ public final class App extends Application {
     void extensionsChanged() {
         load(() -> extensions.list(), (l, e) -> {
             if (l != null) extensionList = l;
-            art.retry();
-            if (playback.away() != null) playback.recheck();
-            else playback.changed();
+            playback.extensionsChanged();
             tell();
         });
     }

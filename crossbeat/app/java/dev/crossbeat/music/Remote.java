@@ -15,6 +15,8 @@ import java.util.function.Consumer;
 final class Remote extends FrameLayout implements Grid.Source {
     /** So many songs of a list go into the queue. */
     private static final int MOST = 500;
+    /** So many pages without anything in them can come before the first entry. */
+    private static final int EMPTY = 20;
 
     private final App app = App.get;
     private final Deck deck;
@@ -26,7 +28,10 @@ final class Remote extends FrameLayout implements Grid.Source {
     private final List<Track> tracks = new ArrayList<>();
     private String next;
     private boolean loading, loaded;
+    private int empty;
     private Blank blank;
+    /** The level around it, or null. */
+    private Level level;
 
     /**
      * @param from what the queue is called when it starts from here
@@ -53,6 +58,7 @@ final class Remote extends FrameLayout implements Grid.Source {
     void again() {
         playlists.clear();
         tracks.clear();
+        empty = 0;
         loaded = false;
         grid.refresh();
         load();
@@ -70,14 +76,20 @@ final class Remote extends FrameLayout implements Grid.Source {
                 if (blank != null) offer(blank.first());
                 return;
             }
-            boolean first = !loaded;
+            boolean first = count() == 0;
             loaded = true;
             playlists.addAll(p.playlists);
             tracks.addAll(p.tracks);
             // A faulty source that repeats its token would load forever.
             next = p.nextPageToken == null || p.nextPageToken.equals(token) ? null : p.nextPageToken;
+            if (count() == 0 && next != null && ++empty < EMPTY) {
+                // Such as a page of deleted videos. Only a row on the screen would ask for the next one.
+                end();
+                return;
+            }
             grid.refresh();
-            say(count() == 0 && next == null ? new Blank(getContext(), R.drawable.ic_song, "Nothing here", none) : null);
+            if (level != null) level.buttons(!tracks.isEmpty());
+            say(count() == 0 ? new Blank(getContext(), R.drawable.ic_song, "Nothing here", none) : null);
             if (first && count() > 0) offer(grid);
         });
     }
@@ -189,7 +201,7 @@ final class Remote extends FrameLayout implements Grid.Source {
         fetch(token);
     }
 
-    /** A list in a level of its own. One of songs gets buttons that play it. */
+    /** A list in a level of its own. One of songs gets buttons that play it, once it has any. */
     static Level level(Tab tab, String title, String sub, Remote list, boolean songs) {
         Level l = new Level(tab, title, sub) {
             @Override
@@ -210,7 +222,9 @@ final class Remote extends FrameLayout implements Grid.Source {
         if (songs) {
             l.icon(Btn.CARD, R.drawable.ic_shuffle, "Shuffle", () -> list.play(true));
             l.button(Btn.FILLED, R.drawable.ic_play, "Play", () -> list.play(false));
+            l.buttons(false);
         }
+        list.level = l;
         l.content(list.load());
         return l;
     }

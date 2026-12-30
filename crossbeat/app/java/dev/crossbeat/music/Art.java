@@ -4,7 +4,6 @@ import android.graphics.Bitmap;
 import android.graphics.ImageDecoder;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
-import android.os.SystemClock;
 import android.util.LruCache;
 import android.util.Size;
 
@@ -31,11 +30,14 @@ class Art {
     static final class Large {
         final Bitmap art, backdrop;
         final Tone tone;
+        /** It's a drawn one, in place of a picture that didn't load. */
+        final boolean standIn;
 
-        Large(Bitmap art, Bitmap backdrop, Tone tone) {
+        Large(Bitmap art, Bitmap backdrop, Tone tone, boolean standIn) {
             this.art = art;
             this.backdrop = backdrop;
             this.tone = tone;
+            this.standIn = standIn;
         }
     }
 
@@ -43,14 +45,16 @@ class Art {
         void ready(Large l);
     }
 
-    /** A cover for a list. A drawn one that stands in for a picture that didn't load is only good until then. */
+    /** A cover for a list. */
     private static final class Small {
         final Bitmap art;
-        long until;
+        final boolean standIn;
+        /** It's time to ask for the real one again. */
+        boolean due;
 
-        Small(Bitmap art, long until) {
+        Small(Bitmap art, boolean standIn) {
             this.art = art;
-            this.until = until;
+            this.standIn = standIn;
         }
     }
 
@@ -68,10 +72,17 @@ class Art {
     };
     private final Map<String, List<Ready>> waiting = new HashMap<>();
     private Large large;
+    /** The song of the latest call for a large one. */
     private volatile String largeKey = "";
+    private boolean largeLoading;
+    private final Runnable again;
 
     Art(App app) {
         this.app = app;
+        again = () -> {
+            // While no screen is open, the next one that opens asks.
+            if (app.front() != null) app.playback.showCovers();
+        };
     }
 
     /**
@@ -103,7 +114,7 @@ class Art {
     private Bitmap get(String key, Uri song, String url, String seed, int size, Ready ready) {
         Small known = memory.get(key);
         Bitmap now = known == null ? null : known.art;
-        if (known != null && SystemClock.elapsedRealtime() < known.until) return now;
+        if (known != null && !known.due) return now;
         List<Ready> others = waiting.get(key);
         if (others != null) {
             others.add(ready);
@@ -118,7 +129,8 @@ class Art {
             boolean failed = found == null && url != null;
             Bitmap done = found != null ? found : now != null ? now : draw(seed, size);
             app.main.post(() -> {
-                memory.put(key, new Small(done, failed ? SystemClock.elapsedRealtime() + AGAIN : Long.MAX_VALUE));
+                memory.put(key, new Small(done, failed));
+                if (failed) missed();
                 List<Ready> all = waiting.remove(key);
                 if (all != null && done != now) for (Ready r : all) r.ready(done);
             });
@@ -126,9 +138,14 @@ class Art {
         return now;
     }
 
-    /** What didn't load may do so now, such as the covers of an extension that has just been paired. */
+    /** What didn't load is asked for again by the next that wants to show it. */
     void retry() {
-        for (Small s : memory.snapshot().values()) if (s.until != Long.MAX_VALUE) s.until = 0;
+        for (Small s : memory.snapshot().values()) s.due = s.standIn;
+    }
+
+    private void missed() {
+        app.main.removeCallbacks(again);
+        app.main.postDelayed(again, AGAIN);
     }
 
     Bitmap draw(String seed, int size) {
@@ -143,14 +160,19 @@ class Art {
         }
     }
 
-    /** The full cover with its backdrop and colors. The latest call wins. */
+    /**
+     * The full cover with its backdrop and colors. The latest call wins. When it's a drawn one because the picture
+     * didn't load, the next call asks for that again.
+     */
     void large(Track t, LargeReady ready) {
         String key = t.key() + "|" + t.artworkUrl;
-        if (key.equals(largeKey) && large != null) {
-            ready.ready(large);
-            return;
-        }
+        boolean same = key.equals(largeKey);
+        Large now = same ? large : null;
+        if (now != null) ready.ready(now);
+        if (same && (largeLoading || !now.standIn)) return;
         largeKey = key;
+        large = now;
+        largeLoading = true;
         app.covers.execute(() -> {
             if (!key.equals(largeKey)) return;
             Bitmap art = null;
@@ -160,13 +182,13 @@ class Art {
             }
             if (art == null && t.artworkUrl != null) art = remote(t.artworkUrl, FULL);
             boolean failed = art == null && t.artworkUrl != null;
-            Large l = of(art != null ? art : draw(seed(t), 900));
+            Large l = failed && now != null ? now : of(art != null ? art : draw(seed(t), 900), failed);
             app.main.post(() -> {
                 if (!key.equals(largeKey)) return;
                 large = l;
-                // Then it's asked for again when the song opens the next time.
-                if (failed) largeKey = "";
-                ready.ready(l);
+                largeLoading = false;
+                if (failed) missed();
+                if (l != now) ready.ready(l);
             });
         });
     }
@@ -183,7 +205,7 @@ class Art {
         return Bitmap.createBitmap(Backdrop.render(glow, n, n, w, h), w, h, Bitmap.Config.ARGB_8888);
     }
 
-    static Large of(Bitmap art) {
+    private static Large of(Bitmap art, boolean standIn) {
         Bitmap b = art.getConfig() == Bitmap.Config.HARDWARE ? art.copy(Bitmap.Config.ARGB_8888, false) : art;
         Bitmap tiny = Bitmap.createScaledBitmap(b, 48, 48, true);
         int[] few = new int[48 * 48];
@@ -193,7 +215,7 @@ class Art {
         int[] many = new int[side * side];
         mid.getPixels(many, 0, side, 0, 0, side, side);
         Bitmap backdrop = Bitmap.createBitmap(Backdrop.render(many, side, side, w, h), w, h, Bitmap.Config.ARGB_8888);
-        return new Large(art, backdrop, Tone.of(few));
+        return new Large(art, backdrop, Tone.of(few), standIn);
     }
 
     /** The picture inside the file: larger than Android's thumbnails. */

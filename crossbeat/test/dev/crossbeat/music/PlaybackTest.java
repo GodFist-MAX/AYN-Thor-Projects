@@ -389,7 +389,7 @@ final class PlaybackTest extends Test {
         settle();
         Playback next = playback();
         // The app opens and looks at the extensions, or its service ends, before the last queue is back.
-        next.changed();
+        next.recheck();
         Handler.pass(1000);
         next.save();
         settle();
@@ -505,6 +505,38 @@ final class PlaybackTest extends Test {
         eq(SampleFiles.SONG, checked);
     }
 
+    void anExtensionThatGoesAwayIsNoticed() throws Exception {
+        Playback p = playback();
+        app.extensionList = SampleFiles.extension(Extension.State.PAIRED);
+        p.play(Collections.singletonList(SampleFiles.TRACK), 0, "");
+        settle();
+        MediaPlayer.last.ready();
+        // The file is open, so the song plays to its end.
+        app.extensionList = SampleFiles.extension(Extension.State.MISSING);
+        p.extensionsChanged();
+        is(p, "Paper Boats", Playback.State.PLAYING);
+        eq(null, p.away());
+        MediaPlayer.last.finish();
+        is(p, "Paper Boats", Playback.State.PAUSED);
+        eq("Its extension isn't paired", p.away());
+        app.extensionList = SampleFiles.extension(Extension.State.PAIRED);
+        p.extensionsChanged();
+        eq(null, p.away());
+    }
+
+    void aSongThatDidNotOpenSaysWhenItsExtensionIsGone() throws Exception {
+        Playback p = playback();
+        app.extensionList = SampleFiles.extension(Extension.State.PAIRED);
+        sample.answer = u -> null;
+        p.play(Collections.singletonList(SampleFiles.TRACK), 0, "");
+        settle();
+        is(p, "Paper Boats", Playback.State.PAUSED);
+        eq(null, p.away());
+        app.extensionList = SampleFiles.extension(Extension.State.MISSING);
+        p.extensionsChanged();
+        eq("Its extension isn't paired", p.away());
+    }
+
     /** The user goes on before the file is there. The late answer then changes nothing. */
     void aSongThatOpensTooLateStaysQuiet() throws Exception {
         Playback p = playback();
@@ -554,6 +586,17 @@ final class PlaybackTest extends Test {
     }
 
     private static final Track VIDEO = Track.youtube("abcdefghijk", "Margins", BAND, 200_000, null);
+
+    void whenNoneIsLeftThatPlaysTheLastOneSaysWhy() {
+        Playback p = playback();
+        p.play(Arrays.asList(songs(1, "Signal").get(0), VIDEO), 0, "");
+        p.queue.setRepeat(PlayQueue.REPEAT_OFF);
+        MediaPlayer.last.ready();
+        MediaPlayer.last.finish();
+        is(p, "Margins", Playback.State.PAUSED);
+        eq("YouTube only plays while CrossBeat is on screen", p.away());
+        eq(200_000L, p.duration());
+    }
 
     void passesASongThatIsNotOnTheDevice() {
         Playback p = playback();
