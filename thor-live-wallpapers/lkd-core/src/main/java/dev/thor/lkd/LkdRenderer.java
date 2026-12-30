@@ -60,6 +60,8 @@ public final class LkdRenderer {
     private EGLDisplay display = EGL14.EGL_NO_DISPLAY;
     private EGLContext context = EGL14.EGL_NO_CONTEXT;
     private EGLSurface window = EGL14.EGL_NO_SURFACE;
+    private int windowW;
+    private int windowH;
     private EGLConfig config;
     private int program;
     private int tex;
@@ -235,6 +237,8 @@ public final class LkdRenderer {
                     new int[]{EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE}, 0);
             if (context == null || context == EGL14.EGL_NO_CONTEXT) return false;
         }
+        // A window has its next buffer waiting in the old size, and a still gets only one draw.
+        if (windowW != viewW || windowH != viewH) destroyWindow();
         if (window == EGL14.EGL_NO_SURFACE) {
             window = EGL14.eglCreateWindowSurface(display, config, androidSurface, new int[]{EGL14.EGL_NONE}, 0);
             if (window == null || window == EGL14.EGL_NO_SURFACE) {
@@ -242,8 +246,10 @@ public final class LkdRenderer {
                 window = EGL14.EGL_NO_SURFACE;
                 return false;
             }
+            windowW = viewW;
+            windowH = viewH;
             if (!EGL14.eglMakeCurrent(display, window, window, context)) return false;
-            initGl();
+            if (program == 0) initGl();
             dirty = true;
             uploaded = -1;
         }

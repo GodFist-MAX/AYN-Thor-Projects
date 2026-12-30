@@ -69,6 +69,8 @@ final class VideoRenderer {
     private EGLDisplay display = EGL14.EGL_NO_DISPLAY;
     private EGLContext context = EGL14.EGL_NO_CONTEXT;
     private EGLSurface window = EGL14.EGL_NO_SURFACE;
+    private int windowW;
+    private int windowH;
     private EGLConfig config;
     private int program;
     private int aPos;
@@ -379,6 +381,8 @@ final class VideoRenderer {
                     new int[]{EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE}, 0);
             if (context == null || context == EGL14.EGL_NO_CONTEXT) return false;
         }
+        // A window has its next buffer waiting in the old size.
+        if (windowW != viewW || windowH != viewH) destroyWindow();
         if (window == EGL14.EGL_NO_SURFACE) {
             window = EGL14.eglCreateWindowSurface(display, config, androidSurface, new int[]{EGL14.EGL_NONE}, 0);
             if (window == null || window == EGL14.EGL_NO_SURFACE) {
@@ -386,6 +390,8 @@ final class VideoRenderer {
                 Log.e(TAG, "video has no EGL window");
                 return false;
             }
+            windowW = viewW;
+            windowH = viewH;
             if (!EGL14.eglMakeCurrent(display, window, window, context)) return false;
             if (!glReady) {
                 program = link(VERT, FRAG);
