@@ -249,8 +249,16 @@ final class Report {
     private static String frames(JSONObject f) {
         long n = f == null ? 0 : f.optLong("n");
         if (n == 0) return "none yet";
-        return count(n) + ": half within " + f.optInt("p50") + " ms, 95 % within " + f.optInt("p95") + " ms, 99 % within " + f.optInt("p99") + " ms. "
+        return count(n) + ": " + took(f.optInt("p50"), f.optInt("p95"), f.optInt("p99")) + ". "
                 + count(f.optLong("late")) + " late" + share(f.optLong("late"), n) + ", " + f.optLong("frozen") + " frozen";
+    }
+
+    /** Frame times are only counted up to a second, so past that the share is known and the time isn't. */
+    private static String took(int p50, int p95, int p99) {
+        if (p50 > 1000) return "over half took more than 1 s";
+        String half = "half within " + p50 + " ms, ";
+        if (p95 > 1000) return half + "over 5 % took more than 1 s";
+        return half + "95 % within " + p95 + " ms, " + (p99 > 1000 ? "over 1 % took more than 1 s" : "99 % within " + p99 + " ms");
     }
 
     private static String heat(JSONObject r) {

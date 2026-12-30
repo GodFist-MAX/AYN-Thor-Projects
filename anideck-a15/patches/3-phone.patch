@@ -1,6 +1,6 @@
-What a phone with one screen and no controller needs: the player turns, subtitles stay near an upright picture, Android's
-decoder steps in when the phone's fails, downloads respect Android 15's daily limit, and AniDeck keeps running when Android
-stops the page's process during a source's check.
+What a phone with one screen and no controller needs: the player turns, subtitles stay near an upright picture, the offline
+message covers no buttons, Android's decoder steps in when the phone's fails, downloads respect Android 15's daily limit, and
+AniDeck keeps running when Android stops the page's process during a source's check.
 
 diff --git a/app/assets/www/app/index.html b/app/assets/www/app/index.html
 --- a/app/assets/www/app/index.html
@@ -105,6 +105,29 @@ diff --git a/app/java/dev/anideck/app/MainActivity.java b/app/java/dev/anideck/a
          if (getRequestedOrientation() != o) setRequestedOrientation(o);
          WindowInsetsController c = getWindow().getInsetsController();
          if (c == null) return;
+@@ -731,5 +731,22 @@ public class MainActivity extends Activity implements Net.Listener {
+         WindowManager.LayoutParams lp = getWindow().getAttributes();
+         lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+         getWindow().setAttributes(lp);
++        offlineStrip();
++    }
++
++    /** On an upright phone the message covers the page's heading and buttons, so there it's a strip that moves the page down. */
++    private void offlineStrip() {
++        offline.setText("No internet");
++        offline.setGravity(Gravity.CENTER);
++        offline.setPadding(0, dp(3), 0, dp(3));
++        offline.setBackgroundColor(0xFF402A08);
++        offline.setLayoutParams(new FrameLayout.LayoutParams(MATCH, WRAP));
++        root.setClipToPadding(false);
++        root.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
++            int strip = offline.getVisibility() == View.VISIBLE ? offline.getHeight() : 0;
++            if (root.getPaddingTop() == strip) return;
++            root.setPadding(0, strip, 0, 0);
++            offline.setTranslationY(-strip);
++        });
+     }
+ }
 diff --git a/app/java/dev/anideck/app/VideoPlayer.java b/app/java/dev/anideck/app/VideoPlayer.java
 --- a/app/java/dev/anideck/app/VideoPlayer.java
 +++ b/app/java/dev/anideck/app/VideoPlayer.java
