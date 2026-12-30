@@ -24,6 +24,7 @@ Everything except `credit` and `notice` may wait for the disk or for a model, so
 - `notice()` in the settings. It also says [what Google gets](../README.md#privacy).
 - A line in the app's README that Google Translate powers the translations, with a link to [Cloud Translation](https://cloud.google.com/translate).
 - No permanent copies. The core keeps the last 500 songs, each for 30 days.
+- Only apps for "smartphones, tablets, and laptop and desktop computers", and embedded devices such as TVs only with Google's written permission. A handheld like the Thor isn't named on either side.
 
 ## Use it in an app's build.sh
 
