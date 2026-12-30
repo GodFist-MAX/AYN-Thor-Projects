@@ -115,12 +115,13 @@ final class LkdLayer {
                 "attribute vec2 aPos; attribute vec2 aUv; varying vec2 vUv;"
                         + "void main(){ vUv = aUv; gl_Position = vec4(aPos, 0.0, 1.0); }";
         private static final String FRAG =
-                "precision mediump float; varying vec2 vUv; uniform sampler2D uTex; uniform float uDim; uniform float uGlow;"
-                        + "void main(){ vec2 px = vec2(1.0/512.0, 1.0/256.0);"
-                        + "vec3 c = texture2D(uTex, vUv).rgb;"
+                "precision mediump float; varying vec2 vUv; uniform sampler2D uTex; uniform float uDim; uniform float uGlow; uniform vec2 uPx;"
+                        + "void main(){"
+                        // The BMP stores BGR. Swap on the GPU so red and blue match the clip.
+                        + "vec3 c = texture2D(uTex, vUv).bgr;"
                         + "if (uGlow > 0.5) {"
-                        + "vec3 b = texture2D(uTex, vUv+vec2(px.x,0.0)).rgb + texture2D(uTex, vUv-vec2(px.x,0.0)).rgb"
-                        + "+ texture2D(uTex, vUv+vec2(0.0,px.y)).rgb + texture2D(uTex, vUv-vec2(0.0,px.y)).rgb;"
+                        + "vec3 b = texture2D(uTex, vUv+vec2(uPx.x,0.0)).bgr + texture2D(uTex, vUv-vec2(uPx.x,0.0)).bgr"
+                        + "+ texture2D(uTex, vUv+vec2(0.0,uPx.y)).bgr + texture2D(uTex, vUv-vec2(0.0,uPx.y)).bgr;"
                         + "c = min(vec3(1.0), c + b * 0.12); }"
                         + "gl_FragColor = vec4(c * uDim, 1.0); }";
 
@@ -130,7 +131,7 @@ final class LkdLayer {
         private int viewW = 1920, viewH = 1080;
         private LkdFile uploaded;
         private int uploadedFrame = -1;
-        private int program, tex, aPos, aUv, uDim, uGlow;
+        private int program, tex, aPos, aUv, uDim, uGlow, uPx;
         private FloatBuffer quad;
         private ByteBuffer pixels;
         private boolean ready;
@@ -152,6 +153,7 @@ final class LkdLayer {
             aUv = GLES20.glGetAttribLocation(program, "aUv");
             uDim = GLES20.glGetUniformLocation(program, "uDim");
             uGlow = GLES20.glGetUniformLocation(program, "uGlow");
+            uPx = GLES20.glGetUniformLocation(program, "uPx");
             int[] t = new int[1];
             GLES20.glGenTextures(1, t, 0);
             tex = t[0];
@@ -193,6 +195,7 @@ final class LkdLayer {
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex);
             GLES20.glUniform1f(uDim, dim);
             GLES20.glUniform1f(uGlow, c.height <= 80 ? 1f : 0f);
+            GLES20.glUniform2f(uPx, 1f / c.width, 1f / c.height);
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
         }
 
@@ -220,33 +223,29 @@ final class LkdLayer {
             uploadedFrame = index;
         }
 
-        /** Cover the view, or one band of a shared 1920×2160 picture. */
+        /** Contain a wide clip; cover the rest. Span uses one 1920×2160 picture. */
         private void fit(LkdFile c) {
             Crop crop = mode;
-            if (crop == Crop.SPAN_TOP) window(c, 0, 0, TOP_W, TOP_H, TOP_W, TOP_H + BOT_H);
-            else if (crop == Crop.SPAN_BOTTOM) window(c, (TOP_W - BOT_W) / 2f, TOP_H, BOT_W, BOT_H, TOP_W, TOP_H + BOT_H);
-            else window(c, 0, 0, viewW, viewH, viewW, viewH);
-        }
-
-        private void window(LkdFile c, float vx, float vy, float vw, float vh, float canvasW, float canvasH) {
-            float scale = Math.max(canvasW / c.width, canvasH / c.height);
-            float offX = (canvasW - c.width * scale) / 2f;
-            float offY = (canvasH - c.height * scale) / 2f;
-            float u0 = (vx - offX) / scale / c.width;
-            float v0 = (vy - offY) / scale / c.height;
-            float u1 = (vx + vw - offX) / scale / c.width;
-            float v1 = (vy + vh - offY) / scale / c.height;
-            quad(u0, v0, u1, v1);
-        }
-
-        private void quad(float u0, float v0, float u1, float v1) {
+            LkdFit place;
+            if (crop == Crop.SPAN_TOP) place = LkdFit.place(c.width, c.height, 0, 0, TOP_W, TOP_H, TOP_W, TOP_H + BOT_H);
+            else if (crop == Crop.SPAN_BOTTOM) {
+                place = LkdFit.place(c.width, c.height, (TOP_W - BOT_W) / 2f, TOP_H, BOT_W, BOT_H, TOP_W, TOP_H + BOT_H);
+            } else place = LkdFit.place(c.width, c.height, 0, 0, viewW, viewH, viewW, viewH);
+            if (!place.draws) {
+                quad(0, 0, 0, 0, 0, 0, 0, 0);
+                return;
+            }
             // Texture v grows upward after the row flip, so the window's top is the larger v.
-            float top = 1f - v0, bot = 1f - v1;
+            float top = 1f - place.v0, bot = 1f - place.v1;
+            quad(place.ndcL, place.ndcB, place.ndcR, place.ndcT, place.u0, bot, place.u1, top);
+        }
+
+        private void quad(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1) {
             float[] d = {
-                    -1f, -1f, u0, bot,
-                    1f, -1f, u1, bot,
-                    -1f, 1f, u0, top,
-                    1f, 1f, u1, top
+                    x0, y0, u0, v0,
+                    x1, y0, u1, v0,
+                    x0, y1, u0, v1,
+                    x1, y1, u1, v1
             };
             if (quad == null) quad = ByteBuffer.allocateDirect(d.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
             quad.clear();

@@ -67,7 +67,7 @@ const Pioneer = {
     if (!this.playing) return;
     this.playing = false;
     this.elapsed += performance.now() - this.started;
-    cancelAnimationFrame(this.raf);
+    clearTimeout(this.timer);
   },
 
   resume() {
@@ -81,30 +81,34 @@ const Pioneer = {
     this.playing = false;
     this.frames = [];
     this.token = (this.token || 0) + 1;
-    cancelAnimationFrame(this.raf);
+    clearTimeout(this.timer);
   },
 
   loop() {
-    cancelAnimationFrame(this.raf);
-    const step = (t) => {
-      if (!this.playing || !this.on) return;
-      const cap = 1000 / (Perf.fps === 30 ? 30 : 60);
-      if (t - this.lastDraw < cap - 0.5) {
-        this.raf = requestAnimationFrame(step);
-        return;
+    clearTimeout(this.timer);
+    if (this.frames.length <= 1) {
+      if (this.frames.length === 1) {
+        this.index = 0;
+        this.paint(0);
       }
-      this.lastDraw = t;
-      const speed = this.speed < 0.25 ? 0.25 : Math.min(4, this.speed);
-      const ms = this.elapsed + (t - this.started);
-      const n = this.frames.length || 1;
-      const i = Math.floor(ms / (60 / speed)) % n;
+      this.playing = false;
+      return;
+    }
+    const speed = this.speed < 0.25 ? 0.25 : Math.min(4, this.speed);
+    const step = 60 / speed;
+    const cap = 1000 / (Perf.fps === 30 ? 30 : 60);
+    const delay = Math.max(step, cap);
+    const tick = () => {
+      if (!this.playing || !this.on) return;
+      const ms = this.elapsed + (performance.now() - this.started);
+      const i = Math.floor(ms / step) % this.frames.length;
       if (i !== this.index) {
         this.index = i;
         this.paint(i);
       }
-      this.raf = requestAnimationFrame(step);
+      this.timer = setTimeout(tick, delay);
     };
-    this.raf = requestAnimationFrame(step);
+    this.timer = setTimeout(tick, delay);
   },
 
   paint(i) {
@@ -112,7 +116,8 @@ const Pioneer = {
     const img = this.frames[i];
     if (!cv || !img) return;
     const ctx = cv.getContext('2d');
-    const scale = Math.max(cv.width / this.w, cv.height / this.h);
+    const wide = (this.w / this.h) > (cv.width / cv.height);
+    const scale = wide ? Math.min(cv.width / this.w, cv.height / this.h) : Math.max(cv.width / this.w, cv.height / this.h);
     const dw = this.w * scale, dh = this.h * scale;
     ctx.clearRect(0, 0, cv.width, cv.height);
     ctx.save();

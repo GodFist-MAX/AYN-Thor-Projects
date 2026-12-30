@@ -57,7 +57,14 @@ function bmp24(width, height, rgb) {
   view.setInt32(42, 2835, true);
   for (let y = 0; y < height; y++) {
     const src = (height - 1 - y) * width * 3;
-    out.set(rgb.subarray(src, src + width * 3), 54 + y * stride);
+    const dst = 54 + y * stride;
+    for (let x = 0; x < width; x++) {
+      const o = src + x * 3;
+      const p = dst + x * 3;
+      out[p] = rgb[o + 2];
+      out[p + 1] = rgb[o + 1];
+      out[p + 2] = rgb[o];
+    }
   }
   return out;
 }

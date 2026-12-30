@@ -73,11 +73,7 @@ final class LkdDirector {
         if (c == null || c.count <= 0) return 0;
         long elapsed = hold ? frozenNs : System.nanoTime() - baseNs;
         if (elapsed < 0) elapsed = 0;
-        float sp = speed < 0.25f ? 0.25f : (speed > 4f ? 4f : speed);
-        long step = (long) (LkdFile.FRAME_MS * 1_000_000d / sp);
-        if (step < 1) step = 1;
-        long index = elapsed / step;
-        return (int) (index % c.count);
+        return LkdPace.frameAt(elapsed, c.count, speed);
     }
 
     static void apply(App app) {
@@ -193,9 +189,10 @@ final class LkdDirector {
     private static void schedule() {
         App app = App.I;
         if (ticking || hold || clip == null || app == null) return;
+        long delay = LkdPace.redrawDelayMs(clip.count, speed, fpsCap);
+        if (delay < 0) return;
         ticking = true;
-        int fps = fpsCap <= 30 ? 30 : 60;
-        app.main.postDelayed(tick, 1000L / fps);
+        app.main.postDelayed(tick, delay);
     }
 
     private static boolean screenOn(Context c) {

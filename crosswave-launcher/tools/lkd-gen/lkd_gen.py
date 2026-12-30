@@ -24,7 +24,7 @@ FRAME_MS = 60
 
 
 def _bmp24(width, height, rgb):
-    """Bottom-up 24-bit BMP. rgb is top-down, 3 bytes per pixel, no padding."""
+    """Bottom-up 24-bit BMP. rgb is top-down RGB. The file stores BGR, which is what a BMP is."""
     stride = (width * 3 + 3) & ~3
     pixels = stride * height
     header = 54
@@ -35,7 +35,12 @@ def _bmp24(width, height, rgb):
     for y in range(height):
         src = (height - 1 - y) * width * 3
         dst = header + y * stride
-        out[dst:dst + width * 3] = rgb[src:src + width * 3]
+        for x in range(width):
+            o = src + x * 3
+            p = dst + x * 3
+            out[p] = rgb[o + 2]
+            out[p + 1] = rgb[o + 1]
+            out[p + 2] = rgb[o]
     return bytes(out)
 
 
@@ -77,16 +82,23 @@ def pack(frames):
     return MAGIC + struct.pack("<4I", 3, 1, 7, len(frames)) + payload
 
 
-def decode(data):
-    """Return (width, height, frames) where each frame is top-down RGB. For checks."""
+def _bmp_member(data):
+    """Return (version, bmp bytes) from an .lkd file."""
     if data[:4] != MAGIC or len(data) < 20:
         raise ValueError("not an .lkd file")
-    count = struct.unpack_from("<I", data, 16)[0]
+    version = struct.unpack_from("<I", data, 4)[0]
     payload = gzip.decompress(data[20:])
     size = int(payload[124:135].split(b"\0", 1)[0].decode("ascii").strip() or "0", 8)
     bmp = payload[512:512 + size]
     if bmp[:2] != b"BM":
         raise ValueError("tar member is not a BMP")
+    return version, bmp
+
+
+def decode(data):
+    """Return (width, height, frames) where each frame is top-down RGB. For checks."""
+    count = struct.unpack_from("<I", data, 16)[0]
+    _version, bmp = _bmp_member(data)
     off = struct.unpack_from("<I", bmp, 10)[0]
     width, height = struct.unpack_from("<ii", bmp, 18)
     bpp = struct.unpack_from("<H", bmp, 28)[0]
@@ -103,7 +115,10 @@ def decode(data):
             file_row = height - 1 - (i * frame_h + y)
             src = off + file_row * stride
             dst = y * width * 3
-            rgb[dst:dst + width * 3] = bmp[src:src + width * 3]
+            for x in range(width):
+                # File order is B,G,R. The player shows R,G,B.
+                b, g, r = bmp[src + x * 3:src + x * 3 + 3]
+                rgb[dst + x * 3:dst + x * 3 + 3] = bytes((r, g, b))
         frames.append(bytes(rgb))
     return width, frame_h, frames
 
@@ -204,9 +219,48 @@ def write_lkd(frames, path):
     return data
 
 
+def check_bgr():
+    """A known RGB pixel must land in the file as BGR and come back as RGB."""
+    rgb = bytes((10, 20, 30))
+    data = pack([(1, 1, rgb)])
+    version, bmp = _bmp_member(data)
+    off = struct.unpack_from("<I", bmp, 10)[0]
+    # Bottom-up, one row: the only pixel is the last row, which is the first stored row.
+    b, g, r = bmp[off:off + 3]
+    _w, _h, frames = decode(data)
+    print("bgr file pixel b,g,r = %d,%d,%d" % (b, g, r))
+    print("decoded rgb = %d,%d,%d" % (frames[0][0], frames[0][1], frames[0][2]))
+    if (b, g, r) != (30, 20, 10) or frames[0][:3] != rgb or version != 3:
+        print("channels wrong")
+        return 1
+    print("BGR .lkd frame decoded with channels in the right order")
+    return 0
+
+
+def check_roundtrip():
+    frames = [
+        (2, 1, bytes((255, 0, 0, 0, 255, 128))),
+        (2, 1, bytes((0, 0, 255, 8, 16, 24))),
+    ]
+    data = pack(frames)
+    version, bmp = _bmp_member(data)
+    compression = struct.unpack_from("<I", bmp, 30)[0]
+    width, height, back = decode(data)
+    print("version %d" % version)
+    print("bmp compression %d" % compression)
+    print("decoded %dx%d %d frames" % (width, height, len(back)))
+    if version != 3 or compression != 0 or back != [frames[0][2], frames[1][2]]:
+        print("round-trip failed")
+        return 1
+    print("round-trip ok: version 3, bmp compression 0")
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Build a .lkd animation Crosswave can play.")
-    ap.add_argument("-o", "--output", required=True, help="path of the .lkd file to write")
+    ap.add_argument("-o", "--output", help="path of the .lkd file to write")
+    ap.add_argument("--check-bgr", action="store_true", help="print a BGR pixel decoded back to RGB")
+    ap.add_argument("--check", action="store_true", help="round-trip a clip and print version and BMP compression")
     ap.add_argument("--demo", action="store_true", help="write an original moving background (no Pioneer art)")
     ap.add_argument("--images", nargs="*", default=[], help="PNG, JPEG or other pictures, in order")
     ap.add_argument("--video", help="a video to sample (needs ffmpeg)")
@@ -215,6 +269,12 @@ def main(argv=None):
     ap.add_argument("--frames", type=int, default=24, help="how many frames to take from a video or the demo")
     ap.add_argument("--fps", type=float, default=12, help="sample rate when reading a video")
     args = ap.parse_args(argv)
+    if args.check_bgr:
+        sys.exit(check_bgr())
+    if args.check:
+        sys.exit(check_roundtrip())
+    if not args.output:
+        ap.error("-o is required unless --check or --check-bgr")
     sources = sum(bool(x) for x in (args.demo, args.images, args.video))
     if sources != 1:
         ap.error("choose one of --demo, --images, or --video")

@@ -148,16 +148,28 @@ public class BottomActivity extends Activity {
         return showing;
     }
 
+    private File savedWall;
+    private boolean savedVideo;
+    private boolean pioneerOn;
+
     /** The theme's moving wallpaper (a video or GIF file) behind the page, or null; from the page through BottomBridge.wall. */
     void setWall(File f, boolean video) {
-        wall.show(f, video);
-        if (web != null) web.setBackgroundColor(wall.active() ? Color.TRANSPARENT : Color.BLACK);
+        savedWall = f;
+        savedVideo = video;
+        if (pioneerOn) wall.show(null, false);
+        else wall.show(f, video);
+        if (web != null) web.setBackgroundColor(pioneerOn || wall.active() ? Color.TRANSPARENT : Color.BLACK);
     }
 
-    /** Clears the page where the shared .lkd surface, behind this WebView, should show. */
+    /**
+     * Span puts the shared .lkd on this screen. The theme's own moving wallpaper has to stop, or it
+     * keeps a second surface in front of the animation.
+     */
     void pioneer(boolean on) {
-        if (web != null && !wall.active()) web.setBackgroundColor(on ? Color.TRANSPARENT : Color.BLACK);
-        else if (web != null && on) web.setBackgroundColor(Color.TRANSPARENT);
+        pioneerOn = on;
+        if (on) wall.show(null, false);
+        else wall.show(savedWall, savedVideo);
+        if (web != null) web.setBackgroundColor(on || wall.active() ? Color.TRANSPARENT : Color.BLACK);
         js("document.documentElement.classList.toggle('pioneer'," + on + ")");
     }
 

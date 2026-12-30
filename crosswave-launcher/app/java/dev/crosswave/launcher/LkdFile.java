@@ -24,7 +24,7 @@ final class LkdFile {
     final int width;
     final int height;
     final int count;
-    /** count frames, each width*height*3, top-down RGB, packed one after another. */
+    /** count frames, each width*height*3, top-down BGR, the order a 24-bit BMP stores. The GPU swaps it. */
     final byte[] rgb;
 
     private LkdFile(int width, int height, int count, byte[] rgb) {

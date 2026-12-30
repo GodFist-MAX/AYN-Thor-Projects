@@ -2,7 +2,7 @@
 
 Writes a new `.lkd` animation in the Pioneer / Carrozzeria layout that Crosswave's Live Background plays.
 
-The file is 20 bytes (`zLKD`, version 3, then the frame count) followed by a gzip stream. Unzipping that gives a tar archive with one 24-bit BMP: the frames stacked top to bottom, bottom-up in the BMP, 3 bytes per pixel. A classic Pioneer clip is 60 frames of 256×64. Files made here can be other sizes. At Normal speed Crosswave shows one frame every 60 ms, and it will not draw faster than Settings › Performance (30 or 60 FPS).
+The file is 20 bytes (`zLKD`, version 3, then the frame count) followed by a gzip stream. Unzipping that gives a tar archive with one 24-bit BMP: the frames stacked top to bottom, bottom-up in the BMP. Pixels in the file are BGR, which is how a BMP stores color. A classic Pioneer clip is 60 frames of 256×64. Files made here can be other sizes. At Normal speed Crosswave shows one frame every 60 ms (a still is drawn once), and it will not draw faster than Settings › Performance (30 or 60 FPS). A wide clip is contained so its full width stays on screen.
 
 Nothing in this folder is a Pioneer or Carrozzeria clip. The layout was documented by [Carozerra](https://github.com/youxufkhan/carozerra) (MIT, Copyright 2026 Yousuf Khan). This generator is Crosswave's own code.
 

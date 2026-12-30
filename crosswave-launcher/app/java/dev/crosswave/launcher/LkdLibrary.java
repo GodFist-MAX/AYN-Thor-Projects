@@ -60,33 +60,30 @@ final class LkdLibrary {
     static File importStream(Context c, InputStream in, String suggested) throws IOException {
         File dest = unique(dir(c), safeName(suggested));
         File tmp = new File(dest.getParentFile(), dest.getName() + ".part");
-        try (FileOutputStream out = new FileOutputStream(tmp)) {
-            byte[] buf = new byte[16384];
-            int n, total = 0;
-            while ((n = in.read(buf)) >= 0) {
-                total += n;
-                if (total > MAX_BYTES) throw new IOException("file is larger than 48 MB");
-                out.write(buf, 0, n);
-            }
-        }
-        byte[] data = read(tmp);
         try {
-            LkdFile.decode(data);
+            try (FileOutputStream out = new FileOutputStream(tmp)) {
+                byte[] buf = new byte[16384];
+                int n, total = 0;
+                while ((n = in.read(buf)) >= 0) {
+                    total += n;
+                    if (total > MAX_BYTES) throw new IOException("file is larger than 48 MB");
+                    out.write(buf, 0, n);
+                }
+            }
+            LkdFile.decode(read(tmp));
+            if (!tmp.renameTo(dest)) throw new IOException("could not save the animation");
+            return dest;
         } catch (IOException e) {
             tmp.delete();
+            if ("file is larger than 48 MB".equals(e.getMessage()) || "could not save the animation".equals(e.getMessage())) throw e;
             throw new IOException("that file is not an .lkd animation");
         }
-        if (!tmp.renameTo(dest)) {
-            tmp.delete();
-            throw new IOException("could not save the animation");
-        }
-        return dest;
     }
 
     static File importUrl(Context c, String raw) throws IOException {
         Uri uri = Uri.parse(raw == null ? "" : raw.trim());
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
-        if (!"https".equals(scheme) && !"http".equals(scheme)) throw new IOException("use an https link");
+        if (!"https".equals(scheme)) throw new IOException("use an https link");
         HttpURLConnection conn = (HttpURLConnection) new URL(uri.toString()).openConnection();
         conn.setConnectTimeout(15000);
         conn.setReadTimeout(60000);
@@ -95,6 +92,9 @@ final class LkdLibrary {
         try {
             int code = conn.getResponseCode();
             if (code < 200 || code >= 300) throw new IOException("the link returned " + code);
+            if (conn.getURL() == null || !"https".equalsIgnoreCase(conn.getURL().getProtocol())) {
+                throw new IOException("use an https link");
+            }
             String name = uri.getLastPathSegment();
             try (InputStream in = conn.getInputStream()) {
                 return importStream(c, in, name);
