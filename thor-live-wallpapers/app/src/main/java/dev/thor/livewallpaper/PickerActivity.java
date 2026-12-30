@@ -26,6 +26,7 @@ import dev.thor.lkd.Fit;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -288,11 +289,12 @@ public class PickerActivity extends Activity {
         if (selected >= items.size()) selected = items.size() - 1;
         if (selected >= 0) list.setItemChecked(selected, true);
         showSelection();
-        String seen = state.displays.isEmpty() ? "none yet" : state.displays.toString();
-        String bottom = state.displays.contains("4")
+        Set<Integer> running = ThorWallpaperService.displays();
+        String seen = running.isEmpty() ? "none yet" : running.toString();
+        String bottom = running.contains(Assignments.DISPLAY_BOTTOM)
                 ? "Display 4 has an engine."
                 : "Display 4 has no engine yet. If it stays that way after you set the wallpaper, the bottom screen will not show it. Check logcat tag ThorWallpaper.";
-        status.setText("Engines seen: " + seen + "\n" + bottom
+        status.setText("Engines running: " + seen + "\n" + bottom
                 + "\nTop: " + nameOf(state.topId) + "  Bottom: " + nameOf(state.bottomId)
                 + "  Span: " + nameOf(state.spanId));
     }
