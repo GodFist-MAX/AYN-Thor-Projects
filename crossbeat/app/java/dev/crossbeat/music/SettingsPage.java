@@ -1,7 +1,10 @@
 package dev.crossbeat.music;
 
 import android.Manifest;
+import android.content.Context;
 import android.content.pm.PackageManager;
+import android.graphics.Canvas;
+import android.text.TextPaint;
 import android.view.View;
 import android.widget.LinearLayout;
 
@@ -58,7 +61,7 @@ final class SettingsPage extends Tab {
     }
 
     private void head(String s) {
-        list.addView(Ui.text(getContext(), s, Type.BOLD, 28, Ui.tone().accent), Ui.line(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, 26, list.getChildCount() == 0 ? 6 : 30, 0, 8));
+        list.addView(new Head(getContext(), s), Ui.line(LayoutParams.MATCH_PARENT, 34, 26, list.getChildCount() == 0 ? 6 : 30, 0, 8));
     }
 
     private Line line(int kind, int icon, String title, String sub, Runnable r) {
@@ -184,6 +187,24 @@ final class SettingsPage extends Tab {
             return getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0).versionName;
         } catch (PackageManager.NameNotFoundException e) {
             return "";
+        }
+    }
+
+    /** A heading in the artwork's color, which changes with the song. */
+    private static final class Head extends View {
+        private final String text;
+
+        Head(Context ctx, String text) {
+            super(ctx);
+            this.text = text;
+            setContentDescription(text);
+            setAccessibilityHeading(true);
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            TextPaint p = Type.paint(Type.BOLD, 28, Ui.tone().accent);
+            c.drawText(text, 0, (getHeight() - p.ascent() - p.descent()) / 2, p);
         }
     }
 

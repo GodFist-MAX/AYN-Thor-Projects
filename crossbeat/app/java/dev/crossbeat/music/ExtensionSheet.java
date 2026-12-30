@@ -31,7 +31,7 @@ final class ExtensionSheet {
             case WAITING:
                 Sheet s = new Sheet(deck, "Now approve CrossBeat in " + e.label, "The app has to agree as well. Come back here after that.");
                 Intent there = app.extensions.openIntent(e.packageName);
-                if (there != null) s.choice(R.drawable.ic_open, "Open " + e.label, null, () -> start(deck, there));
+                if (there != null) s.choice(R.drawable.ic_open, "Open " + e.label, null, () -> ask(deck, e, there));
                 s.choice(R.drawable.ic_refresh, "Check again", null, () -> run(() -> app.extensions.check(e.packageName), deck));
                 s.choice(R.drawable.ic_trash, "Forget it", null, () -> forget(e)).open();
                 break;
@@ -49,6 +49,17 @@ final class ExtensionSheet {
                 new Sheet(deck, e.label + " isn't installed", "Forget the pairing, or install the app again to use it.")
                         .question("Keep it", "Forget it", () -> forget(e)).open();
         }
+    }
+
+    /** Asks right before the extension opens: it no longer knows of CrossBeat when the user took back an approval there. */
+    private static void ask(Deck deck, Extension e, Intent there) {
+        App app = App.get;
+        app.load(() -> app.extensions.check(e.packageName), (now, error) -> {
+            app.extensionsChanged();
+            if (now != null && now.state == Extension.State.PAIRED) app.notice("Paired with " + e.label);
+            else if (error != null && error.code.equals(MusicException.CHANGED)) app.notice(error.getMessage());
+            else if (app.front() != null) start(deck, there);
+        });
     }
 
     private static void start(Deck deck, Intent i) {
