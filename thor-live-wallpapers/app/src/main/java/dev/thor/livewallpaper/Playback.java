@@ -31,6 +31,7 @@ final class Playback {
     private Surface surface;
     private int width = 1;
     private int height = 1;
+    private Fit.Crop crop = Fit.Crop.FIT;
     private boolean resumed;
     private boolean showingVideo;
 
@@ -62,24 +63,38 @@ final class Playback {
     }
 
     void clear() {
+        play(RgbFrames.black(), 1);
+    }
+
+    /** Plays frames that are already open. */
+    void play(FrameSource source, int fps) {
         generation.incrementAndGet();
-        showFrames(RgbFrames.black(), Fit.Crop.FIT, 1);
+        crop = Fit.Crop.FIT;
+        showFrames(source, fps);
+    }
+
+    /** Moves the picture without starting it over. */
+    void place(Fit.Crop crop) {
+        this.crop = crop;
+        frames.setCrop(crop);
+        video.setCrop(crop);
     }
 
     void play(Library.Item item, Fit.Crop crop, int fps) {
         int gen = generation.incrementAndGet();
+        this.crop = crop;
         io.execute(() -> {
             try {
                 if (item.kind == Library.Kind.VIDEO) {
                     main.post(() -> {
                         if (gen != generation.get()) return;
-                        showVideo(item, crop, fps);
+                        showVideo(item, fps);
                     });
                 } else {
                     FrameSource source = Sources.open(item, fps);
                     main.post(() -> {
                         if (gen != generation.get()) return;
-                        showFrames(source, crop, fps);
+                        showFrames(source, fps);
                     });
                 }
             } catch (Exception e) {
@@ -96,7 +111,7 @@ final class Playback {
         surface = null;
     }
 
-    private void showFrames(FrameSource source, Fit.Crop crop, int fps) {
+    private void showFrames(FrameSource source, int fps) {
         video.detach();
         showingVideo = false;
         frames.setCrop(crop);
@@ -106,7 +121,7 @@ final class Playback {
         else frames.pause();
     }
 
-    private void showVideo(Library.Item item, Fit.Crop crop, int fps) {
+    private void showVideo(Library.Item item, int fps) {
         frames.detach();
         showingVideo = true;
         video.setCrop(crop);
