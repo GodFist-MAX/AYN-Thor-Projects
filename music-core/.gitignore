@@ -2,3 +2,5 @@
 youtube-config*.json
 !youtube-config.example.json
 client_secret*.json
+# What translate/fetch_libs.sh downloads
+translate/libs/
