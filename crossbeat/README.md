@@ -130,7 +130,7 @@ Then open CrossBeat from the app list. It opens on both screens and starts with 
 
 - `./test.sh` runs the tests on a plain JVM. It needs the same JDK, `android.jar`, and core, and no device. They cover playback (audio focus, headphones, broken files, the saved queue), an extension's files, covers that don't load, the contrast of every color on made-up covers, the library's order, and what the d-pad picks. The core has [tests of its own](../music-core/README.md#tests) for the import, the radio, and extensions.
 - `test/fakes` stands in for Android's player, audio focus, and session, together with the core's `test/fakes`.
-- `adb shell dumpsys activity service dev.crossbeat.music` prints what plays and the whole queue.
+- `adb shell dumpsys activity dev.crossbeat.music/.MainActivity` prints what plays and the whole queue while the app is open.
 
 ## Limits
 
