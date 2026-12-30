@@ -135,7 +135,7 @@ final class SettingsPage extends Tab implements Songbook.Listener {
         head("About");
         line(Line.OPENS, R.drawable.ic_info, "Buttons", "What the controller does", () -> open(new Buttons(this)));
         line(Line.PLAIN, R.drawable.ic_lock, "Your data stays here", "CrossBeat has no account, no ads, and no server. It only goes online for YouTube, "
-                + "for lyrics and their languages, and for what a paired extension offers.", null);
+                + "for lyrics and their translation, and for what a paired extension offers.", null);
         line(Line.PLAIN, 0, "CrossBeat " + version(), "Text is set in Inter, under the SIL Open Font License.", null);
     }
 
@@ -197,7 +197,7 @@ final class SettingsPage extends Tab implements Songbook.Listener {
             size += m.sizeBytes;
         }
         if (names.isEmpty()) return "Only English, which comes with the app";
-        return Texts.join(names.size() > 3 ? names.size() + " besides English" : Texts.list(names.toArray(new String[0])), Texts.size(size));
+        return Texts.join(names.size() > 3 ? names.size() + " besides English" : Texts.list(names.toArray(new String[0])), ModelsLevel.space(size));
     }
 
     private interface Work {
@@ -260,7 +260,11 @@ final class SettingsPage extends Tab implements Songbook.Listener {
         Notice(Tab tab) {
             super(tab, "About the translation", "");
             LinearLayout l = Ui.column(getContext());
-            for (String s : app.songbook.notice().split("\n+")) if (!s.trim().isEmpty()) l.addView(new Line(getContext(), Line.PLAIN, 0, "", s.trim(), null));
+            for (String s : app.songbook.notice().split("\n+")) {
+                int at = s.indexOf("https://");
+                if (at < 0) l.addView(new Line(getContext(), Line.PLAIN, 0, "", s, null));
+                else l.addView(new Line(getContext(), Line.OPENS, 0, "", s, () -> Links.open(tab.deck.screen(), s.substring(at).trim())));
+            }
             content(new Pane(getContext(), l));
         }
     }

@@ -263,16 +263,17 @@ final class LyricsPane extends LinearLayout implements Songbook.Reader, Playback
         String text = "", label = null;
         action = null;
         List<LanguageModel> missing = book.missing();
-        MusicException problem = book.untranslated();
+        MusicException problem = null;
         for (LanguageModel m : missing) if (m.problem != null) problem = m.problem;
         if (timing) {
             text = "Or choose the line that is sung right now";
         } else if (book.translates() && downloading(missing)) {
-            text = progress(missing);
+            // Without a connection it only waits.
+            text = problem != null ? problem.getMessage() : progress(missing);
             label = "Stop";
             action = () -> missing.forEach(book::cancel);
-        } else if (book.translates() && problem != null) {
-            text = problem.getMessage();
+        } else if (book.translates() && (problem != null || book.untranslated() != null)) {
+            text = (problem != null ? problem : book.untranslated()).getMessage();
             label = "Try again";
             action = missing.isEmpty() ? () -> book.translates(true) : () -> missing.forEach(book::download);
         } else if (book.translates() && !missing.isEmpty()) {

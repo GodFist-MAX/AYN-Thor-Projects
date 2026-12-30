@@ -354,6 +354,7 @@ final class Songbook implements Playback.Listener {
         if (!unsaved && saving == 0) shift = l == null ? 0 : l.shiftMs;
         if (same) return;
         verses = l == null ? Verses.NONE : new Verses(l);
+        extras = null;
         translate();
     }
 
@@ -460,6 +461,7 @@ final class Songbook implements Playback.Listener {
 
     void translates(boolean on) {
         app.prefs.translate(on);
+        if (!on) extras = null;
         translate();
         tell();
     }
@@ -506,12 +508,14 @@ final class Songbook implements Playback.Listener {
         return core.notice();
     }
 
-    /** Finds out, one after another, whether there's something to translate, what that needs, and the translation. */
+    /**
+     * Finds out, one after another, whether there's something to translate, what that needs, and the translation. Until
+     * that is there, the lines keep what is under them, so they don't jump twice.
+     */
     private void translate() {
         if (translation != null) translation.stop();
         translation = null;
         untranslated = null;
-        extras = null;
         missing = Collections.emptyList();
         SongLyrics l = lyrics;
         if (l == null || l.lines.isEmpty()) {
@@ -522,6 +526,7 @@ final class Songbook implements Playback.Listener {
             translation = null;
             useful = Boolean.TRUE.equals(yes);
             if (translates()) need(l);
+            else extras = null;
             tell();
         });
     }
@@ -664,11 +669,15 @@ final class Songbook implements Playback.Listener {
         models = now;
         for (LanguageModel a : before) {
             LanguageModel b = model(a.code, a);
-            news |= a.state != b.state || a.doneBytes != b.doneBytes || a.problem != b.problem;
+            news |= a.state != b.state || a.doneBytes != b.doneBytes || !says(a.problem).equals(says(b.problem));
             came |= (a.state == LanguageModel.State.READY) != (b.state == LanguageModel.State.READY);
         }
         if (came && translates()) translate();
         if (news) tell();
+    }
+
+    private static String says(MusicException e) {
+        return e == null ? "" : e.getMessage();
     }
 
     // ----

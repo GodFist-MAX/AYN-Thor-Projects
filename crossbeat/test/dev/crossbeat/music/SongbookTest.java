@@ -131,12 +131,14 @@ final class SongbookTest extends Test {
     private final App app = new App();
     private final Fake core = new Fake();
     private Songbook book;
-    private int heard;
+    /** How often the screen heard about something, and how often there was nothing under the lines then. */
+    private int heard, bare;
     /** A screen with the lyrics. */
     private final Songbook.Reader reader = new Songbook.Reader() {
         @Override
         public void onLyrics() {
             heard++;
+            if (book.extras() == null) bare++;
         }
 
         @Override
@@ -419,6 +421,26 @@ final class SongbookTest extends Test {
         Handler.pass(10_000);
         settle();
         eq(before, heard);
+    }
+
+    void linesKeepTheirSoundUntilTheTranslationIsThere() throws Exception {
+        core.useful = true;
+        core.japanese = LanguageModel.State.MISSING;
+        core.found.put("Kettle", SongLyrics.of(KETTLE, "LRCLIB"));
+        play("Kettle", "Rain");
+        app.prefs.translate(true);
+        book.reading(reader, true);
+        settle();
+        bare = 0;
+        book.download(book.missing().get(0));
+        settle();
+        core.japanese = LanguageModel.State.READY;
+        Handler.pass(1_000);
+        settle();
+        eq("Hello", book.extras().get(0).translation);
+        eq(0, bare);
+        app.playback.next();
+        eq(null, book.extras());
     }
 
     void anotherLanguageTranslatesThemAgain() throws Exception {
