@@ -110,8 +110,8 @@ final class SettingsPage extends Tab {
 
         head("About");
         line(Line.OPENS, R.drawable.ic_info, "Buttons", "What the controller does", () -> open(new Buttons(this)));
-        line(Line.PLAIN, R.drawable.ic_lock, "Your data stays here", "CrossBeat has no account, no ads, and no server. It only goes online for YouTube, "
-                + "after you set that up, and for pictures from YouTube or an extension.", null);
+        line(Line.PLAIN, R.drawable.ic_lock, "Your data stays here", "CrossBeat has no account, no ads, and no server. It only goes online for YouTube "
+                + "and for what a paired extension offers.", null);
         line(Line.PLAIN, 0, "CrossBeat " + version(), "Text is set in Inter, under the SIL Open Font License.", null);
     }
 

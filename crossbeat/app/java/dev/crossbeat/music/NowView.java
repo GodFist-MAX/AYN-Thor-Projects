@@ -51,6 +51,7 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
     private boolean pressed;
 
     private final Bitmap plain;
+    private int width, height;
     private Track track, upNext;
     private Bitmap nextArt;
     private StaticLayout title;
@@ -198,14 +199,20 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
 
     // ---- where everything goes
 
+    /** A new size changes which views there are and where, so that comes before they are measured. */
     @Override
-    protected void onSizeChanged(int w, int h, int ow, int oh) {
-        super.onSizeChanged(w, h, ow, oh);
-        arrange();
+    protected void onMeasure(int wSpec, int hSpec) {
+        int w = MeasureSpec.getSize(wSpec), h = MeasureSpec.getSize(hSpec);
+        if (w != width || h != height) {
+            width = w;
+            height = h;
+            arrange();
+        }
+        super.onMeasure(wSpec, hSpec);
     }
 
     private void arrange() {
-        int w = getWidth(), h = getHeight();
+        int w = width, h = height;
         if (w == 0 || h == 0) return;
         boolean on = track != null, watch = playback.video(), full = mode == FULL, away = on && playback.away() != null;
         boolean wide = mode != SIDE && w >= h * 1.45f;
