@@ -29,6 +29,11 @@
 #stage:has(.it.deep) #detail .meta { color: rgba(255, 255, 255, .9); }
 #stage:has(.it.deep) #detail .desc { color: rgba(255, 255, 255, .82); }
 
+/* The selected option has white text on the theme's accent, which can be any color. */
+html.themed #stage:has(.it.deep) #opts .o.sel {
+  background: linear-gradient(rgba(5, 9, 20, .6), rgba(5, 9, 20, .6)), linear-gradient(90deg, var(--acc0), rgba(255, 255, 255, .04));
+}
+
 /* The on-screen keyboard covers the lower half, so a dialog with a text field stays above it. */
 #dialog:has(input) { align-items: flex-start; padding-top: 40px; }
 
