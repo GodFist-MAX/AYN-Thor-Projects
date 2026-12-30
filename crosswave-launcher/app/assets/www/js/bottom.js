@@ -150,7 +150,7 @@ function folderLayout(kids) {
   if (count('friend') > n / 2) return 'people';
   if (count('setting', 'notif', 'song', 'action', 'info') > n / 2) return 'list';
   if (kids.filter(x => x.icon && x.icon.img && x.icon.shape === 'wide').length > n / 2) return 'wide';
-  return 'squares';
+  return String(kids[0].id).startsWith('tunes:') ? 'list' : 'squares';
 }
 
 /* The other items in the top screen's current column, as touch rows. */
@@ -767,6 +767,7 @@ const Bottom = window.Bottom = {
     if (!this.changed('page', [it, vm.list, vm.path, vm.bg && pageFor(it) === 'game' && !(it.heroes || []).length ? vm.bg.url : ''])) return;
     const same = this.pageId === it.id;
     this.pageId = it.id;
+    this.main.classList.toggle('tunes', String(it.id).startsWith('tunes:'));
     const page = this.swap(Pages[pageFor(it)](vm, it), !same);
     this.fill(page, vm, it);
   },
@@ -938,8 +939,9 @@ const Bottom = window.Bottom = {
     try {
       const [queue, songs] = await Promise.all([Api.get('/api/queue'), this.songs()]);
       const byId = new Map(songs.map(x => [x.id, x]));
+      for (const t of queue.tracks || []) byId.set(t.id, t);
       const next = queue.ids.slice(queue.index + 1, queue.index + 7).map(id => byId.get(id)).filter(Boolean);
-      const html = next.length ? next.map((x, k) => `<div class="q"><span class="qn">${queue.index + k + 2}</span><span class="qt">${esc(x.title)}</span><span class="qa">${esc(x.artist || '')}</span></div>`).join('')
+      const html = next.length ? next.map((x, k) => `<div class="q"><span class="qno">${queue.index + k + 2}</span><span class="qname">${esc(x.title)}</span><span class="qby">${esc(x.artist || '')}</span></div>`).join('')
         : '<div class="qempty">End of the queue</div>';
       if (this.changed('queue', html)) q.innerHTML = html;
     } catch (e) { /* queue unavailable */ }

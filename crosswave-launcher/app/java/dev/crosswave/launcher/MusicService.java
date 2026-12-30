@@ -373,6 +373,7 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
                 queue.replace(t, found);
                 playIndex();
             } else if (why == null) {
+                Tunes.say("YouTube has no video for “" + t.title + "”");
                 failed(0, 5);
             } else {
                 // Every other song that has to be looked up ends the same way, so go through the whole queue once.

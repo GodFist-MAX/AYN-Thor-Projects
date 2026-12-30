@@ -457,6 +457,7 @@ function musicCat() {
   } else {
     items.push(infoItem('No music on this device', 'Copy songs into the Music folder on the Thor', 'music'));
   }
+  items.push(...Tunes.rows());
   H.apps.filter(a => a.kind === 'music').forEach(a => items.push(appItem(a, { glyph: APP_GLYPH[a.pkg], sub: 'Music app', wallKey: 'music' })));
   items.push(...addedApps('music', { wallKey: 'music' }));
   items.push(addAppsFolder('music'));

@@ -95,13 +95,16 @@ public class TubeActivity extends Activity implements YouTubePlayer.Listener {
 
     /** The next song's video still has to be looked up. What played before stops. */
     static void look(Track t) {
-        if (open == null || !open.visible || open.isFinishing()) return;
+        if (open == null || !open.visible || open.isFinishing()) {
+            Tunes.say("Looking for “" + t.title + "” on YouTube…");
+            return;
+        }
         open.track = t;
         open.looking = true;
         open.playing(false);
         open.player.pause();
         open.title.setText(t.title);
-        open.status("Looking for " + (t.artist.isEmpty() ? "its video" : t.artist + "'s video") + " on YouTube…");
+        open.status("Looking for it on YouTube…");
     }
 
     /** The queue moved on to something that isn't a video. */

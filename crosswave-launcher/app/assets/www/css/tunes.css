@@ -1,0 +1,38 @@
+/* The rows of tunes.js. Their text and symbols stay readable over any wallpaper, video, or live background, pure white
+   and pure black included: at least 4.5:1 for text and 3:1 for symbols. */
+
+/* ---------- top screen ---------- */
+/* In the Music column, each of these rows lies on a dark plate. */
+#xmb .it.tunes .ic { z-index: 1; }
+#xmb .it.tunes .s { color: rgba(255, 255, 255, .85); }
+#xmb .it.tunes .tx::before {
+  content: ''; position: absolute; z-index: -1; left: -152px; right: -30px; top: -38px; height: 114px;
+  border-radius: 57px; background: rgba(5, 9, 20, .8); box-shadow: 0 0 14px rgba(5, 9, 20, .8);
+}
+#xmb .it.tunes.sel .tx::before { left: -184px; top: -36px; height: 152px; border-radius: 76px; }
+/* The menu fades the rows above the selection, and that would fade the plate as well. */
+#xmb .it.tunes[style*="opacity: 0.6"] { opacity: .85 !important; }
+
+/* Inside them everything is shaded instead. */
+#xmb::before { content: ''; position: absolute; inset: 0; background: rgba(5, 9, 20, .84); opacity: 0; transition: opacity .3s; }
+#stage:has(.it.deep) #xmb::before { opacity: 1; }
+#xmb .it.deep .tx::before { content: none; }
+/* The rows above the selection go out of sight before they reach the path at the top. */
+#stage:has(.it.deep) #crumbs { isolation: isolate; }
+#stage:has(.it.deep) #crumbs::before {
+  content: ''; position: absolute; z-index: -1; left: -70px; top: -44px; width: 1920px; height: 150px;
+  background: linear-gradient(rgb(5, 9, 20) 62%, rgba(5, 9, 20, 0));
+}
+#stage:has(.it.deep) #crumbs .c { opacity: .85; }
+#stage:has(.it.deep) #crumbs .c.cur { opacity: 1; }
+#stage:has(.it.deep) #crumbs .sep { opacity: .7; }
+#stage:has(.it.deep) #detail .meta { color: rgba(255, 255, 255, .9); }
+#stage:has(.it.deep) #detail .desc { color: rgba(255, 255, 255, .82); }
+
+/* The on-screen keyboard covers the lower half, so a dialog with a text field stays above it. */
+#dialog:has(input) { align-items: flex-start; padding-top: 40px; }
+
+/* ---------- bottom screen ---------- */
+#main.tunes::before { content: ''; position: absolute; left: 0; right: 0; top: -104px; bottom: -176px; background: rgba(5, 9, 20, .84); }
+#main.tunes .row .ts { color: rgba(255, 255, 255, .85); }
+#main.tunes .row:not(.cur) .chev { color: rgba(255, 255, 255, .7); }

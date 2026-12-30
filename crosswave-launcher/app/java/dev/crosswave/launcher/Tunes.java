@@ -50,7 +50,7 @@ import dev.crosswave.launcher.LocalServer.Resp;
  */
 final class Tunes {
     private static final ExecutorService POOL = Executors.newCachedThreadPool();
-    private static final int RADIO_SONGS = 100, MAX_QUEUE = 5000, MAX_ITEMS = 5000;
+    private static final int RADIO_SONGS = 100, MAX_QUEUE = 5000, MAX_ITEMS = 200_000;
     /** A list grows by this many entries at a time, from at most so many pages. */
     private static final int ENOUGH = 150, MAX_PAGES = 4;
     private static final long SAME_NOTE_MS = 10 * 60_000;
@@ -115,6 +115,12 @@ final class Tunes {
         else Toast.makeText(App.I, text, Toast.LENGTH_LONG).show();
     }
 
+    /** The rows on the top screen are out of date. */
+    private void changed() {
+        MainActivity top = app.top;
+        if (top != null) top.js("window.Tunes&&Tunes.update()");
+    }
+
     // ---------- for the player ----------
 
     void played(Track t) {
@@ -177,6 +183,7 @@ final class Tunes {
     String share(String text, String subject) {
         try {
             TikTokItem i = store.addShared(text, subject);
+            changed();
             return i.isIdentified() ? "Saved: " + i.title + (i.artist.isEmpty() ? "" : " by " + i.artist)
                     : "Saved. Name the song in Crosswave under Music › TikTok.";
         } catch (MusicException e) {
@@ -191,6 +198,7 @@ final class Tunes {
     private synchronized void run(Job j, Work work) {
         if (job != null && job.result == null) job.cancelled = true;
         job = j;
+        changed();
         run(() -> {
             JSONObject result;
             try {
@@ -259,14 +267,15 @@ final class Tunes {
             case "/play": {
                 List<Track> tracks = Track.listFromJson(b.getJSONArray("tracks"), MAX_QUEUE);
                 if (tracks.isEmpty()) throw new MusicException(MusicException.INVALID, "There's nothing to play here.");
-                MusicService.play(app, tracks, b.optInt("index"), b.optBoolean("shuffle"));
-                return ok();
+                int index = Math.max(0, Math.min(b.optInt("index"), tracks.size() - 1));
+                MusicService.play(app, tracks, index, b.optBoolean("shuffle"));
+                return Util.obj("video", tracks.get(index).isYouTube());
             }
             case "/radio": {
                 List<Track> queue = queue();
                 if (queue.isEmpty()) throw new MusicException(MusicException.NOTHING_FOUND, "None of these songs can play yet.");
                 MusicService.play(app, queue, 0, false);
-                return Util.obj("songs", queue.size(), "video", queue.get(0).isYouTube());
+                return Util.obj("video", queue.get(0).isYouTube());
             }
             case "/job":
                 endJob();

@@ -77,6 +77,7 @@ const GLYPHS = {
   retroarch: grid(11, 8, 5, 4.5, 12, ['..X.....X..', '...X...X...', '..XXXXXXX..', '.XX.XXX.XX.', 'XXXXXXXXXXX', 'X.XXXXXXX.X', 'X.X.....X.X', '...XX.XX...']),
   joiplay: `<path d="M32 5l21 7v15c0 15-9 25-21 32C20 52 11 42 11 27V12z"/><path d="M32 12.5l13.5 4.6v10c0 9.6-5.6 16.6-13.5 21.6z" ${D}/><path d="m32 21 2.6 5.4 5.9.8-4.3 4.1 1 5.8L32 34.4l-5.2 2.7 1-5.8-4.3-4.1 5.9-.8z"/>`,
   android: `<rect x="3" y="15" width="58" height="34" rx="7"/><rect x="10" y="20" width="44" height="24" rx="2" ${D}/><path d="M24.5 25.5h15c3 0 5 2 6 5l1.2 6.2c.4 3-1.3 4.8-3.4 4.8-1.6 0-2.6-1.2-3.4-2.5l-1.3-2.2H25.4l-1.3 2.2c-.8 1.3-1.8 2.5-3.4 2.5-2.1 0-3.8-1.8-3.4-4.8l1.2-6.2c1-3 3-5 6-5z"/>`,
+  radio: `<path d="M14 20 46 7l2 4.4L27 20h25a5 5 0 0 1 5 5v27a5 5 0 0 1-5 5H12a5 5 0 0 1-5-5V25a5 5 0 0 1 5-5z"/><g ${D}><circle cx="22" cy="39" r="10.5"/><rect x="38" y="28" width="14" height="6" rx="1.5"/><circle cx="41" cy="45" r="3.2"/><circle cx="50" cy="45" r="3.2"/></g>`,
   // ---- apps / services ----
   youtube: `<rect x="3" y="13" width="58" height="39" rx="12"/><path d="M26.5 23.5 42 32.5 26.5 41.5z" ${D}/>`,
   googletv: `<rect x="5" y="10" width="54" height="36" rx="5"/><path d="M26 19.5 40 28l-14 8.5z" ${D}/><rect x="19" y="50" width="26" height="4.5" rx="2.2"/>`,
