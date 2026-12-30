@@ -132,7 +132,7 @@ public final class YouTube {
 
     /** Make one for the whole app. */
     public YouTube(Context context, TokenSource account) {
-        this(new SecretStore(folder(context), new SecretStore.AndroidKeystore()), new Http.Network(),
+        this(new SecretStore(folder(context), new SecretStore.AndroidKeystore()), new Http.Network("Google"),
                 new SearchCache(folder(context), System::currentTimeMillis), context.getPackageName(), sha1(context), account);
     }
 

@@ -82,9 +82,16 @@ public final class SongLyrics {
      */
     public static SongLyrics of(String text, String sourceName) {
         List<LyricsLine> lines = Lrc.lines(text);
-        State state = lines.isEmpty() ? State.NONE : lines.get(0).startMs < 0 ? State.PLAIN : State.SYNCED;
-        return new SongLyrics(state, lines, lines.isEmpty() ? null : Source.FILE, lines.isEmpty() ? null : sourceName, null,
+        return new SongLyrics(stateOf(lines), lines, lines.isEmpty() ? null : Source.FILE, lines.isEmpty() ? null : sourceName, null,
                 Lrc.language(lines), 0, false, null);
+    }
+
+    static State stateOf(List<LyricsLine> lines) {
+        return lines.isEmpty() ? State.NONE : lines.get(0).startMs < 0 ? State.PLAIN : State.SYNCED;
+    }
+
+    SongLyrics with(MusicException problem) {
+        return new SongLyrics(state, lines, source, sourceName, match, language, shiftMs, chosen, problem);
     }
 
     /**
