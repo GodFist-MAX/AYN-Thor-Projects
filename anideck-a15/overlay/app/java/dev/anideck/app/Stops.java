@@ -14,6 +14,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -108,9 +109,10 @@ final class Stops {
             String why = x.getTimestamp() > since ? why(x) : null;
             if (why == null) continue;
             boolean used = x.getImportance() <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE;
-            StringBuilder b = new StringBuilder(why).append(used ? ", while in use" : ", in the background");
+            StringBuilder b = new StringBuilder(why).append(used ? ", while in use" : ", in the background after you left it");
             if (x.getRss() > 0) b.append(". AniDeck held ").append(x.getRss() >> 10).append(" MB");
             String more = x.getReason() == ApplicationExitInfo.REASON_CRASH ? written(files, x.getTimestamp())
+                    : x.getReason() == ApplicationExitInfo.REASON_CRASH_NATIVE ? nativeThread(x)
                     : x.getReason() == ApplicationExitInfo.REASON_ANR ? mainThread(x) : "";
             if (!more.isEmpty()) b.append('\n').append(more);
             out.add(new Stop(x.getTimestamp(), b.toString()));
@@ -140,6 +142,7 @@ final class Stops {
             case ApplicationExitInfo.REASON_CRASH_NATIVE: return "Crash in native code, signal " + x.getStatus();
             case ApplicationExitInfo.REASON_ANR: return "Stopped answering";
             case ApplicationExitInfo.REASON_LOW_MEMORY: return "Closed by Android to free memory";
+            case ApplicationExitInfo.REASON_FREEZER: return "Closed by Android while it was paused";
             case ApplicationExitInfo.REASON_SIGNALED: return "Ended by signal " + x.getStatus();
             case ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE: return "Closed by Android for using too much";
             case ApplicationExitInfo.REASON_INITIALIZATION_FAILURE: return "Couldn't start";
@@ -196,6 +199,67 @@ final class Stops {
             return "";
         }
         return b.toString();
+    }
+
+    /**
+     * From Android's own record of a crash in native code: the libraries and functions it was in. That record is a
+     * protocol buffer (tombstone.proto). It also holds messages, memory and open files, which stay out.
+     */
+    private static String nativeThread(ApplicationExitInfo x) {
+        StringBuilder b = new StringBuilder();
+        try (InputStream in = x.getTraceInputStream()) {
+            if (in == null) return "";
+            ByteBuffer all = ByteBuffer.wrap(in.readAllBytes());
+            long crashed = number(all, 6);
+            b.append(crashed == number(all, 5) ? "On the main thread" : "On a background thread");
+            for (ByteBuffer entry : parts(all, 16)) {
+                if (number(entry, 1) != crashed) continue;
+                List<ByteBuffer> calls = parts(parts(entry, 2).get(0), 4);
+                for (ByteBuffer c : calls.subList(0, Math.min(12, calls.size()))) b.append("\n  at ").append(call(words(c, 6), words(c, 4)));
+            }
+        } catch (IOException | RuntimeException e) {
+            Log.w(App.TAG, "couldn't read the crash record: " + e);
+        }
+        return b.toString();
+    }
+
+    /** A library or the system with the function, or a class and method unless it's an extension's. */
+    private static String call(String file, String function) {
+        String name = file.replaceAll(".*[/!]", ""), f = function.replaceAll("\\(.*", "");
+        if (name.endsWith(".so") || file.startsWith("/system") || file.startsWith("/apex/")) return f.isEmpty() ? name : name + ", " + f;
+        return f.isEmpty() ? "code without a name" : known(f) || !f.contains(".") ? f : "an extension's code";
+    }
+
+    /** The parts of a protocol buffer message that have this field number. */
+    private static List<ByteBuffer> parts(ByteBuffer message, int field) {
+        List<ByteBuffer> out = new ArrayList<>();
+        for (ByteBuffer m = message.duplicate(); m.hasRemaining(); ) {
+            long key = varint(m);
+            int type = (int) key & 7, size = type == 2 ? (int) varint(m) : type == 1 ? 8 : 4, from = m.position();
+            if (type == 0) varint(m);
+            else m.position(from + size);
+            if (key >>> 3 == field) out.add(m.duplicate().flip().position(from));
+        }
+        return out;
+    }
+
+    private static long number(ByteBuffer message, int field) {
+        List<ByteBuffer> p = parts(message, field);
+        return p.isEmpty() ? 0 : varint(p.get(0));
+    }
+
+    private static String words(ByteBuffer message, int field) {
+        List<ByteBuffer> p = parts(message, field);
+        return p.isEmpty() ? "" : StandardCharsets.UTF_8.decode(p.get(0)).toString();
+    }
+
+    private static long varint(ByteBuffer b) {
+        long v = 0;
+        for (int shift = 0; ; shift += 7) {
+            byte x = b.get();
+            v |= (long) (x & 127) << shift;
+            if (x >= 0) return v;
+        }
     }
 
     /** Keeps the newest files, as many as are asked for. */

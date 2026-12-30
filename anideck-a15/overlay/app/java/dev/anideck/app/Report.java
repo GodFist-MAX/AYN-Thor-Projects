@@ -85,9 +85,9 @@ final class Report {
                 .line("System build", Build.DISPLAY)
                 .line("WebView", web == null ? "none" : web.versionName + " (" + web.packageName + ")")
                 .line("AniDeck", "A15 Test " + App.I.versionName() + " (" + versionCode() + ")")
-                .line("Chip", Build.SOC_MANUFACTURER + " " + Build.SOC_MODEL + ", " + Runtime.getRuntime().availableProcessors() + " cores")
+                .line("Chip", chip() + ", " + Runtime.getRuntime().availableProcessors() + " cores")
                 .line("System type", String.join(", ", Build.SUPPORTED_ABIS) + "; AniDeck runs in " + (Process.is64Bit() ? "64" : "32") + "-bit")
-                .line("Memory", gb(m.totalMem >> 20) + " GB")
+                .line("Memory", gb(m.totalMem >> 20) + " GB usable")
                 .line("Screen", screen())
                 .line("Video decoders", decoders())
                 .line("Power", power());
@@ -102,7 +102,7 @@ final class Report {
                 .line("Start-up", start(r))
                 .line("Frames, pages", frames(r.optJSONObject("pages")))
                 .line("Frames, player", frames(r.optJSONObject("player")))
-                .line("Pages busy", r.optInt("busy") == 0 ? "never over 50 ms" : r.optInt("busy") + " times over 50 ms, "
+                .line("Pages busy", r.optInt("busy") == 0 ? "never over 50 ms" : times(r.optInt("busy")) + " over 50 ms, "
                         + secs(r.optLong("busyMs")) + " together, longest " + r.optLong("busyMax") + " ms")
                 .line("AniDeck's memory", r.optLong("rss") + " MB, at most " + r.optLong("rssMax") + " MB. Java heap "
                         + r.optLong("heap") + " of " + r.optLong("heapMax") + " MB")
@@ -143,7 +143,7 @@ final class Report {
     }
 
     private static Part stops(List<Stops.Stop> stops) {
-        Part p = new Part("Crashes and other stops", "Where it says \"in the background\", Android closed AniDeck after you left it.");
+        Part p = new Part("Crashes and other stops", null);
         for (Stops.Stop s : stops.subList(0, Math.min(10, stops.size()))) p.line(when(s.at), s.text);
         if (p.lines.isEmpty()) p.line("So far", "none");
         return p;
@@ -154,7 +154,7 @@ final class Report {
         for (int i = 1; i < runs.length(); i++) {
             JSONObject r = runs.optJSONObject(i), f = r.optJSONObject("pages");
             p.line(when(r.optLong("at")), span(r.optLong("front")) + " in front with " + App.str(r, "v") + ". Start-up: " + start(r)
-                    + (f == null ? "" : ". Late frames" + share(f.optLong("late"), f.optLong("n"))) + ". Memory at most " + r.optLong("rssMax")
+                    + (f == null ? "" : ". Late frames: " + percent(f.optLong("late"), f.optLong("n"))) + ". Memory at most " + r.optLong("rssMax")
                     + " MB. Battery at most " + degrees(r.optDouble("tempMax")));
         }
         return p;
@@ -168,6 +168,11 @@ final class Report {
         } catch (PackageManager.NameNotFoundException e) {
             return 0;
         }
+    }
+
+    private static String chip() {
+        String soc = Build.SOC_MANUFACTURER + " " + Build.SOC_MODEL;
+        return soc.contains(Build.UNKNOWN) ? Build.HARDWARE : soc;
     }
 
     /** Samsung's own version number, which only its phones have. */
@@ -297,7 +302,11 @@ final class Report {
     }
 
     private static String share(long part, long all) {
-        return all <= 0 ? "" : String.format(Locale.ROOT, " (%.1f %%)", 100.0 * part / all);
+        return all <= 0 ? "" : " (" + percent(part, all) + ")";
+    }
+
+    private static String percent(long part, long all) {
+        return all <= 0 ? "none yet" : String.format(Locale.ROOT, "%.1f %%", 100.0 * part / all);
     }
 
     private static String degrees(double t) {
