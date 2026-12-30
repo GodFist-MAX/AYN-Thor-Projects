@@ -611,6 +611,31 @@ final class PlaybackTest extends Test {
         eq("Not on this device", p.away());
     }
 
+    void saysWhatReallyComesNext() throws Exception {
+        Playback p = playing("Signal", "Noise", "Static");
+        p.playNext(Track.wanted("Midnight Ferry", "Luma Vale"));
+        eq("Noise", p.coming().title);
+        MediaPlayer.last.finish();
+        is(p, "Noise", Playback.State.LOADING);
+
+        // From the last one it starts over, unless repeat is off or stays on this song.
+        p.jump(3);
+        eq("Signal", p.coming().title);
+        p.queue.setRepeat(PlayQueue.REPEAT_OFF);
+        eq(null, p.coming());
+        p.queue.setRepeat(PlayQueue.REPEAT_ONE);
+        eq("Static", p.coming().title);
+
+        // A file that is gone doesn't come around again.
+        p.queue.setRepeat(PlayQueue.REPEAT_ALL);
+        MediaPlayer.GONE.add(songs(1, "Signal").get(0).uri);
+        MediaPlayer.last.finish();
+        settle();
+        is(p, "Noise", Playback.State.LOADING);
+        p.jump(3);
+        eq("Noise", p.coming().title);
+    }
+
     void aVideoOnlyPlaysOnAScreen() {
         Playback p = playback();
         p.play(Collections.singletonList(VIDEO), 0, "");

@@ -178,6 +178,22 @@ final class Playback {
         return screen != null && (t.youtubeVideoId != null || app.youtubeReady());
     }
 
+    /** Whether it gets its turn when the queue moves on. The others are passed. */
+    private boolean plays(Track t) {
+        return here(t) && !failed.contains(t.key());
+    }
+
+    /** The song that follows this one by itself, or null when the music ends here. */
+    Track coming() {
+        List<Track> all = queue.tracks();
+        int n = all.size(), repeat = queue.repeat();
+        if (n < 2) return null;
+        if (repeat == PlayQueue.REPEAT_ONE) return current();
+        int end = repeat == PlayQueue.REPEAT_ALL ? queue.index() + n : n - 1;
+        for (int i = queue.index() + 1; i <= end; i++) if (plays(all.get(i % n))) return all.get(i % n);
+        return null;
+    }
+
     private boolean allowed(Track t) {
         return t.mediaStoreId() < 0 || Library.allowed(app);
     }
@@ -345,7 +361,7 @@ final class Playback {
         for (int i = 0; i < n; i++) {
             Track t = queue.next(user);
             if (t == null) break;
-            if (here(t) && !failed.contains(t.key())) {
+            if (plays(t)) {
                 if (passed > 0) app.notice("Passed " + Texts.count(passed, "song", "songs") + " that can't play here right now");
                 open(t, true, 0);
                 return;

@@ -159,7 +159,7 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
         Track t = playback.current();
         show(playback.cover());
         track = t;
-        Track coming = playback.queue.size() < 2 ? null : playback.queue.peekNext(false);
+        Track coming = playback.coming();
         if (coming != upNext) nextArt = null;
         upNext = coming;
         Bitmap small = coming == null ? null : app.art.small(coming, b -> {
