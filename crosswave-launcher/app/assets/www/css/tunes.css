@@ -37,7 +37,7 @@ html.themed #stage:has(.it.deep) #opts .o.sel {
 }
 
 /* The on-screen keyboard covers the lower half, so a dialog with a text field stays above it. */
-#dialog:has(input) { align-items: flex-start; padding-top: 40px; }
+#stage:has(.it.deep) #dialog:has(input) { align-items: flex-start; padding-top: 40px; }
 
 /* A key's fingerprint in a message is one long word. */
 #toast .tm { overflow-wrap: anywhere; }
