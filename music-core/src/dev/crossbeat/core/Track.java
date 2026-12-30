@@ -20,6 +20,8 @@ public final class Track {
     public static final String YOUTUBE = "youtube";
     public static final String SOUNDCLOUD = "soundcloud";
 
+    /** What the ID of a {@link #wanted} song starts with. */
+    private static final String WANTED = "song:";
     static final int MAX_ID = 512, MAX_TEXT = 500, MAX_URL = 2048;
     private static final long MAX_DURATION = 7L * 24 * 60 * 60 * 1000;
     private static final Pattern MEDIA_STORE = Pattern.compile("content://media/[^/?#]+/audio/media/(\\d{1,18})");
@@ -82,13 +84,18 @@ public final class Track {
      */
     public static Track wanted(String title, String artist) {
         String key = Song.key(title, artist);
-        return new Track("song:" + key.substring(0, Math.min(key.length(), MAX_ID - 5)), title, artist, "", 0, null,
+        return new Track(WANTED + key.substring(0, Math.min(key.length(), MAX_ID - WANTED.length())), title, artist, "", 0, null,
                 null, YOUTUBE, null, null);
     }
 
     /** This track with the video that was found for it. Its own title and artist stay. */
     public Track withVideo(Track video) {
         return new Track(id, title, artist, album, video.durationMs, isrc, video.artworkUrl, source, uri, video.youtubeVideoId);
+    }
+
+    /** Whether the title and the artist are a song's, and not those of a video and its channel. */
+    boolean namesSong() {
+        return !artist.isEmpty() && (LOCAL.equals(source) || id.startsWith(WANTED) || !album.isEmpty() || isrc != null);
     }
 
     /** The same track in every list: two tracks with the same key are the same song from the same place. */

@@ -35,6 +35,12 @@ public final class LyricsMatch {
         this.lyrics = lyrics;
     }
 
+    /** The same words as plain lyrics, for another recording of the song. */
+    LyricsMatch withoutTimes() {
+        String text = lyrics.plainLyrics != null ? lyrics.plainLyrics : Lrc.withoutTimes(lyrics.syncedLyrics);
+        return new LyricsMatch(id, title, artist, album, durationMs, instrumental, sourceName, new Lyrics(null, text));
+    }
+
     /** Reads what {@link #toJson} wrote, for a page that sends back the one that was picked. Null when it isn't usable. */
     public static LyricsMatch fromJson(JSONObject o) {
         if (o == null) return null;

@@ -8,7 +8,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.Arrays;
 import java.util.function.LongSupplier;
 
 /**
@@ -17,74 +16,36 @@ import java.util.function.LongSupplier;
  */
 final class SearchCache {
     static final int PER_DAY = 100, MAX_FILES = 1000;
-    private static final long DAY = 24L * 60 * 60 * 1000, KEEP = 30 * DAY, KEEP_EMPTY = 3 * DAY;
-    private static final int MAX_BYTES = 1 << 20;
+    private static final long KEEP = 30 * AnswerCache.DAY, KEEP_EMPTY = 3 * AnswerCache.DAY;
     /** Google's day starts at midnight Pacific Time. */
     private static final ZoneId PACIFIC = ZoneId.of("America/Los_Angeles");
 
-    private final File dir, countFile;
+    private final AnswerCache answers;
+    private final File countFile;
     private final LongSupplier clock;
-    private LocalDate day, pruned;
+    private LocalDate day;
     private int used;
     private boolean full;
 
     SearchCache(File dir, LongSupplier clock) {
-        this.dir = new File(dir, "searches");
+        this.answers = new AnswerCache(new File(dir, "searches"), MAX_FILES, KEEP, clock);
         this.countFile = new File(dir, "count.json");
         this.clock = clock;
     }
 
     /** What {@link #write} saved for this query, or null when there's nothing or it's too old. */
-    synchronized JSONObject read(String query) {
-        prune();
-        File f = file(query);
-        try {
-            byte[] data = Disk.read(f, MAX_BYTES);
-            JSONObject o = data == null ? null : Json.parse(new String(data, StandardCharsets.UTF_8));
-            long age = o == null ? KEEP : clock.getAsLong() - Json.number(o, "at", 0, Long.MAX_VALUE, 0);
-            // A negative age means that the clock was wrong, then or now.
-            if (o != null && age >= -DAY && age < (Boolean.TRUE.equals(Json.flag(o, "empty")) ? KEEP_EMPTY : KEEP)) return o;
-        } catch (IOException e) {
-            // As good as none.
-        }
-        f.delete();
-        return null;
+    JSONObject read(String query) {
+        return answers.read(key(query));
     }
 
     /** @param empty nothing was found, so it's worth another try sooner */
-    synchronized void write(String query, JSONObject entry, boolean empty) {
-        long at = clock.getAsLong();
-        Json.put(entry, "at", at);
-        Json.put(entry, "empty", empty);
-        File f = file(query);
-        try {
-            Disk.write(f, entry.toString().getBytes(StandardCharsets.UTF_8));
-            f.setLastModified(at);
-        } catch (IOException e) {
-            // Then the next one asks YouTube again.
-        }
+    void write(String query, JSONObject entry, boolean empty) {
+        answers.write(key(query), entry, empty ? KEEP_EMPTY : KEEP);
     }
 
-    /** Removes old results once a day, and the oldest ones when there are too many. */
-    private void prune() {
-        LocalDate today = today();
-        if (today.equals(pruned)) return;
-        pruned = today;
-        File[] files = dir.listFiles();
-        if (files == null) return;
-        // The dates are read once: sorting by something that changes meanwhile would throw.
-        long[][] byAge = new long[files.length][];
-        for (int i = 0; i < files.length; i++) byAge[i] = new long[]{files[i].lastModified(), i};
-        Arrays.sort(byAge, (a, b) -> Long.compare(b[0], a[0]));
-        for (int i = 0; i < byAge.length; i++) {
-            if (i >= MAX_FILES || clock.getAsLong() - byAge[i][0] >= KEEP) files[(int) byAge[i][1]].delete();
-        }
-    }
-
-    private File file(String query) {
+    private static String key(String query) {
         String plain = Words.plain(query);
-        byte[] name = (plain.isEmpty() ? query : plain).getBytes(StandardCharsets.UTF_8);
-        return new File(dir, Signers.hex(Signers.digest("SHA-256", name), "") + ".json");
+        return plain.isEmpty() ? query : plain;
     }
 
     synchronized int used() {
@@ -127,7 +88,7 @@ final class SearchCache {
     synchronized void clear() throws IOException {
         day = null;
         Disk.delete(countFile);
-        Disk.delete(dir);
+        answers.clear();
     }
 
     private LocalDate today() {

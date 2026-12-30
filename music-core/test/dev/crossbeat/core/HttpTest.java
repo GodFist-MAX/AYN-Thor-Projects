@@ -38,7 +38,7 @@ final class HttpTest extends Test {
         final ByteArrayOutputStream sent = new ByteArrayOutputStream();
         final InputStream body;
         final IOException failure;
-        String address;
+        String address, retryAfter;
         boolean ended;
 
         Connection(int status, InputStream body, IOException failure) {
@@ -76,6 +76,11 @@ final class HttpTest extends Test {
         }
 
         @Override
+        public String getHeaderField(String name) {
+            return name.equals("Retry-After") ? retryAfter : null;
+        }
+
+        @Override
         public void connect() {
         }
 
@@ -92,7 +97,7 @@ final class HttpTest extends Test {
 
     private static Http.Reply get(int status, String body) throws MusicException {
         connection = new Connection(status, body == null ? null : new ByteArrayInputStream(utf8(body)), null);
-        return new Http.Network().send(ADDRESS, Collections.singletonMap("X-Goog-Api-Key", "made-up"), null);
+        return new Http.Network("Google").send(ADDRESS, Collections.singletonMap("X-Goog-Api-Key", "made-up"), null);
     }
 
     void aRequestIsSentAndRead() throws Exception {
@@ -109,7 +114,7 @@ final class HttpTest extends Test {
 
     void aFormIsPosted() throws Exception {
         connection = new Connection(200, new ByteArrayInputStream(new byte[0]), null);
-        eq("", new Http.Network().send(GoogleAccount.REVOKE, Collections.emptyMap(), "token=made-up").body);
+        eq("", new Http.Network("Google").send(GoogleAccount.REVOKE, Collections.emptyMap(), "token=made-up").body);
         eq("POST", connection.getRequestMethod());
         eq("token=made-up", connection.sent.toString("UTF-8"));
     }
@@ -119,6 +124,13 @@ final class HttpTest extends Test {
         eq(403, r.status);
         eq("{\"error\":{}}", r.body);
         eq("", get(500, null).body);
+    }
+
+    void aBusyServerSaysWhenToComeBack() throws Exception {
+        connection = new Connection(429, new ByteArrayInputStream(new byte[0]), null);
+        connection.retryAfter = "30";
+        eq("30", new Http.Network("LRCLIB").send("https://lrclib.net/api/search?q=1", Collections.emptyMap(), null).retryAfter);
+        eq(null, get(200, "{}").retryAfter);
     }
 
     void aRedirectIsNotFollowed() throws Exception {
@@ -135,7 +147,7 @@ final class HttpTest extends Test {
 
     private static void failing(IOException why, String code) throws Exception {
         connection = new Connection(0, null, why);
-        MusicException e = fails(code, () -> new Http.Network().send(ADDRESS, Collections.emptyMap(), null));
+        MusicException e = fails(code, () -> new Http.Network("Google").send(ADDRESS, Collections.emptyMap(), null));
         // The reason can have the address in it, and a crash report would show that.
         eq(null, e.getCause());
         no(e.getMessage().contains("made-up") || e.getMessage().contains("googleapis"));
@@ -156,14 +168,14 @@ final class HttpTest extends Test {
                 return length;
             }
         }, null);
-        fails(MusicException.OFFLINE, () -> new Http.Network().send(ADDRESS, Collections.emptyMap(), null));
+        fails(MusicException.OFFLINE, () -> new Http.Network("Google").send(ADDRESS, Collections.emptyMap(), null));
         between(1 << 22, 5 << 20, read[0]);
     }
 
     void onlyHttpsLeavesTheApp() throws Exception {
         for (String address : new String[]{"http://youtube.googleapis.com/", "file:///etc/hosts", "ftp://example.com/"}) {
             try {
-                new Http.Network().send(address, Collections.emptyMap(), null);
+                new Http.Network("Google").send(address, Collections.emptyMap(), null);
             } catch (IllegalArgumentException e) {
                 continue;
             }

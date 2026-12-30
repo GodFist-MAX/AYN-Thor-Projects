@@ -51,10 +51,14 @@ public final class Song {
     }
 
     static String plainTitle(String title) {
-        if (title == null) return "";
+        return title == null ? "" : orElse(Words.plain(bareTitle(title)), title);
+    }
+
+    /** The title as it's written, without the additions. It can be empty. */
+    static String bareTitle(String title) {
         String t = IN_BRACKETS.matcher(title).replaceAll(" ");
         t = AFTER_DASH.matcher(t).replaceFirst("");
-        return orElse(Words.plain(FEATURING.matcher(t).replaceFirst("")), title);
+        return Json.line(FEATURING.matcher(t).replaceFirst(""), Track.MAX_TEXT);
     }
 
     static String plainArtist(String artist) {

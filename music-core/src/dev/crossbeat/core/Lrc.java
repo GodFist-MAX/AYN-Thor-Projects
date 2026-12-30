@@ -1,6 +1,7 @@
 package dev.crossbeat.core;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -32,6 +33,30 @@ final class Lrc {
         return synced.isEmpty() ? plain(text) : synced;
     }
 
+    /** The lines of whichever text has times, else the plain ones. */
+    static List<LyricsLine> lines(Lyrics l) {
+        for (String text : new String[]{l.syncedLyrics, l.plainLyrics}) {
+            List<LyricsLine> synced = synced(text);
+            if (!synced.isEmpty()) return synced;
+        }
+        List<LyricsLine> plain = plain(l.plainLyrics);
+        return plain.isEmpty() ? plain(l.syncedLyrics) : plain;
+    }
+
+    /** The same for all lines that begin together, whatever they say. A shift fits these and no others. */
+    static String times(List<LyricsLine> lines) {
+        long[] starts = new long[lines.size()];
+        for (int i = 0; i < starts.length; i++) starts[i] = lines.get(i).startMs;
+        return starts.length + ":" + Arrays.hashCode(starts);
+    }
+
+    /** The words of a text with times. */
+    static String withoutTimes(String text) {
+        StringBuilder b = new StringBuilder();
+        for (LyricsLine line : lines(text)) b.append(line.text).append('\n');
+        return b.toString();
+    }
+
     static boolean isSynced(String text) {
         return !synced(text).isEmpty();
     }
@@ -40,7 +65,7 @@ final class Lrc {
         if (text == null || text.indexOf('[') < 0) return Collections.emptyList();
         List<LyricsLine> out = new ArrayList<>();
         long offset = 0;
-        for (String line : BREAK.split(text)) {
+        for (String line : split(text)) {
             Matcher time = TIME.matcher(line);
             int end = 0;
             List<Long> starts = new ArrayList<>();
@@ -74,7 +99,7 @@ final class Lrc {
         List<LyricsLine> out = new ArrayList<>();
         if (text == null) return out;
         boolean gap = false;
-        for (String line : BREAK.split(text)) {
+        for (String line : split(text)) {
             if (out.size() >= MAX_LINES) break;
             if (HEADER.matcher(line.trim()).matches()) continue;
             String words = clean(WORD_TIME.matcher(line).replaceAll(" "));
@@ -87,6 +112,11 @@ final class Lrc {
             out.add(new LyricsLine(-1, words));
         }
         return out;
+    }
+
+    /** A byte order mark isn't a part of the first line. */
+    private static String[] split(String text) {
+        return BREAK.split(text.startsWith("\ufeff") ? text.substring(1) : text);
     }
 
     private static String clean(String line) {

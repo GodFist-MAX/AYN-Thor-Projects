@@ -1,5 +1,6 @@
 package android.content;
 
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 
 import java.io.File;
@@ -12,6 +13,8 @@ public abstract class Context {
 
     public abstract String getPackageName();
 
+    public abstract ApplicationInfo getApplicationInfo();
+
     public abstract PackageManager getPackageManager();
 
     public abstract ContentResolver getContentResolver();
@@ -19,6 +22,8 @@ public abstract class Context {
     public abstract File getFilesDir();
 
     public abstract File getNoBackupFilesDir();
+
+    public abstract File getCacheDir();
 
     public abstract SharedPreferences getSharedPreferences(String name, int mode);
 
