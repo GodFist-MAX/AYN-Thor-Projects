@@ -4,6 +4,9 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -13,6 +16,21 @@ import java.util.List;
  */
 final class Json {
     private Json() {
+    }
+
+    /**
+     * The object in a reply or a small file, or null when it isn't one. Android's own parser lets a lot pass and
+     * runs out of stack on deep nesting, so {@link JsonStream} goes through it first.
+     */
+    static JSONObject parse(String s) {
+        try {
+            JsonStream check = new JsonStream(new ByteArrayInputStream(s.getBytes(StandardCharsets.UTF_8)));
+            check.skip();
+            check.end();
+            return new JSONObject(s);
+        } catch (IOException | JSONException e) {
+            return null;
+        }
     }
 
     static JSONObject put(JSONObject o, String key, Object value) {

@@ -1,0 +1,28 @@
+package android.content;
+
+import android.content.pm.PackageManager;
+
+import java.io.File;
+
+public abstract class Context {
+    public static final String ACCOUNT_SERVICE = "account";
+    public static final int MODE_PRIVATE = 0;
+
+    public abstract Context getApplicationContext();
+
+    public abstract String getPackageName();
+
+    public abstract PackageManager getPackageManager();
+
+    public abstract ContentResolver getContentResolver();
+
+    public abstract File getFilesDir();
+
+    public abstract File getNoBackupFilesDir();
+
+    public abstract SharedPreferences getSharedPreferences(String name, int mode);
+
+    public abstract Object getSystemService(String name);
+
+    public abstract void startActivity(Intent intent);
+}
