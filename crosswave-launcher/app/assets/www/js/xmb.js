@@ -460,6 +460,7 @@ const XMB = {
   },
 
   visibleEl(it) {
+    if (Digivice.browsing) return $('#dv-list').querySelectorAll('.dv-row')[this.list().indexOf(it)];
     const cols = [this.catCol, ...this.stack.map(s => s.col)];
     for (const c of cols) if (c.map.has(it)) return c.map.get(it);
     return null;
@@ -634,14 +635,16 @@ const XMB = {
         return;
       }
       const idx = this.list().indexOf(it);
-      if (idx < 0) return;
-      if (idx === this.index()) this.activate();
-      else {
-        this.setIndex(idx);
-        Sound.play('move');
-        this.layout();
-        this.focusChanged();
-      }
+      if (idx >= 0) this.tap(idx);
     });
+  },
+
+  /* The first tap on an item selects it, and the next one opens it. */
+  tap(idx) {
+    if (idx === this.index()) return this.activate();
+    this.setIndex(idx);
+    Sound.play('move');
+    this.layout();
+    this.focusChanged();
   },
 };
