@@ -221,6 +221,7 @@ final class Lyrics {
                 s.translating = useful && on;
                 s.untranslated = null;
             });
+            if (current && loading(missing)) follow();
             if (!current || !useful || !on) return;
             List<LineExtra> extras = null;
             MusicException failed = null;
@@ -266,7 +267,15 @@ final class Lyrics {
         return Util.obj("missing", LanguageModel.toJson(l == null || !translator.useful(l) ? Collections.emptyList() : translator.missing(l)));
     }
 
-    /** Shows how far the downloads are, until the last one is over. The song gets its translation once it has its models. */
+    private static boolean loading(List<LanguageModel> models) {
+        for (LanguageModel m : models) if (m.state == LanguageModel.State.DOWNLOADING) return true;
+        return false;
+    }
+
+    /**
+     * Shows how far the downloads are, until the last one is over. The song gets its translation once it has its
+     * models. Also for a download that goes on from before Crosswave was closed.
+     */
     private void follow() {
         synchronized (this) {
             downloads++;
@@ -282,12 +291,10 @@ final class Lyrics {
                     seen = downloads;
                     s = song;
                 }
-                boolean more = false;
+                List<LanguageModel> all = translator.models();
+                boolean more = loading(all);
                 int ready = 0;
-                for (LanguageModel m : translator.models()) {
-                    more |= m.state == LanguageModel.State.DOWNLOADING;
-                    if (m.state == LanguageModel.State.READY) ready++;
-                }
+                for (LanguageModel m : all) if (m.state == LanguageModel.State.READY) ready++;
                 boolean arrived = before >= 0 && ready > before;
                 before = ready;
                 List<LanguageModel> missing = s == null || s.lyrics == null ? Collections.emptyList() : translator.missing(s.lyrics);
@@ -335,7 +342,11 @@ final class Lyrics {
             case "/where": return Util.obj("shown", shown, "below", below());
             case "/settings": return settings(new JSONObject());
             case "/languages": return Util.obj("languages", Language.toJson(translator.languages()));
-            case "/models": return Util.obj("models", LanguageModel.toJson(translator.models()));
+            case "/models": {
+                List<LanguageModel> all = translator.models();
+                if (loading(all)) follow();
+                return Util.obj("models", LanguageModel.toJson(all));
+            }
             case "/notice": return Util.obj("notice", translator.notice());
             case "/badge":
                 try (InputStream in = app.getAssets().open(LyricsTranslator.CREDIT_IMAGE)) {

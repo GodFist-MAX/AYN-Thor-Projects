@@ -65,7 +65,7 @@
 
 /* ---------- pages ---------- */
 .lpage { padding: .2em 1.2em 1.2em; }
-.lpage p { padding: .7em .5em; font-size: 1.2em; line-height: 1.45; color: rgba(255, 255, 255, .88); }
+.lpage p { padding: .7em .5em; font-size: 1.2em; line-height: 1.45; color: rgba(255, 255, 255, .88); white-space: pre-line; }
 .lopt { position: relative; display: flex; align-items: center; gap: 1em; width: 100%; min-height: 4.4em; margin-bottom: .5em; padding: .7em 1.3em; border-radius: 1.1em; overflow: hidden; text-align: start; background: rgba(255, 255, 255, .08) !important; }
 .lyr.entered .lopt.at { background: rgba(255, 255, 255, .2) !important; }
 .lopt span { flex: 1; min-width: 0; overflow-wrap: anywhere; }

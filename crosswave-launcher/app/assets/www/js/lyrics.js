@@ -287,16 +287,19 @@ const Lyrics = window.Lyrics = {
     if (this.said) return [this.said];
     if (this.page()) return [''];
     if (n && s.translate && s.useful) {
-      const now = missing.find(m => m.state === 'downloading'), names = missing.map(m => m.name).join(' and ');
-      if (now) return [`Downloading ${now.name}${now.doneBytes > 0 ? ` · ${this.percent(now)}` : '…'}`, () => this.models()];
+      const now = missing.find(m => m.state === 'downloading'), names = missing.map(m => m.name).join(' and '), failed = missing.find(m => m.problem);
+      if (now) return [now.problem ? now.problem.message : `Downloading ${now.name}${now.doneBytes > 0 ? ` · ${this.percent(now)}` : '…'}`, () => this.models()];
+      if (failed) return [this.retry(failed.problem.message), () => this.offer(missing)];
       if (missing.length) return [`Download ${names} to translate`, () => this.offer(missing)];
       if (s.translating) return ['Translating…'];
-      if (s.untranslated) return [s.untranslated + ' Try again', () => this.post('/translate', { on: true })];
+      if (s.untranslated) return [this.retry(s.untranslated), () => this.post('/translate', { on: true })];
     }
     if (n && s.searching) return ['Looking for lyrics with times…'];
-    if (n && l.problem) return [l.problem.message + ' Try again', () => this.again()];
+    if (n && l.problem) return [this.retry(l.problem.message), () => this.again()];
     return [''];
   },
+  /* Some of the core's messages say it themselves. */
+  retry(message) { return /try again/i.test(message) ? message : message + ' Try again'; },
   drawFoot() {
     const s = this.s, translated = !!s.translate && (s.extras || []).some(e => e.translation), badge = this.r.lbadge;
     if (translated && !badge.src) {
@@ -501,12 +504,14 @@ const Lyrics = window.Lyrics = {
   },
 
   percent(m) { return Math.floor(100 * m.doneBytes / m.sizeBytes) + ' %'; },
+  /* In millions of bytes, as the core's messages count them. */
+  size(bytes) { return Math.round(bytes / 1e6) + ' MB'; },
   /* Asks before anything is downloaded, with its size. */
   offer(list) {
     const names = list.map(m => m.name).join(' and '), size = list.reduce((n, m) => n + m.sizeBytes, 0);
     this.open({ keep: true, view: () => ({ title: `Download ${names}?`, rows: [
-      { text: `Google ML Kit translates on this device. For that it needs ${list.map(m => `${m.name} (${Fmt.size(m.sizeBytes)})`).join(' and ')}. Until then, only the pronunciation can go under the lines.` },
-      { label: 'Download', value: Fmt.size(size), run: async () => {
+      { text: `Google ML Kit translates on this device. For that it needs ${list.map(m => `${m.name} (${this.size(m.sizeBytes)})`).join(' and ')}. Until then, only the pronunciation can go under the lines.` },
+      { label: 'Download', value: this.size(size), run: async () => {
         this.back();
         await this.post('/download', { codes: list.map(m => m.code) });
       } },
@@ -523,20 +528,20 @@ const Lyrics = window.Lyrics = {
       if (this.page() === p) this.drawPage();
     };
     const row = m => {
-      const size = Fmt.size(m.sizeBytes), sub = m.problem ? m.problem.message : '';
-      if (m.state === 'downloading') return { label: m.name, sub: 'Press to stop', value: m.doneBytes >= 0 ? `${this.percent(m)} of ${size}` : size, part: Math.max(0, m.doneBytes / m.sizeBytes), run: () => this.post('/cancel', { code: m.code }) };
+      const size = this.size(m.sizeBytes), sub = m.problem ? m.problem.message : '';
+      if (m.state === 'downloading') return { label: m.name, sub: `${sub} Press to stop.`.trim(), value: m.doneBytes >= 0 ? `${this.percent(m)} of ${size}` : size, part: Math.max(0, m.doneBytes / m.sizeBytes), run: () => this.post('/cancel', { code: m.code }) };
       if (m.state === 'ready') return { label: m.name, sub, chip: 'Downloaded', value: size, run: () => this.remove(m) };
       return { label: m.name, sub, value: size, run: () => this.offer([m]) };
     };
     p.view = () => ({ title: 'Downloaded Languages', rows: [
-      { text: p.list.some(m => m.state === 'ready') ? 'English is always here. These came later:' : 'English is always here. The others are downloaded when a song needs them.' },
+      { text: `English is always here. Press a language to ${p.list.some(m => m.state === 'ready') ? 'delete or download it.' : 'download it.'}` },
       ...p.list.map(row), { label: 'What Google Gets', run: () => this.about() },
     ] });
     this.open(p);
   },
   remove(m) {
     this.open({ keep: true, view: () => ({ title: `Delete ${m.name}?`, rows: [
-      { text: `That frees ${Fmt.size(m.sizeBytes)}. Lyrics in ${m.name} need it to be downloaded again.` },
+      { text: `That frees over ${this.size(m.sizeBytes)}. Lyrics in ${m.name} need it to be downloaded again.` },
       { label: 'Delete', run: async () => { this.back(); await this.post('/delete', { code: m.code }); } },
       { label: 'Keep It', run: () => this.back() },
     ] }) });

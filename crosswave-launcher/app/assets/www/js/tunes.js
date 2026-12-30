@@ -608,11 +608,11 @@ const Tunes = window.Tunes = {
     clearTimeout(this.modelT);
     if (models.some(m => m.state === 'downloading')) this.modelT = setTimeout(() => XMB.stack.some(l => l.folder.id === 'tunes:lyrics:models') && this.update(true), 1000);
     return models.sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state)).map(m => {
-      const size = Fmt.size(m.sizeBytes), code = { code: m.code };
+      const size = Lyrics.size(m.sizeBytes), code = { code: m.code }, problem = m.problem && m.problem.message;
       const row = (sub, g, title, text, path, body, yes) => this.action('lyrics:model:' + m.code, m.name, g, () => Panels.confirm(title, text, () => this.setLyrics(path, body), yes), { sub });
-      if (m.state === 'ready') return row(`Downloaded · ${size}`, 'check', `Delete ${m.name}?`, `That frees ${size}. Lyrics in ${m.name} need it to be downloaded again.`, '/delete', code, 'Delete');
-      if (m.state === 'downloading') return row(`Downloading… ${m.doneBytes >= 0 ? Lyrics.percent(m) + ' of ' : ''}${size}`, 'download', `Stop Downloading ${m.name}?`, '', '/cancel', code, 'Stop');
-      return row(m.problem ? m.problem.message : size, 'globe', `Download ${m.name}?`, `Google ML Kit needs it to translate lyrics in ${m.name} on this device. It's ${size}.`, '/download', { codes: [m.code] }, 'Download');
+      if (m.state === 'ready') return row(problem || `Downloaded · ${size}`, 'check', `Delete ${m.name}?`, `That frees over ${size}. Lyrics in ${m.name} need it to be downloaded again.`, '/delete', code, 'Delete');
+      if (m.state === 'downloading') return row(problem || `Downloading… ${m.doneBytes >= 0 ? Lyrics.percent(m) + ' of ' : ''}${size}`, 'download', `Stop Downloading ${m.name}?`, '', '/cancel', code, 'Stop');
+      return row(problem || size, 'globe', `Download ${m.name}?`, `Google ML Kit needs it to translate lyrics in ${m.name} on this device. It's ${size}.`, '/download', { codes: [m.code] }, 'Download');
     });
   },
   async lyric(path) { return this.checked(await Api.get('/api/lyrics' + path)); },

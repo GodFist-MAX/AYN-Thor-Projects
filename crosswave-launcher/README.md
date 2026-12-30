@@ -99,11 +99,11 @@ Music › YouTube has a key of its own. It's entered in YouTube Settings there a
 
 ## Lyrics and their translation
 
-**LRCLIB** is a free database that its users fill. It learns the title, artist and length of a song that has no synced lyrics on the Thor, once you open its lyrics, and what you type into the search. Settings › Media Settings › Lyrics turns that off. LRCLIB has no license for commercial use, and the lyrics belong to their authors and publishers.
+**LRCLIB** is a free database that its users fill. It learns the title, artist and length of a song that has no synced lyrics on the Thor, once you open its lyrics, and what you type into the search. It also sees Crosswave's name and version and, as every server does, your internet address. Settings › Media Settings › Lyrics turns that off. LRCLIB has no license for commercial use, and the lyrics belong to their authors and publishers.
 
 **The translation** is powered by Google Translate ([Cloud Translation](https://cloud.google.com/translate)). English comes with the app. Every other language is a download of 31 to 48 MB, and Crosswave shows its size and asks before it gets one. The same settings list the downloaded languages and delete them.
 
-Google ML Kit translates the lyrics on the device, and they never leave it. Nothing goes to Google until you download a language. From then on, Google's library reports how it's used: an ID for this installation, the app and its version, the device's model and Android version, the country, language, time zone and type of network, and for each line the two languages, the number of characters, how long it took, and any errors. The lyrics aren't part of it.
+Google ML Kit translates the lyrics on the device, and they never leave it. Nothing goes to Google until you download a language. From then on, Google's library reports how it's used: an ID for this installation, the app with its version and signature, the device's maker and model, the Android version and build, the country, language and time zone, the type of network and any mobile operator, the languages you download, and for each line when it was translated, the two languages, the number of characters, how long it took, and any errors. The lyrics aren't part of it.
 
 ## Making themes
 
