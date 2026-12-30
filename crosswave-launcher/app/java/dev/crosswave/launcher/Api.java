@@ -95,7 +95,8 @@ final class Api {
             }
             case "/img/app": {
                 // Versioned URLs (&v=lastUpdateTime) change with each update and can be kept; bare ones mustn't be.
-                Resp res = image(app.apps.icon(r.q("pkg"), r.q("cls")), "image/png");
+                String pkg = r.q("pkg"), cls = r.q("cls");
+                Resp res = image("1".equals(r.q("m")) ? app.apps.flatIcon(pkg, cls) : app.apps.icon(pkg, cls), "image/png");
                 String v = r.q("v");
                 if (v == null || v.isEmpty()) res.header("Cache-Control", "no-cache");
                 return res;

@@ -95,11 +95,23 @@ const GLYPHS = {
 GLYPHS.globe = GLYPHS.network;
 
 function glyph(name) {
+  if (Theme.flat) return flatGlyph(FLAT[name] || GLYPHS[name] ? name : 'folder', 'g ');
   const body = GLYPHS[name] || GLYPHS.folder;
   return `<svg class="g" viewBox="0 0 64 64"><g fill="url(#gw)">${body}</g></svg>`;
 }
 
 /* Small flat icons for the status bar and controls. */
 function miniGlyph(name) {
+  if (Theme.flat) return flatGlyph(name);
   return `<svg viewBox="0 0 64 64"><g fill="#fff">${GLYPHS[name] || ''}</g></svg>`;
 }
+
+/* The two symbols the menus write as characters. */
+function checkMark() { return Theme.flat ? miniGlyph('check') : '✓'; }
+function closeMark() { return Theme.flat ? miniGlyph('close') : '✕'; }
+
+/* An app's picture. With Theme.flat this asks for the white one (AppsRepo.flatIcon), and fullIcon() turns the address back,
+   for a blurred background. */
+function flatIcon(url) { return Theme.flat ? url + '&m=1' : url; }
+function pkgIcon(pkg) { return flatIcon('/img/app?pkg=' + enc(pkg)); }
+function fullIcon(url) { return String(url || '').replace('&m=1', ''); }

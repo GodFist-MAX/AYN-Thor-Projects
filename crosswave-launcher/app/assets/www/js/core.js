@@ -323,12 +323,21 @@ const Theme = {
   t: null,
   s: {},
   stamp: '',
+  /* The Digivice's Time Stranger look: every symbol comes from its own set (icons-flat.js), none from the theme. */
+  flat: false,
   /* A Cocoon theme is on (CrossBar Classic has no files and keeps CrossBar's look). */
   get on() { return !!(this.t && !this.t.classic); },
   /* System icons as the theme's orbs (Settings › Theme Settings › Theme Icons). */
-  get orbs() { return this.on && this.s.themeIcons !== false; },
+  get orbs() { return this.on && !this.flat && this.s.themeIcons !== false; },
   /* Apps with a monochrome icon or a known symbol as orbs (Themed App Icons). */
-  get appOrbs() { return this.on && !!this.s.themedIcons; },
+  get appOrbs() { return this.on && !this.flat && !!this.s.themedIcons; },
+  /* Which symbols this page draws. True when that changed, and what is on screen has to be drawn again. */
+  setFlat(on) {
+    if (on === this.flat) return false;
+    this.flat = on;
+    document.documentElement.classList.toggle('flat', on);
+    return true;
+  },
   /* t: the resolved theme (/api/theme); settings: the launcher's settings (theme switches). */
   apply(t, settings) {
     this.t = t || null;

@@ -68,8 +68,8 @@ const MusicOv = {
           <div class="prog"><i></i></div>
           <div class="times"><span class="tpos"></span><span class="tdur"></span></div>
           <div class="ctrls">
-            <span class="c-shuffle">${miniGlyph('shuffle')}</span><span class="c-prev">${miniGlyph('prev')}</span>
-            <span class="big c-play"></span><span class="c-next">${miniGlyph('next')}</span><span class="c-repeat">${miniGlyph('repeat')}</span>
+            <span class="c-shuffle"></span><span class="c-prev"></span>
+            <span class="big c-play"></span><span class="c-next"></span><span class="c-repeat"></span>
           </div>
         </div>
       </div>
@@ -81,11 +81,17 @@ const MusicOv = {
     this.bar = $('.prog i', e);
     this.bars = [...e.querySelectorAll('.bars i')];
     this.phase = this.bars.map(() => [Math.random() * 6.28, 1.5 + Math.random() * 3.5]);
+    this.draw();
     this.r['c-play'].addEventListener('click', () => Media.control('toggle'));
     this.r['c-prev'].addEventListener('click', () => Media.control('prev'));
     this.r['c-next'].addEventListener('click', () => Media.control('next'));
     this.r['c-shuffle'].addEventListener('click', () => this.key('x'));
     this.r['c-repeat'].addEventListener('click', () => this.key('options'));
+  },
+  /* The buttons that always show the same symbol, again when Theme.setFlat changed it. render() draws Play. */
+  draw() {
+    for (const g of ['shuffle', 'prev', 'next', 'repeat']) this.r['c-' + g].innerHTML = miniGlyph(g);
+    if (this.open_) this.render();
   },
   open() {
     if (this.open_) return;

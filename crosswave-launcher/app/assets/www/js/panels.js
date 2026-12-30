@@ -33,7 +33,7 @@ const Opts = {
     this.si = clamp(si, 0, items.length - 1);
     this.title.textContent = title;
     this.list.innerHTML = '<div class="rows">' + items.map((o, i) =>
-      `<div class="o${o.disabled ? ' off' : ''}" data-i="${i}"><span>${esc(o.label)}</span>${o.checked != null ? `<span class="chk">${o.checked ? '✓' : ''}</span>` : ''}</div>`).join('') + '</div>';
+      `<div class="o${o.disabled ? ' off' : ''}" data-i="${i}"><span>${esc(o.label)}</span>${o.checked != null ? `<span class="chk">${o.checked ? checkMark() : ''}</span>` : ''}</div>`).join('') + '</div>';
     this.rows = this.list.firstChild;
     this.render();
     this.el.classList.add('on');

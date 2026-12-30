@@ -76,9 +76,9 @@ const QuickPanel = {
       + `<div class="qb" data-act="np-prev">${miniGlyph('prev')}</div><div class="qb" data-act="np-toggle">${miniGlyph(np.playing ? 'pause' : 'play')}</div><div class="qb" data-act="np-next">${miniGlyph('next')}</div></div>` : '';
     const list = this.notifs.map((n, i) => {
       const acts = (n.actions || []).map(a => `<span class="na" data-act="na" data-i="${i}" data-a="${a.i}">${esc(a.title)}</span>`).join('');
-      return `<div class="qn" data-i="${i}"><img class="ni" src="/img/notif?key=${enc(n.key)}" onerror="this.onerror=null;this.src='/img/app?pkg=${enc(n.pkg)}'">`
+      return `<div class="qn" data-i="${i}"><img class="ni" src="/img/notif?key=${enc(n.key)}" onerror="this.onerror=null;this.src='${pkgIcon(n.pkg)}'">`
         + `<div class="nb"><div class="nh"><span>${esc(n.app)}</span><em>${esc(Fmt.ago(n.time))}</em></div><b>${esc(n.title)}</b><p>${esc(n.text)}</p>${acts ? `<div class="nacts">${acts}</div>` : ''}</div>`
-        + `${n.clearable ? `<span class="nx" data-act="nx" data-i="${i}">✕</span>` : ''}</div>`;
+        + `${n.clearable ? `<span class="nx" data-act="nx" data-i="${i}">${closeMark()}</span>` : ''}</div>`;
     }).join('');
     const empty = !this.granted ? `<div class="qempty" data-act="grant">Turn on notification access to see notifications here</div>`
       : this.notifs.length ? '' : `<div class="qempty">No notifications</div>`;

@@ -96,7 +96,7 @@ function appVM(a) {
   return {
     pkg: a.pkg, label: a.label, kind: a.kind, kindLabel: KIND_LABEL[a.kind] || 'App', system: !!a.system,
     fgTime: a.fgTime || 0, last: Math.max(a.lastUsed || 0, h.last || 0), count: h.count || 0,
-    icon: appIconUrl(a), isGame: a.kind === 'game',
+    icon: appImg(a), isGame: a.kind === 'game',
     shortcuts: ((Model.H.shortcuts || {})[a.pkg] || []).slice(0, 6).map(s => ({ id: s.id, label: s.label })),
     feed, hasFeed: !!a.feed || feed.length > 0,
   };
@@ -220,7 +220,7 @@ function launchVM(it) {
     Object.assign(o, { title: g.title, sub: g.platform, img: g.cover, pixel: g.pixel, small: g.small, glyph: g.glyph, game: g.id });
     o.hero = sized((it.heroes || [])[0], 1280) || '';
   } else if (it.app) {
-    Object.assign(o, { sub: KIND_LABEL[it.app.kind] || 'App', img: appIconUrl(it.app), app: it.app.pkg, appIcon: true });
+    Object.assign(o, { sub: KIND_LABEL[it.app.kind] || 'App', img: appImg(it.app), app: it.app.pkg, appIcon: true });
   } else {
     o.sub = it.sub ? String(it.sub) : '';
     o.img = it.icon && it.icon.img ? it.icon.img : '';

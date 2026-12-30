@@ -15,8 +15,11 @@ import android.content.pm.ShortcutInfo;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
+import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.drawable.AdaptiveIconDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.Process;
@@ -251,6 +254,49 @@ final class AppsRepo {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /**
+     * The icon for the Digivice's Time Stranger look: the app's monochrome one in white, with the dark edge of that look's
+     * own symbols (icons-flat.css) and about their size. The app's usual icon when it has none.
+     */
+    byte[] flatIcon(String pkg, String cls) {
+        String key = "flat:" + pkg + "/" + cls + "@" + updated(pkg);
+        byte[] b = icons.get(key);
+        if (b != null) return b;
+        Bitmap mono = monochrome(pkg, cls);
+        Rect ink = mono == null ? new Rect() : ink(mono);
+        if (ink.isEmpty()) return icon(pkg, cls);
+        int size = 256, edge = 11;
+        float scale = 0.72f * size / Math.max(ink.width(), ink.height());
+        RectF to = new RectF(0, 0, ink.width() * scale, ink.height() * scale);
+        to.offset((size - to.width()) / 2, (size - to.height()) / 2);
+        Bitmap dark = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        FlatIcon.outline(new Canvas(dark), mono, ink, to, edge, FlatIcon.DARK);
+        Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(out);
+        Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
+        p.setAlpha(214);
+        c.drawBitmap(dark, 0, 0, p);
+        p.setAlpha(255);
+        c.drawBitmap(mono, ink, to, p);
+        b = Util.png(out);
+        icons.put(key, b);
+        return b;
+    }
+
+    /** The part of a picture that isn't see-through. */
+    private static Rect ink(Bitmap b) {
+        int w = b.getWidth(), h = b.getHeight();
+        int[] px = new int[w * h];
+        b.getPixels(px, 0, w, 0, 0, w, h);
+        Rect r = new Rect(w, h, 0, 0);
+        for (int i = 0; i < px.length; i++) {
+            if (px[i] >>> 24 < 32) continue;
+            int x = i % w, y = i / w;
+            r.set(Math.min(r.left, x), Math.min(r.top, y), Math.max(r.right, x + 1), Math.max(r.bottom, y + 1));
+        }
+        return r;
     }
 
     private boolean hasMonochrome(String pkg, String cls, long updated) {
