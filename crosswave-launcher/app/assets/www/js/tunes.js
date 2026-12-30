@@ -134,7 +134,7 @@ const Tunes = window.Tunes = {
   },
 
   /* A row that stays is still the same object, so the menu keeps its element and what's open in it. When the selected
-     row is gone, the next one takes over. A list that starts with something else now is seen from its start. */
+     row is gone, the one in its place takes over. A list that starts with something else now is seen from its start. */
   swap(l, fresh) {
     const old = new Map(l.items.map(x => [x.id, x]));
     const rows = fresh.map(now => {
@@ -150,10 +150,9 @@ const Tunes = window.Tunes = {
       for (const k of Object.keys(it)) delete it[k];
       return props(it, now, kept);
     });
-    const stay = new Set(rows);
-    const next = !stay.has(l.items[0]) && !old.has(rows[0].id) ? rows[0]
-      : [...l.items.slice(l.si), ...l.items.slice(0, l.si).reverse()].find(x => stay.has(x));
-    l.si = Math.max(0, rows.indexOf(next));
+    const at = rows.indexOf(l.items[l.si]), above = l.items.slice(0, l.si).reverse().find(x => rows.includes(x));
+    l.si = !rows.includes(l.items[0]) && !old.has(rows[0].id) ? 0
+      : at >= 0 ? at : Math.min(rows.indexOf(above) + 1, rows.length - 1);
     l.items = l.folder.children = rows;
   },
 
@@ -236,6 +235,8 @@ const Tunes = window.Tunes = {
         if (rows.length === 1 && !more.length) more.push(this.info(id + ':empty', 'Nothing here yet', '', 'info'));
       } catch (e) {
         more.push(this.action(id + ':again', 'Try Again', 'refresh', it => next(it, token), { detail: { title: "Couldn't Load This", desc: e.message, action: 'Try Again' } }));
+        // The account may be signed out now, or the extension may have taken its approval back.
+        this.update();
       }
       rows.splice(rows.indexOf(wait), 1, ...more);
       this.redraw();
@@ -287,12 +288,9 @@ const Tunes = window.Tunes = {
   /* The last row of a list that isn't shown to its end. The first new row takes its place. */
   more(name, shown, total) {
     if (shown >= total) return [];
-    return [this.action('more:' + shown, 'Show More', 'plus', async () => {
-      const l = XMB.stack[XMB.stack.length - 1], at = l.si;
+    return [this.action('more:' + shown, 'Show More', 'plus', () => {
       this.limits[name] = shown * 2;
-      await this.update(true);
-      l.si = Math.min(at, l.items.length - 1);
-      this.redraw();
+      return this.update(true);
     }, { sub: `${(total - shown).toLocaleString()} more` })];
   },
 

@@ -280,7 +280,7 @@ public class TubeActivity extends Activity implements YouTubePlayer.Listener {
         if (track == null || looking) return;
         failed = true;
         playing(false);
-        status(message + (openInYouTube ? "  X plays it in the YouTube app." : ""));
+        status(message);
         MusicService.videoFailed(track);
     }
 
@@ -291,9 +291,10 @@ public class TubeActivity extends Activity implements YouTubePlayer.Listener {
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
-    /** What goes in place of the artist and the time, or nothing. */
+    /** What goes in place of the artist and the time, or nothing. A message can take more lines, as nothing plays then. */
     private void status(String s) {
         status = s;
+        line.setMaxLines(s.isEmpty() ? 1 : 3);
         write();
     }
 
@@ -419,6 +420,7 @@ public class TubeActivity extends Activity implements YouTubePlayer.Listener {
         names.setOrientation(LinearLayout.VERTICAL);
         title = text(17, 0xFFFFFFFF, true);
         line = text(13, 0xE6FFFFFF, false);
+        line.setSingleLine(false);
         names.addView(title);
         names.addView(line);
         row.addView(names, new LinearLayout.LayoutParams(0, -2, 1));

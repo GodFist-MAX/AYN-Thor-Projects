@@ -875,7 +875,10 @@ const Bottom = window.Bottom = {
     if (!type) return;
     const sameType = this.sheetType === type && type === 'music';
     this.sheetType = type;
-    if (!sameType) this.sheet.innerHTML = Sheets[type](ov);
+    if (!sameType) {
+      this.sheet.innerHTML = Sheets[type](ov);
+      this.keys.queue = this.musicArt = '';
+    }
     if (type === 'music') {
       this.musicSheet();
       this.sheetTimer = setInterval(() => this.musicSheet(), 1500);

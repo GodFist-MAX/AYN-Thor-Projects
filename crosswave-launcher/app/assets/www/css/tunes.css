@@ -29,6 +29,8 @@
 #stage:has(.it.deep) #detail .meta { color: rgba(255, 255, 255, .9); }
 #stage:has(.it.deep) #detail .desc { color: rgba(255, 255, 255, .82); }
 
+/* A dialog lies right on the selected row, so none of the row shows through it. */
+#stage:has(.it.deep) #dialog .box { background-color: rgb(5, 9, 20); }
 /* The selected option has white text on the theme's accent, which can be any color. */
 html.themed #stage:has(.it.deep) #opts .o.sel {
   background: linear-gradient(rgba(5, 9, 20, .6), rgba(5, 9, 20, .6)), linear-gradient(90deg, var(--acc0), rgba(255, 255, 255, .04));
@@ -36,6 +38,9 @@ html.themed #stage:has(.it.deep) #opts .o.sel {
 
 /* The on-screen keyboard covers the lower half, so a dialog with a text field stays above it. */
 #dialog:has(input) { align-items: flex-start; padding-top: 40px; }
+
+/* A key's fingerprint in a message is one long word. */
+#toast .tm { overflow-wrap: anywhere; }
 
 /* ---------- bottom screen ---------- */
 #main.tunes::before { content: ''; position: absolute; left: 0; right: 0; top: -104px; bottom: -176px; background: rgba(5, 9, 20, .84); }
