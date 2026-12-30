@@ -1,0 +1,31 @@
+{
+  "Direct Messages": {
+    "Chat History": {
+      "ChatHistory": {
+        "Chat History with PRIVATE_friend:": [
+          {"Date": "2025-01-02 09:00:00", "From": "PRIVATE_friend", "Content": "PRIVATE message"}
+        ]
+      }
+    }
+  },
+  "Your Activity": {
+    "Favorite Sounds": {"FavoriteSoundList": null},
+    "Favorite Videos": {
+      "FavoriteVideoList": [
+        {"Date": "2025-03-04 05:06:07", "Link": "https://www.tiktokv.com/share/video/7200000000000000003/"}
+      ]
+    },
+    "Like List": {
+      "ItemFavoriteList": [
+        {"date": "2025-03-05 05:06:07", "link": "https://www.tiktokv.com/share/video/7200000000000000001/"},
+        {"date": "2025-03-04 05:06:07", "link": "https://www.tiktokv.com/share/video/7200000000000000002/"}
+      ]
+    },
+    "Login History": {
+      "LoginHistoryList": [{"Date": "2025-03-05 00:00:00 UTC", "IP": "192.0.2.11", "DeviceModel": "PRIVATE device"}]
+    },
+    "Watch History": {
+      "VideoList": [{"Date": "2025-03-05 05:08:00", "Link": "https://www.tiktokv.com/share/video/7900000000000000005/"}]
+    }
+  }
+}

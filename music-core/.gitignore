@@ -1,0 +1,4 @@
+# A filled-in youtube-config.example.json, and Google's own file for an OAuth client
+youtube-config*.json
+!youtube-config.example.json
+client_secret*.json

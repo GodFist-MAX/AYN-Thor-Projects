@@ -18,6 +18,8 @@ from urllib.parse import urlsplit, parse_qs
 
 from PIL import Image, ImageDraw
 
+import preview_tunes
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WWW = os.path.join(ROOT, 'app', 'assets', 'www')
 THEMES = os.path.join(ROOT, 'app', 'assets', 'themes')
@@ -280,6 +282,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if p == '/api/log':
             print('page:', body[:300])
             return self.send(b'ok', 'text/plain')
+        if p.startswith('/api/tunes'):
+            return self.send(preview_tunes.post(p[len('/api/tunes'):], json.loads(body or '{}')))
         self.send({'error': 'not found'}, code=404)
 
     def do_GET(self):
@@ -293,6 +297,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             types = {'.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png',
                      '.jpg': 'image/jpeg', '.webp': 'image/webp', '.json': 'application/json', '.woff2': 'font/woff2', '.svg': 'image/svg+xml'}
             return self.send(open(f, 'rb').read(), types.get(ext, 'application/octet-stream'))
+        if p.startswith('/api/tunes'):
+            return self.send(preview_tunes.get(p[len('/api/tunes'):], q))
         routes = {
             '/api/home': home, '/api/status': status, '/api/theme': theme_json, '/api/themes': themes, '/api/quick': quick,
             '/api/social': social, '/api/notifs': lambda: {'list': notif_list(), 'feed': [n for n in notif_list() if n.get('social')], 'granted': True},

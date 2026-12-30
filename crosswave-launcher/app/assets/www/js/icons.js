@@ -33,7 +33,7 @@ const GLYPHS = {
   refresh: `<path d="M32 8a24 24 0 1 0 23.4 29.3h-7.3A17 17 0 1 1 32 15c4.6 0 8.8 1.8 11.9 4.8L37 26.7h20V6.8l-7.9 7.9A23.9 23.9 0 0 0 32 8z"/>`,
   search: `<circle cx="27" cy="27" r="17"/><circle cx="27" cy="27" r="10.5" ${D}/><rect x="38" y="35" width="8" height="24" rx="3" transform="rotate(-45 42 47)"/>`,
   palette: `<path d="M32 6C17 6 6 17 6 31c0 13 10 23 22 23 4 0 5-2.4 4-5-1.2-3 .6-6 4-6h7c8 0 15-6 15-15C58 15 46 6 32 6z"/><g ${D}><circle cx="20" cy="27" r="4.5"/><circle cx="29" cy="17" r="4.5"/><circle cx="41" cy="18" r="4.5"/><circle cx="48" cy="28" r="4.5"/></g>`,
-  sound: `<path d="M8 24h10l14-12v40L18 40H8z"/><g ${DS} stroke-width="4" stroke-linecap="round" fill="none" stroke="#fff" stroke-opacity="1"><path d="M40 23q6 9 0 18"/><path d="M46 16q11 16 0 32"/></g>`,
+  sound: `<path d="M8 24h10l14-12v40L18 40H8z"/><g fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"><path d="M40 23q6 9 0 18"/><path d="M46 16q11 16 0 32"/></g>`,
   display: `<circle cx="32" cy="32" r="11"/><g stroke="#fff" stroke-width="4.5" stroke-linecap="round">${[0, 45, 90, 135, 180, 225, 270, 315].map(a => `<path d="M32 9v6" transform="rotate(${a} 32 32)"/>`).join('')}</g>`,
   stick: `<circle cx="32" cy="32" r="18"/><circle cx="32" cy="32" r="13" ${D}/><circle cx="32" cy="32" r="9.5"/><circle cx="32" cy="32" r="5" ${D}/><g stroke="#fff" stroke-width="4" stroke-linecap="round">${[0, 45, 90, 135, 180, 225, 270, 315].map(a => `<path d="M32 4.5v4.5" transform="rotate(${a} 32 32)"/>`).join('')}</g>`,
   wifi: `<path d="M32 50a5 5 0 1 0 0 .1z"/><g fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round"><path d="M21 39a15 15 0 0 1 22 0"/><path d="M13 30a26 26 0 0 1 38 0"/><path d="M5 21a37 37 0 0 1 54 0"/></g>`,
@@ -77,6 +77,7 @@ const GLYPHS = {
   retroarch: grid(11, 8, 5, 4.5, 12, ['..X.....X..', '...X...X...', '..XXXXXXX..', '.XX.XXX.XX.', 'XXXXXXXXXXX', 'X.XXXXXXX.X', 'X.X.....X.X', '...XX.XX...']),
   joiplay: `<path d="M32 5l21 7v15c0 15-9 25-21 32C20 52 11 42 11 27V12z"/><path d="M32 12.5l13.5 4.6v10c0 9.6-5.6 16.6-13.5 21.6z" ${D}/><path d="m32 21 2.6 5.4 5.9.8-4.3 4.1 1 5.8L32 34.4l-5.2 2.7 1-5.8-4.3-4.1 5.9-.8z"/>`,
   android: `<rect x="3" y="15" width="58" height="34" rx="7"/><rect x="10" y="20" width="44" height="24" rx="2" ${D}/><path d="M24.5 25.5h15c3 0 5 2 6 5l1.2 6.2c.4 3-1.3 4.8-3.4 4.8-1.6 0-2.6-1.2-3.4-2.5l-1.3-2.2H25.4l-1.3 2.2c-.8 1.3-1.8 2.5-3.4 2.5-2.1 0-3.8-1.8-3.4-4.8l1.2-6.2c1-3 3-5 6-5z"/>`,
+  radio: `<path d="M14 20 46 7l2 4.4L27 20h25a5 5 0 0 1 5 5v27a5 5 0 0 1-5 5H12a5 5 0 0 1-5-5V25a5 5 0 0 1 5-5z"/><g ${D}><circle cx="22" cy="39" r="10.5"/><rect x="38" y="28" width="14" height="6" rx="1.5"/><circle cx="41" cy="45" r="3.2"/><circle cx="50" cy="45" r="3.2"/></g>`,
   // ---- apps / services ----
   youtube: `<rect x="3" y="13" width="58" height="39" rx="12"/><path d="M26.5 23.5 42 32.5 26.5 41.5z" ${D}/>`,
   googletv: `<rect x="5" y="10" width="54" height="36" rx="5"/><path d="M26 19.5 40 28l-14 8.5z" ${D}/><rect x="19" y="50" width="26" height="4.5" rx="2.2"/>`,
