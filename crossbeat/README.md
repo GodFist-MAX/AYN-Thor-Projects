@@ -1,8 +1,8 @@
 # CrossBeat
 
-CrossBeat is a music app for both of the Thor's screens. The top screen shows what's playing with its artwork. The bottom screen has your library, the queue, and the controls. It plays the music on the device, turns the TikTok videos you liked into a radio, and can add your YouTube playlists. With one screen, everything fits on that one.
+CrossBeat is a music app for both of the Thor's screens. The top screen shows what's playing, with its artwork and its lyrics. The bottom screen has your library, the queue, and the controls. It plays the music on the device, turns the TikTok videos you liked into a radio, and can add your YouTube playlists. With one screen, everything fits on that one.
 
-Package: `dev.crossbeat.music`. TikTok import, the radio, YouTube, and extensions come from the [music core](../music-core/), which it shares with [Crosswave](../crosswave-launcher/).
+Package: `dev.crossbeat.music`. TikTok import, the radio, YouTube, lyrics, and extensions come from the [music core](../music-core/), which it shares with [Crosswave](../crosswave-launcher/).
 
 ## Features
 
@@ -11,6 +11,8 @@ Package: `dev.crossbeat.music`. TikTok import, the radio, YouTube, and extension
 - **Your music:** songs, albums, and artists from the device's media library, with their covers. Short clips and the sounds of games are left out, and a setting brings them back.
 - **Playback:** goes on in the background, with a notification and the media buttons of headsets. It pauses for other apps' music and when headphones come out, and carries on after a call or an alarm. The queue is there again after a restart, also when its files were moved in the meantime.
 - **Queue:** shuffle, repeat all or one, play next, reorder, and remove.
+- **Lyrics:** the current line stands out and stays in its place while the others go by. They show beside the artwork, or beside YouTube's player without covering it. When they're wrong, find others, or move their timing.
+- **Translated lyrics:** under each line, how it sounds in Latin letters, such as romaji for Japanese, and what it means in your language. Both are made on the device.
 - **TikTok likes:** import your likes from the file TikTok gives you, or share a video to CrossBeat. Give each video its song, and say whether it shows dancing or AI dancing.
 - **Radio:** a mix of the songs in those videos. What you liked often or lately comes more, dancing and AI dancing a little more, and nothing repeats.
 - **YouTube (optional):** search for official videos, your playlists, and your liked videos, with a Google key of your own. They play in YouTube's own player while it's on screen, or in YouTube or YouTube Music.
@@ -30,7 +32,7 @@ The controller works on both screens: up from the first line of the bottom scree
 | A | Choose |
 | B | Back |
 | X | Play or pause; with an empty queue, shuffle everything |
-| Y | Options for the highlighted song |
+| Y | Options for the highlighted song, or for the lyrics |
 | L1 / R1 | Tab to the left / right |
 | L2 / R2 | Previous / next song |
 | Select, or press the left stick | Jump between the page, the queue, and the controls |
@@ -45,9 +47,56 @@ Everything also works by touch: hold a song for its options. On a keyboard, use 
 | Music and audio | Reading the songs on the device. Android asks when you tap Allow | Everything but your library works |
 | Notifications | The player in the notifications. Android asks when music first plays | Music still plays in the background, and you stop it in the app |
 | Foreground service, wake lock | Playing on with the screen off | Android grants these by itself |
-| Internet | YouTube, and what a paired extension offers. Nothing else | Android grants this by itself |
+| Internet | YouTube, lyrics and their translation, and what a paired extension offers. Nothing else | Android grants this by itself |
+| Network state | Google's library looks for a connection before it downloads a language | Android grants this by itself |
 
 Answer Android's questions with a tap: the D-pad doesn't get to their buttons. When you've said no twice, Android doesn't ask again. The button then opens Android's settings for CrossBeat.
+
+## Lyrics
+
+The microphone button, in the controls and in the corner of Now Playing, shows the lyrics beside the song or hides them. The bottom screen also has a **Lyrics** page, for when another app is on the top one.
+
+CrossBeat looks for them here, and takes the first synced ones. It shows plain ones when none are synced:
+
+1. a file next to the song with the same name: `Song.lrc` for `Song.mp3`
+2. the tags in the song's file
+3. [LRCLIB](https://lrclib.net), a free database that its users fill
+4. the extensions you've paired
+
+| | By touch | With the controller |
+|---|---|---|
+| Go to a line in the song | Tap it | Up or down to it, then A |
+| Look around | Swipe | Up and down |
+| Follow the song again | **Follow the song**, or wait a moment | B, or wait a moment |
+| Get to the buttons around the lines | Tap them | Left or right |
+| Options | **⋯**, or hold a line | Y |
+
+The options help when something is off:
+
+- **Find other lyrics** searches LRCLIB for the title and artist you type. Each result shows its length, and whether it's synced.
+- **Timing** moves the lines earlier or later, by a tenth of a second at a time. Or choose the line that's sung right now.
+- **This song has no lyrics** hides them.
+- **Undo your changes** goes back to what CrossBeat found by itself.
+
+What you change is kept for that song, and works offline.
+
+### Translation
+
+**Translate with Google** shows up when the lyrics are in another language than yours. Under each line come its sound, when it's in another script, and its translation. The sound is romaji for Japanese, romaja for Korean, and pinyin for Chinese. The translation is powered by [Google Translate](https://cloud.google.com/translate), through Google's ML Kit, and made on the device.
+
+The first time, CrossBeat asks before it downloads the song's language, 31 to 48 MB. After that, translations also work offline. English comes with the app; if you read another language, it needs that one too. The sound needs no download.
+
+Pick your language in the lyrics' options or in the settings, both under **Translate to**. There are 59. Settings › **Languages on this device** shows what each one takes, and deletes those you don't need.
+
+Google made this for casual and simple text, and it sees one line at a time. So a line can come out odd.
+
+### What others learn
+
+- LRCLIB learns the title, artist, and length of a song that has no synced lyrics on the device, once you open its lyrics. For a file without tags, title and artist come from its name. It also learns what you type into the search for lyrics, and sees the app's name and version and, as every server does, your internet address. Settings › **Look for lyrics online** turns all of this off. It's on at first.
+- Google ML Kit translates the lyrics on the device, and they never leave it. Nothing goes to Google until you download a language. From then on, Google's library reports how it's used: an ID for this installation, the app with its version and signature, the device's maker and model, the Android version and build, the country, language and time zone, the type of network and any mobile operator, the languages you download, and for each line when it was translated, the two languages, the number of characters, how long it took, and any errors. The lyrics aren't part of it.
+- A paired extension that has lyrics is asked for those of a song when the places before it have no synced ones.
+
+LRCLIB has no license for commercial use, and lyrics belong to their authors and publishers. A CrossBeat that's sold or has ads needs [another source](../music-core/README.md#lyrics).
 
 ## Import your TikTok likes
 
@@ -90,7 +139,7 @@ A YouTube video plays only while its player is on screen. When you leave CrossBe
 
 ## Extensions
 
-An extension is a separate app that gives CrossBeat playlists, liked and saved songs, or uploads, or names the songs in videos. None is needed, and none comes with CrossBeat.
+An extension is a separate app that gives CrossBeat playlists, liked and saved songs, uploads, or lyrics, or names the songs in videos. None is needed, and none comes with CrossBeat.
 
 1. Install the extension, and open Settings › **Extensions**. It's in the list by itself.
 2. Choose it, check its package name and the fingerprint of its certificate, and tap **Pair**.
@@ -116,7 +165,9 @@ To write one, see the [extension contract](../music-core/EXTENSIONS.md), which h
 - `android.jar` from Android SDK platform 35, in `ANDROID_JAR` (default CrossBar's `tools/android-35/android.jar`)
 - Android build-tools with aapt2, d8, zipalign, and apksigner, in `BUILD_TOOLS` (default `~/thor-naruto/tools/android-37.0`)
 
-The first build creates a signing key in `keys/`. Keep it private and backed up: a build signed with another key can't update an installed copy, and needs a new OAuth client for YouTube.
+The first build downloads the [libraries for translated lyrics](../music-core/translate/README.md#libraries-and-their-licenses) and checks each file. They make up about 12.5 MB of the APK. It also creates a signing key in `keys/`. Keep it private and backed up: a build signed with another key can't update an installed copy, and needs a new OAuth client for YouTube.
+
+For an emulator on a PC, build with `LYRICS_ABIS="arm64-v8a x86_64" ./build.sh`. The APK then has Google's library for a PC's processor too.
 
 ## Install
 
@@ -128,20 +179,24 @@ Then open CrossBeat from the app list. It opens on both screens and starts with 
 
 ## Development
 
-- `./test.sh` runs the tests on a plain JVM. It needs the same JDK, `android.jar`, and core, and no device. They cover playback (audio focus, headphones, broken files, the saved queue), an extension's files, covers that don't load, the contrast of every color on made-up covers, the library's order, and what the d-pad picks. The core has [tests of its own](../music-core/README.md#tests) for the import, the radio, and extensions.
+- `./test.sh` runs the tests on a plain JVM. It needs the same JDK, `android.jar`, and core, and no device. They cover playback (audio focus, headphones, broken files, the saved queue), an extension's files, covers that don't load, the contrast of every color on made-up covers, the library's order, what the d-pad picks, which lyrics show when, which line is the current one, and where they go beside a song or a video. The core has [tests of its own](../music-core/README.md#tests) for the import, the radio, extensions, and where lyrics come from. All lyrics in the tests are made up.
 - `test/fakes` stands in for Android's player, audio focus, and session, together with the core's `test/fakes`.
-- `adb shell dumpsys activity dev.crossbeat.music/.MainActivity` prints what plays and the whole queue while the app is open.
+- `adb shell dumpsys activity dev.crossbeat.music/.MainActivity` prints what plays, the number of the current line of the lyrics, and the whole queue while the app is open. It leaves out what the lyrics say.
 
 ## Limits
 
-- Lyrics and related songs from extensions aren't shown yet, though the contract has them.
+- Related songs from extensions aren't shown yet, though the contract has them.
+- A video that's longer or shorter than the song gets plain lyrics. Pick synced ones with **Find other lyrics**, and set their timing.
+- Arabic, Persian, Urdu, Hebrew, and Thai are translated, but not written in Latin letters.
 - Songs that are only on YouTube don't play in the background.
 - TikTok's file doesn't name songs, so that's up to you or an extension.
 
 ## Credits
 
 - [Inter](https://rsms.me/inter/) by Rasmus Andersson, under the SIL Open Font License (`app/assets/fonts/LICENSE.txt`).
+- Google Translate, through ML Kit, translates the lyrics. The libraries for that and their licenses are in [the core](../music-core/translate/README.md#libraries-and-their-licenses).
 
 ## History
 
 - **2026-12-30:** First version: Now Playing on the top screen, and the library, queue, and controls on the bottom one, or all of it on one screen; music from the device with background playback; TikTok likes, the songs you name for them, and the radio made from them; YouTube search, playlists, and liked videos with a key of your own; and optional extensions.
+- **2026-12-30:** Lyrics that follow the song, on the top screen, beside YouTube's player, or on a page of their own, with a search for others, their timing, and a translation with the sound of each line under it.
