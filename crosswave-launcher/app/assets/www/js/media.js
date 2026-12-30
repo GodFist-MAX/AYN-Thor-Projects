@@ -163,7 +163,7 @@ const MusicOv = {
       img.onload = () => {
         r.mart.innerHTML = '';
         r.mart.style.backgroundImage = `url("${url}")`;
-        Blur.get(url, { w: 192, h: 108, blur: 6, filter: 'saturate(1.5) brightness(.55)' })
+        Blur.get(url, { w: 192, h: 108, blur: 6, filter: 'saturate(1.4) brightness(.3)' })
           .then(u => { if (this.artKey === key) r.mbg.style.backgroundImage = `url("${u}")`; }, () => {});
       };
       img.onerror = () => {
