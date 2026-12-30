@@ -8,6 +8,11 @@ public interface TokenSource {
     /** The signed-in account's name to show, or null when nobody is signed in. */
     String account();
 
+    /** Whether Google wants the user to sign in again, as far as the last {@link #token()} showed. */
+    default boolean needsSignIn() {
+        return false;
+    }
+
     /**
      * A token that should work now. May block.
      *
@@ -18,6 +23,10 @@ public interface TokenSource {
     /** YouTube refused this token, so the next {@link #token()} must bring another one. */
     void drop(String token);
 
-    /** Withdraws the app's access at Google where that's possible, and forgets the account. May block. */
+    /**
+     * Forgets the account, and withdraws the app's access at Google. May block.
+     *
+     * @throws MusicException when Google couldn't be told. The account is forgotten here all the same.
+     */
     void signOut() throws MusicException;
 }
