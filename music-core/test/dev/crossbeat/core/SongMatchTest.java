@@ -100,4 +100,58 @@ final class SongMatchTest extends Test {
         eq("The Samples", SongMatch.artist("The Samples - Topic"));
         eq("Topic", SongMatch.artist("Topic"));
     }
+
+    /** What a video's title and channel say about the song in it, as "artist / title". */
+    private static String song(String title, String channel) {
+        Track t = SongMatch.song(Track.youtube("aaaaaaaaaaa", title, channel, 200_000, null));
+        eq(200_000L, t.durationMs);
+        return t.artist + " / " + t.title;
+    }
+
+    void aVideoTellsItsSong() {
+        String want = "The Samples / First Light";
+        for (String title : new String[]{"The Samples - First Light (Official Video)", "The Samples \u2013 First Light [Official Music Video] [4K]", "The Samples - First Light Official Video",
+                "The Samples | First Light (feat. Bob) (Lyrics)", "The Samples - First Light M/V", "The Samples (\uc0d8\ud50c\uc988) - First Light", "The Samples(\uc0d8\ud50c\uc988) 'First Light' MV", "\u3010MV\u3011The Samples - First Light",
+                "The Samples \u201cFirst Light\u201d Official MV", "The Samples\u300cFirst Light\u300dMusic Video"}) {
+            eq(want, song(title, "Some Label"));
+            eq(want, song(title, "The Samples Official"));
+        }
+        // Then it's the channel that says who sings.
+        for (String channel : new String[]{"The Samples", "The Samples Official", "The Samples Official YouTube Channel", "TheSamplesVEVO", "The Samples - Topic"}) eq(want, song("First Light (Official Audio)", channel));
+        eq(want, song("First Light - The Samples (Live Video)", "The Samples"));
+        eq("\u30b5\u30f3\u30d7\u30eb\u30ba / \u671d\u306e\u5149", song("\u671d\u306e\u5149 / \u30b5\u30f3\u30d7\u30eb\u30ba (Official Video)", "Some Label"));
+        eq("\u30b5\u30f3\u30d7\u30eb\u30ba / \u671d\u306e\u5149", song("\u30b5\u30f3\u30d7\u30eb\u30ba\uff0f\u671d\u306e\u5149", "\u30b5\u30f3\u30d7\u30eb\u30ba"));
+        // Not everything that looks like it is an addition, and not every quote is around a title.
+        eq("The Samples / Video Star", song("The Samples - Video Star", "The Samples"));
+        eq("The Samples / Rock 'n' Roll Isn't Over", song("Rock 'n' Roll Isn't Over", "The Samples"));
+        eq("The Samples / Lyrics", song("Lyrics", "The Samples"));
+        eq("? / -", song("-", "?"));
+    }
+
+    void aSongIsLeftAsItIs() {
+        for (Track t : new Track[]{Track.wanted("Dusk - Dawn (Official Video)", "The Samples"), Track.local(7, "Dusk - Dawn", "The Samples", "", 0),
+                new Track("t1", "Dusk - Dawn", "The Samples", "Days", 0, null, null, Track.SOUNDCLOUD, null, null),
+                new Track("t1", "Dusk - Dawn", "The Samples", "", 0, "XX1234500001", null, Track.YOUTUBE, null, "aaaaaaaaaaa")}) eq(t, SongMatch.song(t));
+        // A file without tags has only its name.
+        for (String name : new String[]{"The Samples - First Light", "03 - The Samples - First Light", "03. The Samples - First Light", "07 The Samples \u2013 First Light (Official Audio)"}) {
+            Track t = SongMatch.song(Track.local(7, name, "", "", 0));
+            eq("The Samples / First Light", t.artist + " / " + t.title);
+        }
+        for (String[] a : new String[][]{{"First Light", "First Light"}, {"12 First Light", "12 First Light"}, {"1999", "1999"}, {"03 First Light", "First Light"}}) {
+            Track t = SongMatch.song(Track.local(7, a[0], "", "", 0));
+            eq("", t.artist);
+            eq(a[1], t.title);
+        }
+    }
+
+    void artistsAreTheSameWhenOneIs() {
+        for (String[] a : new String[][]{{"The Samples", "samples"}, {"Bob", "Ann feat. Bob"}, {"Ann & Bob", "Bob, Cid"}, {"TheSamples", "The Samples"}, {"Earth, Wind and Sun", "Earth Wind & Sun"}}) {
+            yes(SongMatch.sameArtist(a[0], a[1]));
+            yes(SongMatch.sameArtist(a[1], a[0]));
+        }
+        for (String[] a : new String[][]{{"Ann", "Anna"}, {"Ann & Bob", "Cid"}, {"", "Ann"}, {"", ""}}) no(SongMatch.sameArtist(a[0], a[1]));
+        eq("Ann", SongMatch.firstArtist("Ann feat. Bob"));
+        eq("Ann", SongMatch.firstArtist("Ann, Bob & Cid"));
+        eq("& Bob", SongMatch.firstArtist("& Bob"));
+    }
 }

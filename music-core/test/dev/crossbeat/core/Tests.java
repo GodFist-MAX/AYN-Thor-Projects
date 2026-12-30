@@ -18,7 +18,8 @@ public final class Tests {
     private static final List<Class<? extends Test>> CLASSES = Arrays.asList(TrackTest.class, PlayQueueTest.class,
             JsonStreamTest.class, TikTokLinkTest.class, TikTokImportTest.class, TikTokStoreTest.class, ClassifierTest.class,
             RadioTest.class, YouTubeTest.class, SongMatchTest.class, GoogleAccountTest.class, HttpTest.class,
-            YouTubePlayerTest.class, ExtensionsTest.class, LrcTest.class, EncodingTest.class, TagsTest.class);
+            YouTubePlayerTest.class, ExtensionsTest.class, LrcTest.class, EncodingTest.class, TagsTest.class,
+            LrclibTest.class);
 
     private Tests() {
     }
