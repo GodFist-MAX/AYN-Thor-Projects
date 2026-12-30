@@ -2,6 +2,7 @@ package android.content;
 
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.content.res.Resources;
 
 import java.io.File;
 
@@ -28,6 +29,14 @@ public abstract class Context {
     public abstract SharedPreferences getSharedPreferences(String name, int mode);
 
     public abstract Object getSystemService(String name);
+
+    public final <T> T getSystemService(Class<T> service) {
+        return service.cast(getSystemService(service.getSimpleName()));
+    }
+
+    public Resources getResources() {
+        return new Resources();
+    }
 
     public abstract void startActivity(Intent intent);
 }

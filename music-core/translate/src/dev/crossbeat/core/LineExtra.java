@@ -7,9 +7,9 @@ import java.util.List;
 
 /** What {@link LyricsTranslator#translate} adds to one line of lyrics. */
 public final class LineExtra {
-    /** Or null when the line is already in the target language, is empty, or its model isn't there. */
+    /** Or null when the line is already in the target language, says nothing else there, or its model is missing. */
     public final String translation;
-    /** The line's sound in Latin letters, or null when it's written in them. */
+    /** The line's sound in Latin letters, or null where that adds nothing or isn't possible. */
     public final String romanization;
 
     LineExtra(String translation, String romanization) {
