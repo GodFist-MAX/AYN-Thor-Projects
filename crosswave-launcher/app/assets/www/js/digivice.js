@@ -126,7 +126,7 @@ const Digivice = {
       this.renderList();
     }
     if (this.on) this.draw();
-    if (typeof Native.widgetFrame === 'function') Native.widgetFrame(this.dock, this.size, this.on);
+    if (typeof Native.widgetFrame === 'function') Native.widgetFrame(this.dock, this.size, this.on, this.skin);
   },
 
   /* Keep the wheel on the category XMB is showing, without snapping a turn already in motion. */
@@ -206,7 +206,7 @@ const Digivice = {
     if (typeof Native.widgetList === 'function') Native.widgetList(on);
     if (!box) return;
     if (!on) {
-      box.innerHTML = '';
+      box.innerHTML = this.listed = '';
       return;
     }
     const items = XMB.list();
@@ -214,12 +214,18 @@ const Digivice = {
     const title = XMB.stack.length
       ? (XMB.stack[XMB.stack.length - 1].folder.label || '')
       : ((XMB.category() || {}).label || '');
-    box.innerHTML = `<div class="dv-list-title">${esc(title)}</div>` + items.map((it, i) =>
-      `<div class="dv-row${i === si ? ' sel' : ''}"><span class="dv-row-ic">${iconGlyph((it.icon && it.icon.glyph) || 'folder', 64)}</span>` +
+    const html = `<div class="dv-list-title">${esc(title)}</div>` + items.map(it =>
+      `<div class="dv-row"><span class="dv-row-ic">${iconGlyph((it.icon && it.icon.glyph) || 'folder', 128)}</span>` +
       `<span class="dv-row-t">${esc(it.label || '')}</span></div>`).join('');
-    const sel = box.querySelector('.dv-row.sel');
+    // Moving the selection only marks another row, so the pictures aren't loaded and drawn again on every press.
+    if (html !== this.listed) box.innerHTML = this.listed = html;
+    const was = box.querySelector('.dv-row.sel'), sel = box.querySelectorAll('.dv-row')[si];
+    if (was && was !== sel) was.classList.remove('sel');
     if (!sel) return;
-    const top = sel.offsetTop, bottom = top + sel.offsetHeight;
+    sel.classList.add('sel');
+    // Clear of the plate's edge, and back to the list's name on the first row.
+    const edge = 14;
+    const top = si ? sel.offsetTop - edge : 0, bottom = sel.offsetTop + sel.offsetHeight + edge;
     if (top < box.scrollTop) box.scrollTop = top;
     else if (bottom > box.scrollTop + box.clientHeight) box.scrollTop = bottom - box.clientHeight;
   },
@@ -350,16 +356,14 @@ const Digivice = {
     if (!this.on || !XMB.cats.length) return;
     const box = $('#digivice');
     const cats = XMB.cats;
-    const frac = this.size === 'compact' ? 0.32 : 0.45;
-    const w = box.clientWidth || Math.round(1920 * frac);
-    this.cx = w * 0.5;
-    this.cy = this.size === 'compact' ? 250 : 300;
-    this.R = w * (this.size === 'compact' ? 0.40 : 0.36);
-    const svg = $('.dv-ring', box);
-    svg.setAttribute('viewBox', `0 0 ${w} 1080`);
-    svg.style.width = w + 'px';
-    svg.style.height = '1080px';
-    svg.innerHTML = this.ringMarkup();
+    const compact = this.size === 'compact';
+    const w = box.clientWidth || Math.round(1920 * (compact ? 0.32 : 0.45));
+    // Compact's disc is as wide as its side of the screen and leans outward, so it moves in to keep its rim in view.
+    this.cx = w * 0.5 + (compact ? (this.dock === 'right' ? -13 : 13) : 0);
+    this.cy = compact ? 250 : 300;
+    this.R = w * (compact ? 0.40 : 0.36);
+    this.dial(box, w);
+    this.comet(box, w);
     const orbs = $('.dv-orbs', box);
     const key = cats.map(c => c.id).join('|');
     if (orbs.dataset.key !== key) {
@@ -369,7 +373,6 @@ const Digivice = {
     const n = cats.length;
     const step = Math.PI * 2 / n;
     const near = this.nearAngle();
-    let low = 0;
     [...orbs.children].forEach((e, i) => {
       const ang = near - (i - this.spin) * step;
       const p = this.project(ang, this.R);
@@ -377,26 +380,32 @@ const Digivice = {
       const nearness = 1 - depth;
       const sel = i === this.mod(Math.round(this.spin));
       const persp = Math.max(0.78, Math.min(1.18, p.s));
-      const scale = (sel ? 1.28 : 0.86) * (0.62 + nearness * 0.5) * persp;
+      // Perspective alone sizes the others: shrinking or fading the far ones as well made them too small to read.
+      const scale = (sel ? 1.28 * (0.62 + nearness * 0.5) : 0.86) * persp;
       e.style.left = p.x + 'px';
       e.style.top = p.y + 'px';
       e.style.transform = `translate(-50%, -50%) scale(${scale.toFixed(3)})`;
-      e.style.opacity = String(sel ? 1 : 0.42 + nearness * 0.5);
-      e.style.zIndex = String(Math.round(200 - p.z));
+      // Always above the ring's lines, which would otherwise run across the far icons.
+      e.style.zIndex = String(Math.round(500 - p.z));
       e.classList.toggle('sel', sel);
       e.dataset.z = String(Math.round(p.z));
-      const foot = p.y + 54 * scale;
-      if (foot > low) low = foot;
     });
     const cat = cats[this.index] || cats[0];
-    const title = cat.label || '';
+    this.label(box, cat);
+    box.dataset.cat = cat.id || '';
+  },
+
+  /* The words under the ring. Written only when they change, so a turn doesn't lay them out again each frame. */
+  label(box, cat) {
+    const it = XMB.current();
+    const title = cat.label || '', item = it ? it.label : '', note = DIGIVICE_NOTES[cat.id] || '';
+    const said = [title, item, note].join('\n');
+    if (said === this.said) return;
+    this.said = said;
     $('.dv-a', box).textContent = title.slice(0, 1);
     $('.dv-b', box).textContent = title.slice(1);
-    const it = XMB.current();
-    $('.dv-item', box).textContent = it ? it.label : '';
-    $('.dv-note', box).textContent = DIGIVICE_NOTES[cat.id] || '';
-    $('.dv-readout', box).style.top = Math.min(860, Math.round(low + 16)) + 'px';
-    box.dataset.cat = cat.id || '';
+    $('.dv-item', box).textContent = item;
+    $('.dv-note', box).textContent = note;
   },
 
   /* Polyline of the tilted disc between two angles. */
@@ -409,30 +418,54 @@ const Digivice = {
     return d;
   },
 
-  ringMarkup() {
+  tint() {
     const amber = this.skin !== 'sleuth';
-    const hot = amber ? 'rgba(255,176,32,0.96)' : 'rgba(70,200,255,0.96)';
-    const hotSoft = amber ? 'rgba(255,150,20,0.55)' : 'rgba(40,160,255,0.5)';
-    const line = amber ? 'rgba(255,196,70,0.9)' : 'rgba(150,225,255,0.9)';
-    const lineDim = amber ? 'rgba(255,196,70,0.45)' : 'rgba(150,225,255,0.4)';
+    return {
+      hot: amber ? 'rgba(255,176,32,0.96)' : 'rgba(70,200,255,0.96)',
+      hotSoft: amber ? 'rgba(255,150,20,0.55)' : 'rgba(40,160,255,0.5)',
+      line: amber ? 'rgba(255,196,70,0.9)' : 'rgba(150,225,255,0.9)',
+      lineDim: amber ? 'rgba(255,196,70,0.62)' : 'rgba(150,225,255,0.58)',
+    };
+  },
+
+  /* The dark glass the ring lies on, with the lines that never move. It has a layer of its own and is drawn once for
+     each dock, size and look: while the ring turns, only the comet and the orbs are painted. */
+  dial(box, w) {
+    const svg = $('.dv-dial', box);
+    const key = [w, this.dock, this.skin].join();
+    if (svg.dataset.key === key) return;
+    svg.dataset.key = key;
+    svg.setAttribute('viewBox', `0 0 ${w} 1080`);
+    const c = this.tint();
     const R = this.R;
-    const loop = this.arc(R, 0, Math.PI * 2, 72) + 'Z';
-    const outer = this.arc(R * 1.16, 0, Math.PI * 2, 72) + 'Z';
+    const full = (k, steps) => this.arc(R * k, 0, Math.PI * 2, steps) + 'Z';
+    const node = this.project(this.nearAngle() + 1.15, R * 1.16);
+    const hub = this.project(0, 0);
+    svg.innerHTML = ''
+      + `<path class="glass" d="${full(1.2, 96)}"/>`
+      + `<path d="${full(1.16, 72)}" fill="none" stroke="${c.lineDim}" stroke-width="2"/>`
+      + `<circle cx="${node.x.toFixed(1)}" cy="${node.y.toFixed(1)}" r="6" fill="${c.hot}"/>`
+      + `<path d="${full(1, 72)}" fill="none" stroke="${c.line}" stroke-width="3"/>`
+      + `<path d="${full(0.40, 40)}" fill="none" stroke="${c.hot}" stroke-width="5"/>`
+      + `<path d="${full(0.28, 40)}" fill="none" stroke="rgba(255,255,255,0.92)" stroke-width="2.5"/>`
+      + `<path d="${full(0.16, 40)}" fill="none" stroke="rgba(255,255,255,0.9)" stroke-width="2"/>`
+      + `<circle cx="${hub.x.toFixed(1)}" cy="${hub.y.toFixed(1)}" r="4" fill="rgba(255,255,255,0.9)"/>`;
+  },
+
+  /* The bright sweep behind the front orb. It leans with the turn, so this is the part of the ring drawn each frame. */
+  comet(box, w) {
+    const svg = $('.dv-ring', box);
+    const key = w + this.skin;
+    if (svg.dataset.key !== key) {
+      svg.dataset.key = key;
+      svg.setAttribute('viewBox', `0 0 ${w} 1080`);
+      const c = this.tint();
+      svg.innerHTML = [[c.hotSoft, 34], [c.hot, 14], [c.line, 3]].map(([color, width]) =>
+        `<path fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round"/>`).join('');
+    }
     const near = this.nearAngle();
     const lead = Math.max(-0.85, Math.min(0.85, this.trail || 0));
-    const swoosh = this.arc(R, near + 0.12 - lead * 0.45, near + 2.05 - lead * 0.2, 28);
-    const hub = [0.16, 0.28, 0.40].map(k => this.arc(R * k, 0, Math.PI * 2, 40) + 'Z');
-    const node = this.project(near + 1.15, R * 1.16);
-    const hubDot = this.project(0, 0);
-    return ''
-      + `<path d="${outer}" fill="none" stroke="${lineDim}" stroke-width="2"/>`
-      + `<circle cx="${node.x.toFixed(1)}" cy="${node.y.toFixed(1)}" r="6" fill="${hot}"/>`
-      + `<path d="${swoosh}" fill="none" stroke="${hotSoft}" stroke-width="34" stroke-linecap="round"/>`
-      + `<path d="${swoosh}" fill="none" stroke="${hot}" stroke-width="14" stroke-linecap="round"/>`
-      + `<path d="${loop}" fill="none" stroke="${line}" stroke-width="3"/>`
-      + `<path d="${hub[2]}" fill="none" stroke="${hot}" stroke-width="5"/>`
-      + `<path d="${hub[1]}" fill="none" stroke="rgba(255,255,255,0.92)" stroke-width="2.5"/>`
-      + `<path d="${hub[0]}" fill="none" stroke="rgba(255,255,255,0.9)" stroke-width="2"/>`
-      + `<circle cx="${hubDot.x.toFixed(1)}" cy="${hubDot.y.toFixed(1)}" r="4" fill="rgba(255,255,255,0.9)"/>`;
+    const d = this.arc(this.R, near + 0.12 - lead * 0.45, near + 2.05 - lead * 0.2, 28);
+    for (const path of svg.children) path.setAttribute('d', d);
   },
 };

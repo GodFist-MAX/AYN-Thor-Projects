@@ -105,7 +105,7 @@ public class MainActivity extends Activity {
         root.addView(widgets, new FrameLayout.LayoutParams(0, 0));
         root.addOnLayoutChangeListener((v, l, t, r, bottom, ol, ot, or, ob) -> widgets.place(r - l, bottom - t));
         widgets.frame(App.I.store.str("digiviceDock"), App.I.store.str("digiviceSize"),
-                "digivice".equals(App.I.store.str("topLayout")));
+                "digivice".equals(App.I.store.str("topLayout")), App.I.store.str("digiviceSkin"));
         widgets.acceptPin(getIntent());
         hideSystemUi();
         requestRuntimePermissions();

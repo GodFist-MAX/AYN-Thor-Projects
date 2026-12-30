@@ -1,7 +1,19 @@
 /* Digivice top screen. The ring is drawn as a disc lying back; orbs are flat sprites
-   on the projected ellipse. One shadow on the selected orb. No filter blur, no panel frame. */
+   on the projected ellipse. One shadow on the selected orb. No filter blur.
 
-#digivice { display: none; position: absolute; top: 0; bottom: 0; z-index: 6; color: rgba(255, 205, 110, .9); }
+   Everything here is drawn over whatever the background is, down to a white video frame, so each part brings its own
+   dark glass: at least 4.5:1 for words and 3:1 for icons with pure white behind it. The moving background is a separate
+   surface under the WebView, which backdrop-filter can't see, so the glass is plain dark color. */
+
+#stage.skin-stranger { --dv-glass: 11, 8, 5; --dv-line: 255, 190, 84; --dv-hot: #ffc14a; --dv-soft: #ffd58c; }
+#stage.skin-sleuth { --dv-glass: 4, 10, 20; --dv-line: 120, 208, 255; --dv-hot: #7ee7ff; --dv-soft: #b4ecff; }
+
+.dv-plate {
+  background: rgba(var(--dv-glass), .84); border-radius: 18px;
+  box-shadow: inset 0 0 0 1.5px rgba(var(--dv-line), .5), 0 6px 22px rgba(0, 0, 0, .35);
+}
+
+#digivice { display: none; position: absolute; top: 0; bottom: 0; z-index: 6; color: var(--dv-soft); }
 #stage.digivice #digivice { display: block; }
 #stage.digivice.dock-left #digivice { left: 0; width: 45%; }
 #stage.digivice.dock-right #digivice { right: 0; width: 45%; }
@@ -13,18 +25,27 @@
 #stage.digivice #detail,
 #stage.digivice #hints,
 #stage.digivice #detail-shade { visibility: hidden; pointer-events: none; }
-#stage.digivice.dock-right #status { left: 36px; right: auto; }
+/* The padding is taken back from the offsets, so the clock and the rest stay where they are in the XMB. */
+#stage.digivice #status {
+  top: 26px; right: 44px; padding: 8px 12px 8px 20px; border-radius: 36px;
+  background: rgba(var(--dv-glass), .8); text-shadow: 0 0 3px #000, 0 1px 3px #000;
+}
+#stage.digivice.dock-right #status { left: 16px; right: auto; }
+/* The XMB fades "Wi-Fi off" twice over, down to 2:1 against what is behind it. */
+#stage.digivice #status .st.dim { opacity: 1; }
+#stage.digivice #status .st.dim [opacity] { opacity: .5; }
 
 /* The bar sits under the status row, on the inner edge of the open area, so it misses the clock. */
 #dv-tools, #dv-list { display: none; position: absolute; z-index: 7; }
 #stage.digivice #dv-tools { display: flex; top: 112px; gap: 10px; }
 #dv-tools button {
   appearance: none; border: 0; margin: 0; color: #fff; cursor: pointer;
-  background: rgba(58, 74, 102, .72); border-radius: 8px;
+  background: rgba(var(--dv-glass), .86); border-radius: 10px;
+  box-shadow: inset 0 0 0 1.5px rgba(var(--dv-line), .7);
   font: 650 20px/1 Inter, Roboto, sans-serif; padding: 14px 18px;
 }
 #dv-list {
-  top: 180px; width: 480px; height: 860px; overflow: auto; pointer-events: auto;
+  top: 180px; width: 480px; max-height: 860px; padding: 14px; overflow: auto; pointer-events: auto;
 }
 #stage.digivice.browsing #dv-list { display: block; }
 #stage.digivice.dock-left #dv-tools,
@@ -36,17 +57,24 @@
 #stage.digivice.size-compact.dock-right #dv-tools,
 #stage.digivice.size-compact.dock-right #dv-list { left: calc(68% - 496px); }
 .dv-list-title {
-  margin: 0 8px 10px; font-size: 20px; font-weight: 650; letter-spacing: .16em;
-  text-transform: uppercase; opacity: .72;
+  margin: 4px 10px 10px; font-size: 20px; font-weight: 650; letter-spacing: .16em;
+  text-transform: uppercase; color: var(--dv-soft);
 }
 .dv-row {
   display: flex; align-items: center; gap: 14px; min-height: 78px; padding: 8px 14px;
   border-radius: 16px;
 }
-.dv-row.sel { background: rgba(255, 196, 90, .16); box-shadow: inset 0 0 0 2px rgba(255, 196, 90, .75); }
-#stage.skin-sleuth .dv-row.sel { background: rgba(120, 190, 255, .16); box-shadow: inset 0 0 0 2px rgba(150, 214, 255, .8); }
-.dv-row-ic { width: 54px; height: 54px; flex: none; display: grid; place-items: center; }
-.dv-row-ic svg { width: 42px; height: 42px; }
+.dv-row.sel { background: rgba(var(--dv-line), .16); box-shadow: inset 0 0 0 2px rgba(var(--dv-line), .85); }
+/* position: a symbol on the theme's orb fills its nearest positioned box, which has to be this cell and not the list. */
+.dv-row-ic { position: relative; width: 54px; height: 54px; flex: none; display: grid; place-items: center; }
+.dv-row-ic > svg { width: 42px; height: 42px; }
+.dv-row-ic .orbx { position: absolute; inset: 0; }
+/* Drawn past the cell the way .ic does it, since the picture has a margin of its own. The thin light edge is what keeps a
+   theme's dark art, whatever its colors, from sinking into the dark glass. */
+.dv-row-ic img.orb {
+  position: absolute; left: -16%; top: -16%; width: 132%; height: 132%; object-fit: contain;
+  filter: brightness(1.3) drop-shadow(1px 0 0 #f4f1ff) drop-shadow(-1px 0 0 #f4f1ff) drop-shadow(0 1px 0 #f4f1ff) drop-shadow(0 -1px 0 #f4f1ff);
+}
 .dv-row-t { font-size: 32px; font-weight: 560; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 #stage.digivice.skin-stranger #bg-base {
@@ -55,9 +83,12 @@
 #stage.digivice.skin-sleuth #bg-base {
   background: radial-gradient(ellipse at 26% 42%, #0d4a8a 0%, #071428 48%, #02060e 100%);
 }
-#stage.skin-sleuth #digivice { color: rgba(160, 225, 255, .9); }
 
-.dv-ring { position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; overflow: visible; }
+/* A layer of its own: a turn repaints the comet and the orbs above it, never the glass, the fixed lines or the words. */
+.dv-face { position: absolute; inset: 0; z-index: 0; pointer-events: none; will-change: transform; }
+.dv-dial, .dv-ring { position: absolute; left: 0; top: 0; width: 100%; height: 1080px; overflow: visible; pointer-events: none; }
+.dv-ring { z-index: 4; }
+.dv-dial .glass { fill: rgba(var(--dv-glass), .8); stroke: rgba(var(--dv-line), .34); stroke-width: 1.5; }
 
 .dv-orbs { position: absolute; inset: 0; }
 .dv-orb {
@@ -65,21 +96,21 @@
   display: grid; place-items: center;
   border-radius: 50%;
   background:
-    radial-gradient(circle at 32% 26%, rgba(255, 255, 255, .72), rgba(255, 255, 255, 0) 26%),
-    radial-gradient(circle at 50% 62%, rgba(255, 255, 255, .14), rgba(10, 14, 22, .72) 72%);
-  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .42), inset 0 -14px 18px rgba(0, 0, 0, .28);
+    radial-gradient(ellipse 42% 17% at 42% 9%, rgba(255, 255, 255, .66), rgba(255, 255, 255, 0)),
+    radial-gradient(circle at 50% 64%, rgba(50, 58, 77, .97), rgba(11, 15, 24, .97) 72%);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .6), inset 0 -14px 18px rgba(0, 0, 0, .28);
 }
 .dv-orb::before {
   content: '';
   position: absolute; inset: 7px; border-radius: 50%; pointer-events: none;
   background:
-    repeating-linear-gradient(0deg, rgba(255, 255, 255, .22) 0 1px, transparent 1px 11px),
-    repeating-linear-gradient(60deg, rgba(255, 255, 255, .16) 0 1px, transparent 1px 11px),
-    repeating-linear-gradient(-60deg, rgba(255, 255, 255, .16) 0 1px, transparent 1px 11px);
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, .15) 0 1px, transparent 1px 11px),
+    repeating-linear-gradient(60deg, rgba(255, 255, 255, .11) 0 1px, transparent 1px 11px),
+    repeating-linear-gradient(-60deg, rgba(255, 255, 255, .11) 0 1px, transparent 1px 11px);
   -webkit-mask: radial-gradient(circle, #000 58%, transparent 72%);
   mask: radial-gradient(circle, #000 58%, transparent 72%);
 }
-.dv-orb svg { width: 46%; height: 46%; position: relative; }
+.dv-orb svg { width: 54%; height: 54%; position: relative; }
 .dv-orb.sel {
   box-shadow:
     inset 0 0 0 2px rgba(255, 236, 190, .95),
@@ -95,14 +126,16 @@
 #stage.size-compact .dv-orb { width: 84px; height: 84px; }
 
 .dv-readout {
-  position: absolute; left: 24px; right: 24px; text-align: center; pointer-events: none;
+  position: absolute; left: 50%; top: 636px; width: 520px; margin-left: -260px; box-sizing: border-box;
+  padding: 16px 24px 18px; text-align: center; text-shadow: 0 0 2px #000, 0 0 3px #000, 0 1px 4px #000;
 }
-.dv-kicker {
-  font-size: 15px; font-weight: 600; letter-spacing: 7px; opacity: .7; margin-bottom: 6px;
+#stage.size-compact .dv-readout { top: 498px; }
+.dv-kicker { font-size: 15px; font-weight: 650; letter-spacing: 7px; margin: 0 -7px 6px 0; }
+.dv-title { font-size: 52px; font-weight: 600; letter-spacing: .4px; line-height: 1.05; color: #fff; white-space: nowrap; }
+.dv-a { color: var(--dv-hot); }
+.dv-item {
+  margin-top: 8px; font-size: 22px; font-weight: 600; line-height: 28px; min-height: 28px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.dv-title { font-size: 52px; font-weight: 600; letter-spacing: .4px; line-height: 1.05; text-shadow: 0 4px 18px rgba(0, 0, 0, .55); color: #fff; }
-.dv-a { color: #ffc14a; }
-#stage.skin-sleuth .dv-a { color: #7ee7ff; }
-.dv-item { margin-top: 8px; font-size: 22px; font-weight: 560; min-height: 28px; }
-.dv-note { margin-top: 6px; font-size: 18px; line-height: 1.35; color: rgba(255, 255, 255, .72); }
-#stage.skin-stranger .dv-title { text-shadow: 0 0 18px rgba(255, 180, 40, .25), 0 4px 18px rgba(0, 0, 0, .55); }
+/* Crosswave's own face: at this size a theme's light one can draw letters that look cut off, such as a T with one arm. */
+.dv-note { margin-top: 6px; font: 500 18px/1.35 Inter, Roboto, sans-serif; color: #e8edf6; }
