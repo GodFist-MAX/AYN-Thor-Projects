@@ -30,7 +30,7 @@ class Art {
     static final class Large {
         final Bitmap art, backdrop;
         final Tone tone;
-        /** It's a drawn one, in place of a picture that didn't load. */
+        /** It's a small or a drawn one, in place of a picture that hasn't loaded. */
         final boolean standIn;
 
         Large(Bitmap art, Bitmap backdrop, Tone tone, boolean standIn) {
@@ -60,6 +60,8 @@ class Art {
 
     /** How long a picture that didn't load is left alone. */
     static final long AGAIN = 60_000;
+    /** How long the next full cover may take before a stand-in comes first, so the one before doesn't stay for long. */
+    static final long SOON = 600;
     private static final int SMALL = 176, TILE = 360, FULL = 1200;
     private static final int MAX_BYTES = 8 * 1024 * 1024;
 
@@ -161,8 +163,8 @@ class Art {
     }
 
     /**
-     * The full cover with its backdrop and colors. The latest call wins. When it's a drawn one because the picture
-     * didn't load, the next call asks for that again.
+     * The full cover with its backdrop and colors. The latest call wins. A stand-in comes first when it takes long.
+     * When the picture didn't load and it stays with that, the next call asks for it again.
      */
     void large(Track t, LargeReady ready) {
         String key = t.key() + "|" + t.artworkUrl;
@@ -182,7 +184,7 @@ class Art {
             }
             if (art == null && t.artworkUrl != null) art = remote(t.artworkUrl, FULL);
             boolean failed = art == null && t.artworkUrl != null;
-            Large l = failed && now != null ? now : of(art != null ? art : draw(seed(t), 900), failed);
+            Large l = !failed ? of(art != null ? art : draw(seed(t), 900), false) : now != null ? now : standIn(t);
             app.main.post(() -> {
                 if (!key.equals(largeKey)) return;
                 large = l;
@@ -191,6 +193,21 @@ class Art {
                 if (l != now) ready.ready(l);
             });
         });
+        if (now == null) app.main.postDelayed(() -> {
+            if (!key.equals(largeKey) || !largeLoading) return;
+            app.pictures.execute(() -> {
+                Large l = standIn(t);
+                app.main.post(() -> {
+                    if (key.equals(largeKey) && largeLoading) ready.ready(l);
+                });
+            });
+        }, SOON);
+    }
+
+    /** The cover from the lists, or a drawn one when they have none either. */
+    private Large standIn(Track t) {
+        Small s = memory.get(t.key() + "@" + SMALL);
+        return of(s != null && !s.standIn ? s.art : draw(seed(t), 900), true);
     }
 
     /** The backdrop in the brand's colors, for when nothing plays. */
@@ -205,7 +222,7 @@ class Art {
         return Bitmap.createBitmap(Backdrop.render(glow, n, n, w, h), w, h, Bitmap.Config.ARGB_8888);
     }
 
-    private static Large of(Bitmap art, boolean standIn) {
+    Large of(Bitmap art, boolean standIn) {
         Bitmap b = art.getConfig() == Bitmap.Config.HARDWARE ? art.copy(Bitmap.Config.ARGB_8888, false) : art;
         Bitmap tiny = Bitmap.createScaledBitmap(b, 48, 48, true);
         int[] few = new int[48 * 48];

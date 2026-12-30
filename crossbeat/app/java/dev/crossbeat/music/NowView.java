@@ -178,11 +178,13 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
         setContentDescription(t == null ? "Nothing playing" : Texts.join(t.title, t.artist, t.album));
     }
 
-    /** Fades from one cover to the next. */
+    /** Fades from one cover to the next. A fade that has only begun goes on with the newer one. */
     private void show(Art.Large l) {
         if (l == cover) return;
-        before = cover;
+        boolean begun = fader != null && fader.isRunning() && fade < 0.5f;
+        if (!begun) before = cover;
         cover = l;
+        if (begun) return;
         if (fader != null) fader.cancel();
         fader = ValueAnimator.ofFloat(0, 1);
         fader.setDuration(420);

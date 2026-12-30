@@ -5,19 +5,28 @@ import android.os.Handler;
 
 import dev.crossbeat.core.Track;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** Covers that don't load, such as those from the web while the network wakes up. */
+/** Covers that load slowly or not at all, such as those from the web while the network wakes up. */
 final class ArtTest extends Test {
-    private final Bitmap drawn = new Bitmap(), real = new Bitmap();
+    private final Bitmap drawn = new Bitmap(), real = new Bitmap(), full = new Bitmap();
     private final AtomicInteger asked = new AtomicInteger();
-    /** What the web answers with. */
+    /** What the web answers with, and what its answer waits for. */
     private volatile Bitmap answer;
+    private volatile CountDownLatch slow = new CountDownLatch(0);
     private final App app = new App();
     private final Art art = new Art(app) {
         @Override
         Bitmap remote(String address, int size) {
             asked.incrementAndGet();
+            try {
+                slow.await();
+            } catch (InterruptedException e) {
+                return null;
+            }
             return answer;
         }
 
@@ -25,9 +34,16 @@ final class ArtTest extends Test {
         Bitmap draw(String seed, int size) {
             return drawn;
         }
+
+        @Override
+        Large of(Bitmap art, boolean standIn) {
+            return new Large(art, null, null, standIn);
+        }
     };
     /** What a row shows. */
     private Bitmap shown;
+    /** What Now Playing showed so far. */
+    private final List<Art.Large> covers = new ArrayList<>();
 
     private static Track song(String cover) {
         return new Track("1", "Paper Boats", "The Samples", "", 180_000, null, cover, Track.YOUTUBE, null, null);
@@ -81,5 +97,72 @@ final class ArtTest extends Test {
             art.retry();
         }
         eq(0, asked.get());
+    }
+
+    // ---- the full cover
+
+    /** Lets time pass while the web doesn't answer yet. */
+    private void pass(long ms) throws Exception {
+        Handler.pass(ms);
+        drain(app.pictures, 3);
+        Handler.pass(0);
+    }
+
+    /** The web answers with this. */
+    private void answers(Bitmap b) throws Exception {
+        answer = b;
+        slow.countDown();
+        drain(app.covers, 1);
+        Handler.pass(0);
+    }
+
+    private void cover(int count, Bitmap art, boolean standIn) {
+        eq(count, covers.size());
+        eq(art, covers.get(count - 1).art);
+        eq(standIn, covers.get(count - 1).standIn);
+    }
+
+    void aFullCoverThatIsQuickComesAlone() throws Exception {
+        slow = new CountDownLatch(1);
+        art.large(song("https://example.com/1.jpg"), covers::add);
+        answers(full);
+        pass(Art.SOON);
+        cover(1, full, false);
+    }
+
+    void aSlowOneHasTheListsCoverFirst() throws Exception {
+        answer = real;
+        row(song("https://example.com/1.jpg"));
+        slow = new CountDownLatch(1);
+        art.large(song("https://example.com/1.jpg"), covers::add);
+        pass(Art.SOON - 1);
+        eq(0, covers.size());
+        pass(1);
+        cover(1, real, true);
+        answers(full);
+        cover(2, full, false);
+    }
+
+    void aSlowOneThatFailsKeepsTheListsCover() throws Exception {
+        answer = real;
+        row(song("https://example.com/1.jpg"));
+        slow = new CountDownLatch(1);
+        art.large(song("https://example.com/1.jpg"), covers::add);
+        answers(null);
+        cover(1, real, true);
+        // The next call asks again.
+        art.large(song("https://example.com/1.jpg"), covers::add);
+        cover(2, real, true);
+        answers(full);
+        cover(3, full, false);
+    }
+
+    void withoutAnyCoverADrawnOneComesFirst() throws Exception {
+        slow = new CountDownLatch(1);
+        art.large(song("https://example.com/1.jpg"), covers::add);
+        pass(Art.SOON);
+        cover(1, drawn, true);
+        answers(full);
+        cover(2, full, false);
     }
 }
