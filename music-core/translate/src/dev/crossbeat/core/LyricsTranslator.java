@@ -48,7 +48,7 @@ public final class LyricsTranslator {
     public static final String CREDIT_IMAGE = "lyrics/translated-by-google.png";
 
     /** Part of what kept results are found by. Another number makes the ones from an earlier version count as none. */
-    private static final int VERSION = 1;
+    private static final int VERSION = 2;
     /** Google's terms don't allow permanent copies. */
     private static final long KEEP = 30 * AnswerCache.DAY;
     private static final int MAX_KEPT = 500, MAX_TEXT = 2000;
@@ -181,6 +181,7 @@ public final class LyricsTranslator {
             List<LineExtra> extras = read(key.toString(), lyrics.lines.size());
             if (extras != null) return extras;
             String[] languages = Languages.of(lyrics.lines);
+            String other = Languages.serbian(lyrics.lines) ? "sr" : null;
             Set<String> needed = needed(languages, target);
             boolean complete = models.ready(needed);
             extras = new ArrayList<>();
@@ -188,8 +189,8 @@ public final class LyricsTranslator {
             for (int i = 0; i < languages.length; i++) {
                 if (Thread.currentThread().isInterrupted()) throw stopped();
                 String line = lyrics.lines.get(i).text;
-                extras.add(target.equals(languages[i]) ? new LineExtra(null, null)
-                        : new LineExtra(translations.get(line), Romanization.of(line, languages[i], Languages.scriptOf(target))));
+                extras.add(target.equals(languages[i]) ? new LineExtra(null, null) : new LineExtra(translations.get(line),
+                        Romanization.of(line, languages[i] == null ? other : languages[i], Languages.scriptOf(target))));
             }
             // A model may have come or gone in the meantime.
             if (complete && models.ready(needed)) kept.write(key.toString(), Json.put(new JSONObject(), "lines", LineExtra.toJson(extras)), KEEP);
