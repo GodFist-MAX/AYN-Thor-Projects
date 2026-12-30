@@ -3,9 +3,10 @@ package dev.crossbeat.core;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Finds the official video for a song among search results. */
+/** Finds the official video for a song among search results, and the song in a video. */
 final class SongMatch {
     /** A generated channel with an artist's releases. */
     private static final Pattern TOPIC = Pattern.compile("\\s+-\\s+Topic$");
@@ -16,6 +17,19 @@ final class SongMatch {
     private static final List<String> NO_NAMES = Arrays.asList("", "music", "official", "lyrics", "lyric video", "audio", "video", "songs", "mv");
     private static final Pattern BRACKET = Pattern.compile("[(\\[]");
     private static final Pattern BETWEEN_PARTS = Pattern.compile("\\s+[\\-\u2013\u2014|~]+\\s+|:\\s+");
+    /** Between an artist and a title. In Japan, the title often comes first, with a slash after it. */
+    private static final Pattern DASH = Pattern.compile("\\s+[\\-\u2013\u2014|]\\s+"), SLASH = Pattern.compile("\\s+/\\s+|\\s*\uff0f\\s*");
+    /** An artist and then a title in quotes, as in Korea and Japan. */
+    private static final Pattern QUOTED = Pattern.compile("(.+?)(?:\\s+['\"\u2018\u201c](.+?)['\"\u2019\u201d]|\\s*[\u300c\u300e](.+?)[\u300d\u300f].*)");
+    /** What a title has around the song, besides what {@link Song#bareTitle} takes away. */
+    private static final Pattern LABEL = Pattern.compile("\\s*\u3010[^\u3011]*\u3011\\s*");
+    private static final Pattern ENDING = Pattern.compile("(?i)[\\s(\\[]+(?:(?:official\\s+)?m/?v|(?:official|music|lyrics?|official\\s+(?:music|lyrics?))\\s+(?:video|audio))[)\\]]?$");
+    private static final Pattern TRACK_NUMBER = Pattern.compile("^(?:\\d{1,3}\\s*[.\\-_]\\s*|0\\d{1,2}\\s+)(?=\\D)");
+    /** What a channel's name has that the artist's hasn't. */
+    private static final Pattern OFFICIAL = Pattern.compile("(?i)\\s+(?:official(?:\\s+(?:youtube\\s+)?channel)?|(?:youtube\\s+)?channel)$");
+    private static final Pattern NEW_WORD = Pattern.compile("(?<=\\p{Ll})(?=\\p{Lu})");
+    /** The same name in another script, but not the start of a name. */
+    private static final Pattern IN_BRACKETS = Pattern.compile("(?<=\\S)\\s*[(\\[\uff08][^()\\[\\]\uff08\uff09]*[)\\]\uff09]");
     private static final Pattern BETWEEN_ARTISTS = Pattern.compile("(?i)\\s*[,;/+&\u00d7]\\s*|\\s+(?:x|vs\\.?|and|with|feat\\.?|ft\\.?|featuring)\\s+");
 
     /** With one of these it's someone else's recording, or not the song at all. */
@@ -50,6 +64,59 @@ final class SongMatch {
     /** The channel's name as an artist to show: a generated channel is called "Artist - Topic". */
     static String artist(String channel) {
         return TOPIC.matcher(channel).replaceFirst("");
+    }
+
+    /**
+     * The song in this track, for a video or an upload with a title such as "Artist - Title (Official Video)", or for a
+     * file that has no tags and only its name. The other fields stay.
+     */
+    static Track song(Track t) {
+        if (t.namesSong()) return t;
+        String whole = ENDING.matcher(LABEL.matcher(t.title).replaceAll(" ").trim()).replaceFirst(""), title = Song.bareTitle(whole);
+        String artist = OFFICIAL.matcher(TOPIC.matcher(t.artist).replaceFirst("")).replaceFirst(""), channel = channelName(t.artist);
+        if (VEVO.matcher(artist).find()) artist = NEW_WORD.matcher(VEVO.matcher(artist).replaceFirst("")).replaceAll(" ");
+        if (artist.isEmpty()) title = TRACK_NUMBER.matcher(title).replaceFirst("");
+        String[] both = artistAndTitle(title, channel);
+        if (both == null) {
+            // With a title such as "Video Star", a part of it looked like an addition.
+            both = artistAndTitle(whole, channel);
+            if (both != null && !isOneOf(channel, artists(both[0]))) both = null;
+        }
+        if (both != null) {
+            String name = IN_BRACKETS.matcher(both[0]).replaceAll("").trim();
+            artist = name.isEmpty() ? both[0] : name;
+            title = Song.bareTitle(both[1]);
+        }
+        return new Track(t.id, title.isEmpty() ? t.title : title, artist, t.album, t.durationMs, t.isrc, t.artworkUrl, t.source,
+                t.uri, t.youtubeVideoId);
+    }
+
+    /** The artist and the title in a text that has both, or null. The channel often says which one is the artist. */
+    private static String[] artistAndTitle(String text, String channel) {
+        String[] parts = DASH.split(text, 2);
+        boolean titleFirst = parts.length == 2 && isOneOf(channel, artists(parts[1]));
+        if (parts.length < 2) {
+            parts = SLASH.split(text, 2);
+            titleFirst = parts.length == 2 && !isOneOf(channel, artists(parts[0]));
+        }
+        Matcher quoted = QUOTED.matcher(text);
+        if (parts.length < 2 && quoted.matches()) parts = new String[]{quoted.group(1), quoted.group(quoted.group(2) == null ? 3 : 2)};
+        if (parts.length < 2 || parts[0].trim().isEmpty() || parts[1].trim().isEmpty()) return null;
+        return titleFirst ? new String[]{parts[1], parts[0]} : parts;
+    }
+
+    /** Whether two names have an artist in common, as in "One" and "Two feat. One". */
+    static boolean sameArtist(String one, String two) {
+        List<String> some = artists(one), others = artists(two);
+        for (String a : some) if (isOneOf(a, others)) return true;
+        for (String a : others) if (isOneOf(a, some)) return true;
+        return false;
+    }
+
+    /** The first of several artists, for a search that only finds a name as it is. */
+    static String firstArtist(String artist) {
+        String first = BETWEEN_ARTISTS.split(artist, 2)[0].trim();
+        return first.isEmpty() ? artist : first;
     }
 
     /** The video that fits best, or null when none has this title and artist. */

@@ -10,16 +10,23 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
-/** Sends one request to Google. An interface, so the tests can answer in its place. */
+/** Sends one request to a server. An interface, so the tests can answer in its place. */
 interface Http {
     /** A reply with any status. */
     final class Reply {
         final int status;
         final String body;
+        /** What the server says about when to ask again, or null. */
+        final String retryAfter;
 
         Reply(int status, String body) {
+            this(status, body, null);
+        }
+
+        Reply(int status, String body, String retryAfter) {
             this.status = status;
             this.body = body;
+            this.retryAfter = retryAfter;
         }
     }
 
@@ -33,6 +40,13 @@ interface Http {
     final class Network implements Http {
         private static final int CONNECT_MS = 10_000, READ_MS = 15_000, MAX_BYTES = 4 << 20;
         private static final long ALL_NS = 30_000_000_000L;
+
+        private final String server;
+
+        /** @param server what the messages call it */
+        Network(String server) {
+            this.server = server;
+        }
 
         @Override
         public Reply send(String url, Map<String, String> headers, String form) throws MusicException {
@@ -56,13 +70,13 @@ interface Http {
                 }
                 int status = c.getResponseCode();
                 try (InputStream in = status >= 400 ? c.getErrorStream() : c.getInputStream()) {
-                    return new Reply(status, in == null ? "" : text(in, start));
+                    return new Reply(status, in == null ? "" : text(in, start), c.getHeaderField("Retry-After"));
                 }
             } catch (SocketTimeoutException e) {
-                throw new MusicException(MusicException.TIMEOUT, "Google took too long to answer. Try again.");
+                throw new MusicException(MusicException.TIMEOUT, server + " took too long to answer. Try again.");
             } catch (IOException e) {
                 // Without the cause, whose text can have the address in it.
-                throw new MusicException(MusicException.OFFLINE, "Google can't be reached. Check the internet connection.");
+                throw new MusicException(MusicException.OFFLINE, server + " can't be reached. Check the internet connection.");
             } finally {
                 if (c != null) c.disconnect();
             }

@@ -23,7 +23,7 @@ compile() { javac --release 17 -encoding UTF-8 -Xlint:all,-options,-serial,-proc
 
 rm -rf "$OUT"
 mkdir -p "$OUT/tests"
-sources "$ROOT/src" "$ROOT/test" > "$OUT/tests.txt"
+sources "$ROOT/src" "$ROOT/translate/src" "$ROOT/test" > "$OUT/tests.txt"
 compile -d "$OUT/tests" @"$OUT/tests.txt"
 # Little memory on purpose: a large export has to fit in it too.
 java -Xmx128m -cp "$OUT/tests" dev.crossbeat.core.Tests "$ROOT"
@@ -34,7 +34,7 @@ if [ ! -f "$AJAR" ]; then
   exit 0
 fi
 mkdir -p "$OUT/android" "$OUT/dex"
-sources "$ROOT/src" > "$OUT/sources.txt"
+sources "$ROOT/src" "$ROOT/translate/src" > "$OUT/sources.txt"
 compile -classpath "$AJAR" -d "$OUT/android" @"$OUT/sources.txt"
 echo "Compiled for Android with $AJAR."
 if [ ! -x "$BT/d8" ]; then
