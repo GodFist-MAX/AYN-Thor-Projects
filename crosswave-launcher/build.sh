@@ -11,6 +11,16 @@ export JAVA_HOME="${JAVA_HOME_17:-$(tool xmb-launcher/tools/jdk/Contents/Home)}"
 export PATH="$JAVA_HOME/bin:$PATH"
 BT="${BUILD_TOOLS:-$(tool thor-naruto/tools/android-37.0)}"
 AJAR="${ANDROID_JAR:-$(tool xmb-launcher/tools/android-35/android.jar)}"
+# The shared music core: $MUSIC_CORE, next to this folder (links resolved), or in ~ or ~/Documents.
+music_core() {
+  local d
+  for d in "${MUSIC_CORE:-}" "$(pwd -P)/../music-core" "$HOME/music-core" "$HOME/Documents/music-core"; do
+    if [ -n "$d" ] && [ -d "$d/src/dev/crossbeat/core" ]; then (cd "$d" && pwd -P); return; fi
+  done
+  echo "music-core wasn't found. Put it next to this folder, or set MUSIC_CORE to where it is." >&2
+  return 1
+}
+CORE="$(music_core)"
 OUT="$ROOT/build"
 KS="$ROOT/keys/crosswave.jks"
 KSPASS="$ROOT/keys/crosswave.pass"
@@ -42,7 +52,7 @@ python3 tools/walls.py --index >/dev/null
   -0 jpg -0 png -0 webp -0 mp3 -0 ogg -0 m4a -0 wav \
   -A app/assets "$OUT/res.zip" --auto-add-overlay
 
-find app/java "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
+find "$CORE/src" app/java "$OUT/gen" -name '*.java' | sed 's/.*/"&"/' > "$OUT/sources.txt"
 CP="$AJAR$(printf ':%s' "${LIBS[@]}")"
 javac --release 17 -encoding UTF-8 -nowarn -Xlint:-options -classpath "$CP" \
   -d "$OUT/classes" @"$OUT/sources.txt"
