@@ -45,6 +45,13 @@ public final class LanguagesTest extends Test {
         are("es es en en", "Contando las luces de la ciudad", "Te espero en la orilla", "I'm waiting for you tonight", "Everybody dance with me now");
     }
 
+    /** They share most of their everyday words. */
+    public void serbianIsNotMacedonian() {
+        are("-", "Шта да бројим без тебе");
+        are("- - -", "Шта да бројим без тебе", "Имам само твој глас", "Чекам те до зоре");
+        are("mk mk mk", "Што да бројам без тебе", "Имам само една светилка", "Те чекам до зори");
+    }
+
     /** They're told from the languages they look like. */
     public void languagesThatMlKitCannotTranslateAreNone() {
         are("- -", "Kimi no koe wo chizu ni shite aruita", "Ashita wa umi made hashirou");
