@@ -21,7 +21,7 @@ import java.util.List;
 import java.util.Map;
 
 /** Loads covers off the main thread and keeps the recent ones. A song without one gets a drawn cover. */
-final class Art {
+class Art {
     interface Ready {
         void ready(Bitmap b);
     }

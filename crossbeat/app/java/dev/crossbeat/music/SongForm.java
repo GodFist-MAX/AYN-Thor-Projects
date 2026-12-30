@@ -109,6 +109,8 @@ final class SongForm extends LinearLayout {
         for (Track s : hits) {
             Btn b = new Btn(getContext(), Btn.CARD, R.drawable.ic_song, s.title + " by " + s.artist, () -> {
                 fill(s.title, s.artist, category);
+                Field typing = Field.typing();
+                if (typing != null) typing.stop();
                 nav.focus(kinds.chip(0));
             }).text(27);
             fits.addView(b, Ui.line(LayoutParams.WRAP_CONTENT, 66, 0, 12, 0, 0));

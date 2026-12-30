@@ -10,8 +10,8 @@ final class Tone {
     static final int TEXT = 0xFFF6F7FB, SOFT = 0xFFBCC3D0, INK = 0xFF0B0D12;
     /** Errors and warnings, readable on every surface like the accent. */
     static final int WARN = 0xFFFFB454;
-    /** The line around a cover: at least 3:1 between a black cover and a black background, or two gray ones. */
-    static final int EDGE = 0x6BFFFFFF;
+    /** The line around a cover. A cover that doesn't stand out from what is behind it by itself does so with this. */
+    static final int EDGE = 0x96FFFFFF;
 
     private static final double BG = 0.0042, PANEL = 0.0092, CARD = 0.0175, HIGH = 0.036, OUTLINE = 0.33, ACCENT = 0.37;
     private static final double BRAND_HUE = 12;

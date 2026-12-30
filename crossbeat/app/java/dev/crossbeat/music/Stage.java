@@ -7,6 +7,9 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.widget.EditText;
+
+import java.util.ArrayList;
 
 /**
  * The root of a window. It lays its content out in design pixels, as many as the window's shape gives, and scales
@@ -95,6 +98,14 @@ final class Stage extends ViewGroup {
     public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
         if (!focus) pad.clear();
+    }
+
+    /** Android's own focus only goes to text fields. The highlight for everything else is the app's. */
+    @Override
+    public void addFocusables(ArrayList<View> views, int direction, int mode) {
+        int n = views.size();
+        super.addFocusables(views, direction, mode);
+        views.subList(n, views.size()).removeIf(v -> v != this && !(v instanceof EditText));
     }
 
     @Override

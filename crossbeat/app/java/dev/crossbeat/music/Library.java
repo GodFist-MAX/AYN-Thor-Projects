@@ -186,12 +186,13 @@ final class Library {
         return s == null || s.trim().isEmpty() || s.equals(MediaStore.UNKNOWN_STRING) ? fallback : s.trim();
     }
 
-    private static final class Built {
-        List<Track> songs = new ArrayList<>();
-        List<Group> albums = new ArrayList<>(), artists = new ArrayList<>();
+    /** What the screens show of the songs. */
+    static final class Built {
+        final List<Track> songs = new ArrayList<>();
+        final List<Group> albums = new ArrayList<>(), artists = new ArrayList<>();
     }
 
-    private static Built build(List<Song> found) {
+    static Built build(List<Song> found) {
         Collator order = Collator.getInstance();
         order.setStrength(Collator.SECONDARY);
         Comparator<String> names = Comparator.comparing(Library::sortName, order);

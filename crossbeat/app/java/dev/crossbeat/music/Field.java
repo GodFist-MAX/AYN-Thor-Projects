@@ -57,6 +57,8 @@ final class Field extends FrameLayout implements Nav.Item {
             done();
             return true;
         });
+        // A keyboard's Enter did its work on the way down. On the way up Android would move its own focus on.
+        edit.setOnKeyListener((v, k, e) -> e.getAction() == KeyEvent.ACTION_UP && (k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER));
         edit.setOnFocusChangeListener((v, on) -> {
             if (on) {
                 typing = this;
@@ -65,7 +67,10 @@ final class Field extends FrameLayout implements Nav.Item {
                 edit.post(this::lift);
             } else if (typing == this) {
                 typing = null;
-                lift();
+                // Unless it went on to another field, that was the end of the typing.
+                edit.post(() -> {
+                    if (typing == null) stop();
+                });
             }
             invalidate();
         });
@@ -160,9 +165,11 @@ final class Field extends FrameLayout implements Nav.Item {
     }
 
     void stop() {
+        typing = null;
         getContext().getSystemService(InputMethodManager.class).hideSoftInputFromWindow(edit.getWindowToken(), 0);
         Stage stage = stage();
         if (stage != null) stage.requestFocus();
+        lift();
         Screens.keysBack(getContext());
     }
 

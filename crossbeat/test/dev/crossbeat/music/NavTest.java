@@ -1,0 +1,49 @@
+package dev.crossbeat.music;
+
+/** Which item the d-pad picks. The numbers are left, top, right, and bottom. */
+final class NavTest extends Test {
+    private static final int[] PLAY = {840, 910, 970, 1040}, NEXT = {1000, 940, 1070, 1010}, SEEK = {150, 850, 1090, 890},
+            TAB = {270, 20, 400, 84}, CHIP = {28, 112, 172, 184};
+
+    private static long far(int[] from, int[] to, int dir) {
+        return Nav.distance(from[0], from[1], from[2], from[3], to[0], to[1], to[2], to[3], dir);
+    }
+
+    private static final long NEVER = Long.MAX_VALUE;
+
+    void onlyWhatIsOnThatSide() {
+        yes(far(PLAY, NEXT, Nav.RIGHT) < NEVER);
+        eq(NEVER, far(PLAY, NEXT, Nav.LEFT));
+        eq(NEVER, far(NEXT, PLAY, Nav.RIGHT));
+        yes(far(PLAY, SEEK, Nav.UP) < NEVER);
+        eq(NEVER, far(PLAY, SEEK, Nav.DOWN));
+        // Beside each other: neither is above the other.
+        int[] left = {0, 0, 100, 80}, right = {120, 0, 220, 80};
+        eq(NEVER, far(left, right, Nav.UP));
+        eq(NEVER, far(left, right, Nav.DOWN));
+    }
+
+    void theCloserOneWins() {
+        int[] near = {100, 200, 300, 260}, farther = {100, 300, 300, 360}, from = {100, 100, 300, 160};
+        yes(far(from, near, Nav.DOWN) < far(from, farther, Nav.DOWN));
+    }
+
+    void straightOnBeatsSideways() {
+        // Down from a tab: the page under it, and not a button next to it that begins a little higher.
+        int[] page = {28, 200, 700, 800}, aside = {900, 120, 1000, 180};
+        yes(far(TAB, page, Nav.DOWN) < far(TAB, aside, Nav.DOWN));
+    }
+
+    void overlappingItemsStillCount() {
+        // A round button that reaches a little into the bar above it.
+        int[] bar = {150, 850, 1090, 922};
+        yes(far(PLAY, bar, Nav.UP) < NEVER);
+        eq(NEVER, far(PLAY, bar, Nav.DOWN));
+    }
+
+    void somethingInTheWayOnlyCountsFromTheMiddle() {
+        // The chip is wider than the tab above it and stands more to the left, and can still be reached.
+        yes(far(TAB, CHIP, Nav.DOWN) < NEVER);
+        yes(far(CHIP, TAB, Nav.UP) < NEVER);
+    }
+}

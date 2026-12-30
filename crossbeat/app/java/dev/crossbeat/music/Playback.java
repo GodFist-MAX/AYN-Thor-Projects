@@ -793,7 +793,7 @@ final class Playback {
                 if (last != null && queue.isEmpty()) {
                     queue.restore(last.optJSONObject("queue"));
                     from = last.optString("from");
-                    if (!queue.isEmpty()) open(queue.current(), false, Math.max(0, last.optLong("position")));
+                    if (!queue.isEmpty()) open(queue.current(), false, Math.max(0, last.optInt("position", 0)));
                 }
                 restored = true;
                 for (Runnable r : waiting) r.run();
