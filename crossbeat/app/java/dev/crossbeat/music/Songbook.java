@@ -469,6 +469,12 @@ final class Songbook implements Playback.Listener {
         return extras;
     }
 
+    /** Whether any of the lines has its translation, and not just how it sounds. */
+    boolean translated() {
+        if (extras != null) for (LineExtra x : extras) if (x.translation != null) return true;
+        return false;
+    }
+
     boolean translating() {
         return translation != null && translates();
     }
@@ -672,7 +678,7 @@ final class Songbook implements Playback.Listener {
         if (track == null) return;
         out.println("lyrics " + (lyrics == null ? searching() ? "being looked for" : "not looked for" : lyrics.state.name().toLowerCase(Locale.ROOT)
                 + (lyrics.sourceName == null ? "" : " from " + lyrics.source.name().toLowerCase(Locale.ROOT) + ", " + Texts.count(lyrics.lines.size(), "line", "lines"))
-                + (shift == 0 ? "" : ", moved by " + shift + " ms") + (extras == null ? "" : ", translated into " + target)));
+                + (shift == 0 ? "" : ", moved by " + shift + " ms") + (translated() ? ", translated into " + target : extras != null ? ", in Latin letters" : "")));
         for (Reader r : readers) out.println("  " + r.where());
     }
 }

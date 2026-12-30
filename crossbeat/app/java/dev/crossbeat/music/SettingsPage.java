@@ -182,7 +182,7 @@ final class SettingsPage extends Tab implements Songbook.Listener {
         if (book.languages().isEmpty()) return;
         line(Line.OPENS, R.drawable.ic_translate, "Translate to", book.targetName(), () -> open(new LanguageLevel(this)));
         line(Line.OPENS, R.drawable.ic_import, "Languages on this device", here(), () -> open(new ModelsLevel(this)));
-        line(Line.OPENS, R.drawable.ic_info, "About the translation", "Who translates, and what they learn from it", () -> open(new Notice(this)));
+        line(Line.OPENS, R.drawable.ic_info, "About the translation", "Who translates, and what they learn", () -> open(new Notice(this)));
     }
 
     /** Which languages were downloaded, and what they take. */

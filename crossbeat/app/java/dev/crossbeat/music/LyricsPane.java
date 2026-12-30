@@ -17,7 +17,6 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import dev.crossbeat.core.LanguageModel;
-import dev.crossbeat.core.LineExtra;
 import dev.crossbeat.core.LyricsMatch;
 import dev.crossbeat.core.LyricsTranslator;
 import dev.crossbeat.core.MusicException;
@@ -184,7 +183,8 @@ final class LyricsPane extends LinearLayout implements Songbook.Reader, Playback
         boolean lines = !book.verses().all.isEmpty();
         timing &= lines && book.verses().synced;
 
-        view.show(book.verses(), book.extras(), l == null ? null : l.language, book.target(), lines ? source(l) : "");
+        // The end of the list only repeats what the first line above it can't say.
+        view.show(book.verses(), book.extras(), l == null ? null : l.language, book.target(), lines && (book.useful() || l.match != null) ? source(l) : "");
         if (!lines) blank = Blank.swap(body, blank, nothing(l));
         Ui.show(view, lines && card == null);
         if (blank != null) Ui.show(blank, !lines && card == null);
@@ -290,7 +290,7 @@ final class LyricsPane extends LinearLayout implements Songbook.Reader, Playback
                 action = book::again;
             }
         }
-        boolean translated = card == null && translated(book.extras());
+        boolean translated = card == null && book.translated();
         if (card != null) text = "";
         note.setText(text);
         if (label != null) act.set(0, label);
@@ -298,11 +298,6 @@ final class LyricsPane extends LinearLayout implements Songbook.Reader, Playback
         Ui.show(act, !text.isEmpty() && label != null);
         Ui.show(badge, translated);
         Ui.show(footer, translated || !text.isEmpty());
-    }
-
-    private static boolean translated(List<LineExtra> extras) {
-        if (extras != null) for (LineExtra x : extras) if (x.translation != null) return true;
-        return false;
     }
 
     private static boolean downloading(List<LanguageModel> models) {
@@ -369,7 +364,7 @@ final class LyricsPane extends LinearLayout implements Songbook.Reader, Playback
             close();
             book.again();
         });
-        if (lines) line(list, R.drawable.ic_close, "This song has no lyrics", "Hides these for good", () -> {
+        if (lines) line(list, R.drawable.ic_close, "This song has no lyrics", "Hides these until you undo it", () -> {
             Track t = song;
             close();
             book.none(t);

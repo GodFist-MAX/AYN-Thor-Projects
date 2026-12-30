@@ -85,6 +85,8 @@ final class Split {
             corner = corners + EDGE - 48;
         } else {
             int side = w >= h * 1.45f ? 56 : 36, top = MESSAGES + 12, y = h - EDGE - SEEK - (full ? 14 + BUTTONS : 0), bottom = y - 16;
+            // The options of the lyrics come right below the button in the corner.
+            int right = w - EDGE - (CORNER - 76) / 2;
             seek = new Box(side, y, w - side, y + SEEK);
             buttons = full ? new Box(side, y + SEEK + 14, w - side, y + SEEK + 14 + BUTTONS) : null;
             text = new Box(video ? side : side + LINE + 24, EDGE, w - EDGE - corners - (below > 0 ? below + BETWEEN : 0), EDGE + LINE);
@@ -92,10 +94,10 @@ final class Split {
             int room = w - 2 * side, vw = room, vh = Math.max(least, vw * 9 / 16);
             if (!video) {
                 picture = new Box(side, EDGE, side + LINE, EDGE + LINE);
-                lyrics = new Box(side, top, w - side, bottom);
+                lyrics = new Box(side, top, right, bottom);
             } else if (w < h && bottom - top - vh - 20 >= 480) {
                 picture = new Box(side, top, w - side, top + vh);
-                lyrics = new Box(side, top + vh + 20, w - side, bottom);
+                lyrics = new Box(side, top + vh + 20, right, bottom);
             } else {
                 // The video gives way to the lyrics, but only down to what YouTube asks for.
                 vw = Math.max(least, Math.min(Math.round(room * 0.56f), room - GAP - 440));
@@ -103,7 +105,7 @@ final class Split {
                 vh = Math.max(least, vw * 9 / 16);
                 y = Math.max(top, top + (bottom - top - vh) / 2);
                 picture = new Box(side, y, side + vw, y + vh);
-                lyrics = new Box(side + vw + GAP, top, w - side, bottom);
+                lyrics = new Box(side + vw + GAP, top, right, bottom);
             }
             corner = 0;
         }

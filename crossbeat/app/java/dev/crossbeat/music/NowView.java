@@ -241,6 +241,8 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
         if (w == 0 || h == 0) return;
         boolean on = track != null, watch = playback.video(), full = mode == FULL, away = on && playback.away() != null;
         String why = away ? playback.away() : on ? playback.trouble() : "";
+        // Beside the lyrics the title starts at the left, and it's laid out to find out whether they fit.
+        middle = false;
         Split split = on && why.isEmpty() ? new Split(mode, w, h, watch, (int) Math.ceil(least()), mode == TOP && alone ? below.natural(76) : 0,
                 room -> words(room, Split.column(mode, w, h, watch))) : null;
         fits = split != null && split.fits;
@@ -344,7 +346,7 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
 
     /** With the lyrics beside it, the song only keeps its picture, title, and artist. */
     private void beside(Split s, boolean watch) {
-        strip = middle = wide = false;
+        strip = wide = false;
         note = null;
         album = from = "";
         place(video, s.picture);
