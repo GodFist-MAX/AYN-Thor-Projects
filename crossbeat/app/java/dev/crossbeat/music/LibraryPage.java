@@ -126,8 +126,10 @@ final class LibraryPage extends Tab {
     }
 
     void search() {
-        if (top() instanceof SearchLevel) ((SearchLevel) top()).again();
-        else open(new SearchLevel(this));
+        if (!(top() instanceof SearchLevel)) open(new SearchLevel(this));
+        SearchLevel l = (SearchLevel) top();
+        // The keyboard needs the field in place.
+        l.post(l::type);
     }
 
     /** Albums as covers. */

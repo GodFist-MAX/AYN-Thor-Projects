@@ -2,6 +2,7 @@ package dev.crossbeat.music;
 
 import android.graphics.Canvas;
 import android.os.SystemClock;
+import android.text.format.Formatter;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -142,7 +143,7 @@ final class TikTokPage extends Tab implements Grid.Source {
         }
         part = WAITING;
         wanted = PAGE;
-        String in = Texts.join(r.liked > 0 ? Texts.count(r.liked, "liked video", "liked videos") : "", r.favorites > 0 ? Texts.count(r.favorites, "favorite", "favorites") : "",
+        String in = Texts.list(r.liked > 0 ? Texts.count(r.liked, "liked video", "liked videos") : "", r.favorites > 0 ? Texts.count(r.favorites, "favorite", "favorites") : "",
                 r.sounds > 0 ? Texts.count(r.sounds, "sound", "sounds") : "");
         String text = "The file has " + in + ".\n" + (r.added == 0 ? "Everything was here already." : r.known == 0 ? "All of them are new."
                 : Texts.count(r.added, "is new, ", "are new, ") + Texts.count(r.known, "was here already.", "were here already."))
@@ -274,7 +275,7 @@ final class TikTokPage extends Tab implements Grid.Source {
                         float at = (SystemClock.uptimeMillis() % 1600) / 1600f, part = w * 0.3f, x = (w + part) * at - part;
                         Ui.round(c, Math.max(4, x), 4, Math.max(8, Math.min(w - 4, x + part)), h - 4, h / 2, t.accent);
                     }
-                    if (isShown()) postInvalidateOnAnimation();
+                    if (isShown() && Ui.moves()) postInvalidateOnAnimation();
                 }
             };
             addView(head, Ui.line(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, 0, 0, 0, 14));
@@ -290,7 +291,8 @@ final class TikTokPage extends Tab implements Grid.Source {
             Importer in = app.importer;
             Identifier id = app.identifier;
             head.setText(in.running() ? "Reading your file" : "Asking " + id.label());
-            text.setText(in.running() ? String.format("%.1f MB read, %,d videos and sounds found", in.bytes() / 1e6, in.found())
+            bar.invalidate();
+            text.setText(in.running() ? String.format("%s read, %,d videos and sounds found", Formatter.formatShortFileSize(getContext(), in.bytes()), in.found())
                     : String.format("%,d of %,d videos", id.asked(), id.total()));
             if (isShown()) postDelayed(this::again, 250);
         }

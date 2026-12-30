@@ -112,7 +112,7 @@ final class Deck extends FrameLayout implements Pad.Target, Host, Playback.Liste
     @Override
     public void onData() {
         tabs.count(TIKTOK, app.tiktokWaiting);
-        pages[tab].refresh();
+        pages[tab].data();
     }
 
     @Override

@@ -11,31 +11,32 @@ import dev.crossbeat.core.YouTube;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.function.Supplier;
 
 /** Takes the user through getting a key from Google, and saves it. */
 final class YouTubeSetup extends Level {
     private final Field key, client;
+    private final Line name, sha1;
     private final Btn save;
 
     YouTubeSetup(Tab tab) {
         super(tab, "Set up YouTube", "Your own key, kept encrypted on this device");
         LinearLayout all = Ui.column(getContext());
-        YouTube.Status s = app.youtubeStatus;
         String[] steps = {"On a computer, open console.cloud.google.com/auth/overview/personal with the Google account whose playlists you want to see. "
                 + "Make a new project just for CrossBeat: Google asks for one per app.",
                 "Choose Android as the application type there, and enter these two lines.",
                 "In the same project, turn on the YouTube Data API v3. Then make an API key under Credentials, and limit it to that API and to the two lines above.",
                 "Enter the key here, or put it in a JSON file as CrossBeat's README shows and choose that."};
         for (int i = 0; i < 2; i++) all.addView(new Step(getContext(), i + 1, steps[i]));
-        String name = s == null ? getContext().getPackageName() : s.packageName, sha1 = s == null ? "" : s.sha1;
-        all.addView(copy("Package name", name));
-        all.addView(copy("SHA-1 of the key that signed this app", sha1.isEmpty() ? "Not known yet" : sha1));
+        name = copy(() -> app.youtubeStatus == null ? "" : app.youtubeStatus.packageName);
+        sha1 = copy(() -> app.youtubeStatus == null ? "" : app.youtubeStatus.sha1);
+        all.addView(name);
+        all.addView(sha1);
         for (int i = 2; i < 4; i++) all.addView(new Step(getContext(), i + 1, steps[i]));
 
-        String saved = s != null && s.keyHint != null ? "Saved, ends in " + s.keyHint : "AIza…";
-        key = new Field(getContext(), "API key", saved).literal();
+        key = new Field(getContext(), "API key", "").literal();
         client = new Field(getContext(), "Android OAuth client ID, for your own reference", "Optional").literal();
-        if (s != null && s.clientId != null) client.text(s.clientId);
+        if (app.youtubeStatus != null && app.youtubeStatus.clientId != null) client.text(app.youtubeStatus.clientId);
         all.addView(key, Ui.line(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, 0, 12, 0, 14));
         all.addView(client, Ui.line(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, 0, 0, 0, 24));
         LinearLayout row = Ui.row(getContext());
@@ -45,17 +46,29 @@ final class YouTubeSetup extends Level {
         p.leftMargin = 16;
         row.addView(save, p);
         all.addView(row, Ui.line(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, 0, 0, 0, 30));
-        key.next(client).below(160);
+        key.next(client).below(130);
         client.action(EditorInfo.IME_ACTION_DONE).done(() -> tab.deck.nav().focus(save));
         content(new Pane(getContext(), all));
+        refresh();
+        app.youtubeChanged();
     }
 
     /** A value to enter at Google. A tap copies it. */
-    private Line copy(String name, String value) {
-        return new Line(getContext(), Line.PLAIN, R.drawable.ic_copy, name, value, () -> {
-            getContext().getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText(name, value));
+    private Line copy(Supplier<String> value) {
+        return new Line(getContext(), Line.PLAIN, R.drawable.ic_copy, "", "", () -> {
+            if (value.get().isEmpty()) return;
+            getContext().getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("CrossBeat", value.get()));
             app.notice("Copied");
         });
+    }
+
+    /** The fields keep what the user typed. */
+    @Override
+    void refresh() {
+        YouTube.Status s = app.youtubeStatus;
+        name.set("Package name", s == null ? "" : s.packageName);
+        sha1.set("SHA-1 of the key that signed this app", s == null || s.sha1.isEmpty() ? "Not known yet" : s.sha1);
+        key.hint(s != null && s.keyHint != null ? "Saved, ends in " + s.keyHint : "AIza…");
     }
 
     @Override
@@ -65,18 +78,14 @@ final class YouTubeSetup extends Level {
 
     private void save() {
         String k = key.text(), c = client.text();
-        boolean had = app.youtubeReady();
-        if (k.isEmpty() && !had) {
-            app.notice("Enter the API key first");
-            tab.deck.nav().focus(key);
-            return;
-        }
         app.load(() -> {
             app.youtube.configure(k, c);
             return app.youtube.status();
         }, (s, e) -> {
             done(app, s, e);
-            if (e == null && isAttachedToWindow()) tab.back();
+            if (!isAttachedToWindow()) return;
+            if (e == null) tab.back();
+            else tab.deck.nav().focus(key);
         });
     }
 

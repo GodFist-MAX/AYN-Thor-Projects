@@ -24,6 +24,13 @@ final class SettingsPage extends Tab {
         root(new Pane(getContext(), list));
     }
 
+    /** Each may have changed outside the app: an approval taken back, or a saved key that couldn't be read before. */
+    @Override
+    void opened() {
+        app.youtubeChanged();
+        app.extensionsChanged();
+    }
+
     @Override
     void refresh() {
         String now = state();

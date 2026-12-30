@@ -29,7 +29,8 @@ final class Likes {
     static String sub(TikTokItem i) {
         if (i.isIdentified()) return Texts.join(i.artist, when(i));
         String said = i.caption.isEmpty() ? hashtags(i) : i.caption;
-        return said.isEmpty() ? Texts.join(when(i), "No. " + i.link.id) : said;
+        if (!said.isEmpty()) return said;
+        return dated(i.lastDate()) ? when(i) : Texts.join(when(i), "No. " + i.link.id);
     }
 
     static String hashtags(TikTokItem i) {

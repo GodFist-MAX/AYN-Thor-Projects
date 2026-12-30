@@ -91,10 +91,9 @@ final class Review extends Level {
         what.setText(i.isIdentified() ? nameOf(i) : Likes.title(i));
         String text = i.caption.isEmpty() ? Likes.hashtags(i) : i.caption;
         said.setText(!text.isEmpty() ? text : i.link.kind == TikTokLink.Kind.SOUND ? "Open the sound to see its name."
-                : "The file only has its link. Watch it to hear the song.");
+                : "Only its link is known.");
         form.fill(i.title, i.artist, i.category());
-        int waiting = app.tiktokWaiting;
-        sub(place < 0 ? "" : waiting > 1 ? String.format("%,d videos wait for a title and artist", waiting) : "The last one");
+        refresh();
         if (isAttachedToWindow() && tab.visible() && !tab.deck.nav().modal()) tab.deck.nav().focus(form.first());
     }
 
@@ -152,8 +151,10 @@ final class Review extends Level {
                 }).open();
     }
 
+    /** Only the count: the form keeps what the user typed. */
     @Override
     void refresh() {
-        // The form keeps what the user typed.
+        int waiting = app.tiktokWaiting;
+        sub(place < 0 ? "" : waiting > 1 ? String.format("%,d videos wait for a title and artist", waiting) : "The last one");
     }
 }

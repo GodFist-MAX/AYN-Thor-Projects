@@ -46,9 +46,8 @@ final class SearchLevel extends Level implements Grid.Source {
         return grid;
     }
 
-    /** Opens the keyboard again when the search is open already. */
-    void again() {
-        field.type();
+    void type() {
+        if (isAttachedToWindow()) field.type();
     }
 
     @Override

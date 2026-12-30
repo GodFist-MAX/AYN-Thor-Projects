@@ -126,6 +126,7 @@ final class Library {
                 albums = b.albums;
                 artists = b.artists;
                 set(State.READY);
+                app.playback.relink();
             });
         });
     }

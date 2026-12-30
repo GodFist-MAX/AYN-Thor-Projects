@@ -5,6 +5,7 @@ import android.media.AudioAttributes;
 import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.util.Log;
 
 import java.io.IOException;
@@ -16,7 +17,8 @@ final class LocalPlayer {
 
         void ended();
 
-        void failed();
+        /** @param at how far the song got before Android's player gave up on it, or -1 when it never opened */
+        void failed(long at);
     }
 
     static final AudioAttributes MUSIC = new AudioAttributes.Builder()
@@ -26,6 +28,8 @@ final class LocalPlayer {
     private MediaPlayer mp;
     private boolean ready, playing;
     private long startAt;
+    /** The last place it went on from, and when: a player that failed can't tell where it was. */
+    private long wentOnAt, wentOnSince;
 
     LocalPlayer(Context ctx, Uri uri, long at, Listener listener) {
         this.listener = listener;
@@ -38,6 +42,7 @@ final class LocalPlayer {
             if (mp != p) return;
             ready = true;
             if (startAt > 0) p.seekTo(startAt, MediaPlayer.SEEK_CLOSEST);
+            goesOn(startAt);
             if (playing) p.start();
             listener.ready(Math.max(0, p.getDuration()));
         });
@@ -64,23 +69,34 @@ final class LocalPlayer {
     }
 
     private void fail() {
+        long at = !ready ? -1 : wentOnAt + (playing ? SystemClock.elapsedRealtime() - wentOnSince : 0);
         close();
-        listener.failed();
+        listener.failed(at);
+    }
+
+    private void goesOn(long at) {
+        wentOnAt = at;
+        wentOnSince = SystemClock.elapsedRealtime();
     }
 
     void play() {
         playing = true;
-        if (ready) mp.start();
+        if (!ready) return;
+        goesOn(position());
+        mp.start();
     }
 
     void pause() {
         playing = false;
-        if (ready && mp.isPlaying()) mp.pause();
+        if (!ready) return;
+        goesOn(position());
+        if (mp.isPlaying()) mp.pause();
     }
 
     void seek(long ms) {
         if (ready) mp.seekTo(ms, MediaPlayer.SEEK_CLOSEST);
         else startAt = ms;
+        goesOn(ms);
     }
 
     long position() {

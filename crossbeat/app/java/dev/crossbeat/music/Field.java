@@ -14,14 +14,12 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.TextView;
 
-/** A text field with its name above it. A opens the keyboard, and A or its own key moves on. */
+/** A text field with its name inside, above the text. A opens the keyboard, and A or its own key moves on. */
 final class Field extends FrameLayout implements Nav.Item {
     private static Field typing;
 
     final EditText edit;
-    private final TextView name;
     private boolean lit;
     private Runnable done, changed;
     private Field next;
@@ -33,11 +31,11 @@ final class Field extends FrameLayout implements Nav.Item {
     Field(Context ctx, String label, String hint) {
         super(ctx);
         setWillNotDraw(false);
-        name = Ui.text(ctx, label, Type.MEDIUM, 25, Tone.SOFT);
         edit = new EditText(ctx);
         Type.set(edit, Type.MEDIUM, 34, Tone.TEXT);
         edit.setBackground(null);
-        edit.setPadding(26, 0, 26, 0);
+        boolean named = !label.isEmpty();
+        edit.setPadding(26, named ? 32 : 0, 26, 0);
         edit.setGravity(Gravity.CENTER_VERTICAL);
         edit.setSingleLine(true);
         edit.setHint(hint);
@@ -47,11 +45,13 @@ final class Field extends FrameLayout implements Nav.Item {
         edit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         edit.setFilters(new InputFilter[]{new InputFilter.LengthFilter(500)});
         action(EditorInfo.IME_ACTION_NEXT);
-        boolean named = label != null && !label.isEmpty();
-        if (named) addView(name, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
-        LayoutParams p = new LayoutParams(LayoutParams.MATCH_PARENT, 92);
-        p.topMargin = named ? 40 : 0;
-        addView(edit, p);
+        addView(edit, new LayoutParams(LayoutParams.MATCH_PARENT, named ? 100 : 92));
+        if (named) {
+            LayoutParams p = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+            p.leftMargin = 26;
+            p.topMargin = 13;
+            addView(Ui.text(ctx, label, Type.MEDIUM, 23, Tone.SOFT), p);
+        }
         edit.setOnEditorActionListener((v, id, e) -> {
             if (e != null && e.getAction() != KeyEvent.ACTION_DOWN) return true;
             done();
@@ -105,6 +105,11 @@ final class Field extends FrameLayout implements Nav.Item {
     Field text(String s) {
         edit.setText(s);
         edit.setSelection(edit.length());
+        return this;
+    }
+
+    Field hint(String s) {
+        edit.setHint(s);
         return this;
     }
 
@@ -199,10 +204,10 @@ final class Field extends FrameLayout implements Nav.Item {
     @Override
     protected void onDraw(Canvas c) {
         Tone t = Ui.tone();
-        float top = edit.getTop(), w = getWidth(), h = getHeight();
+        float w = getWidth(), h = getHeight();
         boolean on = edit.isFocused();
-        Ui.round(c, 0, top, w, h, 22, t.card);
-        Ui.outline(c, 0, top, w, h, 22, on ? 4 : 2, on ? t.accent : t.outline);
-        if (lit) Ui.ring(c, 0, top, w, h, 22);
+        Ui.round(c, 0, 0, w, h, 22, t.card);
+        Ui.outline(c, 0, 0, w, h, 22, on ? 4 : 2, on ? t.accent : t.outline);
+        if (lit) Ui.ring(c, 0, 0, w, h, 22);
     }
 }

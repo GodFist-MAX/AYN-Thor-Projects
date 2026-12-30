@@ -1,6 +1,8 @@
 package dev.crossbeat.music;
 
 import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
@@ -30,6 +32,15 @@ final class Texts {
             b.append(p);
         }
         return b.toString();
+    }
+
+    /** The parts that are not empty, as in a sentence: a, a and b, or a, b, and c. */
+    static String list(String... parts) {
+        List<String> l = new ArrayList<>();
+        for (String p : parts) if (p != null && !p.isEmpty()) l.add(p);
+        int last = l.size() - 1;
+        if (last < 2) return String.join(" and ", l);
+        return String.join(", ", l.subList(0, last)) + ", and " + l.get(last);
     }
 
     /** Without accents and capitals. */

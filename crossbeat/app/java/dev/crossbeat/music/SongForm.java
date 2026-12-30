@@ -28,7 +28,7 @@ final class SongForm extends LinearLayout {
         title = new Field(ctx, "Title", "").action(EditorInfo.IME_ACTION_NEXT);
         artist = new Field(ctx, "Artist", "");
         // The artist and the songs that fit stay in view above the keyboard.
-        title.changed(this::fit).next(artist).below(310);
+        title.changed(this::fit).next(artist).below(280);
         artist.changed(this::fit).below(166);
         addView(title, Ui.line(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, 0, 0, 0, 14));
         addView(artist, Ui.line(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, 0, 0, 0, 0));
@@ -40,7 +40,7 @@ final class SongForm extends LinearLayout {
             category = category == KINDS[i] ? Category.UNKNOWN : KINDS[i];
             kinds();
         });
-        for (Category c : KINDS) kinds.add(Likes.icon(c), Likes.name(c));
+        for (Category c : KINDS) kinds.add(0, Likes.name(c));
         addView(kinds);
     }
 

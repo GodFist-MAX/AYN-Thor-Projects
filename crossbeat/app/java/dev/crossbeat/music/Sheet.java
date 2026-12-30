@@ -12,6 +12,8 @@ import android.widget.LinearLayout;
 
 /** Choices, a question, or a form over the deck. The highlight stays inside until it closes. */
 final class Sheet extends FrameLayout {
+    private static final int WIDTH = 800;
+
     private final Host host;
     private final LinearLayout list;
     private final Panel panel;
@@ -24,6 +26,11 @@ final class Sheet extends FrameLayout {
             setWillNotDraw(false);
             // Touches on it don't close the sheet.
             setClickable(true);
+        }
+
+        @Override
+        protected void onMeasure(int w, int h) {
+            super.onMeasure(MeasureSpec.makeMeasureSpec(Math.min(WIDTH, MeasureSpec.getSize(w)), MeasureSpec.EXACTLY), h);
         }
 
         @Override
@@ -119,9 +126,8 @@ final class Sheet extends FrameLayout {
 
     Sheet open() {
         ViewGroup layer = host.layer();
-        int w = Math.min(800, layer.getWidth() - 60);
-        LayoutParams p = new LayoutParams(w, LayoutParams.WRAP_CONTENT, Gravity.CENTER);
-        p.topMargin = p.bottomMargin = 40;
+        LayoutParams p = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        p.setMargins(30, 40, 30, 40);
         addView(panel, p);
         layer.addView(this, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         layer.setVisibility(VISIBLE);

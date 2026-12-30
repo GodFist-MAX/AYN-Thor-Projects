@@ -76,7 +76,7 @@ class Level extends LinearLayout {
         return content;
     }
 
-    /** Shows its data again, after something above it closed or changed it. */
+    /** Shows its data again: it changed, or what was on top of the level closed. */
     void refresh() {
         if (grid != null) grid.refresh();
     }

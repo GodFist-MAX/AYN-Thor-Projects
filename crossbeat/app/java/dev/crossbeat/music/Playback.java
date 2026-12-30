@@ -18,6 +18,7 @@ import android.util.AtomicFile;
 import android.util.Log;
 
 import dev.crossbeat.core.PlayQueue;
+import dev.crossbeat.core.Song;
 import dev.crossbeat.core.Track;
 
 import org.json.JSONException;
@@ -30,9 +31,12 @@ import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 
@@ -85,6 +89,8 @@ final class Playback {
     private int turn;
 
     private LocalPlayer local;
+    /** When the song was opened a second time after Android's player failed on it, or 0. */
+    private long secondTry;
     private Video screen;
     private boolean onVideo;
     /** Since when the video plays, or 0 while it hasn't yet. */
@@ -368,6 +374,7 @@ final class Playback {
         // From one video to the next, the player stays.
         if (!(onVideo && play && t != null && t.playableUri() == null && t.youtubeVideoId != null)) closePlayers();
         int mine = ++turn;
+        secondTry = 0;
         away = null;
         trouble = "";
         position = at;
@@ -412,17 +419,28 @@ final class Playback {
             }
 
             @Override
-            public void failed() {
+            public void failed(long at) {
                 local = null;
-                failed.add(t.key());
-                app.notice("Couldn't play " + t.title);
-                if (++failures < Math.min(MOST_FAILURES, queue.size() + 1) && playing()) {
-                    advance(false);
-                } else {
-                    state = State.PAUSED;
-                    dropFocus();
-                    changed();
+                boolean was = playing();
+                long now = SystemClock.elapsedRealtime();
+                if (at >= 0) position = at;
+                state = State.PAUSED;
+                // The file is fine when it did open: Android's media service died, or was too busy.
+                if (was && at >= 0 && (secondTry == 0 || now - secondTry > 30_000)) {
+                    open(t, true, at);
+                    secondTry = now;
+                    return;
                 }
+                if (was) {
+                    failed.add(t.key());
+                    app.notice("Couldn't play " + t.title);
+                    if (++failures < Math.min(MOST_FAILURES, queue.size() + 1)) {
+                        advance(false);
+                        return;
+                    }
+                }
+                dropFocus();
+                changed();
             }
         });
         if (start) local.play();
@@ -780,6 +798,32 @@ final class Playback {
                 restored = true;
                 for (Runnable r : waiting) r.run();
                 waiting.clear();
+                relink();
+            });
+        });
+    }
+
+    /** A file that was moved or copied again has a new address in the library. The queue goes on with that one. */
+    void relink() {
+        List<Track> library = app.library.songs;
+        if (!restored || queue.isEmpty() || library.isEmpty()) return;
+        List<Track> queued = queue.tracks();
+        app.io.execute(() -> {
+            Set<String> here = new HashSet<>();
+            for (Track t : library) here.add(t.key());
+            Map<Track, Track> moved = new LinkedHashMap<>();
+            for (Track t : queued) if (t.mediaStoreId() >= 0 && !here.contains(t.key())) moved.put(t, null);
+            if (moved.isEmpty()) return;
+            Map<String, Track> songs = new HashMap<>();
+            for (Track t : library) songs.putIfAbsent(Song.key(t.title, t.artist), t);
+            moved.replaceAll((t, x) -> songs.get(Song.key(t.title, t.artist)));
+            app.main.post(() -> {
+                Track was = current();
+                boolean any = false;
+                for (Map.Entry<Track, Track> e : moved.entrySet()) if (e.getValue() != null) any |= queue.replace(e.getKey(), e.getValue());
+                if (!any) return;
+                if (was != current() && !playing()) open(current(), false, position());
+                else changed();
             });
         });
     }

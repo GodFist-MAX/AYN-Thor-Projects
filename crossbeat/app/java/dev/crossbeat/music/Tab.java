@@ -17,6 +17,9 @@ abstract class Tab extends FrameLayout {
     /** Fills the root for the first time, or again after the data changed. */
     abstract void refresh();
 
+    /** It was just turned to, so what may have changed elsewhere is worth another look. */
+    void opened() {}
+
     /** Another song, or another state of it. */
     void playback() {
         for (int i = 0; i < getChildCount(); i++) if (getChildAt(i) instanceof Level) ((Level) getChildAt(i)).playback();
@@ -25,7 +28,15 @@ abstract class Tab extends FrameLayout {
     final void shown(boolean on) {
         visible = on;
         Ui.show(this, on);
-        if (on) refresh();
+        if (!on) return;
+        refresh();
+        opened();
+    }
+
+    /** The data behind the page and the level on top of it changed. */
+    final void data() {
+        refresh();
+        if (top() instanceof Level) ((Level) top()).refresh();
     }
 
     final boolean visible() {
