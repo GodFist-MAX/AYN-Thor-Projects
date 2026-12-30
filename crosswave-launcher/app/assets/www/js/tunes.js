@@ -383,9 +383,10 @@ const Tunes = window.Tunes = {
   },
 
   item(i) {
-    const what = `${i.likedAt ? 'Liked' : i.favoritedAt ? 'Favorite' : 'Shared'} ${i.kind === 'short' ? 'link' : i.kind}`;
-    const at = [i.likedAt, i.favoritedAt, i.sharedAt].find(x => x > 1);   // 1: the file doesn't say when
-    const when = at ? new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: !Status.h24 }) : '';
+    // What happened to it last, because the lists are in that order. 1 means that the file doesn't say when.
+    const [did, at] = [['Liked', i.likedAt], ['Favorite', i.favoritedAt], ['Shared', i.sharedAt]].reduce((a, b) => b[1] > a[1] ? b : a);
+    const what = `${did} ${i.kind === 'short' ? 'link' : i.kind}`;
+    const when = at > 1 ? new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: !Status.h24 }) : '';
     const caption = i.caption.length > 160 ? i.caption.slice(0, 159) + '…' : i.caption;
     const label = i.title || caption || when || `${what} …${i.key.slice(-4)}`;
     return this.action(i.key, label, i.kind === 'sound' ? 'sound' : 'tiktok', () => this.name(i, what, when), {
