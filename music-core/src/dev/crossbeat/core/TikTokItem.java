@@ -17,10 +17,16 @@ public final class TikTokItem {
     /** An extension named the song. */
     public static final String BY_EXTENSION = "extension";
 
+    /** Instead of a date that the export doesn't have or that can't be read. */
+    public static final long NO_DATE = 1;
+
     /** The same video always has the same key, however its link was written. */
     public final String key;
     public final TikTokLink link;
-    /** When it was liked, added to favorites, or shared to the app, in milliseconds since 1970. 0 when it wasn't. */
+    /**
+     * When it was liked, added to favorites, or shared to the app, in milliseconds since 1970. 0 when it wasn't,
+     * {@link #NO_DATE} when it was, but not when.
+     */
     public final long likedAt, favoritedAt, sharedAt;
     /** The song. Never null; empty until the user or an extension names it. */
     public final String title, artist;
@@ -37,8 +43,8 @@ public final class TikTokItem {
 
     private Category category;
 
-    TikTokItem(TikTokLink link, long likedAt, long favoritedAt, long sharedAt, String title, String artist,
-               String identifiedBy, String caption, List<String> hashtags, Boolean isAi, Category chosenCategory) {
+    private TikTokItem(TikTokLink link, long likedAt, long favoritedAt, long sharedAt, String title, String artist,
+                       String identifiedBy, String caption, List<String> hashtags, Boolean isAi, Category chosenCategory) {
         this.key = link.key();
         this.link = link;
         this.likedAt = likedAt;
@@ -51,6 +57,31 @@ public final class TikTokItem {
         this.hashtags = hashtags.isEmpty() ? Collections.emptyList() : Collections.unmodifiableList(hashtags);
         this.isAi = isAi;
         this.chosenCategory = chosenCategory;
+    }
+
+    /** An item that nothing is known about yet. */
+    TikTokItem(TikTokLink link) {
+        this(link, 0, 0, 0, "", "", null, "", Collections.emptyList(), null, null);
+    }
+
+    TikTokItem withLink(TikTokLink l) {
+        return new TikTokItem(l, likedAt, favoritedAt, sharedAt, title, artist, identifiedBy, caption, hashtags, isAi, chosenCategory);
+    }
+
+    TikTokItem withDates(long liked, long favorited, long shared) {
+        return new TikTokItem(link, liked, favorited, shared, title, artist, identifiedBy, caption, hashtags, isAi, chosenCategory);
+    }
+
+    TikTokItem withSong(String title, String artist, String by) {
+        return new TikTokItem(link, likedAt, favoritedAt, sharedAt, title, artist, by, caption, hashtags, isAi, chosenCategory);
+    }
+
+    TikTokItem withText(String caption, List<String> hashtags, Boolean isAi) {
+        return new TikTokItem(link, likedAt, favoritedAt, sharedAt, title, artist, identifiedBy, caption, hashtags, isAi, chosenCategory);
+    }
+
+    TikTokItem withCategory(Category chosen) {
+        return new TikTokItem(link, likedAt, favoritedAt, sharedAt, title, artist, identifiedBy, caption, hashtags, isAi, chosen);
     }
 
     /** Whether the song is known, so the radio can play it. */
