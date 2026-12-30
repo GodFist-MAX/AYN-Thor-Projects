@@ -28,6 +28,8 @@ final class SecretStore {
     interface Keys {
         /** The key, or null when there is none and none should be made. */
         SecretKey get(boolean create) throws GeneralSecurityException, IOException;
+
+        void delete() throws GeneralSecurityException, IOException;
     }
 
     /** A key in the Android Keystore, in the phone's secure hardware where it has some. */
@@ -38,9 +40,7 @@ final class SecretStore {
         public SecretKey get(boolean create) throws GeneralSecurityException, IOException {
             // One at a time: a second new key would replace the first, and what's encrypted with that one would be lost.
             synchronized (AndroidKeystore.class) {
-                KeyStore store = KeyStore.getInstance(STORE);
-                store.load(null);
-                Key key = store.getKey(NAME, null);
+                Key key = store().getKey(NAME, null);
                 if (key != null || !create) return (SecretKey) key;
                 KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, STORE);
                 generator.init(new KeyGenParameterSpec.Builder(NAME, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
@@ -48,6 +48,19 @@ final class SecretStore {
                         .setKeySize(256).build());
                 return generator.generateKey();
             }
+        }
+
+        @Override
+        public void delete() throws GeneralSecurityException, IOException {
+            synchronized (AndroidKeystore.class) {
+                store().deleteEntry(NAME);
+            }
+        }
+
+        private static KeyStore store() throws GeneralSecurityException, IOException {
+            KeyStore store = KeyStore.getInstance(STORE);
+            store.load(null);
+            return store;
         }
     }
 
@@ -78,6 +91,14 @@ final class SecretStore {
         }
     }
 
+    /**
+     * Whether something was saved under this name. When {@link #read} gives null all the same, the Keystore may only
+     * be busy, so that's nothing to remember.
+     */
+    boolean has(String name) {
+        return file(name).exists();
+    }
+
     synchronized void write(String name, JSONObject value) throws MusicException {
         byte[] plain = value.toString().getBytes(StandardCharsets.UTF_8);
         try {
@@ -105,6 +126,15 @@ final class SecretStore {
             Disk.delete(file(name));
         } catch (IOException e) {
             throw new MusicException(MusicException.STORAGE, "The saved settings couldn't be deleted.", e);
+        }
+    }
+
+    /** Deletes the key as well, once nothing is saved any more. The next write makes a new one. */
+    synchronized void deleteKey() {
+        try {
+            keys.delete();
+        } catch (GeneralSecurityException | IOException | RuntimeException e) {
+            // Then it stays, and there's nothing that it could decrypt.
         }
     }
 
