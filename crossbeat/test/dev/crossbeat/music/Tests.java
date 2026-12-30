@@ -20,7 +20,8 @@ import java.util.stream.Stream;
  */
 public final class Tests {
     private static final List<Class<? extends Test>> CLASSES = Arrays.asList(ToneTest.class, BackdropTest.class,
-            LibraryTest.class, NavTest.class, TextsTest.class, ArtTest.class, ExtensionFilesTest.class, PlaybackTest.class);
+            LibraryTest.class, NavTest.class, TextsTest.class, ArtTest.class, ExtensionFilesTest.class, PlaybackTest.class,
+            VersesTest.class, SongbookTest.class);
 
     private Tests() {}
 

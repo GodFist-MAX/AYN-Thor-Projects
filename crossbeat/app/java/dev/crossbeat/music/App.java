@@ -9,6 +9,8 @@ import android.util.Log;
 import dev.crossbeat.core.Extension;
 import dev.crossbeat.core.Extensions;
 import dev.crossbeat.core.GoogleAccount;
+import dev.crossbeat.core.LyricsFinder;
+import dev.crossbeat.core.LyricsTranslator;
 import dev.crossbeat.core.MusicException;
 import dev.crossbeat.core.PlayHistory;
 import dev.crossbeat.core.TikTokStore;
@@ -20,6 +22,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 /** What the whole app shares: the library, playback, the music core, and the threads they work on. */
 public final class App extends Application {
@@ -34,6 +37,24 @@ public final class App extends Application {
     /** Hears the result on the main thread. Exactly one of the two is null, unless the result itself is. */
     interface Done<T> {
         void done(T result, MusicException error);
+    }
+
+    /** Work in the background that can be stopped. */
+    static final class Job {
+        private Future<?> work;
+        private boolean stopped;
+
+        /** Interrupts it. Nobody hears its result any more. */
+        void stop() {
+            stopped = true;
+            work.cancel(true);
+        }
+
+        /** Lets it finish if it has begun. Nobody hears its result any more. */
+        void drop() {
+            stopped = true;
+            work.cancel(false);
+        }
     }
 
     /** The TikTok songs, YouTube's setup, or the extensions changed. */
@@ -65,6 +86,7 @@ public final class App extends Application {
     YouTube youtube;
     Extensions extensions;
     ExtensionFiles extensionFiles;
+    Songbook songbook;
 
     /** The last known state of each, so the screens never wait for a file or another app. */
     YouTube.Status youtubeStatus;
@@ -95,6 +117,8 @@ public final class App extends Application {
         extensions = new Extensions(this);
         extensionFiles = new ExtensionFiles(this);
         playback = new Playback(this);
+        songbook = new Songbook(this, new Songbook.Core(new LyricsFinder(this, extensions), new LyricsTranslator(this)));
+        songbook.start();
         load(() -> extensions.list(), (l, e) -> {
             if (l != null) extensionList = l;
             // The last queue can have songs of an extension, and those only open while it's paired.
@@ -122,15 +146,20 @@ public final class App extends Application {
 
     // ---- work in the background
 
-    <T> void load(Task<T> task, Done<T> done) {
-        slow.execute(() -> {
+    <T> Job load(Task<T> task, Done<T> done) {
+        return load(slow, task, done);
+    }
+
+    <T> Job load(ExecutorService on, Task<T> task, Done<T> done) {
+        Job job = new Job();
+        job.work = on.submit(() -> {
             T result = null;
             MusicException error = null;
             try {
                 result = task.run();
             } catch (MusicException e) {
                 error = e;
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | Error e) {
                 // Only where it happened: a message could quote a key, or what is in a file.
                 Throwable where = new Throwable(e.getClass().getName());
                 where.setStackTrace(e.getStackTrace());
@@ -140,10 +169,12 @@ public final class App extends Application {
             T r = result;
             MusicException x = error;
             main.post(() -> {
+                if (job.stopped) return;
                 done.done(r, x);
                 if (x != null) heard(x);
             });
         });
+        return job;
     }
 
     /** An error can be the first to tell that a sign-in ended, or that an extension took its approval back. */

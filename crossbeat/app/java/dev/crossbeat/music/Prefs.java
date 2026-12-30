@@ -29,6 +29,24 @@ final class Prefs {
         p.edit().putBoolean("everything", on).apply();
     }
 
+    /** Now Playing shows the lyrics beside the song. */
+    boolean lyrics() {
+        return p.getBoolean("lyrics", false);
+    }
+
+    void lyrics(boolean on) {
+        p.edit().putBoolean("lyrics", on).apply();
+    }
+
+    /** Each line's sound and translation show under it, where there is something to translate. */
+    boolean translate() {
+        return p.getBoolean("translate", false);
+    }
+
+    void translate(boolean on) {
+        p.edit().putBoolean("translate", on).apply();
+    }
+
     /** Whether the app asked for it before, so it doesn't bring it up by itself again. */
     boolean asked(String permission) {
         return p.getBoolean("asked:" + permission, false);
