@@ -155,9 +155,11 @@ final class TikTokPage extends Tab implements Grid.Source {
         String text = "The file has " + in + ".\n" + (r.added == 0 ? "Everything was here already." : r.known == 0 ? "All of them are new."
                 : Texts.count(r.added, "is new, ", "are new, ") + Texts.count(r.known, "was here already.", "were here already."))
                 + (r.skipped > 0 ? "\n" + Texts.count(r.skipped, "entry has", "entries have") + " no link that works, or you removed them before." : "");
-        new Sheet(deck, "Your likes are in", text).buttons("Later", "Name their songs", () -> {
+        boolean some = r.added > 0 || app.tiktokWaiting > 0;
+        new Sheet(deck, "Your likes are in", text).buttons(some ? "Later" : "Close", some ? "Name their songs" : "Open the radio", () -> {
             Sheet.back(deck);
-            if (app.tiktokWaiting > 0) review(0);
+            if (some) review(0);
+            else deck.open(Deck.RADIO);
         }, false).open();
     }
 

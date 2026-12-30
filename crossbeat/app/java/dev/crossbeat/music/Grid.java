@@ -96,10 +96,6 @@ final class Grid extends GridView implements Nav.Item {
         }
     }
 
-    int cursor() {
-        return cursor;
-    }
-
     /** Puts the highlight on a row and shows it near the top. */
     void place(int position) {
         cursor = Math.max(0, Math.min(position, source.count() - 1));

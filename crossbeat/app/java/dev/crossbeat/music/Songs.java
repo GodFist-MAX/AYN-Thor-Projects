@@ -17,9 +17,8 @@ class Songs implements Grid.Source {
     final Grid grid;
     private final Context ctx;
     /** What the queue is called when it starts from here. */
-    private String from;
+    private final String from;
     private List<Track> tracks = Collections.emptyList();
-    private Runnable more;
 
     Songs(Deck deck, String from) {
         this.deck = deck;
@@ -31,19 +30,6 @@ class Songs implements Grid.Source {
     final void set(List<Track> tracks) {
         this.tracks = tracks;
         grid.refresh();
-    }
-
-    final void from(String from) {
-        this.from = from;
-    }
-
-    final List<Track> tracks() {
-        return tracks;
-    }
-
-    /** Called again whenever the end of the list comes into view. */
-    final void more(Runnable r) {
-        more = r;
     }
 
     @Override
@@ -93,10 +79,5 @@ class Songs implements Grid.Source {
     public boolean options(int position) {
         if (position < tracks.size()) SongSheet.open(deck, tracks.get(position), null);
         return true;
-    }
-
-    @Override
-    public final void end() {
-        if (more != null) more.run();
     }
 }

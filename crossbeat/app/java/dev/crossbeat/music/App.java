@@ -131,7 +131,10 @@ public final class App extends Application {
             } catch (MusicException e) {
                 error = e;
             } catch (RuntimeException e) {
-                Log.e(TAG, "background work failed", e);
+                // Only where it happened: a message could quote a key, or what is in a file.
+                Throwable where = new Throwable(e.getClass().getName());
+                where.setStackTrace(e.getStackTrace());
+                Log.e(TAG, "background work failed", where);
                 error = new MusicException("failed", "Something went wrong. Try again.");
             }
             T r = result;

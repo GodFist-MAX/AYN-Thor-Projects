@@ -22,7 +22,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
 
 /** What happens to the music when another app, the headphones, a file, or the screen gets in its way. */
 final class PlaybackTest extends Test {

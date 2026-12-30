@@ -172,11 +172,6 @@ final class Deck extends FrameLayout implements Pad.Target, Host, Playback.Liste
         return (YouTubePage) pages[YOUTUBE];
     }
 
-    SettingsPage settings() {
-        if (tab != SETTINGS) open(SETTINGS);
-        return (SettingsPage) pages[SETTINGS];
-    }
-
     private void search() {
         library().search();
     }

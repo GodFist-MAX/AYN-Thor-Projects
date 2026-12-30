@@ -56,10 +56,6 @@ final class Tabs extends LinearLayout implements Nav.Zone {
         return tabs[i];
     }
 
-    Btn search() {
-        return search;
-    }
-
     /** Not from the side: what is lower down there comes first. */
     @Override
     public boolean navOpen(int dir) {

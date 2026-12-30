@@ -5,7 +5,6 @@ import android.text.format.DateFormat;
 import dev.crossbeat.core.Category;
 import dev.crossbeat.core.Song;
 import dev.crossbeat.core.TikTokItem;
-import dev.crossbeat.core.TikTokLink;
 
 import java.util.Calendar;
 import java.util.Date;

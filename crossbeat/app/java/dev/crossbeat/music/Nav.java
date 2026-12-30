@@ -163,10 +163,6 @@ final class Nav {
         return f != null && within((View) f, v);
     }
 
-    boolean shown() {
-        return shown;
-    }
-
     /** Nothing here can have the highlight. */
     boolean empty() {
         return items(scopes.peek().root).isEmpty();

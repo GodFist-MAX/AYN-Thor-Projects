@@ -169,7 +169,7 @@ final class Library {
             }
             return true;
         } catch (RuntimeException e) {
-            Log.w(App.TAG, "could not read the media library: " + e);
+            Log.w(App.TAG, "could not read the media library: " + e.getClass().getSimpleName());
             return false;
         }
     }

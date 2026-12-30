@@ -33,6 +33,8 @@ final class YouTubePage extends Tab {
     private Blank blank;
     private List<YouTubeVideo> videos = Collections.emptyList();
     private String asked = "";
+    /** Counts the searches, so the answer to an earlier one is told apart. */
+    private int turn;
     private boolean searching;
     private MusicException error;
     /** How the key ends that Google refused. With another key the search runs again. */
@@ -151,7 +153,11 @@ final class YouTubePage extends Tab {
         }
         home();
         field.text(query);
-        if (searching) return;
+        if (searching && query.equals(asked)) {
+            part(RESULTS);
+            return;
+        }
+        int mine = ++turn;
         searching = true;
         asked = query;
         error = null;
@@ -161,6 +167,7 @@ final class YouTubePage extends Tab {
         part = RESULTS;
         refresh();
         app.load(() -> app.youtube.search(query), (l, e) -> {
+            if (mine != turn) return;
             searching = false;
             error = e;
             if (e != null && e.code.equals(MusicException.REFUSED)) refused = app.youtubeStatus.keyHint;

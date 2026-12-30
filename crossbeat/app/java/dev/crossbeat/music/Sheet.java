@@ -130,11 +130,6 @@ final class Sheet extends FrameLayout {
         return this;
     }
 
-    Sheet start(Nav.Item item) {
-        first = item;
-        return this;
-    }
-
     Sheet closed(Runnable r) {
         closed = r;
         return this;
@@ -175,9 +170,5 @@ final class Sheet extends FrameLayout {
         if (n == 0) return false;
         ((Sheet) layer.getChildAt(n - 1)).close();
         return true;
-    }
-
-    static boolean openOver(Host host) {
-        return host.layer().getChildCount() > 0;
     }
 }

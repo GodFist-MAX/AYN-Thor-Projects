@@ -28,10 +28,6 @@ abstract class Screen extends Activity {
         hideBars();
     }
 
-    final Stage stage() {
-        return stage;
-    }
-
     /** Where messages show, or null when this window has no place for them. */
     Notices notices() {
         return null;

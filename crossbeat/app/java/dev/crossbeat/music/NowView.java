@@ -108,10 +108,6 @@ final class NowView extends FrameLayout implements Playback.Listener, Library.Li
         requestLayout();
     }
 
-    int mode() {
-        return mode;
-    }
-
     Nav.Item first() {
         return playback.away() != null ? music : play;
     }

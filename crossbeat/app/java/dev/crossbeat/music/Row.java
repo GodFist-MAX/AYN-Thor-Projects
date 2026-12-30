@@ -43,7 +43,6 @@ final class Row extends View {
     private long litAt;
     private Use use;
     private float touchX;
-    private boolean cut;
     private final Paint picture = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final RectF frame = new RectF();
     private final Matrix fit = new Matrix();

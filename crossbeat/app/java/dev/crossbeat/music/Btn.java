@@ -100,10 +100,6 @@ final class Btn extends View implements Nav.Item {
         invalidate();
     }
 
-    boolean on() {
-        return on;
-    }
-
     /** A number after the label; 0 shows none. */
     void count(int n) {
         if (count == n) return;
