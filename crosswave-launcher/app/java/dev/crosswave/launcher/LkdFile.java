@@ -11,8 +11,10 @@ import java.util.zip.GZIPInputStream;
  * 24-bit BMP of frames stacked top to bottom. Carozerra (MIT, Yousuf Khan) documented that
  * layout. This reader is Crosswave's own. It does not ship any Pioneer picture.
  *
- * Classic clips are 60 frames of 256×64, one every 60 ms. A file from tools/lkd-gen can be any
- * size the limits below allow; playback is still one frame every 60 ms before the speed setting.
+ * Classic clips are small and mostly 4:1 (256×64, 192×48, 128×33), one frame every 60 ms. Their
+ * header says version 3, 4 or 5 depending on the display they were made for, with the same layout,
+ * so the version is not checked. A file from tools/lkd-gen can be any size the limits below allow;
+ * playback is still one frame every 60 ms before the speed setting.
  */
 final class LkdFile {
     static final int FRAME_MS = 60;
@@ -55,6 +57,7 @@ final class LkdFile {
         int bmpHeight = le32(bmp, 22);
         int bpp = le16(bmp, 28);
         if (bpp != 24) throw new IOException("expected 24-bit color, got " + bpp);
+        if (le32(bmp, 30) != 0) throw new IOException("the picture is compressed");
         boolean bottomUp = bmpHeight > 0;
         int height = Math.abs(bmpHeight);
         if (width <= 0 || height <= 0 || width > MAX_EDGE || height > MAX_EDGE * MAX_FRAMES) {

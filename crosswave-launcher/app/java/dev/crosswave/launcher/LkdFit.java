@@ -1,72 +1,63 @@
 package dev.crosswave.launcher;
 
 /**
- * Where one .lkd frame sits in a screen. A clip wider than the screen is contained, so its full
- * width stays visible. A clip that is as tall as the screen or taller is covered, which crops
- * height and still keeps the width.
+ * Which part of an .lkd frame a screen shows. The picture always runs to all four edges of the
+ * screen, so neither scale leaves a bar: Stretch to fill shows the whole clip in the screen's
+ * shape, and Crop/zoom to fill keeps the clip's shape and trims what does not fit.
  */
 final class LkdFit {
-    final float ndcL, ndcB, ndcR, ndcT;
-    final float u0, v0, u1, v1;
-    final boolean draws;
+    /** What a screen shows: the whole picture, or its own half of one clip across both screens. */
+    enum Part { ALL, UPPER, LOWER }
 
-    private LkdFit(float ndcL, float ndcB, float ndcR, float ndcT, float u0, float v0, float u1, float v1, boolean draws) {
-        this.ndcL = ndcL;
-        this.ndcB = ndcB;
-        this.ndcR = ndcR;
-        this.ndcT = ndcT;
-        this.u0 = u0;
-        this.v0 = v0;
-        this.u1 = u1;
-        this.v1 = v1;
-        this.draws = draws;
+    /** The pioneerScale setting for Crop/zoom to fill. Anything else is Stretch to fill. */
+    static final String CROP = "crop";
+    /** Both screens as one picture: the top (display 0), and the narrower bottom centered under it. */
+    private static final int TOP_W = 1920, TOP_H = 1080, BOTTOM_W = 1240, BOTTOM_H = 1080;
+    /** The most one drawn row is stretched. The display hardware has a limit, and a very wide clip still needs a few lines. */
+    private static final int MOST_STRETCH = 8;
+
+    /** The part of the frame on this screen, 0 to 1, from the frame's top left corner. */
+    final float left, top, right, bottom;
+    /**
+     * Rows for the GPU to draw. A clip wider than the screen is short of lines, so it is drawn as
+     * tall as it would be in its own shape, and the display hardware stretches those rows down the
+     * whole screen. Filling the screen then takes no more pixels than showing the clip as a strip.
+     */
+    final int rows;
+
+    private LkdFit(float left, float top, float right, float bottom, int rows) {
+        this.left = left;
+        this.top = top;
+        this.right = right;
+        this.bottom = bottom;
+        this.rows = rows;
     }
 
     /**
-     * @param fw,fh frame size in pixels
-     * @param winX,winY,winW,winH the screen's window inside the shared canvas, y down
-     * @param canvasW,canvasH the shared picture (the view itself, or 1920×2160 when spanning)
+     * @param clipW,clipH one frame, in pixels
+     * @param w,h this screen, in pixels
      */
-    static LkdFit place(int fw, int fh, float winX, float winY, float winW, float winH, float canvasW, float canvasH) {
-        if (fw <= 0 || fh <= 0 || winW <= 0 || winH <= 0 || canvasW <= 0 || canvasH <= 0) {
-            return new LkdFit(0, 0, 0, 0, 0, 0, 0, 0, false);
+    static LkdFit of(Part part, boolean crop, int clipW, int clipH, int w, int h) {
+        if (part == Part.UPPER) return of(crop, clipW, clipH, 0, 0, TOP_W, TOP_H, TOP_W, TOP_H + BOTTOM_H);
+        if (part == Part.LOWER) {
+            return of(crop, clipW, clipH, (TOP_W - BOTTOM_W) / 2, TOP_H, BOTTOM_W, BOTTOM_H, TOP_W, TOP_H + BOTTOM_H);
         }
-        float clipAspect = fw / (float) fh;
-        float canvasAspect = canvasW / canvasH;
-        float scale = clipAspect > canvasAspect
-                ? Math.min(canvasW / fw, canvasH / fh)
-                : Math.max(canvasW / fw, canvasH / fh);
-        float dw = fw * scale;
-        float dh = fh * scale;
-        float ix = (canvasW - dw) / 2f;
-        float iy = (canvasH - dh) / 2f;
-        float x0 = Math.max(winX, ix);
-        float y0 = Math.max(winY, iy);
-        float x1 = Math.min(winX + winW, ix + dw);
-        float y1 = Math.min(winY + winH, iy + dh);
-        if (x1 <= x0 || y1 <= y0) return new LkdFit(0, 0, 0, 0, 0, 0, 0, 0, false);
-        float u0 = (x0 - ix) / dw;
-        float u1 = (x1 - ix) / dw;
-        float v0 = (y0 - iy) / dh;
-        float v1 = (y1 - iy) / dh;
-        float ndcL = (x0 - winX) / winW * 2f - 1f;
-        float ndcR = (x1 - winX) / winW * 2f - 1f;
-        float ndcT = 1f - (y0 - winY) / winH * 2f;
-        float ndcB = 1f - (y1 - winY) / winH * 2f;
-        return new LkdFit(ndcL, ndcB, ndcR, ndcT, u0, v0, u1, v1, true);
+        return of(crop, clipW, clipH, 0, 0, w, h, w, h);
     }
 
-    /** Prints how a classic 256×64 clip sits on the 1920×1080 top screen. */
-    public static void main(String[] args) {
-        LkdFit fit = place(256, 64, 0, 0, 1920, 1080, 1920, 1080);
-        float width = fit.u1 - fit.u0;
-        System.out.println("fit 256x64 on 1920x1080 u=" + fit.u0 + ".." + fit.u1
-                + " v=" + fit.v0 + ".." + fit.v1
-                + " ndcX=" + fit.ndcL + ".." + fit.ndcR);
-        if (!fit.draws || width < 0.99f || fit.ndcR - fit.ndcL < 1.99f) {
-            System.out.println("width cropped");
-            System.exit(1);
-        }
-        System.out.println("256x64 fitted without cropping its width");
+    /** The screen is at x,y (y down), w by h, in a picture of allW by allH. */
+    private static LkdFit of(boolean crop, int clipW, int clipH, int x, int y, int w, int h, int allW, int allH) {
+        float wider = (float) clipW * allH / ((float) clipH * allW);
+        float showW = crop && wider > 1 ? 1 / wider : 1;
+        float showH = crop && wider < 1 ? wider : 1;
+        int rows = wider > 1 ? Math.max(h / MOST_STRETCH, Math.round(h / wider)) : h;
+        return new LkdFit(
+                inFrame(x, allW, showW), inFrame(y, allH, showH),
+                inFrame(x + w, allW, showW), inFrame(y + h, allH, showH), Math.max(1, rows));
+    }
+
+    /** Where a line `at` pixels into the picture's `all` falls in a frame whose middle `show` is visible. */
+    private static float inFrame(int at, int all, float show) {
+        return 0.5f + ((float) at / all - 0.5f) * show;
     }
 }

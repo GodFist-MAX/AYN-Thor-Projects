@@ -18,6 +18,7 @@ const SETTING_HELP = {
   'set:pioneerAnim': 'Which imported .lkd plays, or Off for the theme.',
   'set:pioneerSpeed': 'How fast the animation steps. Normal is one frame every 60 ms.',
   'set:pioneerDim': 'Dim, medium or bright.',
+  'set:pioneerScale': 'Both fill the screen. Stretch shows all of the clip; Crop/zoom keeps its shape and trims the edges.',
   'set:pioneerSpan': 'Top screen only, or one picture shared with the bottom screen.',
   'set:pioneerImport': 'Copy an .lkd file from storage into Crosswave/lkd.',
   'set:pioneerUrl': 'Copy an .lkd file from an https link.',

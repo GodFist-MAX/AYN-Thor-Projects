@@ -134,7 +134,6 @@ def demo_frames(width=320, height=180, count=12):
         rgb = bytearray(width * height * 3)
         t = i / max(1, count)
         orb_x = int(width * (0.42 + 0.46 * (0.5 - abs((t * 2) % 2 - 1))))
-        orb_y = int(height * (0.38 + 0.16 * (1 if i % 2 == 0 else -1) * 0 + 0.22 * ((i % count) / count)))
         orb_y = int(height * (0.32 + 0.36 * (i / max(1, count - 1))))
         for y in range(height):
             row = y * width * 3

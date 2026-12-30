@@ -2,7 +2,7 @@
 
 Writes a new `.lkd` animation in the Pioneer / Carrozzeria layout that Crosswave's Live Background plays.
 
-The file is 20 bytes (`zLKD`, version 3, then the frame count) followed by a gzip stream. Unzipping that gives a tar archive with one 24-bit BMP: the frames stacked top to bottom, bottom-up in the BMP. Pixels in the file are BGR, which is how a BMP stores color. A classic Pioneer clip is 60 frames of 256×64. Files made here can be other sizes. At Normal speed Crosswave shows one frame every 60 ms (a still is drawn once), and it will not draw faster than Settings › Performance (30 or 60 FPS). A wide clip is contained so its full width stays on screen.
+The file is 20 bytes (`zLKD`, a version, and the frame count last) followed by a gzip stream. Unzipping that gives a tar archive with one 24-bit BMP: the frames stacked top to bottom, bottom-up in the BMP. Pixels in the file are BGR, which is how a BMP stores color. Classic Pioneer clips are small and mostly 4:1, such as 60 frames of 256×64 or 150 frames of 192×48. Their version is 3, 4 or 5 with the same layout; this tool writes 3. Files made here can be other sizes. At Normal speed Crosswave shows one frame every 60 ms (a still is drawn once), and it will not draw faster than Settings › Performance (30 or 60 FPS). Whatever its size, a clip fills the whole screen: Live Background › Scale either stretches it to the screen's shape or crops it.
 
 Nothing in this folder is a Pioneer or Carrozzeria clip. The layout was documented by [Carozerra](https://github.com/youxufkhan/carozerra) (MIT, Copyright 2026 Yousuf Khan). This generator is Crosswave's own code.
 
@@ -22,7 +22,7 @@ python3 tools/lkd-gen/lkd_gen.py --video clip.mp4 --frames 48 --width 640 --heig
 
 Copy the `.lkd` to `/sdcard/Crosswave/lkd` on the Thor, or pick it in Settings › Theme Settings › Live Background › Import from Storage. An https link can be imported from the same menu. The app does not ship animation files.
 
-A 640×360 loop is a good size for the 1920×1080 top screen. Keep the left side dark so the menu stays readable. For Span both screens, a tall picture (the generator can use `--width 960 --height 1080`) fills the shared 1920×2160 layout better than a wide strip.
+A 640×360 loop has the shape of the 1920×1080 top screen, so neither scale stretches or trims it. Keep the left side dark so the menu stays readable. For Span both screens, `--width 960 --height 1080` has the shape of the shared 1920×2160 picture.
 
 ## Web page
 
