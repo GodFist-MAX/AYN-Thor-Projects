@@ -23,6 +23,12 @@ import java.util.List;
  * {@link #notice} they may wait for the disk or for a model: call them off the main thread.
  */
 public final class LyricsTranslator {
+    /**
+     * Google's badge "translated by Google", an asset of the app. Google's terms ask for it right at translated lyrics,
+     * unchanged. It's white for a dark background, 366 by 48 pixels.
+     */
+    public static final String CREDIT_IMAGE = "lyrics/translated-by-google.png";
+
     public LyricsTranslator(Context context) {
     }
 

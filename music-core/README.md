@@ -2,7 +2,7 @@
 
 The shared music logic of [CrossBeat](../crossbeat) and [Crosswave](../crosswave-launcher): tracks and the play queue, the TikTok import, the radio, YouTube, and the client for optional music extensions. It has no screens, services, or activities; those belong to each app.
 
-It's plain Java for Android 13 (API 33) without any library, in the package `dev.crossbeat.core`. Nothing here is prebuilt: each app compiles these sources together with its own.
+It's plain Java for Android 13 (API 33) in the package `dev.crossbeat.core`, without any library except for [translated lyrics](translate/README.md). Nothing here is prebuilt: each app compiles these sources together with its own.
 
 | Classes | What they do |
 |---|---|
@@ -42,6 +42,8 @@ find "$CORE/src" app/java "$OUT/gen" -name '*.java' | sed 's/.*/"&"/' > "$OUT/so
 ```
 
 A missing core stops the build with that message.
+
+Translated and romanized lyrics need a few libraries, and are in a folder of their own: [`translate`](translate/README.md). An app that doesn't show them leaves it out.
 
 ## What each app takes care of
 
