@@ -22,7 +22,7 @@ Nothing in this folder is a Pioneer or Carrozzeria animation, an APK, or a signi
 
 ## The picker
 
-The top screen plays the wallpaper under the cursor at full size. The bottom screen has the library, where every picture moves, and the buttons. The Top, Bottom and Span cards show what is on each screen right now and choose where the next wallpaper goes. With one screen, or when the second one goes away, everything shares that screen. If you open the picker from the bottom screen, its preview moves to the top one, unless the top one is off.
+The top screen plays the wallpaper under the cursor at full size. The bottom screen has the library, where the wallpapers play in miniature, and the buttons. The Top, Bottom and Span cards show what is on each screen right now and choose where the next wallpaper goes. With one screen, or when the second one goes away, everything shares that screen. If you open the picker from the bottom screen, its preview moves to the top one, unless the top one is off.
 
 | Button | In the library | Trying a wallpaper on | In a menu |
 | --- | --- | --- | --- |
