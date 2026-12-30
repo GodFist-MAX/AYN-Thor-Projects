@@ -44,6 +44,9 @@ const Digivice = {
     const widget = $('#dv-widget'), pin = $('#dv-pin');
     if (widget) widget.addEventListener('click', () => Native.pickWidget());
     if (pin) pin.addEventListener('click', () => Native.pinApp());
+    // The widgets move over by the width the list really has, which a theme's font can still change once it has loaded.
+    const list = $('#dv-list');
+    if (list && typeof Native.widgetList === 'function') new ResizeObserver(() => Native.widgetList(list.offsetWidth)).observe(list);
     box.addEventListener('pointerdown', e => {
       if (!this.on || this.browsing || XMB.stack.length) return;
       active = true;
@@ -204,12 +207,14 @@ const Digivice = {
     const stage = $('#stage');
     const on = this.on && this.browsing;
     if (stage) stage.classList.toggle('browsing', on);
-    if (typeof Native.widgetList === 'function') Native.widgetList(on);
     if (!box) return;
     if (!on) {
       box.innerHTML = this.listed = '';
       return;
     }
+    // One whole column of widgets always keeps its place beside the list. A name longer than that leaves room for wraps.
+    const room = typeof Native.listRoom === 'function' && Native.listRoom();
+    box.style.maxWidth = room ? room + 'px' : '';
     const items = XMB.list();
     const si = XMB.index();
     const title = XMB.stack.length
@@ -359,10 +364,10 @@ const Digivice = {
     const cats = XMB.cats;
     const compact = this.size === 'compact';
     const w = box.clientWidth || Math.round(1920 * (compact ? 0.32 : 0.45));
-    // Compact's disc is as wide as its side of the screen and leans outward, so it moves in to keep its rim in view.
-    this.cx = w * 0.5 + (compact ? (this.dock === 'right' ? -13 : 13) : 0);
+    // The disc leans outward, so it sits inward of the middle: that leaves 28 px between its rim and the screen's edge.
+    this.cx = w * 0.5 + (compact ? 22 : 24) * (this.dock === 'right' ? -1 : 1);
     this.cy = compact ? 250 : 300;
-    this.R = w * (compact ? 0.40 : 0.36);
+    this.R = w * (compact ? 0.38 : 0.36);
     this.dial(box, w);
     this.comet(box, w);
     const orbs = $('.dv-orbs', box);

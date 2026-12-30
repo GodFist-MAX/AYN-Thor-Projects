@@ -373,12 +373,18 @@ final class Bridge {
         });
     }
 
-    /** The category list is open beside the ring, so the widget host leaves that strip. */
+    /** The category list beside the ring is this wide, or 0 when it is closed, so the widget host leaves that strip. */
     @JavascriptInterface
-    public void widgetList(boolean on) {
+    public void widgetList(int width) {
         act.runOnUiThread(() -> {
-            if (act.widgets != null) act.widgets.showList(on);
+            if (act.widgets != null) act.widgets.showList(width);
         });
+    }
+
+    /** The widest that list can be with a column of widgets beside it. 0 until the panel has been laid out. */
+    @JavascriptInterface
+    public int listRoom() {
+        return act.widgets == null ? 0 : act.widgets.listRoom();
     }
 
     @JavascriptInterface

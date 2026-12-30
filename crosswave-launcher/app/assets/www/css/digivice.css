@@ -5,8 +5,8 @@
    dark glass: at least 4.5:1 for words and 3:1 for icons with pure white behind it. The moving background is a separate
    surface under the WebView, which backdrop-filter can't see, so the glass is plain dark color. */
 
-#stage.skin-stranger { --dv-glass: 11, 8, 5; --dv-line: 255, 190, 84; --dv-hot: #ffc14a; --dv-soft: #ffd58c; }
-#stage.skin-sleuth { --dv-glass: 4, 10, 20; --dv-line: 120, 208, 255; --dv-hot: #7ee7ff; --dv-soft: #b4ecff; }
+#stage.skin-stranger { --dv-glass: 11, 8, 5; --dv-line: 255, 190, 84; --dv-hot: #ffc14a; --dv-soft: #ffd58c; --dv-lit: #fff3dc; }
+#stage.skin-sleuth { --dv-glass: 4, 10, 20; --dv-line: 120, 208, 255; --dv-hot: #7ee7ff; --dv-soft: #b4ecff; --dv-lit: #ebfaff; }
 
 .dv-plate {
   background: rgba(var(--dv-glass), .84); border-radius: 18px;
@@ -44,18 +44,20 @@
   box-shadow: inset 0 0 0 1.5px rgba(var(--dv-line), .7);
   font: 650 20px/1 Inter, Roboto, sans-serif; padding: 14px 18px;
 }
+/* As wide as its longest name needs. renderList() sets how far that can go before the widgets run out of room. */
 #dv-list {
-  top: 180px; width: 480px; max-height: 860px; padding: 14px; overflow: auto; pointer-events: auto;
+  top: 180px; width: max-content; min-width: 480px; max-width: 752px; max-height: 860px; padding: 14px;
+  overflow: auto; pointer-events: auto;
 }
 #stage.digivice.browsing #dv-list { display: block; }
 #stage.digivice.dock-left #dv-tools,
 #stage.digivice.dock-left #dv-list { left: calc(45% + 16px); }
-#stage.digivice.dock-right #dv-tools,
-#stage.digivice.dock-right #dv-list { left: calc(55% - 496px); }
+#stage.digivice.dock-right #dv-tools { left: calc(55% - 496px); }
+#stage.digivice.dock-right #dv-list { right: calc(45% + 16px); }
 #stage.digivice.size-compact.dock-left #dv-tools,
 #stage.digivice.size-compact.dock-left #dv-list { left: calc(32% + 16px); }
-#stage.digivice.size-compact.dock-right #dv-tools,
-#stage.digivice.size-compact.dock-right #dv-list { left: calc(68% - 496px); }
+#stage.digivice.size-compact.dock-right #dv-tools { left: calc(68% - 496px); }
+#stage.digivice.size-compact.dock-right #dv-list { right: calc(32% + 16px); }
 .dv-list-title {
   margin: 4px 10px 10px; font-size: 20px; font-weight: 650; letter-spacing: .16em;
   text-transform: uppercase; color: var(--dv-soft);
@@ -75,7 +77,7 @@
   position: absolute; left: -16%; top: -16%; width: 132%; height: 132%; object-fit: contain;
   filter: brightness(1.3) drop-shadow(1px 0 0 #f4f1ff) drop-shadow(-1px 0 0 #f4f1ff) drop-shadow(0 1px 0 #f4f1ff) drop-shadow(0 -1px 0 #f4f1ff);
 }
-.dv-row-t { font-size: 32px; font-weight: 560; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dv-row-t { font-size: 32px; font-weight: 560; line-height: 1.15; overflow-wrap: anywhere; }
 
 #stage.digivice.skin-stranger #bg-base {
   background: radial-gradient(ellipse at 28% 72%, #4a2c12 0%, #1a0e06 46%, #070504 100%);
@@ -130,12 +132,9 @@
   padding: 16px 24px 18px; text-align: center; text-shadow: 0 0 2px #000, 0 0 3px #000, 0 1px 4px #000;
 }
 #stage.size-compact .dv-readout { top: 498px; }
-.dv-kicker { font-size: 15px; font-weight: 650; letter-spacing: 7px; margin: 0 -7px 6px 0; }
+.dv-kicker { font-size: 18px; font-weight: 750; letter-spacing: 7px; margin: 0 -7px 6px 0; color: var(--dv-lit); }
 .dv-title { font-size: 52px; font-weight: 600; letter-spacing: .4px; line-height: 1.05; color: #fff; white-space: nowrap; }
 .dv-a { color: var(--dv-hot); }
-.dv-item {
-  margin-top: 8px; font-size: 22px; font-weight: 600; line-height: 28px; min-height: 28px;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
+.dv-item { margin-top: 8px; font-size: 22px; font-weight: 600; line-height: 28px; min-height: 28px; overflow-wrap: anywhere; }
 /* Crosswave's own face: at this size a theme's light one can draw letters that look cut off, such as a T with one arm. */
 .dv-note { margin-top: 6px; font: 500 18px/1.35 Inter, Roboto, sans-serif; color: #e8edf6; }
