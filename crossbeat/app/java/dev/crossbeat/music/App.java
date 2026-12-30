@@ -1,0 +1,245 @@
+package dev.crossbeat.music;
+
+import android.app.Activity;
+import android.app.Application;
+import android.hardware.display.DisplayManager;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+
+import dev.crossbeat.core.Extension;
+import dev.crossbeat.core.Extensions;
+import dev.crossbeat.core.GoogleAccount;
+import dev.crossbeat.core.MusicException;
+import dev.crossbeat.core.PlayHistory;
+import dev.crossbeat.core.TikTokStore;
+import dev.crossbeat.core.YouTube;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** What the whole app shares: the library, playback, the music core, and the threads they work on. */
+public final class App extends Application {
+    static final String TAG = "CrossBeat";
+    static App get;
+
+    /** Work that may take a while and fail with a message to show. */
+    interface Task<T> {
+        T run() throws MusicException;
+    }
+
+    /** Hears the result on the main thread. Exactly one of the two is null, unless the result itself is. */
+    interface Done<T> {
+        void done(T result, MusicException error);
+    }
+
+    /** The TikTok songs, YouTube's setup, or the extensions changed. */
+    interface Listener {
+        void onData();
+    }
+
+    final Handler main = new Handler(Looper.getMainLooper());
+    final ExecutorService io = Executors.newFixedThreadPool(2), pictures = Executors.newFixedThreadPool(3);
+    /** One at a time, so two saves of the same file never overtake each other. */
+    final ExecutorService disk = Executors.newSingleThreadExecutor();
+    /** Google and extensions can keep a caller waiting for long. */
+    private final ExecutorService slow = Executors.newCachedThreadPool();
+
+    final Look look = new Look();
+    Prefs prefs;
+    Library library;
+    Art art;
+    Playback playback;
+    TikTokStore tiktok;
+    Importer importer;
+    Identifier identifier;
+    PlayHistory history;
+    GoogleAccount account;
+    YouTube youtube;
+    Extensions extensions;
+
+    /** The last known state of each, so the screens never wait for a file or another app. */
+    YouTube.Status youtubeStatus;
+    List<Extension> extensionList = Collections.emptyList();
+    int tiktokAll, tiktokWaiting;
+
+    private final List<Listener> listeners = new ArrayList<>();
+    private final List<Screen> screens = new ArrayList<>();
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        get = this;
+        Type.init(getAssets());
+        prefs = new Prefs(this);
+        library = new Library(this);
+        art = new Art(this);
+        tiktok = new TikTokStore(new File(getFilesDir(), "tiktok"));
+        importer = new Importer(this);
+        identifier = new Identifier(this);
+        history = new PlayHistory(new File(getFilesDir(), "played.json"));
+        account = new GoogleAccount(this);
+        youtube = new YouTube(this, account);
+        extensions = new Extensions(this);
+        playback = new Playback(this);
+        playback.restore();
+        library.load();
+        youtubeChanged();
+        tiktokChanged();
+        extensionsChanged();
+        getSystemService(DisplayManager.class).registerDisplayListener(new DisplayManager.DisplayListener() {
+            @Override
+            public void onDisplayAdded(int id) {
+                screensChanged();
+            }
+
+            @Override
+            public void onDisplayRemoved(int id) {
+                screensChanged();
+            }
+
+            @Override
+            public void onDisplayChanged(int id) {}
+        }, main);
+    }
+
+    // ---- work in the background
+
+    <T> void load(Task<T> task, Done<T> done) {
+        slow.execute(() -> {
+            T result = null;
+            MusicException error = null;
+            try {
+                result = task.run();
+            } catch (MusicException e) {
+                error = e;
+            } catch (RuntimeException e) {
+                Log.e(TAG, "background work failed", e);
+                error = new MusicException("failed", "Something went wrong. Try again.");
+            }
+            T r = result;
+            MusicException x = error;
+            main.post(() -> {
+                done.done(r, x);
+                if (x != null) heard(x);
+            });
+        });
+    }
+
+    /** An error can be the first to tell that a sign-in ended, or that an extension took its approval back. */
+    private void heard(MusicException e) {
+        switch (e.code) {
+            case MusicException.SIGNED_OUT: case MusicException.SEARCH_LIMIT:
+                youtubeChanged();
+                break;
+            case MusicException.NOT_PAIRED: case MusicException.CHANGED: case MusicException.NOT_INSTALLED:
+                extensionsChanged();
+                break;
+            default:
+        }
+    }
+
+    // ---- what the screens show about the core
+
+    void add(Listener l) {
+        listeners.add(l);
+    }
+
+    void remove(Listener l) {
+        listeners.remove(l);
+    }
+
+    void tell() {
+        for (Listener l : new ArrayList<>(listeners)) l.onData();
+    }
+
+    void youtubeChanged() {
+        load(() -> youtube.status(), (s, e) -> {
+            boolean was = youtubeReady();
+            if (s != null) youtubeStatus = s;
+            if (was != youtubeReady()) playback.recheck();
+            tell();
+        });
+    }
+
+    void tiktokChanged() {
+        load(() -> new int[]{tiktok.size(), tiktok.count(i -> !i.isIdentified())}, (n, e) -> {
+            if (n != null) {
+                tiktokAll = n[0];
+                tiktokWaiting = n[1];
+            }
+            tell();
+        });
+    }
+
+    void extensionsChanged() {
+        load(() -> extensions.list(), (l, e) -> {
+            if (l != null) extensionList = l;
+            tell();
+        });
+    }
+
+    /** Whether there is a key, so songs can be looked up. */
+    boolean youtubeReady() {
+        return youtubeStatus != null && youtubeStatus.state != YouTube.State.NOT_CONFIGURED;
+    }
+
+    List<Extension> paired() {
+        List<Extension> out = new ArrayList<>();
+        for (Extension e : extensionList) if (e.state == Extension.State.PAIRED) out.add(e);
+        return out;
+    }
+
+    // ---- the windows that are visible, the latest one first
+
+    void opened(Screen s) {
+        if (screens.isEmpty()) {
+            // Meanwhile the user may have been in Android's settings, or installed an extension.
+            library.recheck();
+            extensionsChanged();
+            youtubeChanged();
+        }
+        screens.remove(s);
+        screens.add(0, s);
+        for (Screen x : new ArrayList<>(screens)) x.others();
+    }
+
+    void closed(Screen s) {
+        screens.remove(s);
+        for (Screen x : new ArrayList<>(screens)) x.others();
+    }
+
+    boolean visible(Class<? extends Screen> screen) {
+        for (Screen s : screens) if (screen.isInstance(s)) return true;
+        return false;
+    }
+
+    /** A display came or went, or the user turned the second one off or on. */
+    void screensChanged() {
+        for (Screen s : new ArrayList<>(screens)) s.displays();
+        tell();
+    }
+
+    /** Puts the whole app behind what was there before. The music goes on. */
+    void leave() {
+        for (Screen s : new ArrayList<>(screens)) s.moveTaskToBack(true);
+    }
+
+    /** A visible window to start other screens from, or null. */
+    Activity front() {
+        return screens.isEmpty() ? null : screens.get(0);
+    }
+
+    /** A short message over the deck, or nothing while the app isn't on screen. */
+    void notice(String text) {
+        for (Screen s : screens) {
+            if (s.notices() == null) continue;
+            s.notices().show(text);
+            return;
+        }
+    }
+}

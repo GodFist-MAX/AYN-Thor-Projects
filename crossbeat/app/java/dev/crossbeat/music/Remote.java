@@ -1,0 +1,198 @@
+package dev.crossbeat.music;
+
+import android.view.View;
+import android.widget.FrameLayout;
+
+import dev.crossbeat.core.Page;
+import dev.crossbeat.core.Playlist;
+import dev.crossbeat.core.Track;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+
+/** A list that comes page by page from YouTube or an extension: playlists, songs, or both. */
+final class Remote extends FrameLayout implements Grid.Source {
+    private final App app = App.get;
+    private final Deck deck;
+    private final String from, none;
+    private final Page.Loader loader;
+    private final Consumer<Playlist> open;
+    final Grid grid;
+    private final List<Playlist> playlists = new ArrayList<>();
+    private final List<Track> tracks = new ArrayList<>();
+    private String next;
+    private boolean loading, loaded;
+    private Blank blank;
+
+    /**
+     * @param from what the queue is called when it starts from here
+     * @param none what to say when the list is empty
+     * @param open shows a playlist of the list
+     */
+    Remote(Deck deck, String from, String none, Page.Loader loader, Consumer<Playlist> open) {
+        super(deck.getContext());
+        this.deck = deck;
+        this.from = from;
+        this.none = none;
+        this.loader = loader;
+        this.open = open;
+        grid = new Grid(getContext(), 1, Songs.HEIGHT, 0, this);
+        addView(grid);
+    }
+
+    /** Loads the first page unless it's here already. */
+    Remote load() {
+        if (!loaded && !loading) fetch(null);
+        return this;
+    }
+
+    void again() {
+        playlists.clear();
+        tracks.clear();
+        loaded = false;
+        grid.refresh();
+        load();
+    }
+
+    private void fetch(String token) {
+        loading = true;
+        if (count() == 0) say(new Blank(getContext(), R.drawable.ic_refresh, "Loading", null));
+        app.load(() -> loader.load(token), (p, e) -> {
+            loading = false;
+            if (e != null) {
+                if (count() > 0) app.notice(e.getMessage());
+                else say(new Blank(getContext(), R.drawable.ic_warning, "That didn't work", e.getMessage())
+                        .button(Btn.FILLED, R.drawable.ic_refresh, "Try again", this::again));
+                return;
+            }
+            boolean first = !loaded;
+            loaded = true;
+            playlists.addAll(p.playlists);
+            tracks.addAll(p.tracks);
+            // A faulty source that repeats its token would load forever.
+            next = p.nextPageToken == null || p.nextPageToken.equals(token) ? null : p.nextPageToken;
+            grid.refresh();
+            say(count() == 0 && next == null ? new Blank(getContext(), R.drawable.ic_song, "Nothing here", none) : null);
+            if (first && count() > 0 && isShown() && !deck.nav().modal() && deck.nav().current() == null) deck.nav().focus(grid);
+        });
+    }
+
+    private void say(Blank b) {
+        if (blank != null) removeView(blank);
+        blank = b;
+        if (b != null) addView(b, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        Ui.show(grid, b == null);
+    }
+
+    /** Plays all of it, from pages that aren't on screen yet too. */
+    void play(boolean shuffle) {
+        if (next == null) {
+            start(tracks, shuffle);
+            return;
+        }
+        app.notice("Loading all songs");
+        app.load(() -> Page.all(loader, 500), (p, e) -> {
+            if (e != null) app.notice(e.getMessage());
+            else start(p.tracks, shuffle);
+        });
+    }
+
+    private void start(List<Track> all, boolean shuffle) {
+        if (all.isEmpty()) app.notice("There are no songs in it");
+        else if (shuffle) app.playback.shuffle(all, from);
+        else app.playback.play(all, 0, from);
+    }
+
+    @Override
+    public int count() {
+        return playlists.size() + tracks.size();
+    }
+
+    @Override
+    public View cell(View old, int position) {
+        Row r = old instanceof Row ? (Row) old : new Row(getContext(), Songs.HEIGHT);
+        if (position < playlists.size()) playlist(r, playlists.get(position));
+        else song(r, position - playlists.size());
+        return r;
+    }
+
+    private void playlist(Row r, Playlist p) {
+        r.setTag(p);
+        r.text(p.title.isEmpty() ? "Untitled playlist" : p.title, p.trackCount < 0 ? "Playlist" : Texts.count(p.trackCount, "song", "songs"), "");
+        r.art(app.art.picture(p.artworkUrl, p.id + p.title, b -> {
+            if (r.getTag() == p) r.art(b, 0);
+        }), R.drawable.ic_queue).state(false, true, false);
+        r.use(() -> open.accept(p));
+    }
+
+    private void song(Row r, int i) {
+        Track t = tracks.get(i), now = app.playback.current();
+        r.setTag(t);
+        r.text(t.title, Texts.join(t.artist, t.album), t.durationMs > 0 ? Texts.time(t.durationMs) : "");
+        r.art(app.art.small(t, b -> {
+            if (r.getTag() == t) r.art(b, 0);
+        }), R.drawable.ic_song).state(now != null && now.key().equals(t.key()), !app.playback.playing(), !app.playback.here(t));
+        r.use(new Row.Use() {
+            @Override
+            public void click() {
+                app.playback.play(tracks, i, from);
+            }
+
+            @Override
+            public Runnable more() {
+                return () -> SongSheet.open(deck, t, null);
+            }
+        });
+    }
+
+    @Override
+    public void light(View cell, boolean on) {
+        ((Row) cell).lit(on);
+    }
+
+    @Override
+    public void click(int position) {
+        if (position < playlists.size()) open.accept(playlists.get(position));
+        else app.playback.play(tracks, position - playlists.size(), from);
+    }
+
+    @Override
+    public boolean options(int position) {
+        if (position < playlists.size()) return false;
+        SongSheet.open(deck, tracks.get(position - playlists.size()), null);
+        return true;
+    }
+
+    @Override
+    public void end() {
+        if (next == null || loading) return;
+        String token = next;
+        next = null;
+        fetch(token);
+    }
+
+    /** A playlist or a list of songs in a level of its own, with buttons that play it. */
+    static Level level(Tab tab, String title, String sub, Remote list) {
+        Level l = new Level(tab, title, sub) {
+            @Override
+            void playback() {
+                list.grid.rebind();
+            }
+
+            @Override
+            void refresh() {
+                list.grid.rebind();
+            }
+
+            @Override
+            Nav.Item first() {
+                return list.grid.isEnabled() && list.grid.getVisibility() == VISIBLE ? list.grid : super.first();
+            }
+        };
+        l.icon(Btn.CARD, R.drawable.ic_shuffle, "Shuffle", () -> list.play(true));
+        l.button(Btn.FILLED, R.drawable.ic_play, "Play", () -> list.play(false));
+        l.content(list.load());
+        return l;
+    }
+}

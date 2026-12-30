@@ -1,0 +1,60 @@
+package dev.crossbeat.music;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.view.View;
+import android.widget.LinearLayout;
+
+import java.util.function.IntConsumer;
+
+/** The deck's header: the app's mark, the tabs, and the search. A move into it lands on the open tab. */
+final class Tabs extends LinearLayout implements Nav.Zone {
+    private static final String[] NAMES = {"Library", "Radio", "TikTok", "YouTube", "Settings"};
+
+    private final Btn[] tabs = new Btn[NAMES.length];
+    private final Btn search;
+    private int open;
+
+    Tabs(Context ctx, IntConsumer choose, Runnable find) {
+        super(ctx);
+        setPadding(28, 14, 28, 0);
+        View mark = new View(ctx) {
+            @Override
+            protected void onDraw(Canvas c) {
+                Ui.icon(c, R.drawable.ic_mark, getWidth() / 2f, getHeight() / 2f, 52, Ui.tone().accent);
+            }
+        };
+        mark.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        addView(mark, Ui.line(58, 76, 0, 0, 14, 0));
+        for (int i = 0; i < NAMES.length; i++) {
+            int tab = i;
+            tabs[i] = new Btn(ctx, Btn.BARE, 0, NAMES[i], () -> choose.accept(tab)).text(32);
+            addView(tabs[i], new LayoutParams(LayoutParams.WRAP_CONTENT, 76));
+        }
+        addView(new View(ctx), new LayoutParams(0, 1, 1));
+        search = Btn.icon(ctx, Btn.CARD, R.drawable.ic_search, "Search", 40, find);
+        addView(search, new LayoutParams(76, 76));
+    }
+
+    void open(int tab) {
+        open = tab;
+        for (int i = 0; i < tabs.length; i++) tabs[i].on(i == tab);
+    }
+
+    void count(int tab, int n) {
+        tabs[tab].count(n);
+    }
+
+    Btn tab(int i) {
+        return tabs[i];
+    }
+
+    Btn search() {
+        return search;
+    }
+
+    @Override
+    public Nav.Item navZone(int dir) {
+        return dir == Nav.UP ? tabs[open] : null;
+    }
+}
