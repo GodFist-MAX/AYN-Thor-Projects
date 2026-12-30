@@ -121,6 +121,9 @@ final class Languages {
     }
 
     private static final Pattern WORD = Pattern.compile("[\\p{L}\\p{M}]+(?:'[\\p{L}\\p{M}]+)*");
+    /** What Serbian has and Russian doesn't. Macedonian has the last four too. */
+    private static final Pattern SERBIAN = Pattern.compile("[ђћјљњџЂЋЈЉЊЏ]");
+
     /** The letters of one of these languages. */
     static UnicodeScript scriptOf(String code) {
         for (Known k : ALL) if (code.equals(k.code)) return k.script;
@@ -175,6 +178,15 @@ final class Languages {
         texts.forEach((script, same) -> tellApart(script == UnicodeScript.HAN ? han : script, same, found));
         for (int i = 0; i < out.length; i++) out[i] = found.get(lines.get(i).text);
         return out;
+    }
+
+    /**
+     * Whether a song's Cyrillic lines without a language are in Serbian. ML Kit doesn't have it, but it isn't written
+     * like Russian in Latin letters. Many of its lines only have letters that both share, so the whole song decides.
+     */
+    static boolean serbian(List<LyricsLine> song) {
+        for (LyricsLine l : song) if (SERBIAN.matcher(l.text).find()) return true;
+        return false;
     }
 
     private static void tellApart(UnicodeScript script, Set<String> lines, Map<String, String> found) {

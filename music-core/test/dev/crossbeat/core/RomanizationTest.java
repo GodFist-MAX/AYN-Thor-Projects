@@ -57,6 +57,9 @@ public final class RomanizationTest extends Test {
         is("Rakhuyu vohni mista", "uk", "Рахую вогні міста");
         is("Brojim svetla noću", null, "Бројим светла ноћу");
         is("Ćao", null, "Ћао");
+        is("Čekam žute cvetove hitro", "sr", "Чекам жуте цветове хитро");
+        // A Russian line in a Serbian song.
+        is("Ya schitayu ogni", "sr", "Я считаю огни");
     }
 
     public void otherScripts() {

@@ -44,7 +44,10 @@ final class Romanization {
         return script != target && SCRIPTS.contains(script);
     }
 
-    /** @param language of the line, or null. Returns null when it doesn't {@link #helps help}. */
+    /**
+     * @param language of the line, "sr" when it has none and the {@link Languages#serbian song is Serbian}, or null
+     * @return null when it doesn't {@link #helps help}
+     */
     static String of(String line, String language, UnicodeScript target) {
         if (!helps(line, target)) return null;
         UnicodeScript script = Languages.script(line);
@@ -83,10 +86,10 @@ final class Romanization {
     }
 
     private static String cyrillic(String line, String language) {
-        String name = "uk".equals(language) ? "Ukrainian" : "be".equals(language) ? "Belarusian" : "bg".equals(language) ? "Bulgarian"
-                : "mk".equals(language) ? "Macedonian" : "Russian";
-        // Serbian is written in both, and only it has these two.
-        if (line.matches(".*[ђћЂЋ].*")) name = "Serbian";
+        // Only Serbian has these two. And in a Serbian song, a line with a letter that it doesn't have is in another language.
+        boolean serbian = line.matches(".*[ђћЂЋ].*") || "sr".equals(language) && !line.matches(".*[ёйщъыьэюяЁЙЩЪЫЬЭЮЯ].*");
+        String name = serbian ? "Serbian" : "uk".equals(language) ? "Ukrainian" : "be".equals(language) ? "Belarusian"
+                : "bg".equals(language) ? "Bulgarian" : "mk".equals(language) ? "Macedonian" : "Russian";
         // ICU makes "YA" of a capital Я, and leaves the dots on ё.
         String small = icu(name + "-Latin/BGN", line.toLowerCase(Locale.ROOT).replace("ё", "йо")).replaceAll("[ʹʺ’]", "");
         Matcher from = WORD.matcher(line), to = WORD.matcher(small);

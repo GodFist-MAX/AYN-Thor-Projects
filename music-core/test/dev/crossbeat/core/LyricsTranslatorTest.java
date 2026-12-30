@@ -366,6 +366,16 @@ public final class LyricsTranslatorTest extends Test {
                 shown(translator.translate(song("도시의 불빛을 세면서\nBaby, don't let me go\n너와 나\nTe espero en la orilla de la ciudad"))));
     }
 
+    /** Many of its lines have no letter that tells them from Russian, which is written differently. */
+    public void aSerbianSongIsSpelledTheSameInEveryLine() throws Exception {
+        start();
+        eq("[null|Čekam žute cvetove na hladnoj vodi][null|Čekam noćas kraj vode][null|Čekam žute cvetove hitro]",
+                shown(translator.translate(song("Чекам жуте цветове на хладној води\nЧекам ноћас крај воде\nЧекам жуте цветове хитро"))));
+        eq("[null|Chekam zhute tsvetove khitro]", shown(translator.translate(song("Чекам жуте цветове хитро"))));
+        // Macedonian has some of the same letters, and its own language here.
+        eq("[null|Noḱta e dolga, a jas te čekam]", shown(translator.translate(song("Ноќта е долга, а јас те чекам"))));
+    }
+
     public void saysWhoTranslatesAndWhatGoesOut() throws Exception {
         start();
         eq("Translated by Google", translator.credit());
