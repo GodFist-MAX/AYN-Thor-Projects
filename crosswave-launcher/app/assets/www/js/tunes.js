@@ -464,7 +464,7 @@ const Tunes = window.Tunes = {
   },
   settingRows() {
     const y = this.s.youtube, set = y.state !== 'not_configured';
-    const copy = (id, label, g, value) => this.action(id, label, g, () => this.act('/copy', { text: value }, label + ' copied'), { sub: value });
+    const copy = (id, label, g, value) => this.action(id, label, g, () => this.act('/copy', { text: value }, label + ' copied'), { value: true, sub: value });
     const rows = [
       this.action('yt:how', 'How to Set It Up', 'info', () => Panels.alert('Set Up YouTube',
         '1. On a computer, open console.cloud.google.com/auth/overview/personal and create a new project with an Android client. Enter the package name and the SHA-1 fingerprint shown here.\n'
@@ -475,11 +475,11 @@ const Tunes = window.Tunes = {
         + 'Google can need a few hours to accept a new key. The key stays on this device, encrypted.'), { sub: "Takes a few minutes on a computer, and it's free" }),
       this.action('yt:key', 'API Key', 'key', () => this.ask('API Key',
         y.keyHint ? `The saved key ends in ${y.keyHint}. Leave this empty to keep it.` : 'From your own project in the Google Cloud console.', '', 'Save',
-        apiKey => apiKey && this.act('/yt', { apiKey }, 'API key saved'), true), { sub: y.keyHint ? `Saved, ends in ${y.keyHint}` : 'Not entered yet' }),
+        apiKey => apiKey && this.act('/yt', { apiKey }, 'API key saved'), true), { value: true, sub: y.keyHint ? `Saved, ends in ${y.keyHint}` : 'Not entered yet' }),
       this.action('yt:file', 'Read Settings From a File', 'folder', () => this.leave('/yt/file'), { sub: 'A JSON file with the API key and client ID' }),
       copy('yt:package', 'Package Name', 'apps', y.packageName), copy('yt:sha1', 'SHA-1 Fingerprint', 'check', y.sha1),
       this.action('yt:client', 'Client ID', 'user', () => this.ask('Client ID', 'Only a note for you: Google knows Crosswave by its package name and SHA-1 fingerprint.', y.clientId, 'Save',
-        clientId => this.act('/yt', { clientId }, clientId ? 'Client ID saved' : 'Client ID removed')), { sub: y.clientId || 'Optional' }),
+        clientId => this.act('/yt', { clientId }, clientId ? 'Client ID saved' : 'Client ID removed')), { value: true, sub: y.clientId || 'Optional' }),
     ];
     if (y.account) rows.push(this.action('yt:signout', 'Sign Out', 'power', () => Panels.confirm('Sign Out of YouTube?', `Crosswave forgets ${y.account} and gives its access back to Google.`, () => this.act('/yt/signout', {}, 'Signed out'), 'Sign Out'), { sub: y.account }));
     if (set) {
@@ -524,7 +524,7 @@ const Tunes = window.Tunes = {
   },
   extensionRows() {
     const all = this.s.extensions;
-    const rows = all.map(x => this.folder('ext:' + x.packageName, x.label, 'link', () => this.extension(x.packageName), { sub: EXTENSION_STATE[x.state] }));
+    const rows = all.map(x => this.folder('ext:' + x.packageName, x.label, 'link', () => this.extension(x.packageName), { value: true, sub: EXTENSION_STATE[x.state] }));
     if (!all.length) rows.push(this.info('ext:none', 'No Music Extensions', 'Everything else in Music works without one', 'link'));
     rows.push(this.action('ext:about', 'About Extensions', 'info', () => Panels.alert('Music Extensions',
       'An extension is a separate app that gives Crosswave more music: playlists, liked songs, or the title and artist of a video.\n\n'
