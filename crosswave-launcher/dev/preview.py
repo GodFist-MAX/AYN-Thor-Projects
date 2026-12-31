@@ -232,7 +232,8 @@ BASE = None
 
 def stand_out(im):
     """Themes.standOut: a thin outline around art that is dark or light all over."""
-    lum = [sum(k * (v / 255) ** 2.2 for k, v in zip((.2126, .7152, .0722), p)) for p in im.resize((64, 64)).getdata() if p[3] >= 160]
+    px = im.resize((64, 64)).tobytes()
+    lum = [sum(k * (v / 255) ** 2.2 for k, v in zip((.2126, .7152, .0722), px[i:i + 3])) for i in range(0, len(px), 4) if px[i + 3] >= 160]
     light, dark = sum(v > .1 for v in lum), sum(v < .3 for v in lum)
     if min(light, dark) > len(lum) // 16:
         return im

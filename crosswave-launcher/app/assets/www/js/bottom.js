@@ -593,6 +593,16 @@ const Bottom = window.Bottom = {
     } catch (e) { /* the server is starting; the next view model tries again */ }
   },
 
+  /* The live background came onto this screen or left it: a theme's icons have no outline over it (Theme.orb). */
+  live(on) {
+    const html = document.documentElement;
+    if (html.classList.contains('pioneer') === on) return;
+    html.classList.toggle('pioneer', on);
+    if (!this.vm) return;
+    this.keys.tabs = this.keys.page = this.keys.sheet = '';
+    this.render();
+  },
+
   /* Messages from the top screen besides the selection: the quick menu, and keys while it's open. */
   event(e) {
     if (!e) return;

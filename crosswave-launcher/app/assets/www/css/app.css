@@ -293,6 +293,7 @@ video.wall { width: 100%; height: 100%; object-fit: cover; background: #000; }
 .sel > .ic img.orb { filter: drop-shadow(0 0 20px var(--glow, rgba(255, 255, 255, .4))) drop-shadow(0 6px 16px rgba(0, 0, 0, .55)); }
 .orbx { position: absolute; inset: 0; }
 .orbx svg.g { position: absolute; left: 25%; top: 25%; width: 50%; height: 50%; filter: drop-shadow(0 2px 5px rgba(6, 18, 60, .55)); }
+html.paleorb .orbx svg.g { filter: drop-shadow(1px 0 #0b1220) drop-shadow(-1px 0 #0b1220) drop-shadow(0 1px #0b1220) drop-shadow(0 -1px #0b1220); }
 .ic.glyph { overflow: visible; }
 .ic.app.orbapp img { border-radius: 0; transform: scale(1.32); filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .45)); }
 .it.sel .ic.app.orbapp img { filter: drop-shadow(0 0 18px var(--glow, rgba(255, 255, 255, .4))) drop-shadow(0 8px 16px rgba(0, 0, 0, .5)); }
