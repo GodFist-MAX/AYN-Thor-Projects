@@ -868,6 +868,7 @@ function setCustomBackground(url) {
   Panels.toast('Background changed', 'image');
 }
 const ONOFF = [[true, 'On'], [false, 'Off']];
+/* A setting's sub is its value, which the Digivice's list shows too. Other items whose sub is one say so with value: true. */
 function setting(label, key, choices, g, o = {}) {
   const cur = () => Model.settings()[key];
   const labelOf = v => { const c = choices.find(x => x[0] === v); return c ? c[1] : String(v); };
@@ -984,7 +985,7 @@ function settingsCat() {
   const wallSets = (H.theme && H.theme.wallSets) || [], lives = (H.theme && H.theme.lives) || [];
   const theme = folderItem('Theme Settings', 'palette', {
     id: 'set:theme', get sub() { return ((Model.H.theme || {}).name || 'Crosswave') + ' · icons, wallpaper, sounds, music and lights'; }, children: [
-      folderItem('Theme', 'palette', { id: 'set:themes', get sub() { return (Model.H.theme || {}).name || 'Crosswave'; }, load: themeItems }),
+      folderItem('Theme', 'palette', { id: 'set:themes', value: true, get sub() { return (Model.H.theme || {}).name || 'Crosswave'; }, load: themeItems }),
       setting('Top Screen', 'topLayout', [['xmb', 'Crosswave XMB'], ['digivice', 'Digivice']], 'display', {
         detail: { title: 'Top Screen', desc: 'Crosswave XMB is the horizontal menu. Digivice is a circular side wheel, with widgets and pinned apps on the rest of the screen.' },
       }),
@@ -1045,14 +1046,14 @@ function settingsCat() {
   const multi = (H.platforms || []).filter(p => (p.players || []).length > 1);
   const games = folderItem('Game Settings', 'game', {
     id: 'set:games', sub: 'ROM folder, artwork and emulators', children: [
-      infoItem('ROM Folder', (H.settings || {}).romRoot || '', 'folder', { id: 'set:romroot' }),
+      infoItem('ROM Folder', (H.settings || {}).romRoot || '', 'folder', { id: 'set:romroot', value: true }),
       actionItem('Grant ROM Folder Access', 'key', () => Native.requestRomAccess(), { id: 'set:romtree', get sub() { return (Model.H.perms || {}).romTree ? 'Granted' : 'Lets emulators open games directly from the folder'; } }),
       actionItem('Rescan Games', 'refresh', rescan, { id: 'set:rescan', sub: Fmt.plural(H.games.length, 'game') + ' found' }),
       setting('Download Game Artwork', 'downloadArt', ONOFF, 'image'),
       setting('Game Descriptions from Wikipedia', 'onlineGameInfo', ONOFF, 'info'),
       folderItem('Default Emulators', 'game', {
         id: 'set:emus', sub: 'Choose which emulator runs each system',
-        children: multi.length ? multi.map(p => actionItem(p.name, p.glyph, () => chooseEmulator(p), { id: 'set:emu:' + p.id, sub: p.emulator || '' })) : [infoItem('Only one emulator per system', '', 'info')],
+        children: multi.length ? multi.map(p => actionItem(p.name, p.glyph, () => chooseEmulator(p), { id: 'set:emu:' + p.id, value: true, sub: p.emulator || '' })) : [infoItem('Only one emulator per system', '', 'info')],
       }),
     ],
   });
@@ -1083,7 +1084,7 @@ function settingsCat() {
       setting('Pop-up Banners', 'banners', ONOFF, 'bell', { detail: { title: 'Pop-up Banners', desc: 'New notifications slide in on the bottom screen (or the top screen with One Screen).' } }),
       notifControls('set:notifsocial', 'Social Apps', true),
       notifControls('set:notifall', 'All Apps', false),
-      sys('Notification Access', 'bell', 'notifications', { get sub() { return (Model.H.perms || {}).listener ? 'On' : 'Off · needed for Friends, the quick menu and Now Playing'; } }),
+      sys('Notification Access', 'bell', 'notifications', { value: true, get sub() { return (Model.H.perms || {}).listener ? 'On' : 'Off · needed for Friends, the quick menu and Now Playing'; } }),
     ],
   });
   const hidden = folderItem('Hidden Apps', 'apps', {
@@ -1102,7 +1103,7 @@ function settingsCat() {
       sys('Sound', 'sound', 'sound'), sys('Battery', 'battery', 'battery'), sys('Storage', 'storage', 'storage'), sys('Apps', 'apps', 'apps'),
       hidden,
       actionItem('Shizuku', 'key', () => { Native.quick('shizuku', ''); Panels.toast('Say yes in Shizuku so the quick menu can switch Wi-Fi and Bluetooth', 'key'); }, {
-        id: 'sys:shizuku', get sub() { return ({ granted: 'Allowed · the quick menu switches Wi-Fi and Bluetooth', running: 'Not allowed yet · press A to ask', stopped: 'Not running', missing: 'Not installed' })[(Model.H.perms || {}).shizuku] || ''; } }),
+        id: 'sys:shizuku', value: true, get sub() { return ({ granted: 'Allowed · the quick menu switches Wi-Fi and Bluetooth', running: 'Not allowed yet · press A to ask', stopped: 'Not running', missing: 'Not installed' })[(Model.H.perms || {}).shizuku] || ''; } }),
       actionItem('Default Home App', 'home', () => Native.requestDefaultHome(), { id: 'sys:home', get sub() { return (Model.H.perms || {}).home ? 'Crosswave is the home screen' : 'Make Crosswave the home screen'; } }),
       ...((H.device || {}).dualScreen ? [bottomScreenSetting()] : []),
       sys('Android Settings', 'settings', 'all'),

@@ -5,6 +5,9 @@ const Overlay = {
   stack: [],
   push(o) {
     if (!this.stack.includes(o)) this.stack.push(o);
+    // What opened last gets the keys, so it lies on top. A photo would hide its own options menu otherwise, and the
+    // player that the bottom screen opens over it.
+    o.el.style.zIndex = 21 + this.stack.indexOf(o);
     this.syncWidgets();
   },
   pop(o) {

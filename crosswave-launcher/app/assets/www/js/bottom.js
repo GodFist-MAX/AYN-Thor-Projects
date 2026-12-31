@@ -625,6 +625,7 @@ const Bottom = window.Bottom = {
 
   openQuick() {
     this.poke();
+    NB.toTop(JSON.stringify({ t: 'quick', cmd: 'opened' }));
     QuickPanel.show($('#quick'), NB, () => NB.toTop(JSON.stringify({ t: 'quick', cmd: 'closed' })));
   },
 
@@ -1122,7 +1123,7 @@ const Bottom = window.Bottom = {
         <div class="avs">${av || `<span class="av glyph">${miniGlyph('friends')}</span>`}</div>
         <div class="txt"><b>${online ? online + ' online' : 'Friends'}</b><span>${playing ? playing + ' playing' : online ? 'Tap to see' : 'Nobody online'}</span></div>
       </div>
-      <div class="dk icon${away ? ' inert' : ''}" data-cmd="${attr({ t: 'goto', cat: 'friends', path: ['friends:notifs'] })}">${miniGlyph('bell')}${s.notifs ? `<span class="n">${s.notifs}</span>` : ''}<span class="l">Alerts</span></div>
+      <div class="dk icon alerts${away ? ' inert' : ''}" data-cmd="${attr({ t: 'goto', cat: 'friends', path: ['friends:notifs'] })}">${miniGlyph('bell')}${s.notifs ? `<span class="n">${s.notifs}</span>` : ''}<span class="l">Alerts</span></div>
       <div class="dk icon" ${away ? 'data-act="showTop"' : `data-cmd="${attr({ t: 'home' })}"`}>${miniGlyph('home')}<span class="l">Home</span></div>`;
     this.settle();
   },

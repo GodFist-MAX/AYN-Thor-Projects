@@ -286,7 +286,10 @@ const XMB = {
     const parts = [this.category().label, ...this.stack.map(s => s.folder.label)];
     const crumbs = parts.map((p, i) => `<span class="c${i === parts.length - 1 ? ' cur' : ''}${p.length > 16 ? ' long' : ''}">${esc(p)}</span>`).join('<span class="sep">›</span>');
     if (crumbs !== this.crumbsHtml) this.crumbs.innerHTML = this.crumbsHtml = crumbs;
-    if (typeof Digivice !== 'undefined' && Digivice.browsing) Digivice.renderList();
+    // The bottom screen can open a folder while the wheel's list is closed. Without its list, a folder would take the
+    // keys from the wheel unseen.
+    if (Digivice.on && depth) Digivice.browsing = true;
+    if (Digivice.browsing) Digivice.renderList();
   },
 
   /* Re-renders labels of visible items (settings values, now playing). */
@@ -400,9 +403,12 @@ const XMB = {
     this.dropCol(old, forward ? 'exit-l' : 'exit-r');
     this.layout();
     this.focusChanged();
+    Digivice.follow(true);
   },
 
   async open(it) {
+    // The wheel's list is where a slow folder shows that it's loading.
+    Digivice.enter();
     if (this.busy) return;
     if (it.load && (it.fresh || !it.children)) {
       const e = this.visibleEl(it);
@@ -476,6 +482,7 @@ const XMB = {
 
   async goto(catId, path = []) {
     Overlay.closeAll();
+    this.giveUp();
     while (this.stack.length) {
       const t = this.stack.pop();
       this.dropCol(t.col, 'exit-r');
@@ -489,6 +496,7 @@ const XMB = {
       this.dropCol(old, forward ? 'exit-l' : 'exit-r');
     }
     this.layout();
+    Digivice.follow(true);
     for (const id of path) {
       const items = this.list();
       const idx = items.findIndex(x => x.id === id);
@@ -505,6 +513,7 @@ const XMB = {
     const idx = this.list().findIndex(x => x.id === id);
     if (idx < 0) return Sound.play('bump');
     if (idx !== this.index()) {
+      this.giveUp();
       this.setIndex(idx);
       Sound.play('move');
       this.layout();
@@ -517,6 +526,7 @@ const XMB = {
   async openChild(id, run) {
     const it = this.current();
     if (!it || it.kind !== 'folder') return;
+    this.giveUp();
     await this.open(it);
     if (this.stack.length && this.stack[this.stack.length - 1].folder === it) this.selectId(id, run);
   },
@@ -525,6 +535,7 @@ const XMB = {
   showCategory(id) {
     const ni = this.cats.findIndex(c => c.id === id);
     if (ni < 0) return;
+    this.giveUp();
     if (ni === this.ci) {
       if (this.stack.length) this.home();
       return;
@@ -539,6 +550,7 @@ const XMB = {
 
   home() {
     Overlay.closeAll();
+    this.giveUp();
     if (this.stack.length) {
       while (this.stack.length) {
         const t = this.stack.pop();
@@ -549,6 +561,7 @@ const XMB = {
       this.focusChanged();
       return;
     }
+    Digivice.leave();
     const gi = this.cats.findIndex(c => c.id === 'game');
     if (gi >= 0 && gi !== this.ci) this.switchCat(gi, gi > this.ci);
   },
