@@ -945,7 +945,7 @@ async function pioneerItems() {
     setting('Scale', 'pioneerScale', [['stretch', 'Stretch to fill'], ['crop', 'Crop/zoom to fill']], 'display', { detail: { title: 'Scale', desc: 'Both fill the whole screen. Stretch to fill shows all of the clip in the screen\u2019s shape. Crop/zoom to fill keeps the clip\u2019s own shape and trims the edges.' } }),
     setting('Bottom Screen', 'pioneerSpan', [[false, 'Top only'], [true, 'Span both screens']], 'nds', { detail: { title: 'Bottom Screen', desc: 'Span both screens shares one picture. The top screen shows the upper 1920×1080. The bottom screen shows a centered 1240-wide band of the lower half. Top only leaves the bottom screen on the theme.' } }),
     actionItem('Import from Storage', 'folder', () => Native.pickLkd(), { id: 'set:pioneerImport', sub: 'Copy an .lkd file into Crosswave/lkd' }),
-    actionItem('Import from a Link', 'web', () => Panels.input('Import from a Link', 'An https link to an .lkd file. It is copied onto this Thor.', '', v => {
+    actionItem('Import from a Link', 'link', () => Panels.input('Import from a Link', 'An https link to an .lkd file. It is copied onto this Thor.', '', v => {
       if (v && String(v).trim() && Native.importLkdUrl) Native.importLkdUrl(String(v).trim());
     }), { id: 'set:pioneerUrl', sub: 'https only' }),
   ];
