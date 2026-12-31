@@ -1,0 +1,27 @@
+plugins {
+    id "com.android.library"
+}
+
+android {
+    namespace "dev.thor.lkd"
+    compileSdk 34
+
+    defaultConfig {
+        minSdk 33
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    testOptions {
+        unitTests.all { test ->
+            test.systemProperty "lkd.gen", rootProject.file("creator/lkd_gen.py").absolutePath
+        }
+    }
+}
+
+dependencies {
+    testImplementation "junit:junit:4.13.2"
+}

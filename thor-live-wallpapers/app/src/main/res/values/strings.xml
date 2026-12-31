@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Thor Wallpapers</string>
+    <string name="wallpaper_name">Thor Live Wallpaper</string>
+    <string name="wallpaper_description">Live wallpaper for the AYN Thor. Separate pictures on display 0 and display 4, or one picture spanned across both.</string>
+</resources>
