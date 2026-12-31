@@ -22,6 +22,7 @@ const SETTING_HELP = {
   'set:banners': 'New notifications slide in on the bottom screen.',
   'set:hidden': 'Apps you hid from the menu. Press A on one to show it again.',
   'set:bottomScreen': 'Two Screens puts Crosswave on the bottom screen too. One Screen gives the bottom screen back to Android.',
+  'set:edgeBar': 'Swipe up from the bottom edge of this screen, over any app, for Music, Friends and Home. A swipe down or a tap elsewhere hides them.',
   'set:waveColor': 'The color of the wave and highlights. Match Selection follows each category and console.',
   'set:waveOverlay': 'Draws the light wave over the wallpapers.',
   'set:rotateSec': 'How often wallpapers and game art change.',

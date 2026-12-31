@@ -86,6 +86,7 @@ final class Screens {
         c.getPackageManager().setComponentEnabledSetting(new ComponentName(c, BottomActivity.class),
                 on ? PackageManager.COMPONENT_ENABLED_STATE_DEFAULT : PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                 PackageManager.DONT_KILL_APP);
+        App.I.edge.refresh();
         BottomActivity b = App.I.bottom;
         if (!on && b != null) b.finish();
         Display d = bottom(c);

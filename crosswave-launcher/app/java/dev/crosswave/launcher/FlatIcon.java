@@ -27,6 +27,8 @@ final class FlatIcon extends Drawable {
             {R.drawable.ic_prev, R.drawable.flat_prev}, {R.drawable.ic_next, R.drawable.flat_next},
             {R.drawable.ic_rewind, R.drawable.flat_rewind}, {R.drawable.ic_forward, R.drawable.flat_forward},
             {R.drawable.ic_pip, R.drawable.flat_pip}, {R.drawable.ic_cast, R.drawable.flat_cast},
+            {R.drawable.ic_music, R.drawable.flat_music}, {R.drawable.ic_friends, R.drawable.flat_friends},
+            {R.drawable.ic_home, R.drawable.flat_home},
     };
 
     /** What a view shows, and what the other looks put behind it. */

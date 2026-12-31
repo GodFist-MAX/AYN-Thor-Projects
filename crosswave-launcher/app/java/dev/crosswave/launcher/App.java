@@ -9,6 +9,7 @@ import android.util.Log;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class App extends Application {
     static final String TAG = "Crosswave";
@@ -29,6 +30,7 @@ public class App extends Application {
     Themes themes;
     ThemeMusic themeMusic;
     Quick quick;
+    EdgeBar edge;
 
     volatile MainActivity top;
     volatile BottomActivity bottom;
@@ -44,6 +46,8 @@ public class App extends Application {
     volatile boolean gameBottom;
     /** The top-screen menu is paused with the screen on: something covers it. */
     volatile boolean topAway;
+    /** What the bottom page should open once it's in front (EdgeBar): "music", "friends" or nothing. */
+    final AtomicReference<String> asked = new AtomicReference<>("");
 
     boolean gameRunning() {
         return gameTop || gameBottom;
@@ -94,6 +98,7 @@ public class App extends Application {
         MusicService.mixChanged();
         lights.themeChanged();
         themeMusic.settingsChanged();
+        edge.refresh();
         sendBroadcast(new Intent(PlayerActivity.ACTION_LOOK).setPackage(getPackageName()));
         main.post(() -> {
             MainActivity m = top;
@@ -150,6 +155,7 @@ public class App extends Application {
         themeMusic = new ThemeMusic(this);
         quick = new Quick(this);
         lights = new Lights(this);
+        edge = new EdgeBar(this);
         server = new LocalServer(this);
         try {
             server.start();
