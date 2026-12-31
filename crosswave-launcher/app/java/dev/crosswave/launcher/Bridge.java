@@ -76,6 +76,7 @@ final class Bridge {
     @JavascriptInterface
     public String launchApp(String pkg) {
         app.opening(true, app.apps.isGame(pkg));
+        app.edge.covered(Platforms.twoScreens(pkg));
         if (!app.apps.launch(pkg)) {
             app.back(true);
             CoroBugs.launchFailed(act, "Couldn't open an app from the menu", "package " + pkg);

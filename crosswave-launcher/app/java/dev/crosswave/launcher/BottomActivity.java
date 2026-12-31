@@ -41,6 +41,14 @@ public class BottomActivity extends Activity {
     private boolean topResumed;
     /** Started and not stopped: this companion, not another launcher's, is what the bottom screen shows. */
     private volatile boolean showing;
+    /** Holds the page while it lies over a game's lower screen, or null while it's in this activity as usual. */
+    private volatile WindowManager over;
+    /** From when on another app in front ends that (elapsed realtime), and for how many seconds the page hasn't answered. */
+    private long overSince;
+    private int silent;
+    private final Runnable guard = this::guard;
+    /** When a finger last went down on this page. */
+    long touchedAt;
     private long focusReturnedAt;
     private final Runnable refocus = this::returnFocus;
     /**
@@ -70,7 +78,10 @@ public class BottomActivity extends Activity {
         // on this screen later starts the system's own home task: keep only the newest.
         BottomActivity old = App.I.bottom;
         App.I.bottom = this;
-        if (old != null && old != this) old.finish();
+        if (old != null && old != this) {
+            old.lower();
+            old.finish();
+        }
         LkdDirector.bindBottom(this, root);
         updateFocusable();
     }
@@ -112,7 +123,10 @@ public class BottomActivity extends Activity {
             public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
                 Log.w(App.TAG, "bottom WebView renderer gone; recreating");
                 CoroBugs.rendererGone(BottomActivity.this, "bottom", d.didCrash());
-                h.post(() -> createWebView());
+                h.post(() -> {
+                    lower();
+                    createWebView();
+                });
                 return true;
             }
         });
@@ -149,6 +163,87 @@ public class BottomActivity extends Activity {
     private File savedWall;
     private boolean savedVideo;
     private volatile boolean pioneerOn;
+
+    boolean raised() {
+        return over != null;
+    }
+
+    /**
+     * Puts the page over a game's lower screen, which Android draws over every app down here. This activity can also be
+     * behind another app then. The game keeps running and keeps the controller. What comes to the front in the next grace
+     * milliseconds belongs to the start of this page.
+     */
+    void raise(int grace) {
+        if (over != null) return;
+        WindowManager.LayoutParams p = App.I.edge.page();
+        setContentView(new View(this));
+        try {
+            WindowManager w = createWindowContext(p.type, null).getSystemService(WindowManager.class);
+            w.addView(root, p);
+            over = w;
+            overSince = SystemClock.elapsedRealtime() + grace;
+            silent = 0;
+            run(true);
+            h.postDelayed(guard, 1000);
+        } catch (RuntimeException e) {
+            Log.w(App.TAG, "could not go over the game: " + e);
+            setContentView(root);
+        }
+        moved();
+    }
+
+    /** Takes the page back into this activity, so the game's lower screen shows again. */
+    void lower() {
+        if (over == null) return;
+        h.removeCallbacks(guard);
+        try {
+            over.removeViewImmediate(root);
+        } catch (RuntimeException e) {
+            Log.w(App.TAG, "the page was no longer over the game: " + e);
+        }
+        over = null;
+        setContentView(root);
+        run(showing);
+        moved();
+    }
+
+    /** Gives the game's lower screen back once another app is in front, or when the page hangs and its X would do nothing. */
+    private void guard() {
+        long since = System.currentTimeMillis() - (SystemClock.elapsedRealtime() - overSince);
+        if (Screens.otherInFront(this, since) || ++silent > 5) {
+            lower();
+            return;
+        }
+        if (web != null) web.evaluateJavascript("!!window.Bottom", v -> {
+            if ("true".equals(v)) silent = 0;
+        });
+        h.postDelayed(guard, 1000);
+    }
+
+    private void run(boolean on) {
+        if (web != null) {
+            if (on) web.onResume();
+            else web.onPause();
+        }
+        if (on) wall.resume();
+        else wall.pause();
+    }
+
+    private void moved() {
+        App.I.edge.refresh();
+        js("window.Bottom&&Bottom.setOver(" + raised() + ")");
+    }
+
+    /** The tabs or a home button asked for this page. */
+    void called() {
+        if (!App.I.asked.get().isEmpty()) {
+            js("window.Bottom&&Bottom.asked()");
+            return;
+        }
+        js("window.Bottom&&Bottom.onHome()");
+        MainActivity m = App.I.top;
+        if (m != null && App.I.topVisible) m.js("window.CB&&CB.onHome()");
+    }
 
     /** The theme's moving wallpaper (a video or GIF file) behind the page, or null; from the page through BottomBridge.wall. */
     void setWall(File f, boolean video) {
@@ -223,7 +318,11 @@ public class BottomActivity extends Activity {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
-        if (e.getActionMasked() == MotionEvent.ACTION_DOWN && App.I.topVisible) App.I.bottomFocus = true;
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            touchedAt = e.getEventTime();
+            App.I.edge.touched();
+            if (App.I.topVisible) App.I.bottomFocus = true;
+        }
         return super.dispatchTouchEvent(e);
     }
 
@@ -256,14 +355,7 @@ public class BottomActivity extends Activity {
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
-        if (i == null || !Intent.ACTION_MAIN.equals(i.getAction())) return;
-        if (!App.I.asked.get().isEmpty()) {
-            js("window.Bottom&&Bottom.asked()");
-            return;
-        }
-        js("window.Bottom&&Bottom.onHome()");
-        MainActivity m = App.I.top;
-        if (m != null && App.I.topVisible) m.js("window.CB&&CB.onHome()");
+        if (i != null && Intent.ACTION_MAIN.equals(i.getAction())) called();
     }
 
     @Override
@@ -272,9 +364,15 @@ public class BottomActivity extends Activity {
         showing = true;
         App.I.edge.refresh();
         h.removeCallbacks(reclaim);
-        if (web != null) web.onResume();
-        wall.resume();
+        run(true);
         LkdDirector.bottomRunning(true);
+        if (App.I.edge.raising()) raise(3000);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        lower();
     }
 
     @Override
@@ -297,8 +395,7 @@ public class BottomActivity extends Activity {
         super.onStop();
         showing = false;
         App.I.edge.refresh();
-        if (web != null) web.onPause();
-        wall.pause();
+        run(false);
         if (App.I.bottom == this) {
             LkdDirector.glPause(false, true);
             LkdDirector.bottomRunning(false);
@@ -326,6 +423,7 @@ public class BottomActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        lower();
         h.removeCallbacksAndMessages(null);
         wall.clear();
         if (App.I.bottom == this) {

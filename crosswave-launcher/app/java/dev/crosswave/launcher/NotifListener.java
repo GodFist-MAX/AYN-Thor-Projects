@@ -520,8 +520,10 @@ public class NotifListener extends NotificationListenerService {
         return Math.abs(reported - p) < 1500 ? reported : p;
     }
 
-    /** Whether the app behind a session can be brought up on another screen: it has a screen of its own to open. */
+    /** Whether the app behind a session can be brought up on another screen: it has a screen of its own to open, and no game's lower screen would hide it. */
     private static boolean canShow(Context c, MediaController mc) {
+        BottomActivity b = App.I.bottom;
+        if (b != null && b.raised()) return false;
         PendingIntent pi = mc.getSessionActivity();
         return pi != null && pi.isActivity() || c.getPackageManager().getLaunchIntentForPackage(mc.getPackageName()) != null;
     }

@@ -12,6 +12,11 @@ import android.hardware.display.DisplayManager;
 import android.os.Bundle;
 import android.view.Display;
 
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+
 /** The Thor's two screens: the main (top) display and the built-in second (bottom) display. */
 final class Screens {
     private Screens() {
@@ -44,6 +49,57 @@ final class Screens {
         DisplayManager dm = c.getSystemService(DisplayManager.class);
         Display d = dm != null ? dm.getDisplay(Display.DEFAULT_DISPLAY) : null;
         return d != null && d.getState() == Display.STATE_ON;
+    }
+
+    /** Whether any other app came to the front, on either screen, after that time. Read from usage events; false when unsure. */
+    static boolean otherInFront(Context c, long after) {
+        try {
+            UsageEvents events = c.getSystemService(UsageStatsManager.class).queryEvents(after, System.currentTimeMillis() + 1000);
+            UsageEvents.Event e = new UsageEvents.Event();
+            while (events.hasNextEvent()) {
+                events.getNextEvent(e);
+                if (e.getEventType() == UsageEvents.Event.ACTIVITY_RESUMED && !c.getPackageName().equals(e.getPackageName())) return true;
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    /**
+     * Whether a DS or 3DS emulator is in front on one of the screens, whoever started it. Read from usage events; false
+     * when unsure.
+     */
+    static boolean twoScreensInFront(Context c) {
+        Map<String, Long> front = new HashMap<>();
+        Set<String> paused = new HashSet<>();
+        try {
+            long now = System.currentTimeMillis();
+            UsageEvents events = c.getSystemService(UsageStatsManager.class).queryEvents(now - 12 * 3600_000L, now + 1000);
+            UsageEvents.Event e = new UsageEvents.Event();
+            while (events.hasNextEvent()) {
+                events.getNextEvent(e);
+                int what = e.getEventType();
+                String name = e.getClassName();
+                if (what == UsageEvents.Event.DEVICE_STARTUP) {
+                    front.clear();
+                    paused.clear();
+                } else if (!Platforms.twoScreens(e.getPackageName())) {
+                    continue;
+                } else if (what == UsageEvents.Event.ACTIVITY_RESUMED) {
+                    front.put(name, e.getTimeStamp());
+                } else if (what == UsageEvents.Event.ACTIVITY_PAUSED) {
+                    front.remove(name);
+                    paused.add(name);
+                } else if (what == UsageEvents.Event.ACTIVITY_STOPPED) {
+                    // One that crashes or is killed only stops. One that gives way to the next game stops after that is up.
+                    boolean gaveWay = paused.remove(name);
+                    Long since = front.get(name);
+                    if (since != null && !(gaveWay && e.getTimeStamp() - since < 10_000)) front.remove(name);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return !front.isEmpty();
     }
 
     /**
