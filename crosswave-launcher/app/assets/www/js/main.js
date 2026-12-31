@@ -149,7 +149,8 @@ const Quick = {
       Sound.play('open');
       return;
     }
-    QuickPanel.show($('#quick'), Native, () => Companion.sync());
+    QuickPanel.show($('#quick'), Native, () => { Overlay.syncWidgets(); Companion.sync(); });
+    Overlay.syncWidgets();
   },
   close(sound) {
     if (this.bottom) {

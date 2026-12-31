@@ -45,6 +45,8 @@ final class WidgetBoard extends FrameLayout {
     private boolean active;
     /** The page still shows its startup logo, which this panel would lie on top of. */
     private boolean covered = true;
+    /** Something is open over the page's menu. This panel would hide part of it and take its touches. */
+    private boolean away;
     private boolean started;
     private boolean restored;
     private String dock = "left";
@@ -97,11 +99,18 @@ final class WidgetBoard extends FrameLayout {
     /** True while the page starts, false once its startup logo has faded. */
     void cover(boolean on) {
         covered = on;
+        if (on) away = false; // A page that starts over has nothing open.
+        show();
+    }
+
+    /** True while the page has something open over its menu, false once the last of it has closed. */
+    void away(boolean on) {
+        away = on;
         show();
     }
 
     private void show() {
-        setVisibility(!active ? GONE : covered ? INVISIBLE : VISIBLE);
+        setVisibility(!active ? GONE : covered || away ? INVISIBLE : VISIBLE);
     }
 
     /** The page is showing a category list this wide in the open area, so the host leaves that strip. */

@@ -417,6 +417,14 @@ final class Bridge {
         });
     }
 
+    /** Something opened over the page's menu, such as the music player or a dialog, or the last of it has closed. */
+    @JavascriptInterface
+    public void widgetsAway(boolean on) {
+        act.runOnUiThread(() -> {
+            if (act.widgets != null) act.widgets.away(on);
+        });
+    }
+
     /** The category list beside the ring is this wide, or 0 when it is closed, so the widget host leaves that strip. */
     @JavascriptInterface
     public void widgetList(int width) {
