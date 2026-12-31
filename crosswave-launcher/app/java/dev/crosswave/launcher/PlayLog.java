@@ -41,6 +41,8 @@ final class PlayLog {
         for (int i = 0; i < apps.length(); i++) {
             JSONObject a = apps.optJSONObject(i);
             String pkg = a.optString("pkg");
+            // Android counts a package's time as one.
+            if (!pkg.equals(AppsRepo.pkgOf(pkg))) continue;
             UsageStats u = usage.get(pkg);
             long time = u == null ? 0 : u.getTotalTimeInForeground();
             JSONObject h = history.optJSONObject("app:" + pkg);

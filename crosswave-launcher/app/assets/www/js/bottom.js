@@ -151,7 +151,7 @@ function feedItemHtml(x, style) {
 
 function stripHtml(vm, items, label, cls = '') {
   const cur = vm.item.id;
-  return `<div class="strip ${cls}">${label ? `<div class="slbl">${esc(label)}</div>` : ''}<div class="srow">${items.slice(0, 24).map(x =>
+  return `<div class="strip ${cls}">${label ? `<div class="slbl">${esc(label)}</div>` : ''}<div class="srow">${items.map(x =>
     `<div class="stile${x.id === cur ? ' cur' : ''}" data-cmd="${attr({ t: 'select', id: x.id, run: x.id === cur })}">${iconHtml(x.icon)}</div>`).join('')}</div></div>`;
 }
 
@@ -303,13 +303,15 @@ const Pages = {
       return `<div class="page fold">${head}<div class="empty">${it.loading ? '<div class="spin"></div><b>Loading…</b>' : `${glyph('folder')}<b>Nothing here yet</b>`}</div></div>`;
     }
     const layout = folderLayout(kids);
-    const cmd = x => ({ t: 'child', id: x.id });
+    const cmd = x => ({ t: kids.includes(x) ? 'child' : 'select', id: x.id });
+    // The wheel's Video & TV is two folders, and this page is only the chosen one: its last tile leads to the other.
+    const all = vm.cat === 'videotv' && !vm.depth ? kids.concat(vm.list.items.filter(x => x.id !== it.id)) : kids;
     const help = vm.cat === 'settings' && !vm.depth ? '<div class="sysinfo compact"></div>'
       : it.help ? `<div class="help fhelp">${esc(it.help)}</div>` : '';
     let body;
-    if (layout === 'list') body = `<div class="rows scroll">${kids.map(x => rowHtml(x, cmd(x))).join('')}</div>`;
+    if (layout === 'list') body = `<div class="rows scroll">${all.map(x => rowHtml(x, cmd(x))).join('')}</div>`;
     else if (layout === 'photos') body = `<div class="grid photos scroll">${kids.map(x => `<div class="ptile" data-cmd="${attr(cmd(x))}">${iconHtml(x.icon)}</div>`).join('')}</div>`;
-    else body = `<div class="grid ${layout} scroll">${kids.map(x => tileHtml(x, cmd(x))).join('')}</div>`;
+    else body = `<div class="grid ${layout} scroll">${all.map(x => tileHtml(x, cmd(x))).join('')}</div>`;
     return `<div class="page fold${help ? ' hashelp' : ''}">${head}${help}${body}</div>`;
   },
 
