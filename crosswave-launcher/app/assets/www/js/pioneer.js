@@ -27,8 +27,8 @@ const Pioneer = {
     this.on = !!id;
     const html = document.documentElement, was = html.classList.contains('pioneer');
     html.classList.toggle('pioneer', this.on);
-    // Icons are drawn when items are made, and the ones over a live background are others (Theme.orb).
-    if (was !== this.on && XMB.cats.length) XMB.setCategories(Model.build());
+    // The same menu, drawn again: a theme's icons have no outline over a live background (Theme.orb).
+    if (was !== this.on && XMB.cats.length) XMB.setCategories(XMB.cats);
     let native = false;
     const bridge = window.Native;
     if (bridge && bridge.lkd) {
