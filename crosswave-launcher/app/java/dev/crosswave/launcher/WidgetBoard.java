@@ -290,6 +290,7 @@ final class WidgetBoard extends FrameLayout {
         if (!desk.listening) {
             host.startListening();
             desk.startListening();
+            restored = false; // Another open menu may have changed the saved list in the meantime.
         }
         ensureRestored();
         if (active) reload();
@@ -302,10 +303,7 @@ final class WidgetBoard extends FrameLayout {
     }
 
     private void stop() {
-        if (host != null && desk.listening) {
-            host.stopListening();
-            desk.stopListening();
-        }
+        if (desk.listening && desk.stopListening()) host.stopListening();
     }
 
     /** Tells the user when nothing more fits, rather than adding something they can't see. */
