@@ -230,7 +230,21 @@ def thumb(i, w, h):
 BASE = None
 
 
-def orb(key, size):
+def stand_out(im):
+    """Themes.standOut: a thin outline around art that is dark or light all over."""
+    lum = [sum(k * (v / 255) ** 2.2 for k, v in zip((.2126, .7152, .0722), p)) for p in im.resize((64, 64)).getdata() if p[3] >= 160]
+    light, dark = sum(v > .1 for v in lum), sum(v < .3 for v in lum)
+    if min(light, dark) > len(lum) // 16:
+        return im
+    line, out, r = Image.new('RGBA', im.size, (244, 241, 255) if light < dark else (0, 0, 0)), Image.new('RGBA', im.size), im.width // 64
+    line.putalpha(im.getchannel('A'))
+    for x, y in ((r, 0), (-r, 0), (0, r), (0, -r), (r, r), (-r, r), (r, -r), (-r, -r)):
+        out.alpha_composite(line, (max(x, 0), max(y, 0)), (max(-x, 0), max(-y, 0)))
+    out.alpha_composite(im)
+    return out
+
+
+def orb(key, size, edged=False):
     global BASE
     if BASE is None:
         BASE = Image.open(os.path.join(THEME_DIR, 'orb.png')).convert('RGBA')
@@ -243,7 +257,8 @@ def orb(key, size):
         for e in ('.webp', '.png'):
             f = os.path.join(THEME_DIR, r + e)
             if os.path.isfile(f):
-                return png(Image.open(f).convert('RGBA').resize((size, size), Image.LANCZOS))
+                im = Image.open(f).convert('RGBA').resize((size, size), Image.LANCZOS)
+                return png(stand_out(im) if edged else im)
     g = {'plat': {'switch': 'switch', 'psx': 'disc', 'gba': 'ppsspp', 'gb': 'ppsspp', 'gbc': 'ppsspp'}.get(name, 'game'), 'smart': 'retroarch'}.get(kind, name)
     gp = os.path.join(WWW, 'glyphs', g + '.png')
     if not os.path.isfile(gp):
@@ -327,7 +342,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if p == '/img/app':
             return self.send(app_icon(q.get('pkg', '')), 'image/png')
         if p == '/img/orb':
-            return self.send(orb(q.get('k', 'glyph:apps'), int(q.get('s', '256'))), 'image/png')
+            return self.send(orb(q.get('k', 'glyph:apps'), int(q.get('s', '256')), q.get('e') == '1'), 'image/png')
         if p == '/img/apporb':
             g = GLYPHS.get(q.get('pkg', ''))
             return self.send(orb('glyph:' + g, int(q.get('s', '256'))) if g else app_icon(q.get('pkg', '')), 'image/png')

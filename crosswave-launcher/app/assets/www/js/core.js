@@ -346,6 +346,12 @@ const Theme = {
       if (this.on && c[v]) root.setProperty('--' + k, c[v]);
       else root.removeProperty('--' + k);
     }
+    // Words on the wallpaper have a dark edge, so they can't use a dark secondary color (--sub), and a dark selection
+    // color gets white words (--on-sel).
+    const set = (k, v) => v ? root.setProperty(k, v) : root.removeProperty(k);
+    const sel = this.on ? (this.light(c.selection_gradient_start) + this.light(c.selection_gradient_end)) / 2 : 1;
+    set('--sub', this.on && this.light(c.text_secondary) > 0.18 ? c.text_secondary : '');
+    set('--on-sel', sel < 0.18 ? '#fff' : sel < 0.2 ? '#000' : '');
     html.classList.toggle('themed', this.on);
     html.classList.toggle('orbs', this.orbs);
     this.applyFonts(this.on && t.fonts ? t.fonts : []);
@@ -364,13 +370,23 @@ const Theme = {
       + (f.range ? 'unicode-range:' + f.range + ';' : '') + (f.weight ? 'font-weight:' + f.weight + ';' : '') + '}').join('\n');
     document.documentElement.classList.toggle('themefont', fonts.length > 0);
   },
+  /* How light a color of the theme, 'rgba(r,g,b,a)', is on black: 0 to 1 (WCAG's relative luminance). */
+  light(v) {
+    const [r, g, b, a = 1] = (String(v).match(/[\d.]+/g) || [255, 255, 255]).map(Number);
+    return [0.2126 * r ** 2.2, 0.7152 * g ** 2.2, 0.0722 * b ** 2.2].reduce((s, x) => s + x) * (a / 255) ** 2.2;
+  },
   /* The theme's accent as #rrggbb, for the wave and the avatar. */
   accent() {
     const v = this.t && this.t.colors && this.t.colors.accent_gradient_start;
     const m = v && v.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
     return m ? '#' + [m[1], m[2], m[3]].map(x => (+x).toString(16).padStart(2, '0')).join('') : null;
   },
-  orb(key, size = 256) { return `/img/orb?t=${enc(this.t ? this.t.id : '')}&k=${enc(key)}&s=${size}&v=${enc(this.stamp)}`; },
+  /* e=1: art that is dark or light all over gets a thin outline (Themes.standOut). A live background's look and the wheel
+     have their own. */
+  orb(key, size = 256) {
+    const own = document.documentElement.classList.contains('pioneer') || document.getElementById('stage').classList.contains('digivice');
+    return `/img/orb?t=${enc(this.t ? this.t.id : '')}&k=${enc(key)}&s=${size}&v=${enc(this.stamp)}${own ? '' : '&e=1'}`;
+  },
   appOrb(a, size = 256) {
     return `/img/apporb?t=${enc(this.t ? this.t.id : '')}&pkg=${enc(a.pkg)}&cls=${enc(a.cls || '')}&s=${size}&v=${a.updated || 0}${enc(this.stamp)}`;
   },
