@@ -67,6 +67,7 @@ public class App extends Application {
         if (onTop) {
             gameTop = game;
             appTop = !game;
+            edge.covered(false);
         } else if (game) {
             gameBottom = true;
         }
@@ -80,6 +81,7 @@ public class App extends Application {
     void back(boolean onTop) {
         if (onTop) {
             gameTop = appTop = topAway = false;
+            edge.covered(false);
         } else {
             gameBottom = false;
         }

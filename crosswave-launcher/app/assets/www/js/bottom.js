@@ -592,6 +592,7 @@ function npvHtml(src) {
 const Bottom = window.Bottom = {
   vm: null,
   topVisible: true,
+  over: false,
   awaySince: 0,
   status: null,
   info: new Map(),
@@ -617,6 +618,7 @@ const Bottom = window.Bottom = {
     this.loadTheme();
     this.topVisible = !!NB.topVisible();
     if (!this.topVisible) this.awaySince = Date.now();
+    this.over = !!NB.over();
     try {
       const s = NB.state();
       if (s) this.vm = JSON.parse(s);
@@ -702,6 +704,13 @@ const Bottom = window.Bottom = {
     this.lastTouch = Date.now();
     this.startPolling();
     this.render();
+  },
+
+  /* Whether this page lies over a game's lower screen (BottomActivity.raise). Whoever closes it gets the game back. */
+  setOver(on) {
+    this.over = on;
+    this.render();
+    this.pollStatus();
   },
 
   onHome() {
@@ -1133,7 +1142,7 @@ const Bottom = window.Bottom = {
       this.keys.sheet = '';
     }
     this.keys.page = '';
-    if (!this.changed('away', l)) return this.tick();
+    if (!this.changed('away', [l, this.over])) return this.tick();
     const art = l && l.img
       ? `<div class="awart${l.pixel ? ' pixel' : ''}${l.small ? ' small' : ''}${l.appIcon ? ' appicon' : ''}"><div class="bl" data-blur="${esc(l.img)}" data-look="cover"></div><img src="${esc(l.img)}" alt="" data-fb="${esc(l.glyph || 'game')}" onerror="imgFail(this)"></div>`
       : `<div class="awart glyph">${glyph(l ? l.glyph || 'game' : 'home')}</div>`;
@@ -1145,7 +1154,7 @@ const Bottom = window.Bottom = {
           <div class="since"></div></div>
       </div>
       <div class="awclock"><div class="time"></div><div class="date"></div><div class="bat"></div></div>
-      <div class="awbtns"><div class="btn" data-act="showTop">${miniGlyph('home')}<span>Return to Crosswave</span></div></div>
+      <div class="awbtns">${this.over ? `<div class="btn" data-act="lower">${miniGlyph('game')}<span>Back to the Game</span></div>` : ''}<div class="btn" data-act="showTop">${miniGlyph('home')}<span>Return to Crosswave</span></div></div>
     </div>`;
     this.settle();
     this.tick();
@@ -1292,7 +1301,11 @@ const Bottom = window.Bottom = {
     if (!v) return;
     if (cmd === 'watch') return this.watchHere();
     if (cmd === 'open') return this.openApp();
-    if (cmd === 'close') return this.closeVideo();
+    if (cmd === 'close') {
+      this.closeVideo();
+      if (this.over) NB.lower();
+      return;
+    }
     if (v.gone >= 3) return;
     NB.mediaControl(v.pkg, cmd);
     if (cmd === 'toggle') {
@@ -1410,6 +1423,7 @@ const Bottom = window.Bottom = {
     if (k === 'npv') return this.npvAct(v);
     if (k === 'quick') return this.openQuick(v);
     if (k === 'showTop') return NB.showTop();
+    if (k === 'lower') return NB.lower();
     return null;
   },
 
@@ -1456,7 +1470,10 @@ const Bottom = window.Bottom = {
       NB.haptic(8);
       if (this.own && (t.closest('.sh-close') || !t.closest('#sheet, .ctl'))) {
         this.openOwn('');
-        if (t.closest('.sh-close')) return;
+        if (t.closest('.sh-close')) {
+          if (this.over) NB.lower();
+          return;
+        }
       }
       if (t.dataset.act) return this.act(t.dataset.act);
       let cmd;

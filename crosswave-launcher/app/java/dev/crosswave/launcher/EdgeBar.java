@@ -13,6 +13,7 @@ import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.hardware.display.DisplayManager;
+import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.provider.Settings;
@@ -53,13 +54,25 @@ final class EdgeBar implements DisplayManager.DisplayListener {
     private static final Typeface BOLD = Typeface.create(Typeface.SANS_SERIF, 600, false);
 
     private final App app;
-    private final Runnable apply = this::apply, gather = this::gather;
+    private final Runnable apply = this::apply, gather = this::gather, lower = this::lower;
     private Context screen;
     private WindowManager windows;
     private int display = Display.INVALID_DISPLAY;
     private Strip strip;
     private Bar bar;
     private Now now;
+    /**
+     * Whether a game's lower screen lies over the bottom screen, as far as Crosswave can tell: Android draws it over every
+     * app there and tells none of them. The DS and 3DS emulators are known (Platforms.twoScreens). Any other game gives
+     * itself away with the first touch that Crosswave's page doesn't get.
+     */
+    private volatile boolean covered;
+    /** Since when (wall clock, as usage events have it). */
+    private volatile long coveredAt;
+    /** The strip is only one pixel that watches for such a touch. */
+    private boolean watching;
+    /** The page has to start first and then go over such a game, if it's up by then (uptime). */
+    private long raiseUntil;
 
     EdgeBar(App app) {
         this.app = app;
@@ -76,10 +89,50 @@ final class EdgeBar implements DisplayManager.DisplayListener {
         app.main.post(apply);
     }
 
+    /** A game that draws on both screens starts (yes), or something else is on the top screen, or the page was touched (no). */
+    void covered(boolean on) {
+        long now = System.currentTimeMillis();
+        app.main.post(() -> {
+            covered = on;
+            coveredAt = now;
+            app.main.removeCallbacks(lower);
+            // A game that left the top screen takes its lower one away a moment later.
+            if (on) lower();
+            else app.main.postDelayed(lower, 1500);
+            apply();
+        });
+    }
+
+    /** The page got a touch, so nothing lies over it. */
+    void touched() {
+        if (covered) covered(false);
+    }
+
+    /** Another launcher may have started such a game or taken its place, or Crosswave was started again since. */
+    private void look() {
+        boolean on = Screens.twoScreensInFront(app);
+        if (on != covered && (on || Screens.otherInFront(app, coveredAt))) covered(on);
+    }
+
+    /** Whether the page that is starting has to go over a game. */
+    boolean raising() {
+        boolean r = SystemClock.uptimeMillis() < raiseUntil;
+        raiseUntil = 0;
+        return r;
+    }
+
+    private void lower() {
+        BottomActivity b = app.bottom;
+        if (b != null) b.lower();
+    }
+
     private void apply() {
         BottomActivity b = app.bottom;
-        boolean wanted = app.store.bool("edgeBar") && (b == null || !b.isShowing())
-                && Settings.canDrawOverlays(app) && Screens.bottomEnabled(app);
+        boolean page = b != null && b.isShowing(), allowed = Settings.canDrawOverlays(app);
+        if (!allowed) lower();
+        boolean wanted = allowed && app.store.bool("edgeBar") && !(page && app.topVisible) && !(b != null && b.raised())
+                && Screens.bottomEnabled(app);
+        watching = page && !covered;
         Display d = wanted ? Screens.bottom(app) : null;
         if (d == null || d.getDisplayId() != display) clear();
         if (d == null) return;
@@ -128,12 +181,28 @@ final class EdgeBar implements DisplayManager.DisplayListener {
                 && insets().getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom > 0;
     }
 
-    private static LayoutParams window(int height, int flags) {
+    private LayoutParams window(int height, int flags) {
+        // With split touch, a finger or a palm that rests here doesn't keep the others from the game.
         LayoutParams p = new LayoutParams(LayoutParams.MATCH_PARENT, height, LayoutParams.TYPE_APPLICATION_OVERLAY,
-                LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_LAYOUT_IN_SCREEN | flags, PixelFormat.TRANSLUCENT);
+                LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_LAYOUT_IN_SCREEN | LayoutParams.FLAG_SPLIT_TOUCH | flags,
+                PixelFormat.TRANSLUCENT);
         p.gravity = Gravity.BOTTOM;
         p.setFitInsetsTypes(0);
         p.setTitle("Crosswave tabs");
+        return p;
+    }
+
+    /** At the very edge, but above the three buttons while they show: those are a window over this one. */
+    private LayoutParams above(LayoutParams p) {
+        if (buttons()) p.setFitInsetsTypes(WindowInsets.Type.navigationBars());
+        return p;
+    }
+
+    /** The whole screen, for Crosswave's page over a game's lower one. */
+    LayoutParams page() {
+        LayoutParams p = above(window(LayoutParams.MATCH_PARENT, 0));
+        p.format = PixelFormat.OPAQUE;
+        p.setTitle("Crosswave page");
         return p;
     }
 
@@ -194,6 +263,15 @@ final class EdgeBar implements DisplayManager.DisplayListener {
         buzz();
         app.asked.set(what);
         BottomActivity b = app.bottom;
+        if (bar != null) bar.settle(false);
+        if (b != null && (b.isShowing() || covered && app.apps.usageAllowed())) {
+            // Nothing is started here: that would take the controller away from the game for a moment. Behind another app
+            // it takes usage access, or the page couldn't tell when to go (BottomActivity.guard).
+            if (covered) b.raise(0);
+            b.called();
+            return;
+        }
+        if (covered) raiseUntil = SystemClock.uptimeMillis() + 5000;
         Intent i = new Intent(Intent.ACTION_MAIN).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         // Android keeps a home screen apart from other apps. Asked for the wrong kind, it would load the page a second time.
         if (b != null && b.getIntent().hasCategory(Intent.CATEGORY_SECONDARY_HOME)) {
@@ -206,7 +284,6 @@ final class EdgeBar implements DisplayManager.DisplayListener {
         } catch (RuntimeException e) {
             Log.w(App.TAG, "could not bring the bottom screen back: " + e);
         }
-        if (bar != null) bar.settle(false);
     }
 
     @Override
@@ -237,10 +314,10 @@ final class EdgeBar implements DisplayManager.DisplayListener {
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         }
 
-        /** At the very edge, but above the three buttons while they show: those are a window over this one. */
         LayoutParams place() {
-            LayoutParams p = window(Math.round(STRIP * getResources().getDisplayMetrics().density), 0);
-            if (buttons()) p.setFitInsetsTypes(WindowInsets.Type.navigationBars());
+            if (!watching) return above(window(Math.round(STRIP * getResources().getDisplayMetrics().density), 0));
+            LayoutParams p = window(1, LayoutParams.FLAG_NOT_TOUCHABLE | LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH);
+            p.width = 1;
             return p;
         }
 
@@ -253,11 +330,20 @@ final class EdgeBar implements DisplayManager.DisplayListener {
         @Override
         public boolean onTouchEvent(MotionEvent e) {
             int what = e.getActionMasked();
+            if (what == MotionEvent.ACTION_OUTSIDE) {
+                long at = e.getEventTime();
+                app.main.postDelayed(() -> {
+                    BottomActivity b = app.bottom;
+                    if (watching && b != null && b.touchedAt < at) covered(true);
+                }, 100);
+                return true;
+            }
             if (what == MotionEvent.ACTION_DOWN) {
                 x = e.getRawX();
                 y = e.getRawY();
                 speed.clear();
                 gather();
+                app.io.execute(EdgeBar.this::look);
             }
             speed.addMovement(e);
             float up = y - e.getRawY();

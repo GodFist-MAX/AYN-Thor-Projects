@@ -489,6 +489,7 @@ svg.g { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 5p
 .awclock .time { font-size: 150px; font-weight: 200; line-height: 1; letter-spacing: -2px; font-variant-numeric: tabular-nums; }
 .awclock .date { margin-top: 8px; font-size: 30px; color: rgba(255, 255, 255, .78); }
 .awclock .bat { margin-top: 6px; font-size: 22px; color: var(--fg2); }
+.awbtns { display: flex; gap: 20px; }
 
 /* ---------- Control Center dock ---------- */
 #dock { position: absolute; left: 0; right: 0; bottom: 0; height: 176px; display: flex; gap: 14px; padding: 12px 20px 40px; z-index: 10; }
