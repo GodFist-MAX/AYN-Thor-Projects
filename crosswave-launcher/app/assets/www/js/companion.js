@@ -297,7 +297,6 @@ const Companion = {
       case 'select': return XMB.selectId(c.id, c.run);
       case 'child': return XMB.openChild(c.id, c.run);
       case 'cat': return XMB.showCategory(c.id);
-      case 'goto': return XMB.goto(c.cat, c.path || []).then(() => { if (c.sel) XMB.selectId(c.sel, c.run); });
       case 'home': return XMB.home();
       case 'opt': return Overlay.top() === Opts ? Opts.pick(c.i) : null;
       case 'dialog': return Overlay.top() === Dialog ? Dialog.pick(c.i) : null;

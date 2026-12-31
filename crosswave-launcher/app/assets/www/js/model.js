@@ -705,7 +705,7 @@ async function setNotifAllowed(pkg, on) {
 function notifControls(id, label, socialOnly) {
   return folderItem(label, socialOnly ? 'friends' : 'bell', {
     id, sub: socialOnly ? 'Choose which social apps, like X and YouTube, can notify you' : 'Every app that has notified you',
-    detail: { title: label, meta: [socialOnly ? 'Social apps' : 'All apps'], desc: 'Apps that are off don\u2019t show in Friends, the quick menu or pop-up banners. Press A to switch one.' },
+    detail: { title: label, meta: [socialOnly ? 'Social apps' : 'All apps'], desc: 'Apps that are off don\u2019t show in Friends, Alerts or pop-up banners. Press A to switch one.' },
     load: async () => {
       const apps = (await Api.get('/api/notifapps')).filter(a => !socialOnly || a.social)
         .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }));
@@ -926,7 +926,7 @@ function bottomScreenSetting() {
   return mk({
     kind: 'setting', id: 'set:bottomScreen', label: 'Screens', icon: { glyph: 'nds' },
     get sub() { return on() ? 'Two screens · Crosswave on both' : 'One screen · Crosswave on top only'; },
-    detail: { title: 'Screens', desc: 'Two Screens puts Crosswave\u2019s companion on the bottom screen. One Screen is for playing on the top screen alone: the bottom screen goes back to Android\u2019s launcher, and the quick menu and pop-up banners show on the top screen.' },
+    detail: { title: 'Screens', desc: 'Two Screens puts Crosswave\u2019s companion on the bottom screen. One Screen is for playing on the top screen alone: the bottom screen goes back to Android\u2019s launcher, and the quick settings, notifications and pop-up banners show on the top screen.' },
     run: () => Panels.choose('Screens', [[true, 'Two Screens'], [false, 'One Screen']].map(([v, l]) => ({ label: l, value: v, checked: v === on() })), v => {
       Model.H.perms.bottomScreen = v;
       Native.setBottomScreen(v);
@@ -1084,7 +1084,7 @@ function settingsCat() {
       setting('Pop-up Banners', 'banners', ONOFF, 'bell', { detail: { title: 'Pop-up Banners', desc: 'New notifications slide in on the bottom screen (or the top screen with One Screen).' } }),
       notifControls('set:notifsocial', 'Social Apps', true),
       notifControls('set:notifall', 'All Apps', false),
-      sys('Notification Access', 'bell', 'notifications', { value: true, get sub() { return (Model.H.perms || {}).listener ? 'On' : 'Off · needed for Friends, the quick menu and Now Playing'; } }),
+      sys('Notification Access', 'bell', 'notifications', { value: true, get sub() { return (Model.H.perms || {}).listener ? 'On' : 'Off · needed for Friends, Alerts and Now Playing'; } }),
     ],
   });
   const hidden = folderItem('Hidden Apps', 'apps', {
@@ -1102,8 +1102,8 @@ function settingsCat() {
       sys('Wi-Fi', 'wifi', 'wifi'), sys('Bluetooth', 'bluetooth', 'bluetooth'), sys('Display', 'display', 'display'),
       sys('Sound', 'sound', 'sound'), sys('Battery', 'battery', 'battery'), sys('Storage', 'storage', 'storage'), sys('Apps', 'apps', 'apps'),
       hidden,
-      actionItem('Shizuku', 'key', () => { Native.quick('shizuku', ''); Panels.toast('Say yes in Shizuku so the quick menu can switch Wi-Fi and Bluetooth', 'key'); }, {
-        id: 'sys:shizuku', value: true, get sub() { return ({ granted: 'Allowed · the quick menu switches Wi-Fi and Bluetooth', running: 'Not allowed yet · press A to ask', stopped: 'Not running', missing: 'Not installed' })[(Model.H.perms || {}).shizuku] || ''; } }),
+      actionItem('Shizuku', 'key', () => { Native.quick('shizuku', ''); Panels.toast('Say yes in Shizuku so the quick settings can switch Wi-Fi and Bluetooth', 'key'); }, {
+        id: 'sys:shizuku', value: true, get sub() { return ({ granted: 'Allowed · the quick settings switch Wi-Fi and Bluetooth', running: 'Not allowed yet · press A to ask', stopped: 'Not running', missing: 'Not installed' })[(Model.H.perms || {}).shizuku] || ''; } }),
       actionItem('Default Home App', 'home', () => Native.requestDefaultHome(), { id: 'sys:home', get sub() { return (Model.H.perms || {}).home ? 'Crosswave is the home screen' : 'Make Crosswave the home screen'; } }),
       ...((H.device || {}).dualScreen ? [bottomScreenSetting()] : []),
       sys('Android Settings', 'settings', 'all'),

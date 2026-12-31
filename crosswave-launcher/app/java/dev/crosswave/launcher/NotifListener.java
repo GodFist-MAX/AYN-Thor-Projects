@@ -289,21 +289,27 @@ public class NotifListener extends NotificationListenerService {
         }
     }
 
-    /** Opens what the notification points at, on the top screen. */
+    /** Opens what the notification points at, on the top screen. A dismissed message only has its app left to open. */
     static String open(String key) {
         if (I == null) return "Notification access is off";
         StatusBarNotification sbn = find(key);
-        if (sbn == null) return "That notification is no longer available";
-        PendingIntent pi = sbn.getNotification().contentIntent;
+        String pkg;
+        if (sbn != null) pkg = sbn.getPackageName();
+        else synchronized (social) {
+            JSONObject o = social.get(key);
+            if (o == null) return "That notification is no longer available";
+            pkg = o.optString("pkg");
+        }
+        PendingIntent pi = sbn == null ? null : sbn.getNotification().contentIntent;
         try {
-            App.I.opening(true, App.I.apps.isGame(sbn.getPackageName()));
+            App.I.opening(true, App.I.apps.isGame(pkg));
             if (pi != null) {
                 pi.send(App.I, 0, null, null, null, null, Screens.top());
-            } else if (!App.I.apps.launch(sbn.getPackageName())) {
+            } else if (!App.I.apps.launch(pkg)) {
                 App.I.back(true);
                 return "Couldn't open that";
             }
-            if ((sbn.getNotification().flags & Notification.FLAG_AUTO_CANCEL) != 0) cancel(key);
+            if (sbn != null && (sbn.getNotification().flags & Notification.FLAG_AUTO_CANCEL) != 0) cancel(key);
             return null;
         } catch (Exception e) {
             App.I.back(true);

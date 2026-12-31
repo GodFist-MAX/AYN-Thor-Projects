@@ -616,21 +616,24 @@ const Bottom = window.Bottom = {
   event(e) {
     if (!e) return;
     if (e.type === 'quick') {
-      if (e.open) this.openQuick();
+      if (e.open) this.openQuick('settings');
       else QuickPanel.hide(true);
     } else if (e.type === 'key') {
       if (!QuickPanel.key(e.k)) NB.toTop(JSON.stringify({ t: 'quick', cmd: 'closed' }));
     }
   },
 
-  openQuick() {
+  /* The time opens the quick settings, Alerts the notifications. Either one takes the other's place, and closes its own. */
+  openQuick(part) {
     this.poke();
+    if (QuickPanel.open && QuickPanel.part === part) return QuickPanel.hide();
     NB.toTop(JSON.stringify({ t: 'quick', cmd: 'opened' }));
-    QuickPanel.show($('#quick'), NB, () => NB.toTop(JSON.stringify({ t: 'quick', cmd: 'closed' })));
+    QuickPanel.show($('#quick'), NB, part, () => NB.toTop(JSON.stringify({ t: 'quick', cmd: 'closed' })));
   },
 
   /* A new notification: a banner across the top of this screen for a few seconds (Settings › Notification Settings). */
   onNotif(n) {
+    this.pollStatus();
     if (QuickPanel.open) QuickPanel.refresh(true);
     if (!n || Theme.s.banners === false) return;
     const b = $('#banner');
@@ -1123,7 +1126,7 @@ const Bottom = window.Bottom = {
         <div class="avs">${av || `<span class="av glyph">${miniGlyph('friends')}</span>`}</div>
         <div class="txt"><b>${online ? online + ' online' : 'Friends'}</b><span>${playing ? playing + ' playing' : online ? 'Tap to see' : 'Nobody online'}</span></div>
       </div>
-      <div class="dk icon alerts${away ? ' inert' : ''}" data-cmd="${attr({ t: 'goto', cat: 'friends', path: ['friends:notifs'] })}">${miniGlyph('bell')}${s.notifs ? `<span class="n">${s.notifs}</span>` : ''}<span class="l">Alerts</span></div>
+      <div class="dk icon alerts" data-act="quick:notifs">${miniGlyph('bell')}${s.notifs ? `<span class="n">${s.notifs}</span>` : ''}<span class="l">Alerts</span></div>
       <div class="dk icon" ${away ? 'data-act="showTop"' : `data-cmd="${attr({ t: 'home' })}"`}>${miniGlyph('home')}<span class="l">Home</span></div>`;
     this.settle();
   },
@@ -1327,6 +1330,7 @@ const Bottom = window.Bottom = {
     const [k, v] = a.split(':');
     if (k === 'music') return this.musicCmd(v);
     if (k === 'npv') return this.npvAct(v);
+    if (k === 'quick') return this.openQuick(v);
     if (k === 'showTop') return NB.showTop();
     return null;
   },
@@ -1360,8 +1364,6 @@ const Bottom = window.Bottom = {
     this.stage.addEventListener('pointercancel', release, { passive: true });
     this.stage.addEventListener('click', e => {
       if (this.swallow || e.target.closest('#quick')) return;
-      // The status (Wi-Fi, battery, clock) opens the quick menu, like Select on the controller.
-      if (e.target.closest('#tabs .status')) { NB.haptic(8); this.openQuick(); return; }
       const bn = e.target.closest('#banner.on');
       if (bn) {
         bn.classList.remove('on');
@@ -1369,6 +1371,8 @@ const Bottom = window.Bottom = {
         return;
       }
       const t = target(e);
+      // The header and the dock can be used while the quick menu is open. Only its own two buttons don't close it.
+      if (!t || !/^quick:/.test(t.dataset.act)) QuickPanel.hide(!!t);
       if (!t || t.closest('.inert')) return;
       e.stopPropagation();
       NB.haptic(8);

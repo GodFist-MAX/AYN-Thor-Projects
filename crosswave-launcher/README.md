@@ -21,7 +21,7 @@ Package: `dev.crosswave.launcher`. It installs next to CrossBar and keeps its ow
 - **Digivice layout (Settings › Theme Settings › Top Screen, off by default):** a round wheel docked at one side of the top screen takes the menu's place, and Android widgets and pinned apps fill the rest. It has six categories: Games, Video & TV, Apps, Settings, Music and Photos.
   - A swipe, or left and right on the d-pad and on both sticks, turns the wheel. Down or A opens the category's list beside it, where a setting's row shows its value.
   - The rows below Top Screen choose the look (Time Stranger with white icons, or Cyber Sleuth), the side and the size. The Widget and Pin buttons on the top screen add widgets and apps, which can be moved, resized and removed.
-  - The bottom screen follows the wheel. It has no Friends and Alerts buttons then; notifications are in the quick menu.
+  - The bottom screen follows the wheel, without the Friends button.
 - **Same selection by every input:** the d-pad, left stick and touch move through the same menu. On the top screen, a swipe steps once for every icon it passes (left and right for categories, up and down for items), a tap selects and a second tap opens, and a long press opens the options. The bottom screen works by touch as in CrossBar.
 - **Categories you choose apps for:**
   - Options › **Add to Category…** on any app puts it in Game, Apps, Network, TV & Video, Music, Photo or Friends (or takes it out again).
@@ -32,7 +32,9 @@ Package: `dev.crosswave.launcher`. It installs next to CrossBar and keeps its ow
   - **Radio:** a mix of the songs you named under TikTok, with more of those you liked often or lately. A song that's on the Thor plays from there. The others play as their official YouTube video, once YouTube is set up.
   - **YouTube:** search, your playlists and your liked videos, with your own free key from Google ([how to set it up](../music-core/README.md#set-up-youtube)). A video plays in YouTube's own player on the top screen and stops when something covers it, or opens in the YouTube or YouTube Music app.
   - **Music Extensions:** separate apps that bring their own songs and playlists, once you've paired them in both apps. Anyone can [write one](../music-core/EXTENSIONS.md).
-- **Quick menu (Select, or tap the status on the bottom screen):** Wi-Fi, Bluetooth, Quiet (Do Not Disturb), stick lights, theme music, one or two screens, and Settings; brightness and volume sliders; what's playing, with its controls; and your notifications with their buttons (Y dismisses one, a sideways swipe too). It opens on the bottom screen and the controller still drives it from the top. Wi-Fi and Bluetooth switch through [Shizuku](https://github.com/RikkaApps/Shizuku) once it has said yes to Crosswave; without it they open Android's own panel.
+- **Quick menu:** one of two windows at a time. They open on the bottom screen, and the controller still drives them from the top.
+  - **Quick Settings (Select, or tap the time on the bottom screen):** Wi-Fi, Bluetooth, Quiet (Do Not Disturb), stick lights, theme music, one or two screens, and Settings; brightness and volume sliders; and what's playing, with its controls. Wi-Fi and Bluetooth switch through [Shizuku](https://github.com/RikkaApps/Shizuku) once it has said yes to Crosswave; without it they open Android's own panel.
+  - **Notifications (Alerts on the bottom screen, or X in Quick Settings):** your notifications with their buttons (Y dismisses one, a sideways swipe too), and below them the recent messages from social apps that you dismissed.
 - **Notification controls:** Friends › Notification Controls and Network › Notification Controls list social apps such as X, YouTube, Discord and Twitch with an on/off switch each. Settings › Notification Settings has the same for every app, and Pop-up Banners: new notifications slide in on the bottom screen.
 - **One-screen mode (Settings › System Settings › Screens, or the quick menu):** the bottom screen goes back to Android's launcher, and the quick menu and banners show on the top screen.
 - **From Cocoon:** Game › Play Log (play time and launches for every app and game) and Photo › Screenshots by Game (grouped by the app they were taken in), plus Cocoon's themes, game art and descriptions.
@@ -41,15 +43,16 @@ Package: `dev.crosswave.launcher`. It installs next to CrossBar and keeps its ow
 
 ## Controls
 
-The same as CrossBar's, with Select for the quick menu.
+The same as CrossBar's, with Select for Quick Settings.
 
 | Button | Menu | Quick menu |
 |---|---|---|
 | D-pad, left stick | Move | Move |
 | A | Open | Press |
 | B | Back | Close |
+| X | | Change to the other window |
 | Y | Options | Dismiss a notification |
-| Select | Quick menu | Close |
+| Select | Quick Settings | Close; in Notifications, back to Quick Settings |
 | Start | Music | |
 | L1 / R1 | Up / down 5 items | |
 | L2 / R2 | First / last item | |

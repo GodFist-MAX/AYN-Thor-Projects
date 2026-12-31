@@ -135,8 +135,8 @@ async function loadSocial(force) {
   } catch (e) { /* offline */ }
 }
 
-/* The quick menu: on the bottom screen with two screens (the controller still drives it from up here),
-   on the top screen with one. */
+/* The quick menu, opened at the quick settings: on the bottom screen with two screens (the controller still drives it
+   from up here), on the top screen with one. */
 const Quick = {
   bottom: false,
   isOpen() { return this.bottom || QuickPanel.open; },
@@ -149,7 +149,7 @@ const Quick = {
       Sound.play('open');
       return;
     }
-    QuickPanel.show($('#quick'), Native, () => { Overlay.syncWidgets(); Companion.sync(); });
+    QuickPanel.show($('#quick'), Native, 'settings', () => { Overlay.syncWidgets(); Companion.sync(); });
     Overlay.syncWidgets();
   },
   close(sound) {
@@ -162,8 +162,8 @@ const Quick = {
   },
   key(k) {
     if (this.bottom) {
-      if (k === 'select' || k === 'home') return this.close(true), true;
-      Native.bottomEvent(JSON.stringify({ type: 'key', k }));
+      if (k === 'home') return this.close(true), true;
+      this.bottom = Native.bottomEvent(JSON.stringify({ type: 'key', k })) !== false;
       return true;
     }
     if (QuickPanel.open) return QuickPanel.key(k), true;
@@ -200,7 +200,7 @@ const CB = window.CB = {
         Native.setBottomScreen(!!c.on);
         Quick.bottom = false;
         XMB.refresh();
-        Panels.toast(c.on ? 'Two screens: Crosswave is on the bottom screen too' : 'One screen: the quick menu and banners show up here', 'nds');
+        Panels.toast(c.on ? 'Two screens: Crosswave is on the bottom screen too' : 'One screen: quick settings, notifications and banners show up here', 'nds');
         break;
       case 'goto': Quick.close(); XMB.goto(c.cat); break;
       case 'music': Media.control(c.what); break;
@@ -211,6 +211,7 @@ const CB = window.CB = {
   /* A new notification (n), or the list changed (null): banners up here with one screen, and fresh counts. */
   onNotif(n) {
     if (!this.ready) return;
+    if (QuickPanel.open) QuickPanel.refresh(true);
     if (n && !Quick.dual() && Model.settings().banners !== false && !this.paused) {
       Panels.toast(`${n.app}: ${n.title || n.text || 'New notification'}`, 'bell');
     }
