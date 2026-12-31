@@ -24,6 +24,8 @@ const Digivice = {
   shown: -1,
   placed: false,
   dragging: false,
+  /* The ring is on its way to a category that the menu already shows, so what passes the front isn't chosen. */
+  led: false,
   trail: 0,
   raf: 0,
   bound: false,
@@ -75,6 +77,7 @@ const Digivice = {
       const along = this.along(dx, dy);
       this.spin = spin0 + along / this.stepPixels();
       this.goal = this.spin;
+      this.led = false;
       this.trail = 0;
       samples.push({ t: performance.now(), s: this.spin });
       if (samples.length > 8) samples.shift();
@@ -131,24 +134,18 @@ const Digivice = {
     st.classList.toggle('dock-right', this.dock === 'right');
     st.classList.toggle('size-compact', this.size === 'compact');
     st.classList.toggle('size-standard', this.size !== 'compact');
-    if (!this.on && this.browsing) {
-      this.browsing = false;
-      this.renderList();
-    }
+    if (!this.on) this.leave();
     if (this.on) this.draw();
     if (typeof Native.widgetFrame === 'function') Native.widgetFrame(this.dock, this.size, this.on, this.skin);
   },
 
-  /* Keep the wheel on the category XMB is showing, without snapping a turn already in motion. */
-  follow() {
+  /* Keep the wheel on the category XMB is showing, without snapping a turn already in motion. A turn that a push started
+     carries on, unless the menu was sent to a category after it (sent). */
+  follow(sent) {
     if (!this.on || !XMB.cats.length) return;
     const id = (XMB.category() || {}).id;
     const i = XMB.cats.findIndex(c => c.id === id);
     if (i < 0 || this.publishing) return;
-    if (this.browsing && this.mod(Math.round(this.spin)) !== i) {
-      this.browsing = false;
-      this.renderList();
-    }
     if (!this.placed) {
       this.spin = this.goal = i;
       this.shown = i;
@@ -157,17 +154,18 @@ const Digivice = {
       this.draw();
       return;
     }
-    // With that category already in front, a turn still under way is a newer push and carries on.
-    if (this.mod(Math.round(this.spin)) === i || this.mod(Math.round(this.goal)) === i) {
+    if (!sent && !this.led && this.mod(Math.round(this.spin)) === i) {
       this.draw();
       return;
     }
-    this.seek(i);
+    if (this.mod(Math.round(this.goal)) === i) this.draw();
+    else this.seek(i);
+    this.led = true;
   },
 
   view() {
     if (!this.on || !XMB.cats.length) return null;
-    const cat = XMB.cats[this.index] || XMB.category() || {};
+    const cat = XMB.category() || {};
     return { skin: this.skin, id: cat.id || '', label: cat.label || '', note: DIGIVICE_NOTES[cat.id] || '' };
   },
 
@@ -187,7 +185,6 @@ const Digivice = {
       if (k === 'left' || k === 'right') return true;
       return false;
     }
-    if (XMB.stack.length) return false;
     if (k === 'right') { this.nudge(1); return true; }
     if (k === 'left') { this.nudge(-1); return true; }
     if (k === 'down' || k === 'ok') { this.enter(); return true; }
@@ -196,7 +193,14 @@ const Digivice = {
   },
 
   enter() {
+    if (!this.on || this.browsing) return;
     this.browsing = true;
+    this.renderList();
+  },
+
+  leave() {
+    if (!this.browsing) return;
+    this.browsing = false;
     this.renderList();
   },
 
@@ -206,8 +210,7 @@ const Digivice = {
       XMB.back();
       return;
     }
-    this.browsing = false;
-    this.renderList();
+    this.leave();
   },
 
   renderList() {
@@ -235,7 +238,13 @@ const Digivice = {
       this.listed = listed;
       this.fillList(box, title, items);
     }
-    const was = box.querySelector('.dv-row.sel'), sel = box.querySelectorAll('.dv-row')[si];
+    const rows = box.querySelectorAll('.dv-row');
+    // The value of a setting, which can change while its row stays.
+    items.forEach((it, i) => {
+      const v = rows[i].querySelector('.dv-row-v'), now = it.sub || '';
+      if (v && v.textContent !== now) v.textContent = now;
+    });
+    const was = box.querySelector('.dv-row.sel'), sel = rows[si];
     if (was && was !== sel) was.classList.remove('sel');
     if (!sel) return;
     sel.classList.add('sel');
@@ -253,7 +262,7 @@ const Digivice = {
     box.classList.toggle('wide', items.some(it => it.icon && !it.icon.glyph && it.icon.shape === 'wide'));
     box.innerHTML = `<div class="dv-list-title">${esc(title)}</div>` + items.map(it =>
       `<div class="dv-row"><span class="dv-row-ic"><span class="ic"></span></span>` +
-      `<span class="dv-row-t">${esc(it.label || '')}</span></div>`).join('');
+      `<span class="dv-row-b"><span class="dv-row-t">${esc(it.label || '')}</span>${it.kind === 'setting' || it.value ? '<span class="dv-row-v"></span>' : ''}</span></div>`).join('');
     const icons = new Map([...box.querySelectorAll('.ic')].map((ic, i) => [ic, items[i].icon]));
     this.near = new IntersectionObserver((seen, near) => {
       for (const { target, isIntersecting } of seen) {
@@ -269,6 +278,7 @@ const Digivice = {
   nudge(dir) {
     if (!XMB.cats.length) return;
     this.goal += dir * this.inputSign();
+    this.led = false;
     this.ensureLoop();
   },
 
@@ -284,11 +294,13 @@ const Digivice = {
     let delta = this.mod(i - this.mod(base));
     if (delta > n / 2) delta -= n;
     this.goal = base + delta;
+    this.led = false;
     this.ensureLoop();
   },
 
   settle(extra) {
     this.goal = Math.round(this.spin + extra);
+    this.led = false;
     this.ensureLoop();
   },
 
@@ -358,12 +370,17 @@ const Digivice = {
   publish() {
     const n = XMB.cats.length;
     if (!n) return;
-    const i = this.mod(Math.round(this.spin));
-    if (i === this.shown) return;
+    const i = this.mod(Math.round(this.spin)), moved = i !== this.shown;
     this.shown = i;
     this.index = i;
     const id = XMB.cats[i].id;
     if ((XMB.category() || {}).id === id) return;
+    if (this.led) {
+      if (moved) Sound.play('cat');
+      return;
+    }
+    // At rest too: a push right after a tab was tapped can stop the ring before it got to that tab's category.
+    if (!moved && this.spin !== this.goal) return;
     this.publishing = true;
     XMB.showCategory(id);
     this.publishing = false;
@@ -433,7 +450,7 @@ const Digivice = {
 
   /* The words under the ring. Written only when they change, so a turn doesn't lay them out again each frame. */
   label(box, cat) {
-    const it = XMB.current();
+    const it = cat === XMB.category() ? XMB.current() : cat.items[XMB.sel[cat.id] || 0];
     const title = cat.label || '', item = it ? it.label : '', note = DIGIVICE_NOTES[cat.id] || '';
     const said = [title, item, note].join('\n');
     if (said === this.said) return;

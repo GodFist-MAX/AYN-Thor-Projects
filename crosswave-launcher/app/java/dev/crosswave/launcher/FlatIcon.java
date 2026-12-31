@@ -16,9 +16,9 @@ import android.view.ViewGroup;
 import android.widget.ImageView;
 
 /**
- * A player's symbol in the Digivice's Time Stranger look, drawn as icons-flat.css does in the menus: flat white with a dark
- * edge in its own shape, which is all it needs over a video. While its view is selected or pressed it is larger, with a
- * white line around that edge.
+ * A player's symbol with a dark edge in its own shape, so that it stands out from any video. In the Digivice's Time
+ * Stranger look it is flat white with nothing behind it, drawn as icons-flat.css does in the menus, and while its view is
+ * selected or pressed it is larger, with a white line around that edge. The other looks keep their symbols and discs.
  */
 final class FlatIcon extends Drawable {
     static final int DARK = 0xFF070605;
@@ -42,12 +42,14 @@ final class FlatIcon extends Drawable {
     }
 
     private final Drawable glyph;
+    private final boolean flat;
     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private Bitmap shape;
     private boolean held;
 
-    private FlatIcon(Drawable glyph) {
+    private FlatIcon(Drawable glyph, boolean flat) {
         this.glyph = glyph;
+        this.flat = flat;
     }
 
     static boolean on() {
@@ -63,8 +65,8 @@ final class FlatIcon extends Drawable {
     }
 
     /**
-     * Shows one of the usual icons on a view in the look that is set: flat with nothing behind it, or as it is on the
-     * background and with the padding that the view had at the first call.
+     * Shows one of the usual icons on a view in the look that is set: flat with nothing behind it, or at its usual size on
+     * the background and with the padding that the view had at the first call.
      */
     static void put(ImageView v, int icon) {
         Usual u = (Usual) v.getTag(R.drawable.flat_play);
@@ -74,15 +76,10 @@ final class FlatIcon extends Drawable {
         int pad = flat ? 0 : u.pad;
         v.setBackground(flat ? null : u.face);
         v.setPadding(pad, pad, pad, pad);
-        int size = 0;
-        if (flat) {
-            Drawable glyph = v.getContext().getDrawable(of(icon));
-            v.setImageDrawable(new FlatIcon(glyph));
-            size = glyph.getIntrinsicWidth() + 2 * u.pad;
-        } else {
-            v.setImageResource(icon);
-        }
+        Drawable glyph = v.getContext().getDrawable(of(icon));
+        v.setImageDrawable(new FlatIcon(glyph, flat));
         // A view that takes its size from its icon keeps it.
+        int size = glyph.getIntrinsicWidth() + 2 * u.pad;
         v.setMinimumWidth(size);
         v.setMinimumHeight(size);
     }
@@ -110,8 +107,8 @@ final class FlatIcon extends Drawable {
     @Override
     public void draw(Canvas c) {
         Rect b = getBounds();
-        // The rest is room for the edge and the line.
-        int side = Math.round(Math.min(b.width(), b.height()) * (held ? .8f : .67f));
+        // Flat, the rest is room for the edge and the line. Otherwise the edge has the view's padding.
+        int side = Math.round(Math.min(b.width(), b.height()) * (!flat ? 1 : held ? .8f : .67f));
         if (side < 1) return;
         if (shape == null || shape.getWidth() != side) {
             shape = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888);
@@ -120,7 +117,7 @@ final class FlatIcon extends Drawable {
         }
         RectF to = new RectF(0, 0, side, side);
         to.offset(b.exactCenterX() - side / 2f, b.exactCenterY() - side / 2f);
-        if (held) outline(c, shape, null, to, side * .1f, Color.WHITE);
+        if (flat && held) outline(c, shape, null, to, side * .1f, Color.WHITE);
         outline(c, shape, null, to, side * .055f, DARK);
         c.drawBitmap(shape, null, to, paint);
     }

@@ -35,6 +35,19 @@
 #stage.digivice #status .st.dim { opacity: 1; }
 #stage.digivice #status .st.dim [opacity] { opacity: .5; }
 
+/* Messages come in on the wheel's side, under its words. Widgets, pinned apps and an open list can be anywhere else. */
+#stage.digivice { --dv-mid: 432px; }
+#stage.digivice.size-compact { --dv-mid: 307px; }
+#stage.digivice #toast {
+  top: auto; bottom: 48px; max-width: min(680px, 2 * var(--dv-mid) - 48px); box-sizing: border-box;
+  background: rgba(var(--dv-glass), .9);
+  box-shadow: inset 0 0 0 1.5px rgba(var(--dv-line), .5), 0 6px 22px rgba(0, 0, 0, .35);
+}
+#stage.digivice.dock-left #toast { left: var(--dv-mid); right: auto; transform: translateX(calc(-100% - var(--dv-mid) - 40px)); }
+#stage.digivice.dock-right #toast { right: var(--dv-mid); transform: translateX(calc(100% + var(--dv-mid) + 40px)); }
+#stage.digivice.dock-left #toast.on { transform: translateX(-50%); }
+#stage.digivice.dock-right #toast.on { transform: translateX(50%); }
+
 /* The bar sits under the status row, on the inner edge of the open area, so it misses the clock. */
 #dv-tools, #dv-list { display: none; position: absolute; z-index: 7; }
 #stage.digivice #dv-tools { display: flex; top: 112px; gap: 10px; }
@@ -87,7 +100,12 @@
   border: 5px solid rgba(255, 255, 255, .25); border-top-color: #fff; background: rgba(var(--dv-glass), .84);
   animation: spin .8s linear infinite;
 }
+/* A setting's value stands at the end of its row, or on a line of its own when the name leaves no room for it. On and Off
+   take the same room, so the list and the widgets beside it stay put when one is switched. */
+.dv-row-b { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 28px; }
 .dv-row-t { font-size: 32px; font-weight: 560; line-height: 1.15; overflow-wrap: anywhere; }
+.dv-row-v { min-width: 2.2em; margin-left: auto; font-size: 26px; font-weight: 560; line-height: 1.2; text-align: right; color: var(--dv-soft); overflow-wrap: anywhere; }
+.dv-row-v:empty { display: none; }
 
 #stage.digivice.skin-stranger #bg-base {
   background: radial-gradient(ellipse at 28% 72%, #4a2c12 0%, #1a0e06 46%, #070504 100%);

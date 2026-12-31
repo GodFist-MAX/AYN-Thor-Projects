@@ -25,6 +25,8 @@ const QuickPanel = {
     this.open = true;
     this.fr = 0;
     this.fc = 0;
+    const list = $('.qlist', host);
+    if (list) list.scrollTop = 0;
     host.classList.add('on');
     Sound.play('open');
     await this.refresh();
@@ -82,6 +84,7 @@ const QuickPanel = {
     }).join('');
     const empty = !this.granted ? `<div class="qempty" data-act="grant">Turn on notification access to see notifications here</div>`
       : this.notifs.length ? '' : `<div class="qempty">No notifications</div>`;
+    const was = $('.qlist', this.el), at = was ? was.scrollTop : 0;
     this.el.innerHTML = `<div class="qpanel">`
       + `<div class="qhead"><span class="qtitle">Quick Menu</span><span class="sti">${wifiSvg(s.wifi && s.wifiConnected, s.wifiLevel || 0, s.wifiMax || 4)}</span>`
       + `<span class="sti">${batterySvg(s.battery || 0, s.charging)}</span><span class="pct">${s.battery != null ? s.battery + '%' : ''}</span><span class="time">${esc(Fmt.clock(new Date(), !!Theme.s.clock24))}</span></div>`
@@ -91,6 +94,8 @@ const QuickPanel = {
       + `<div class="qfoot"><span class="qf" data-act="clear">Clear All</span><span class="qf" data-act="android">Android Settings</span>${s.thor ? '<span class="qf" data-act="thor">Thor Settings</span>' : ''}</div>`
       + `</div>`;
     this.panel = $('.qpanel', this.el);
+    // It's drawn again every few seconds, so a list moved with a finger stays where it is.
+    $('.qlist', this.el).scrollTop = at;
     this.buildGrid();
     this.paint();
     if (!this.bound) this.bind();

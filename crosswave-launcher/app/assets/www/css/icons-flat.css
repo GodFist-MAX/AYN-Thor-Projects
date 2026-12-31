@@ -1,11 +1,15 @@
 /* The Digivice's Time Stranger look on both screens (html.flat): flat white symbols, amber when they are selected or
    switched on, and none of them on a disc outside the wheel. Each one brings a dark outline of its own, so it can be
    read over anything, down to a white video frame. */
+html { --halo: 1.5px 0 1px #000, -1.5px 0 1px #000, 0 1.5px 1px #000, 0 -1.5px 1px #000, 0 0 3px #000; }
+/* In every look, because it lies on a video or a photo. */
+#video-ov .vbar, #video-ov .ovhints, #photo-ov .pcap { text-shadow: var(--halo); }
+#video-ov .times, #video-ov .ovhints, #photo-ov .pcap { color: rgba(255, 255, 255, .88); }
+#video-ov .prog { background: #4c4b4b; box-shadow: 0 0 0 2px #070605; }
 html.flat {
   --amber: #ffc14a;
   --lit: drop-shadow(0 0 7px rgba(255, 170, 40, .9));
   --held: drop-shadow(2px 0 #fff) drop-shadow(-2px 0 #fff) drop-shadow(0 2px #fff) drop-shadow(0 -2px #fff) drop-shadow(0 0 5px rgba(255, 255, 255, .6));
-  --halo: 1.5px 0 1px #000, -1.5px 0 1px #000, 0 1.5px 1px #000, 0 -1.5px 1px #000, 0 0 3px #000;
   --hug: 2px 0 #070605, -2px 0 #070605, 0 2px #070605, 0 -2px #070605, 1.5px 1.5px #070605, -1.5px 1.5px #070605, 1.5px -1.5px #070605, -1.5px -1.5px #070605;
 }
 html.flat svg.flat { overflow: visible; filter: none; opacity: 1; }
@@ -35,6 +39,8 @@ html.flat #opts .chk g { fill: var(--amber); }
 
 /* ---------- bottom screen ---------- */
 html.flat .tab, html.flat .status .sti.dim { opacity: 1; }
+/* Its line has a dark one around it, for a white wallpaper. */
+html.flat .tab.on { box-shadow: inset 0 0 0 3px var(--amber), 0 0 0 2px rgba(7, 6, 5, .84), 0 0 22px rgba(255, 170, 40, .35); }
 .tab.on svg.flat g, .row.cur svg.flat g, .stile.cur svg.flat g { fill: var(--amber); }
 html.flat .row .chev { color: #fff; }
 html.flat .orow b svg { display: block; width: 34px; height: 34px; }

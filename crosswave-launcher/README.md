@@ -17,6 +17,10 @@ Package: `dev.crosswave.launcher`. It installs next to CrossBar and keeps its ow
   - **Themed App Icons (option):** apps with an Android 13 themed icon, and apps Crosswave has a symbol for (emulators, browsers, Settings, Files and others), get the theme's orb too
   - **Theme Sounds** and **Theme Music:** the theme's interface sounds, and its background music while the menu is on screen; the music steps aside for other music and videos
   - **Stick Lights:** the joystick rings in the theme's colors (Theme Colors), following the artwork of what's playing (Match Media), or your own Thor colors. Crosswave only sets them while it's the home screen or on screen.
+- **Digivice layout (Settings › Theme Settings › Top Screen, off by default):** a round wheel docked at one side of the top screen takes the menu's place, and Android widgets and pinned apps fill the rest. It has six categories: Games, Video & TV, Apps, Settings, Music and Photos.
+  - A swipe, or left and right on the d-pad and on both sticks, turns the wheel. Down or A opens the category's list beside it, where a setting's row shows its value.
+  - The rows below Top Screen choose the look (Time Stranger with white icons, or Cyber Sleuth), the side and the size. The Widget and Pin buttons on the top screen add widgets and apps, which can be moved, resized and removed.
+  - The bottom screen follows the wheel. It has no Friends and Alerts buttons then; notifications are in the quick menu.
 - **Same selection by every input:** the d-pad, left stick and touch move through the same menu. On the top screen, a swipe steps once for every icon it passes (left and right for categories, up and down for items), a tap selects and a second tap opens, and a long press opens the options. The bottom screen works by touch as in CrossBar.
 - **Categories you choose apps for:**
   - Options › **Add to Category…** on any app puts it in Game, Apps, Network, TV & Video, Music, Photo or Friends (or takes it out again).

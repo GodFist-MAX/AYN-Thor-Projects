@@ -1211,6 +1211,14 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
 
         spinner = new ProgressBar(this);
         spinner.setIndeterminateTintList(ColorStateList.valueOf(0xCCFFFFFF));
+        // Its path, dark: the last picture of the video before can still be there.
+        GradientDrawable path = new GradientDrawable();
+        path.setShape(GradientDrawable.RING);
+        path.setLevel(10000);
+        path.setInnerRadius(dp(13.5f));
+        path.setThickness(dp(6));
+        path.setColor(0xB3070605);
+        spinner.setBackground(path);
         root.addView(spinner, new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER));
 
         flash = new ImageView(this);
@@ -1260,7 +1268,7 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.VERTICAL);
         top.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xC0000000, 0x00000000}));
-        top.setPadding(dp(32), dp(22), dp(32), dp(48));
+        top.setPadding(dp(30), dp(22), dp(30), dp(48));
         title = text(21, 0xFFFFFFFF, true);
         sub = text(14, 0xCCFFFFFF, false);
         top.addView(title);
@@ -1282,7 +1290,7 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
         times.addView(pos);
         times.addView(gap, new LinearLayout.LayoutParams(0, 1, 1));
         times.addView(dur);
-        times.setPadding(dp(6), 0, dp(6), 0);
+        times.setPadding(dp(4), 0, dp(4), 0);
         bottom.addView(times);
 
         FrameLayout row = new FrameLayout(this);
@@ -1346,7 +1354,7 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
         return v;
     }
 
-    /** Text over the video. In the Time Stranger look each letter has a dark edge, as in the menus (icons-flat.css). */
+    /** Text over the video. Each letter has a dark edge, as in the Time Stranger look's menus (icons-flat.css). */
     private static final class Caption extends TextView {
         Caption(Context c) {
             super(c);
@@ -1354,7 +1362,7 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
 
         @Override
         protected void onDraw(Canvas c) {
-            if (FlatIcon.on() && getLayout() != null) {
+            if (getLayout() != null) {
                 Paint p = getPaint();
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeJoin(Paint.Join.ROUND);
@@ -1377,6 +1385,8 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
         t.setSingleLine(true);
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         t.setShadowLayer(dp(3), 0, dp(1), 0x99000000);
+        // Room for the dark edge of the first and the last letter.
+        t.setPadding(dp(2), 0, dp(2), 0);
         if (bold) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         return t;
     }
@@ -1508,10 +1518,11 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
     private final class Bar extends View {
         float value;
         boolean dragging;
-        private final Paint back = new Paint(Paint.ANTI_ALIAS_FLAG), front = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG), back = new Paint(Paint.ANTI_ALIAS_FLAG), front = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         Bar(Context c) {
             super(c);
+            edge.setColor(FlatIcon.DARK);
             back.setColor(0x47FFFFFF);
             front.setColor(Color.WHITE);
         }
@@ -1523,8 +1534,10 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
 
         @Override
         protected void onDraw(Canvas c) {
-            float r = dp(dragging ? 8 : 6), th = dp(dragging ? 5 : 4), y = getHeight() / 2f;
-            float x0 = r, x1 = getWidth() - r, x = x0 + (x1 - x0) * value;
+            float r = dp(dragging ? 8 : 6), th = dp(dragging ? 5 : 4), e = dp(1.5f), y = getHeight() / 2f;
+            float x0 = r + e, x1 = getWidth() - r - e, x = x0 + (x1 - x0) * value;
+            c.drawRoundRect(x0 - e, y - th / 2 - e, x1 + e, y + th / 2 + e, th / 2 + e, th / 2 + e, edge);
+            c.drawCircle(x, y, r + e, edge);
             c.drawRoundRect(x0, y - th / 2, x1, y + th / 2, th / 2, th / 2, back);
             c.drawRoundRect(x0, y - th / 2, x, y + th / 2, th / 2, th / 2, front);
             c.drawCircle(x, y, r, front);
@@ -1532,7 +1545,7 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
 
         @Override
         public boolean onTouchEvent(MotionEvent e) {
-            float r = dp(6);
+            float r = dp(7.5f);
             float v = (e.getX() - r) / Math.max(1, getWidth() - 2 * r);
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:

@@ -124,6 +124,10 @@ svg.g { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 5p
 #wheel-note.skin-sleuth i { color: #7ee7ff; }
 #wheel-note span { font-size: 20px; color: rgba(255, 255, 255, .78); }
 #stage.wheel #main, #stage.wheel #sheet, #stage.wheel #npv, #stage.wheel #away { top: 186px; }
+/* The wheel has no Friends for these two to open. The player and Home share their room. */
+#stage.wheel .dk.friends, #stage.wheel .dk.alerts { display: none; }
+#stage.wheel .dk.icon { flex: 1; flex-direction: row; gap: 18px; padding: 0 18px; }
+#stage.wheel .dk.icon .l { font-size: 25px; color: #fff; }
 #main { position: absolute; left: 0; right: 0; top: 104px; bottom: 176px; transition: opacity .3s, transform .35s var(--ease); }
 #main.under { opacity: .12; transform: scale(.97); }
 #stage.away #main { visibility: hidden; }

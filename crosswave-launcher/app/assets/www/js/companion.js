@@ -284,7 +284,8 @@ const Companion = {
   command(c) {
     if (Overlay.top() && !['opt', 'dialog', 'video', 'photo', 'music', 'key'].includes(c.t)) Overlay.closeAll();
     switch (c.t) {
-      case 'key': return CB.key(c.k, false);
+      // The bottom screen's main button always means the chosen item, even while the wheel keeps its list closed.
+      case 'key': return c.k === 'ok' && !Overlay.top() ? XMB.activate() : CB.key(c.k, false);
       case 'select': return XMB.selectId(c.id, c.run);
       case 'child': return XMB.openChild(c.id, c.run);
       case 'cat': return XMB.showCategory(c.id);

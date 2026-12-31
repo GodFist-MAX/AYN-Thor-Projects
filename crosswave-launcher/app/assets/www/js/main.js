@@ -191,6 +191,7 @@ const CB = window.CB = {
   /* A switch in the quick menu needs the top screen: settings it changed, the screens, or a place to go. */
   fromQuick(c) {
     switch (c.cmd) {
+      case 'opened': Quick.bottom = true; break;
       case 'closed': Quick.bottom = false; break;
       case 'settingsChanged': this.reload(true); break;
       case 'screens':
