@@ -202,7 +202,7 @@ const Tunes = window.Tunes = {
 
   // ---------- kinds of rows ----------
   num(n, one, many) { return `${n.toLocaleString()} ${n === 1 ? one : many || one + 's'}`; },
-  own(id, o) { return props({ id: 'tunes:' + id, cls: 'tunes deep' }, o); },
+  own(id, o) { return props({ id: 'tunes:' + id, cls: 'deep' }, o); },
   action(id, label, g, run, o) { return actionItem(label, g, run, this.own(id, o)); },
   info(id, label, sub, g, o) { return infoItem(label, sub, g, this.own(id, o)); },
   page(id, label, url, sub) { return this.action(id, label, 'globe', () => this.link(url), { sub }); },
@@ -298,7 +298,7 @@ const Tunes = window.Tunes = {
   radio() {
     const t = this;
     return this.folder('radio', 'Radio', 'radio', () => this.radioRows(), {
-      cls: 'tunes',
+      cls: '',
       get sub() { return !t.s ? '' : t.s.counts.songs ? `From ${t.num(t.s.counts.songs, 'video')} you named` : 'Plays the songs from your TikTok likes'; },
     });
   },
@@ -338,7 +338,7 @@ const Tunes = window.Tunes = {
   tiktok() {
     const t = this;
     return this.folder('tiktok', 'TikTok', 'tiktok', () => this.tiktokRows(), {
-      cls: 'tunes',
+      cls: '',
       get sub() {
         const c = t.s && t.s.counts;
         if (t.running('import')) return t.progress();
@@ -424,7 +424,7 @@ const Tunes = window.Tunes = {
   youtube() {
     const t = this;
     return this.folder('youtube', 'YouTube', 'youtube', () => this.youtubeRows(), {
-      cls: 'tunes', fresh: true,
+      cls: '', fresh: true,
       get sub() {
         const state = t.s && t.s.youtube.state;
         return !state ? '' : { not_configured: 'Not set up', signed_out: 'Search · not signed in', sign_in_again: 'Sign in again to see your playlists' }[state] || 'Search, playlists, and liked videos';
@@ -515,7 +515,7 @@ const Tunes = window.Tunes = {
   extensions() {
     const t = this;
     return this.folder('ext', 'Music Extensions', 'link', () => this.extensionRows(), {
-      cls: 'tunes',
+      cls: '',
       get sub() {
         const x = t.s && t.s.extensions;
         return !x ? '' : !x.length ? 'None installed' : x.length === 1 ? `${x[0].label} · ${EXTENSION_STATE[x[0].state]}` : t.num(x.length, 'extension');

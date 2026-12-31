@@ -817,7 +817,6 @@ const Bottom = window.Bottom = {
     if (!this.changed('page', [it, vm.list, vm.path, vm.bg && pageFor(it) === 'game' && !(it.heroes || []).length ? vm.bg.url : ''])) return;
     const same = this.pageId === it.id;
     this.pageId = it.id;
-    this.main.classList.toggle('tunes', String(it.id).startsWith('tunes:'));
     const page = this.swap(Pages[pageFor(it)](vm, it), !same);
     this.fill(page, vm, it);
     this.settle();
