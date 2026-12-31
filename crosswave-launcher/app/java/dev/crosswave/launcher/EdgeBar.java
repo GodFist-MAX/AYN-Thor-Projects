@@ -5,6 +5,7 @@ import android.app.AppOpsManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.Outline;
 import android.graphics.PixelFormat;
@@ -116,9 +117,15 @@ final class EdgeBar implements DisplayManager.DisplayListener {
         return windows.getMaximumWindowMetrics().getWindowInsets();
     }
 
-    /** Whether Android has its three buttons on that screen. The line it has for gestures instead lets touches through. */
+    /**
+     * Whether Android has its three buttons on that screen. The line it has for gestures instead (mode 2) lets touches
+     * through. The insets for what can be tapped would say so, too, but on a second screen they're wrong after a restart.
+     */
     private boolean buttons() {
-        return insets().getInsetsIgnoringVisibility(WindowInsets.Type.tappableElement()).bottom > 0;
+        Resources r = screen.getResources();
+        int mode = r.getIdentifier("config_navBarInteractionMode", "integer", "android");
+        return (mode == 0 || r.getInteger(mode) != 2)
+                && insets().getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom > 0;
     }
 
     private static LayoutParams window(int height, int flags) {
