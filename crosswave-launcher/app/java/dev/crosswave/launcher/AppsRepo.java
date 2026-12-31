@@ -85,8 +85,8 @@ final class AppsRepo {
             "com.microsoft.emmx", "com.duckduckgo.mobile.android", "com.google.android.apps.chromecast.app",
             "com.google.android.apps.docs", "dev.imranr.obtainium", "com.android.vending", "com.google.android.gm",
             "com.google.android.googlequicksearchbox");
-    /** Galleries that don't say so in their manifest: Android's own. */
-    static final Set<String> PHOTO = set("com.android.gallery3d");
+    /** Galleries that may not say so in their manifest. Android's own doesn't. */
+    static final Set<String> PHOTO = set("com.android.gallery3d", "com.google.android.apps.photos");
 
     private static final Pattern JUST_VIDEO = Pattern.compile("(my )?(videos?|movies?|tv)|(video|movie) ?player", Pattern.CASE_INSENSITIVE);
     private static final Pattern VIDEO_WORD = Pattern.compile("video|movie|film|cinema|\\btv\\b", Pattern.CASE_INSENSITIVE);
