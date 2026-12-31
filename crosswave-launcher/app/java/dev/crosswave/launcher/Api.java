@@ -103,7 +103,7 @@ final class Api {
             }
             case "/img/shortcut": return image(app.apps.shortcutIcon(r.q("pkg"), r.q("id")), "image/png");
             case "/theme/file": return app.themes.file(r, r.q("id"), r.q("p"));
-            case "/img/orb": return image(app.themes.orb(r.q("t"), r.q("k"), parseInt(r.q("s"), 256)), "image/png");
+            case "/img/orb": return image(app.themes.orb(r.q("t"), r.q("k"), parseInt(r.q("s"), 256), "1".equals(r.q("e"))), "image/png");
             case "/img/apporb": {
                 byte[] b = app.themes.appOrb(r.q("t"), r.q("pkg"), r.q("cls"), parseInt(r.q("s"), 256));
                 // No themed version: the app's own icon, so an <img> never breaks.

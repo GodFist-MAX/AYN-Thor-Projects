@@ -10,7 +10,14 @@
   --fg2: rgba(255, 255, 255, .6);
   --glass: rgba(255, 255, 255, .1);
   --ease: cubic-bezier(.2, .75, .25, 1);
+  /* The same dark edge as on the top screen (app.css): --ink goes in front of a word's own text-shadow, --line in front of
+     a symbol's own filter. */
+  --ring: 1px 0 #000, -1px 0 #000, 0 1px #000, 0 -1px #000, .75px .75px #000, -.75px .75px #000, .75px -.75px #000, -.75px -.75px #000, 0 0 4px #000,;
+  --ink: var(--ring);
+  --line: drop-shadow(1px 0 #000) drop-shadow(-1px 0 #000) drop-shadow(0 1px #000) drop-shadow(0 -1px #000) drop-shadow(0 0 2px rgba(0, 0, 0, .8));
 }
+/* A live background's plates and the Time Stranger look take care of that themselves. */
+html.pioneer, html.flat { --ink: ; --line: ; }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 ::-webkit-scrollbar { display: none; }
@@ -40,7 +47,7 @@ html.pioneer .bgimg, html.pioneer #bg-shade { opacity: 0 !important; }
 #bg-shade { background: linear-gradient(180deg, rgba(0, 0, 0, .4), rgba(0, 0, 0, .08) 26%, rgba(0, 0, 0, .2) 70%, rgba(0, 0, 0, .6)); }
 
 /* ---------- shared pieces ---------- */
-svg.g { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 5px rgba(255, 255, 255, .22)) drop-shadow(0 5px 10px rgba(0, 0, 0, .5)); }
+svg.g { width: 100%; height: 100%; overflow: visible; filter: var(--line) drop-shadow(0 0 5px rgba(255, 255, 255, .22)) drop-shadow(0 5px 10px rgba(0, 0, 0, .5)); }
 .kicker { display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 650; letter-spacing: 1.8px; text-transform: uppercase; color: var(--fg2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kicker svg { width: 28px; height: 28px; flex: none; opacity: .85; }
 .t { font-size: 34px; font-weight: 500; line-height: 1.18; overflow-wrap: anywhere; }
@@ -64,7 +71,7 @@ svg.g { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 5p
 .dot.on { background: #4ade80; box-shadow: 0 0 10px #4ade80; }
 .dot.game { background: #60a5fa; box-shadow: 0 0 10px #60a5fa; }
 .dot.away { background: #fbbf24; }
-.dot.off { background: rgba(255, 255, 255, .3); }
+.dot.off { background: rgba(255, 255, 255, .4); }
 .k { display: inline-flex; width: 38px; height: 38px; border-radius: 50%; border: 2.5px solid currentColor; align-items: center; justify-content: center; font-size: 19px; font-weight: 800; flex: none; }
 .stars { letter-spacing: 1px; margin-right: 10px; }
 .stars i { font-style: normal; color: rgba(255, 255, 255, .3); }
@@ -77,7 +84,7 @@ svg.g { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 5p
   transition: transform .12s, filter .12s;
 }
 .btn svg { width: 32px; height: 32px; flex: none; }
-.btn.primary { background: #fff; color: #000; box-shadow: 0 8px 24px rgba(0, 0, 0, .4); }
+.btn.primary { background: #fff; color: #000; box-shadow: 0 8px 24px rgba(0, 0, 0, .4); text-shadow: none; }
 .btn.primary svg g { fill: #000; }
 .btn.xl { height: 104px; padding: 0 44px; border-radius: 52px; font-size: 31px; }
 .btn.ghost { background: transparent; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .35); }
@@ -110,7 +117,7 @@ svg.g { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 5p
 #tabs .status { display: flex; align-items: center; gap: 8px; flex: none; font-size: 22px; font-weight: 600; text-shadow: 0 2px 8px rgba(0, 0, 0, .6); }
 .status .sti { display: flex; }
 .status .sti svg { width: 34px; height: 34px; }
-.status .sti.dim { opacity: .45; }
+.status .sti.dim [opacity] { opacity: .5; }
 .status .clock { margin-left: 8px; padding: 4px 12px; border: 2px solid rgba(255, 255, 255, .6); border-radius: 8px; background: rgba(0, 0, 0, .16); font-variant-numeric: tabular-nums; }
 #stage.away #tabs .tabs { opacity: 0; pointer-events: none; }
 #tabs::before { content: 'CROSSWAVE'; position: absolute; left: 36px; top: 50%; transform: translateY(-50%); font-size: 28px; font-weight: 250; letter-spacing: 12px; opacity: 0; transition: opacity .4s; pointer-events: none; }
@@ -139,7 +146,7 @@ svg.g { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 5p
 .page.enter { opacity: 0; transform: translateY(22px); }
 .page.out { opacity: 0; transform: translateY(-12px); pointer-events: none; }
 .empty-page { align-items: center; justify-content: center; }
-.empty-page .bl { font-size: 60px; font-weight: 200; letter-spacing: 18px; padding-left: 18px; opacity: .45; }
+.empty-page .bl { font-size: 60px; font-weight: 200; letter-spacing: 18px; padding-left: 18px; opacity: .6; }
 
 /* strips of the items next to the selection */
 .strip { flex: none; padding: 0 0 16px; }
@@ -150,7 +157,7 @@ svg.g { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 5p
 .stile .ic.app { padding: 4px 40px; }
 .stile:not(.cur) { opacity: .66; }
 .stile.cur .ic.tile, .stile.cur .ic.photo, .ptile.cur .ic { box-shadow: 0 0 0 5px #fff, 0 0 28px rgba(255, 255, 255, .35), 0 10px 24px rgba(0, 0, 0, .5); }
-.stile.cur .ic.app img, .stile.cur .ic.glyph svg { filter: drop-shadow(0 0 12px rgba(255, 255, 255, .55)); }
+.stile.cur .ic.app img, .stile.cur .ic.glyph svg { filter: var(--line) drop-shadow(0 0 12px rgba(255, 255, 255, .55)); }
 .strip.posters .stile { width: 132px; }
 .strip.posters .stile .ic { aspect-ratio: 2 / 3; }
 .strip.photos .stile, .strip.people .stile, .strip.apps .stile { width: 124px; }
@@ -182,7 +189,7 @@ svg.g { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 5p
 .row .rt { flex: 1; min-width: 0; }
 .row .tl { font-size: 28px; font-weight: 500; overflow-wrap: anywhere; }
 .row .ts { margin-top: 4px; font-size: 22px; color: var(--fg2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row .chev { font-size: 46px; font-weight: 300; color: rgba(255, 255, 255, .35); padding: 0 6px; }
+.row .chev { font-size: 46px; font-weight: 300; color: rgba(255, 255, 255, .4); padding: 0 6px; }
 .row.cur { background: rgba(255, 255, 255, .19); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .42), 0 0 24px rgba(255, 255, 255, .08); }
 .row.cur .chev { color: #fff; }
 
@@ -202,7 +209,7 @@ svg.g { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 5p
   position: absolute; right: 26px; bottom: 26px; height: 112px; min-width: 280px; padding: 0 44px 0 36px; border-radius: 56px;
   display: flex; align-items: center; justify-content: center; gap: 18px; font-size: 40px; font-weight: 800; letter-spacing: 5px; text-transform: uppercase;
   background: linear-gradient(180deg, rgba(255, 255, 255, .3), rgba(255, 255, 255, 0) 62%), var(--accent);
-  color: var(--accent-fg, #fff); text-shadow: 0 1px 3px rgba(0, 0, 0, .25); transition: transform .12s, filter .12s;
+  color: var(--accent-fg, #fff); text-shadow: var(--ink) 0 1px 3px rgba(0, 0, 0, .25); transition: transform .12s, filter .12s;
   box-shadow: 0 0 0 3px rgba(255, 255, 255, .8), 0 0 26px var(--accent), 0 14px 30px rgba(0, 0, 0, .5);
 }
 /* The glow pulses by fading a second shadow (no repainting). It waits until the page has been looked at for a
@@ -241,7 +248,7 @@ svg.g { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 5p
 .rbtn .k { width: 36px; height: 36px; font-size: 18px; }
 .desc { flex: 1; min-height: 0; overflow: hidden; margin: 16px 24px 0; padding: 18px 26px 14px; border-radius: 22px; background: rgba(0, 0, 0, .3); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); display: flex; flex-direction: column; }
 .desc p { flex: 1; min-height: 0; overflow-y: auto; font-size: 25px; line-height: 1.45; color: rgba(255, 255, 255, .88); -webkit-mask-image: linear-gradient(180deg, #000 82%, transparent); mask-image: linear-gradient(180deg, #000 82%, transparent); }
-.desc .src { flex: none; margin-top: 8px; font-size: 18px; letter-spacing: .4px; color: rgba(255, 255, 255, .45); }
+.desc .src { flex: none; margin-top: 8px; font-size: 18px; letter-spacing: .4px; color: rgba(255, 255, 255, .6); }
 .desc.loading p { flex: none; height: 90px; border-radius: 12px; background: rgba(255, 255, 255, .08); }
 .desc.none p { color: var(--fg2); }
 .live .strip { margin-top: 12px; padding-bottom: 8px; }
@@ -343,7 +350,7 @@ svg.g { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 5p
 .ft { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 6px; }
 .ft b { font-size: 23px; font-weight: 600; overflow-wrap: anywhere; }
 .ft span { font-size: 19px; color: var(--fg2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ft em, .frowi > em { font-style: normal; font-size: 17px; color: rgba(255, 255, 255, .45); white-space: nowrap; }
+.ft em, .frowi > em { font-style: normal; font-size: 17px; color: rgba(255, 255, 255, .6); white-space: nowrap; }
 .fprog { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .16); overflow: hidden; }
 .fprog i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
 .fposter { flex: none; width: 120px; display: flex; flex-direction: column; gap: 6px; transition: transform .12s, filter .12s; }
@@ -372,7 +379,7 @@ svg.g { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 5p
 .orow { flex: none; min-height: 92px; padding: 0 30px; border-radius: 20px; display: flex; align-items: center; gap: 16px; font-size: 30px; color: rgba(255, 255, 255, .82); background: rgba(255, 255, 255, .05); transition: transform .12s; }
 .orow.sel { color: #fff; background: linear-gradient(90deg, rgba(255, 255, 255, .24), rgba(255, 255, 255, .08)); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .4); }
 .orow b { margin-left: auto; font-size: 28px; }
-.orow.off { opacity: .4; }
+.orow.off { opacity: .62; }
 .dlg { justify-content: center; }
 .dlg h3 { font-size: 38px; font-weight: 500; letter-spacing: 0; text-transform: none; color: #fff; }
 .dlg p { min-height: 0; overflow-y: auto; font-size: 27px; line-height: 1.5; color: rgba(255, 255, 255, .85); white-space: pre-line; }
@@ -466,7 +473,7 @@ svg.g { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 5p
 .since { display: flex; align-items: center; gap: 12px; margin-top: 18px; font-size: 24px; color: rgba(255, 255, 255, .85); }
 /* Still while a game runs: an animation here would keep the bottom screen drawing the whole time. */
 .live-dot, .since .live { display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: #ff4d5a; box-shadow: 0 0 12px #ff4d5a; }
-.awclock { text-align: center; text-shadow: 0 4px 24px rgba(0, 0, 0, .5); }
+.awclock { text-align: center; text-shadow: var(--ink) 0 4px 24px rgba(0, 0, 0, .5); }
 .awclock .time { font-size: 150px; font-weight: 200; line-height: 1; letter-spacing: -2px; font-variant-numeric: tabular-nums; }
 .awclock .date { margin-top: 8px; font-size: 30px; color: rgba(255, 255, 255, .78); }
 .awclock .bat { margin-top: 6px; font-size: 22px; color: var(--fg2); }
@@ -474,7 +481,9 @@ svg.g { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 5p
 /* ---------- Control Center dock ---------- */
 #dock { position: absolute; left: 0; right: 0; bottom: 0; height: 176px; display: flex; gap: 14px; padding: 12px 20px 40px; z-index: 10; }
 .dk { position: relative; min-width: 0; height: 124px; display: flex; align-items: center; gap: 16px; padding: 0 18px; border-radius: 30px; background: rgba(20, 26, 44, .8); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14), 0 10px 28px rgba(0, 0, 0, .4); transition: transform .12s, filter .12s, opacity .3s; }
-.dk.inert { opacity: .4; }
+/* Fainter while a game covers the menu, still on its whole plate. */
+:where(html:not(.pioneer, .flat)) .dk.inert { --fg2: rgba(255, 255, 255, .8); }
+.dk.inert > :not(.n) { opacity: .7; }
 .dk.music { flex: 1; }
 .dk .art { width: 92px; height: 92px; flex: none; border-radius: 16px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, .08); }
 .dk .art img { width: 100%; height: 100%; object-fit: cover; }
@@ -489,14 +498,30 @@ svg.g { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 5p
 .dk .ctl i.pp svg { width: 48px; height: 48px; }
 .dk.friends { width: 320px; flex: none; }
 .avs { display: flex; flex: none; }
-.avs .av { width: 60px; height: 60px; margin-left: -20px; border-radius: 50%; object-fit: cover; display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 700; background: linear-gradient(135deg, var(--accent), #0b0f1d 130%); box-shadow: 0 0 0 3px rgba(20, 26, 44, 1); }
+.avs .av { width: 60px; height: 60px; margin-left: -20px; border-radius: 50%; object-fit: cover; display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 700; background: linear-gradient(135deg, var(--accent), #0b0f1d 130%); box-shadow: 0 0 0 3px rgba(20, 26, 44, 1); text-shadow: var(--ring) 0 0 transparent; }
 .avs .av:first-child { margin-left: 0; }
 .avs .av.glyph { background: rgba(255, 255, 255, .1); }
 .avs .av svg { width: 62%; height: 62%; }
 .dk.icon { width: 128px; flex: none; flex-direction: column; justify-content: center; gap: 6px; padding: 0; }
 .dk.icon > svg { width: 52px; height: 52px; }
 .dk.icon .l { font-size: 18px; font-weight: 650; color: rgba(255, 255, 255, .75); }
-.dk.icon .n { position: absolute; top: 12px; right: 16px; min-width: 34px; height: 34px; padding: 0 9px; border-radius: 17px; display: flex; align-items: center; justify-content: center; font-size: 19px; font-weight: 800; background: #ff4d5a; box-shadow: 0 4px 12px rgba(0, 0, 0, .4); }
+.dk.icon .n { position: absolute; top: 12px; right: 16px; min-width: 34px; height: 34px; padding: 0 9px; border-radius: 17px; display: flex; align-items: center; justify-content: center; font-size: 19px; font-weight: 800; background: #c81e37; box-shadow: 0 4px 12px rgba(0, 0, 0, .4); }
+
+/* ---------- the dark edge around what lies on the wallpaper ---------- */
+#tabs, #main, #away { text-shadow: var(--ink) 0 0 transparent; }
+.t.big { text-shadow: var(--ink) 0 3px 18px rgba(0, 0, 0, .5); }
+#tabs .status { text-shadow: var(--ink) 0 2px 8px rgba(0, 0, 0, .6); }
+/* Gray words need to be a little lighter to stand out from that edge. */
+:where(html:not(.pioneer)) :is(#main, #away) { --fg2: rgba(255, 255, 255, .7); }
+.status .sti svg, .kicker svg, .btn:not(.primary) svg, .btn:not(.primary) .k, .rbtn svg, .rbtn .k, .frgame svg, .start svg, .dot { filter: var(--line); }
+/* The selected row's light frame, on a white wallpaper. */
+:where(html:not(.pioneer, .flat)) :is(.row, .trk).cur { outline: 1.5px solid rgba(0, 0, 0, .55); }
+/* Dark words on a light accent. */
+html.lightaccent .start { --ink: ; --line: ; }
+/* Its star is a background, which a text-shadow would cover. */
+.stars i.h { display: inline-block; text-shadow: none; filter: var(--line); }
+/* A line that is too long is cut a little outside its box, so its edge isn't cut along with it. */
+.kicker, .t, .m, .help, .tile .tl, .tile .ts, .row .tl, .row .ts, .stat b, .trk .tt, .trk .td, .si b, .ft b, .ft span, .fposter b, .fposter span { overflow: clip; overflow-clip-margin: 4px; }
 
 /* ---------- toast and boot ---------- */
 #toast { position: absolute; left: 50%; bottom: 200px; max-width: 980px; padding: 22px 32px; border-radius: 20px; font-size: 25px; line-height: 1.35; background: rgba(12, 16, 30, .94); box-shadow: 0 12px 40px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 255, 255, .14); transform: translate(-50%, 24px); opacity: 0; pointer-events: none; transition: transform .35s var(--ease), opacity .3s; z-index: 40; }
@@ -567,8 +592,6 @@ html.pioneer .row.cur, html.pioneer .trk.cur { background: linear-gradient(rgba(
 html.pioneer #tabs .tabs { flex: 0 1 auto; margin-right: auto; border-radius: 46px; }
 html.pioneer .tab { opacity: 1; }
 html.pioneer #tabs .status { padding: 8px 12px; border-radius: 30px; }
-html.pioneer .status .sti.dim { opacity: 1; }
-html.pioneer .status .sti.dim [opacity] { opacity: .5; }
 html.pioneer #tabs::before { left: 20px; padding: 10px 8px 10px 20px; border-radius: 30px; }
 html.pioneer #stage.away #tabs::before { opacity: 1; }
 
@@ -612,8 +635,5 @@ html.pioneer .stile.cur .ic:not(.tile):not(.photo)::before { inset: 0; }
 html.pioneer .phcap { background: linear-gradient(0deg, rgba(8, 12, 24, .85), rgba(8, 12, 24, .8) 60%, rgba(8, 12, 24, 0)); }
 html.pioneer .phcap span { color: rgba(255, 255, 255, .9); }
 
-html.pioneer .dk.inert { opacity: 1; }
 html.pioneer .dk.inert > * { opacity: .8; }
-html.pioneer .dk.icon .n { background: #c81e37; }
 html.pioneer #banner { background-color: rgba(8, 12, 24, .9); }
-html.pioneer .orow.off { opacity: .62; }

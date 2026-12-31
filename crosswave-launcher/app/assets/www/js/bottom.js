@@ -684,6 +684,7 @@ const Bottom = window.Bottom = {
     if (vm && vm.accent && this.changed('accent', vm.accent)) {
       document.documentElement.style.setProperty('--accent', vm.accent);
       document.documentElement.style.setProperty('--accent-fg', lightColor(vm.accent) ? '#10131c' : '#fff');
+      document.documentElement.classList.toggle('lightaccent', lightColor(vm.accent));
     }
     this.renderTabs();
     this.renderWheel();
