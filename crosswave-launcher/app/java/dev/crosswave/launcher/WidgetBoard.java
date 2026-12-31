@@ -36,11 +36,12 @@ import java.util.List;
 final class WidgetBoard extends FrameLayout {
     static final int HOST_ID = 0xC055;
     static final int REQ_PICK = 51;
+    static final int REQ_BIND = 52;
     static final int REQ_CONFIG = 53;
 
     private final MainActivity act;
     private final WidgetDesk desk = new WidgetDesk();
-    private AppWidgetHost host;
+    private final AppWidgetHost host;
     private boolean active;
     /** The page still shows its startup logo, which this panel would lie on top of. */
     private boolean covered = true;
@@ -52,6 +53,8 @@ final class WidgetBoard extends FrameLayout {
     private String size = "standard";
     private String skin = "stranger";
     private int pending;
+    /** What another app asked to pin. It waits for the startup logo, and a widget then for the user's answer to Android's question. */
+    private LauncherApps.PinItemRequest asked;
     private int gridPad;
     private int gridCell;
     private int gridRow;
@@ -76,6 +79,7 @@ final class WidgetBoard extends FrameLayout {
     WidgetBoard(MainActivity act) {
         super(act);
         this.act = act;
+        host = new AppWidgetHost(act, HOST_ID);
         setBackgroundColor(Color.TRANSPARENT);
         setClickable(true);
         setVisibility(GONE);
@@ -100,6 +104,7 @@ final class WidgetBoard extends FrameLayout {
         covered = on;
         if (on) away = false; // A page that starts over has nothing open.
         show();
+        if (!on) pinAsked();
     }
 
     /** True while the page has something open over its menu, false once the last of it has closed. */
@@ -162,13 +167,13 @@ final class WidgetBoard extends FrameLayout {
     }
 
     boolean onActivityResult(int req, int res, Intent data) {
-        if (req != REQ_PICK && req != REQ_CONFIG) return false;
+        if (req != REQ_PICK && req != REQ_BIND && req != REQ_CONFIG) return false;
         int id = data != null ? data.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pending) : pending;
         if (id == 0) id = pending;
         pending = id;
         // The system's picker has already bound the widget it hands back. Binding it again fails, and the widget with it.
         AppWidgetProviderInfo info = res == Activity.RESULT_OK ? manager().getAppWidgetInfo(id) : null;
-        if (info == null || info.provider == null) {
+        if (info == null || info.provider == null || (req == REQ_BIND && !tellAsker(id))) {
             dropPending();
             return true;
         }
@@ -187,51 +192,67 @@ final class WidgetBoard extends FrameLayout {
         return true;
     }
 
-    /** A pin request from another app. True when the intent was one of those, whether or not it was accepted. */
+    /** A pin request from another app. True when the intent was one of those, whether or not it is accepted. */
     boolean acceptPin(Intent intent) {
         if (intent == null) return false;
         String action = intent.getAction();
         if (!LauncherApps.ACTION_CONFIRM_PIN_SHORTCUT.equals(action)
                 && !LauncherApps.ACTION_CONFIRM_PIN_APPWIDGET.equals(action)) return false;
+        LauncherApps apps = act.getSystemService(LauncherApps.class);
+        asked = apps == null ? null : apps.getPinItemRequest(intent);
+        // Android opens the menu anew for a request. Before the logo has faded, there is nothing to ask a question over.
+        if (!covered) pinAsked();
+        return true;
+    }
+
+    private void pinAsked() {
+        LauncherApps.PinItemRequest req = asked;
+        asked = null;
+        if (req == null || !req.isValid()) return;
+        if (!active) {
+            tell("Not added", "Widgets and pinned apps only show beside the Digivice wheel. Choose Digivice in Settings › Theme Settings › Top Screen, then try again.");
+            return;
+        }
         ensureRestored();
-        if (full()) return true;
+        if (full()) return;
         try {
-            LauncherApps apps = act.getSystemService(LauncherApps.class);
-            LauncherApps.PinItemRequest req = apps == null ? null : apps.getPinItemRequest(intent);
-            if (req == null || !req.isValid()) return true;
             if (req.getRequestType() == LauncherApps.PinItemRequest.REQUEST_TYPE_SHORTCUT) {
                 ShortcutInfo sc = req.getShortcutInfo();
-                if (sc != null && req.accept()) {
-                    CharSequence label = sc.getShortLabel();
-                    desk.pin(sc.getPackage(), sc.getId(), label == null ? sc.getPackage() : label.toString());
-                    save();
-                    if (active) reload();
-                }
-                return true;
-            }
-            if (req.getRequestType() == LauncherApps.PinItemRequest.REQUEST_TYPE_APPWIDGET) {
-                start();
-                int id = host.allocateAppWidgetId();
-                Bundle extra = new Bundle();
-                extra.putInt(AppWidgetManager.EXTRA_APPWIDGET_ID, id);
-                if (!req.accept(extra)) {
-                    host.deleteAppWidgetId(id);
-                    return true;
-                }
-                AppWidgetProviderInfo info = manager().getAppWidgetInfo(id);
-                if (info == null) info = req.getAppWidgetProviderInfo(act);
-                if (info == null || info.provider == null) {
-                    host.deleteAppWidgetId(id);
-                    return true;
-                }
-                desk.bind(id, info.provider.flattenToString(), 2, 2);
+                if (sc == null || !req.accept()) return;
+                CharSequence label = sc.getShortLabel();
+                desk.pin(sc.getPackage(), sc.getId(), label == null ? sc.getPackage() : label.toString());
                 save();
-                if (active) reload();
+                reload();
+                return;
             }
+            AppWidgetProviderInfo info = req.getAppWidgetProviderInfo(act);
+            if (info == null) return;
+            asked = req;
+            pending = host.allocateAppWidgetId();
+            if (manager().bindAppWidgetIdIfAllowed(pending, info.getProfile(), info.provider, null)) {
+                onActivityResult(REQ_BIND, Activity.RESULT_OK, null);
+                return;
+            }
+            act.startActivityForResult(new Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pending)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, info.getProfile()), REQ_BIND);
         } catch (Exception e) {
             Log.w(App.TAG, "pin request: " + e);
+            dropPending();
         }
-        return true;
+    }
+
+    /** Tells the app that asked for a widget which one it got. False when its request no longer counts. */
+    private boolean tellAsker(int id) {
+        Bundle extra = new Bundle();
+        extra.putInt(AppWidgetManager.EXTRA_APPWIDGET_ID, id);
+        try {
+            return asked != null && asked.accept(extra);
+        } catch (Exception e) {
+            Log.w(App.TAG, "pin request: " + e);
+            return false;
+        }
     }
 
     @Override
@@ -286,10 +307,10 @@ final class WidgetBoard extends FrameLayout {
     }
 
     private void start() {
-        if (host == null) host = new AppWidgetHost(act, HOST_ID);
         if (!desk.listening) {
             host.startListening();
             desk.startListening();
+            restored = false; // Another open menu may have changed the saved list in the meantime.
         }
         ensureRestored();
         if (active) reload();
@@ -302,19 +323,18 @@ final class WidgetBoard extends FrameLayout {
     }
 
     private void stop() {
-        if (host != null && desk.listening) {
-            host.stopListening();
-            desk.stopListening();
-        }
+        if (desk.listening && desk.stopListening()) host.stopListening();
     }
 
     /** Tells the user when nothing more fits, rather than adding something they can't see. */
     private boolean full() {
         if (desk.room()) return false;
-        new AlertDialog.Builder(act).setTitle("No room left")
-                .setMessage("Remove a widget or a pinned app, or make one smaller, then try again.")
-                .setPositiveButton("OK", null).show();
+        tell("No room left", "Remove a widget or a pinned app, or make one smaller, then try again.");
         return true;
+    }
+
+    private void tell(String title, String text) {
+        new AlertDialog.Builder(act).setTitle(title).setMessage(text).setPositiveButton("OK", null).show();
     }
 
     private void pick() {
@@ -334,7 +354,7 @@ final class WidgetBoard extends FrameLayout {
         if (list == null) list = new ArrayList<>();
         list.sort((a, b) -> String.valueOf(a.getLabel()).compareToIgnoreCase(String.valueOf(b.getLabel())));
         if (list.isEmpty()) {
-            new AlertDialog.Builder(act).setTitle("Pin an app").setMessage("No apps to pin.").setPositiveButton("OK", null).show();
+            tell("Pin an app", "No apps to pin.");
             return;
         }
         String[] labels = new String[list.size()];
@@ -350,24 +370,26 @@ final class WidgetBoard extends FrameLayout {
 
     private void commit(int id, AppWidgetProviderInfo info) {
         pending = 0;
+        asked = null;
         if (desk.find(id) == null && info.provider != null) desk.bind(id, info.provider.flattenToString(), 2, 2);
         save();
         reload();
     }
 
     private void dropPending() {
-        if (pending != 0 && host != null) {
+        if (pending != 0) {
             try {
                 host.deleteAppWidgetId(pending);
             } catch (Exception ignored) {
             }
         }
         pending = 0;
+        asked = null;
     }
 
     private void removeSlot(int id) {
         if (!desk.remove(id)) return;
-        if (id > 0 && host != null) {
+        if (id > 0) {
             try {
                 host.deleteAppWidgetId(id);
             } catch (Exception ignored) {
@@ -441,7 +463,7 @@ final class WidgetBoard extends FrameLayout {
         List<Integer> dead = new ArrayList<>();
         for (WidgetDesk.Slot s : new ArrayList<>(desk.slots)) {
             if ("widget".equals(s.kind)) {
-                AppWidgetProviderInfo info = host == null ? null : manager().getAppWidgetInfo(s.appWidgetId);
+                AppWidgetProviderInfo info = manager().getAppWidgetInfo(s.appWidgetId);
                 if (info == null) {
                     dead.add(s.appWidgetId);
                     continue;

@@ -28,6 +28,9 @@ final class WidgetDesk {
         int spanY = 1;
     }
 
+    /** The desk that started listening last. Two menus can be open, each with a desk of its own, but they share one host. */
+    private static WidgetDesk last;
+
     /** The grid the screen has room for. Buttons in large type need wider cells, and so fewer columns. */
     int cols = COLS;
     int rows = ROWS;
@@ -67,10 +70,15 @@ final class WidgetDesk {
 
     void startListening() {
         listening = true;
+        last = this;
     }
 
-    void stopListening() {
+    /** Whether the host stops too. It goes on for a desk that started listening after this one. */
+    boolean stopListening() {
         listening = false;
+        if (last != this) return false;
+        last = null;
+        return true;
     }
 
     /** An id for a widget the host has not allocated yet. The real host uses its own ids. */

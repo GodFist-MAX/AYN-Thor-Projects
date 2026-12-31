@@ -106,7 +106,8 @@ public class MainActivity extends Activity {
         root.addOnLayoutChangeListener((v, l, t, r, bottom, ol, ot, or, ob) -> widgets.place(r - l, bottom - t));
         widgets.frame(App.I.store.str("digiviceDock"), App.I.store.str("digiviceSize"),
                 "digivice".equals(App.I.store.str("topLayout")), App.I.store.str("digiviceSkin"));
-        widgets.acceptPin(getIntent());
+        // Android can make this menu again after its process has ended. The request it was opened with has been answered then.
+        if (b == null) widgets.acceptPin(getIntent());
         hideSystemUi();
         requestRuntimePermissions();
         getContentResolver().registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, videoObserver);
