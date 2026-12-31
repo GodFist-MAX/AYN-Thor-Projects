@@ -1,12 +1,13 @@
 'use strict';
-/* The quick menu (Select, or a tap on the bottom screen's status): switches, brightness and volume, what's
-   playing and notifications, in the theme's colors. The bottom screen shows it with two screens, the top
-   screen with one; the controller drives it either way. Loaded by both pages. */
+/* The quick menu, in the theme's colors. It shows one of two parts: the quick settings (Select, or a tap on the bottom
+   screen's time) with switches, brightness, volume and what's playing, or the notifications (Alerts on the bottom
+   screen). X changes to the other one. The bottom screen shows it with two screens, the top screen with one; the
+   controller drives it either way. Loaded by both pages. */
 
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 
 const QuickPanel = {
-  el: null, nat: null, open: false, state: {}, notifs: [], granted: true, np: null, fr: 0, fc: 0, grid: [], onClose: null, poll: 0,
+  el: null, nat: null, open: false, part: 'settings', known: false, html: '', state: {}, notifs: [], granted: true, np: null, fr: 0, fc: 0, grid: [], onClose: null, poll: 0,
   TOGGLES: [
     { id: 'wifi', glyph: 'wifi', label: 'Wi-Fi' },
     { id: 'bt', glyph: 'bluetooth', label: 'Bluetooth' },
@@ -17,25 +18,32 @@ const QuickPanel = {
     { id: 'settings', glyph: 'settings', label: 'Settings' },
   ],
 
-  /* host: the element to fill; nat: Native (top) or NativeB (bottom); onClose: called after it closes. */
-  async show(host, nat, onClose) {
+  /* host: the element to fill; nat: Native (top) or NativeB (bottom); part: 'settings' or 'notifs', in place of the
+     other one when that is open; onClose: called after it closes. */
+  show(host, nat, part, onClose) {
     this.el = host;
     this.nat = nat;
+    this.part = part;
     this.onClose = onClose;
     this.open = true;
+    document.documentElement.dataset.quick = part;
     this.fr = 0;
     this.fc = 0;
+    this.html = '';
     const list = $('.qlist', host);
     if (list) list.scrollTop = 0;
+    if (this.known) this.render();
     host.classList.add('on');
     Sound.play('open');
-    await this.refresh();
     clearInterval(this.poll);
     this.poll = setInterval(() => this.refresh(true), 4000);
+    this.refresh();
   },
+  turn() { this.show(this.el, this.nat, this.part === 'notifs' ? 'settings' : 'notifs', this.onClose); },
   hide(quiet) {
     if (!this.open) return;
     this.open = false;
+    delete document.documentElement.dataset.quick;
     clearInterval(this.poll);
     if (this.el) this.el.classList.remove('on');
     if (!quiet) Sound.play('back');
@@ -45,13 +53,16 @@ const QuickPanel = {
     try {
       const [q, n, st] = await Promise.all([Api.get('/api/quick'), Api.get('/api/notifs'), Api.get('/api/status')]);
       this.state = Object.assign(q, { battery: st.battery, charging: st.charging });
-      this.notifs = n.list || [];
+      // Messages from social apps can still be read after they're dismissed. Android has nothing left of them.
+      const list = n.list || [], keys = new Set(list.map(x => x.key));
+      this.notifs = list.concat((n.feed || []).filter(x => !keys.has(x.key)).map(x => Object.assign(x, { gone: true, clearable: false, actions: [] })));
       this.granted = n.granted;
       const np = st.np || {}, local = np.local && np.local.active ? Object.assign({ src: 'local' }, np.local) : null;
       const ext = np.external && np.external.active ? np.external : null;
       this.np = local && (local.playing || !ext) ? local : ext;
+      this.known = true;
     } catch (_) { /* server restarting */ }
-    if (soft && (this.dragging || !this.open)) return;
+    if (!this.open || (soft && this.dragging)) return;
     this.render();
   },
   render() {
@@ -76,26 +87,33 @@ const QuickPanel = {
     const np = this.np;
     const nps = np ? `<div class="qnp"><img class="art" src="/img/np?t=${Date.now() >> 12}" onerror="this.style.visibility='hidden'"><div class="nt"><b>${esc(np.title || 'Playing')}</b><span>${esc(np.artist || np.app || '')}</span></div>`
       + `<div class="qb" data-act="np-prev">${miniGlyph('prev')}</div><div class="qb" data-act="np-toggle">${miniGlyph(np.playing ? 'pause' : 'play')}</div><div class="qb" data-act="np-next">${miniGlyph('next')}</div></div>` : '';
-    const list = this.notifs.map((n, i) => {
+    const row = (n, i) => {
       const acts = (n.actions || []).map(a => `<span class="na" data-act="na" data-i="${i}" data-a="${a.i}">${esc(a.title)}</span>`).join('');
-      return `<div class="qn" data-i="${i}"><img class="ni" src="/img/notif?key=${enc(n.key)}" onerror="this.onerror=null;this.src='${pkgIcon(n.pkg)}'">`
+      return `<div class="qn${n.gone ? ' gone' : ''}" data-i="${i}"><img class="ni" src="${n.gone ? pkgIcon(n.pkg) : '/img/notif?key=' + enc(n.key)}" onerror="this.onerror=null;this.src='${pkgIcon(n.pkg)}'">`
         + `<div class="nb"><div class="nh"><span>${esc(n.app)}</span><em>${esc(Fmt.ago(n.time))}</em></div><b>${esc(n.title)}</b><p>${esc(n.text)}</p>${acts ? `<div class="nacts">${acts}</div>` : ''}</div>`
         + `${n.clearable ? `<span class="nx" data-act="nx" data-i="${i}">${closeMark()}</span>` : ''}</div>`;
-    }).join('');
+    };
+    const rows = this.notifs.map(row), here = this.notifs.filter(n => !n.gone).length;
     const empty = !this.granted ? `<div class="qempty" data-act="grant">Turn on notification access to see notifications here</div>`
-      : this.notifs.length ? '' : `<div class="qempty">No notifications</div>`;
+      : here ? '' : `<div class="qempty">No notifications</div>`;
+    const notifs = this.part === 'notifs', foot = (act, label) => `<span class="qf" data-act="${act}">${label}</span>`;
+    // On the bottom screen, the header right above shows these.
+    const status = PAGE === 'bottom' ? '' : `<span class="sti">${wifiSvg(s.wifi && s.wifiConnected, s.wifiLevel || 0, s.wifiMax || 4)}</span>`
+      + `<span class="sti">${batterySvg(s.battery || 0, s.charging)}</span><span class="pct">${s.battery != null ? s.battery + '%' : ''}</span><span class="time">${esc(Fmt.clock(new Date(), !!Theme.s.clock24))}</span>`;
+    const html = `<div class="qhead"><span class="qtitle">${notifs ? 'Notifications' : 'Quick Settings'}</span>${status}</div>`
+      + (notifs ? `<div class="qlist">${empty}${rows.slice(0, here).join('')}${rows[here] ? `<div class="qsec">Dismissed Messages</div>${rows.slice(here).join('')}` : ''}</div>`
+        : `<div class="qtoggles">${this.TOGGLES.map(tog).join('')}</div>`
+          + slider('brightness', bri, 'display', s.autoBrightness ? 'Brightness · Auto' : 'Brightness') + slider('volume', vol, 'sound', 'Volume') + nps)
+      + `<div class="qfoot">${foot('turn', `<span class="k">X</span>${notifs ? 'Quick Settings' : 'Notifications'}`)}`
+      + (notifs ? (here ? foot('clear', 'Clear All') : '') : foot('android', 'Android Settings') + (s.thor ? foot('thor', 'Thor Settings') : '')) + '</div>';
+    // This runs every few seconds. A list that hasn't changed stays as it is, also under a finger that moves it.
+    if (notifs && html === this.html) return;
+    this.html = html;
     const was = $('.qlist', this.el), at = was ? was.scrollTop : 0;
-    this.el.innerHTML = `<div class="qpanel">`
-      + `<div class="qhead"><span class="qtitle">Quick Menu</span><span class="sti">${wifiSvg(s.wifi && s.wifiConnected, s.wifiLevel || 0, s.wifiMax || 4)}</span>`
-      + `<span class="sti">${batterySvg(s.battery || 0, s.charging)}</span><span class="pct">${s.battery != null ? s.battery + '%' : ''}</span><span class="time">${esc(Fmt.clock(new Date(), !!Theme.s.clock24))}</span></div>`
-      + `<div class="qtoggles">${this.TOGGLES.map(tog).join('')}</div>`
-      + slider('brightness', bri, 'display', s.autoBrightness ? 'Brightness · Auto' : 'Brightness') + slider('volume', vol, 'sound', 'Volume')
-      + nps + `<div class="qlist">${list}${empty}</div>`
-      + `<div class="qfoot"><span class="qf" data-act="clear">Clear All</span><span class="qf" data-act="android">Android Settings</span>${s.thor ? '<span class="qf" data-act="thor">Thor Settings</span>' : ''}</div>`
-      + `</div>`;
-    this.panel = $('.qpanel', this.el);
-    // It's drawn again every few seconds, so a list moved with a finger stays where it is.
-    $('.qlist', this.el).scrollTop = at;
+    this.panel = $('.qpanel', this.el) || this.el.appendChild(el('div'));
+    this.panel.className = 'qpanel' + (notifs ? ' notifs' : '');
+    this.panel.innerHTML = html;
+    if (notifs) $('.qlist', this.el).scrollTop = at;
     this.buildGrid();
     this.paint();
     if (!this.bound) this.bind();
@@ -150,7 +168,10 @@ const QuickPanel = {
         if (n) this.dismiss(+n.dataset.i);
         return true;
       }
-      case 'back': case 'select': this.hide(); return true;
+      case 'x': this.turn(); return true;
+      // Like a tap on the time: the quick settings come back, or close.
+      case 'select': if (this.part === 'notifs') this.turn(); else this.hide(); return true;
+      case 'back': this.hide(); return true;
       default: return true;
     }
   },
@@ -231,6 +252,7 @@ const QuickPanel = {
       case 'np-prev': this.media('prev'); return;
       case 'np-next': this.media('next'); return;
       case 'np-toggle': this.media('toggle'); return;
+      case 'turn': this.turn(); return;
       case 'clear':
         Sound.play('ok');
         this.nat.clearNotifications();
@@ -276,10 +298,14 @@ const QuickPanel = {
   /* Taps select and press, a drag moves a slider, a sideways swipe dismisses a notification, a tap outside closes. */
   bind() {
     this.bound = true;
-    let st = null;
+    let st = null, used = false;
+    // A tap in here counts when the finger lifts. The browser's click follows, and once this has closed it would press
+    // what lies behind.
+    window.addEventListener('pointerdown', () => { used = false; }, true);
+    window.addEventListener('click', e => { if (used) e.stopPropagation(); used = false; }, true);
     this.el.addEventListener('pointerdown', e => {
       e.stopPropagation();
-      st = { x: e.clientX, y: e.clientY, target: e.target, slider: e.target.closest('.qs'), moved: false };
+      st = { x: e.clientX, y: e.clientY, target: e.target, inside: e.target.closest('.qpanel'), slider: e.target.closest('.qs'), moved: false };
       if (st.slider) { this.dragging = true; this.slideTo(st.slider, e.clientX); }
       try { this.el.setPointerCapture(e.pointerId); } catch (_) { /* gone */ }
     });
@@ -291,6 +317,7 @@ const QuickPanel = {
     const up = e => {
       if (!st) return;
       e.stopPropagation();
+      used = true;
       const s = st;
       st = null;
       this.dragging = false;
@@ -299,7 +326,7 @@ const QuickPanel = {
       const n = s.target.closest && s.target.closest('.qn');
       if (n && Math.abs(dx) > 120 && Math.abs(dx) > Math.abs(dy) * 1.5) { this.dismiss(+n.dataset.i); return; }
       if (s.moved) return;
-      if (!s.target.closest('.qpanel')) { this.hide(); return; }
+      if (!s.inside) { this.hide(); return; }
       const t = s.target.closest('[data-act], .qn');
       if (!t) return;
       const r = this.grid.findIndex(row => row.includes(t));

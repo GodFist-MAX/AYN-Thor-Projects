@@ -124,10 +124,12 @@ svg.g { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 5p
 #wheel-note.skin-sleuth i { color: #7ee7ff; }
 #wheel-note span { font-size: 20px; color: rgba(255, 255, 255, .78); }
 #stage.wheel #main, #stage.wheel #sheet, #stage.wheel #npv, #stage.wheel #away { top: 186px; }
-/* The wheel has no Friends for these two to open. The player and Home share their room. */
-#stage.wheel .dk.friends, #stage.wheel .dk.alerts { display: none; }
+/* The wheel has no Friends to open. The other buttons share its room. */
+#stage.wheel .dk.friends { display: none; }
+#stage.wheel .dk.music { flex: 2; }
 #stage.wheel .dk.icon { flex: 1; flex-direction: row; gap: 18px; padding: 0 18px; }
 #stage.wheel .dk.icon .l { font-size: 25px; color: #fff; }
+#stage.wheel .dk.icon .n { position: static; order: 1; }
 #main { position: absolute; left: 0; right: 0; top: 104px; bottom: 176px; transition: opacity .3s, transform .35s var(--ease); }
 #main.under { opacity: .12; transform: scale(.97); }
 #stage.away #main { visibility: hidden; }
@@ -493,7 +495,7 @@ svg.g { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 5p
 .dk.icon { width: 128px; flex: none; flex-direction: column; justify-content: center; gap: 6px; padding: 0; }
 .dk.icon > svg { width: 52px; height: 52px; }
 .dk.icon .l { font-size: 18px; font-weight: 650; color: rgba(255, 255, 255, .75); }
-.dk.icon .n { position: absolute; top: 12px; right: 16px; min-width: 34px; height: 34px; padding: 0 9px; border-radius: 17px; display: flex; align-items: center; justify-content: center; font-size: 19px; font-weight: 800; background: #ff4d5a; box-shadow: 0 4px 12px rgba(0, 0, 0, .4); }
+.dk.icon .n { position: absolute; top: 12px; right: 16px; min-width: 34px; height: 34px; padding: 0 9px; border-radius: 17px; display: flex; align-items: center; justify-content: center; font-size: 19px; font-weight: 800; background: #c81e37; box-shadow: 0 4px 12px rgba(0, 0, 0, .4); }
 
 /* ---------- toast and boot ---------- */
 #toast { position: absolute; left: 50%; bottom: 200px; max-width: 980px; padding: 22px 32px; border-radius: 20px; font-size: 25px; line-height: 1.35; background: rgba(12, 16, 30, .94); box-shadow: 0 12px 40px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 255, 255, .14); transform: translate(-50%, 24px); opacity: 0; pointer-events: none; transition: transform .35s var(--ease), opacity .3s; z-index: 40; }
@@ -527,6 +529,17 @@ html.themefont button, html.themefont input, html.themefont textarea { font-fami
 html.themed .tab.on { background: linear-gradient(180deg, var(--card0), var(--card1)); box-shadow: inset 0 0 0 2px var(--sel1), 0 0 26px var(--glow); }
 html.themed .stile.cur .ic.tile, html.themed .stile.cur .ic.photo, html.themed .ptile.cur .ic { box-shadow: 0 0 0 5px var(--sel0), 0 0 28px var(--glow), 0 10px 24px rgba(0, 0, 0, .5); }
 html.themed .status .clock { border-color: var(--border); }
+
+/* The quick menu leaves the header and the dock free to use. The quick settings hang below the time, and the
+   notifications stand on Alerts. */
+#tabs, #dock { z-index: 46; }
+/* The whole corner of the header counts as the time. */
+#tabs .status { position: relative; }
+#tabs .status::after { content: ''; position: absolute; inset: -30px -20px -30px -12px; }
+#quick .qpanel { top: 104px; right: 20px; max-height: 792px; }
+#quick .qpanel.notifs { top: auto; bottom: 184px; }
+/* The button of the part that is open. */
+html[data-quick=settings] #tabs .clock, html[data-quick=notifs] .dk.alerts { background: linear-gradient(180deg, var(--card0, rgba(70, 84, 128, .96)), var(--card1, rgba(40, 52, 92, .96))); box-shadow: inset 0 0 0 2px var(--sel1, rgba(255, 255, 255, .8)), 0 0 26px var(--glow, rgba(255, 255, 255, .2)); }
 
 /* Pop-up banners for new notifications (tap to open). */
 #banner { position: absolute; left: 50%; top: 18px; width: 900px; margin-left: -450px; z-index: 50; display: flex; gap: 20px; align-items: center;
