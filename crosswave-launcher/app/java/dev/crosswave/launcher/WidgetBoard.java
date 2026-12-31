@@ -40,7 +40,7 @@ final class WidgetBoard extends FrameLayout {
 
     private final MainActivity act;
     private final WidgetDesk desk = new WidgetDesk();
-    private AppWidgetHost host;
+    private final AppWidgetHost host;
     private boolean active;
     /** The page still shows its startup logo, which this panel would lie on top of. */
     private boolean covered = true;
@@ -76,6 +76,7 @@ final class WidgetBoard extends FrameLayout {
     WidgetBoard(MainActivity act) {
         super(act);
         this.act = act;
+        host = new AppWidgetHost(act, HOST_ID);
         setBackgroundColor(Color.TRANSPARENT);
         setClickable(true);
         setVisibility(GONE);
@@ -286,7 +287,6 @@ final class WidgetBoard extends FrameLayout {
     }
 
     private void start() {
-        if (host == null) host = new AppWidgetHost(act, HOST_ID);
         if (!desk.listening) {
             host.startListening();
             desk.startListening();
@@ -354,7 +354,7 @@ final class WidgetBoard extends FrameLayout {
     }
 
     private void dropPending() {
-        if (pending != 0 && host != null) {
+        if (pending != 0) {
             try {
                 host.deleteAppWidgetId(pending);
             } catch (Exception ignored) {
@@ -365,7 +365,7 @@ final class WidgetBoard extends FrameLayout {
 
     private void removeSlot(int id) {
         if (!desk.remove(id)) return;
-        if (id > 0 && host != null) {
+        if (id > 0) {
             try {
                 host.deleteAppWidgetId(id);
             } catch (Exception ignored) {
@@ -439,7 +439,7 @@ final class WidgetBoard extends FrameLayout {
         List<Integer> dead = new ArrayList<>();
         for (WidgetDesk.Slot s : new ArrayList<>(desk.slots)) {
             if ("widget".equals(s.kind)) {
-                AppWidgetProviderInfo info = host == null ? null : manager().getAppWidgetInfo(s.appWidgetId);
+                AppWidgetProviderInfo info = manager().getAppWidgetInfo(s.appWidgetId);
                 if (info == null) {
                     dead.add(s.appWidgetId);
                     continue;
