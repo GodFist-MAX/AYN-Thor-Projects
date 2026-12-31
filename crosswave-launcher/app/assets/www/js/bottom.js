@@ -300,19 +300,23 @@ const Pages = {
       <div class="finfo"><div class="kicker">${esc(vm.path.join('  ›  '))}</div><div class="t big">${esc(it.title)}</div>
       <div class="m">${metaHtml(meta)}</div></div>
       <div class="btn primary" data-cmd="${attr(OK)}">Open</div></div>`;
+    const cmd = x => ({ t: kids.includes(x) ? 'child' : 'select', id: x.id });
+    // Photo opens with one of its folders, so its apps come before what that folder holds.
+    const apps = vm.cat === 'photo' && !vm.depth ? vm.list.items.filter(x => x.kind === 'app').map(x => tileHtml(x, cmd(x))).join('') : '';
+    const appGrid = apps && `<div class="grid squares">${apps}</div>`;
     if (!kids.length) {
-      return `<div class="page fold">${head}<div class="empty">${it.loading ? '<div class="spin"></div><b>Loading…</b>' : `${glyph('folder')}<b>Nothing here yet</b>`}</div></div>`;
+      const empty = `<div class="empty">${it.loading ? '<div class="spin"></div><b>Loading…</b>' : `${glyph('folder')}<b>Nothing here yet</b>`}</div>`;
+      return `<div class="page fold">${head}${appGrid && !it.loading ? `<div class="rows scroll">${appGrid}${empty}</div>` : empty}</div>`;
     }
     const layout = folderLayout(kids);
-    const cmd = x => ({ t: kids.includes(x) ? 'child' : 'select', id: x.id });
     // The wheel's Video & TV is two folders, and this page is only the chosen one: its first tile leads to the other.
     const all = vm.cat === 'videotv' && !vm.depth ? vm.list.items.filter(x => x.id !== it.id).concat(kids) : kids;
     const help = vm.cat === 'settings' && !vm.depth ? '<div class="sysinfo compact"></div>'
       : it.help ? `<div class="help fhelp">${esc(it.help)}</div>` : '';
     let body;
-    if (layout === 'list') body = `<div class="rows scroll">${all.map(x => rowHtml(x, cmd(x))).join('')}</div>`;
-    else if (layout === 'photos') body = `<div class="grid photos scroll">${kids.map(x => `<div class="ptile" data-cmd="${attr(cmd(x))}">${iconHtml(x.icon)}</div>`).join('')}</div>`;
-    else body = `<div class="grid ${layout} scroll">${all.map(x => tileHtml(x, cmd(x))).join('')}</div>`;
+    if (layout === 'list') body = `<div class="rows scroll">${appGrid}${all.map(x => rowHtml(x, cmd(x))).join('')}</div>`;
+    else if (layout === 'photos') body = `<div class="grid photos scroll">${apps}${kids.map(x => `<div class="ptile" data-cmd="${attr(cmd(x))}">${iconHtml(x.icon)}</div>`).join('')}</div>`;
+    else body = `<div class="grid ${layout} scroll">${apps}${all.map(x => tileHtml(x, cmd(x))).join('')}</div>`;
     return `<div class="page fold${help ? ' hashelp' : ''}">${head}${help}${body}</div>`;
   },
 
@@ -387,7 +391,8 @@ const Pages = {
   app(vm, it) {
     const a = it.app;
     const stats = [[a.last ? Fmt.ago(a.last) : 'Not yet', 'Last used'], [dur(a.fgTime), 'Time used'], [a.kindLabel, 'Type']];
-    const sibs = vm.list.items.filter(x => x.icon && x.icon.img);
+    // In Photo they are also the way back from an app to the pictures.
+    const sibs = vm.list.items.filter(x => vm.cat === 'photo' || x.icon && x.icon.img);
     const sibCls = sibs.every(x => x.kind === 'app') ? 'apps' : '';
     return `<div class="page ap">
       <div class="aptop">
