@@ -332,7 +332,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if p == '/lkd/preview.lkd':
             return self.send(SAMPLE_LKD, 'application/octet-stream')
         if p == '/api/lkd':
-            return self.send([{'id': 'preview', 'name': 'Preview'}])
+            return self.send(['preview'])
         if p == '/theme/file':
             f = os.path.normpath(os.path.join(THEME_DIR, q.get('p', '')))
             if not f.startswith(THEME_DIR + os.sep) or not os.path.isfile(f):

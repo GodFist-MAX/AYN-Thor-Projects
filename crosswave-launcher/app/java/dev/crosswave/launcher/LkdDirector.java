@@ -122,6 +122,7 @@ final class LkdDirector {
             return;
         }
         loading = want;
+        if (!want.equals(missing)) missing = null;
         app.io.execute(() -> {
             File file = LkdLibrary.find(app, want);
             // From before the reading: a file that is still being copied has another one the next time.
@@ -191,7 +192,7 @@ final class LkdDirector {
         if (bottom != null) bottom.show(span ? clip : null, LkdFit.Part.LOWER, crop, dim);
         boolean on = clip != null;
         MainActivity m = app.top;
-        if (m != null) m.pioneer(on);
+        if (m != null) m.pioneer(on, missing);
         BottomActivity b = app.bottom;
         if (b != null) b.pioneer(on && span);
         sync();
