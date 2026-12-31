@@ -3,13 +3,24 @@
 
 const Overlay = {
   stack: [],
-  push(o) { if (!this.stack.includes(o)) this.stack.push(o); },
+  push(o) {
+    if (!this.stack.includes(o)) this.stack.push(o);
+    this.syncWidgets();
+  },
   pop(o) {
     const i = this.stack.lastIndexOf(o);
     if (i >= 0) this.stack.splice(i, 1);
+    this.syncWidgets();
   },
   top() { return this.stack[this.stack.length - 1]; },
   closeAll() { while (this.stack.length) this.stack[this.stack.length - 1].close(true); },
+  /* The Digivice layout's widgets lie over the page and take its touches, so they are away while anything is open
+     here. They come back once the last of it has faded, which also keeps a quick second tap from landing on them. */
+  syncWidgets() {
+    clearTimeout(this.wt);
+    if (this.stack.length || QuickPanel.open) Native.widgetsAway(true);
+    else this.wt = setTimeout(() => Native.widgetsAway(false), 350);
+  },
 };
 
 /* PS3-style side menu used for options and choices. */

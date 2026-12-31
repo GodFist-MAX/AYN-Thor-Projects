@@ -201,6 +201,7 @@ const Digivice = {
   },
 
   backOut() {
+    XMB.giveUp();
     if (XMB.stack.length) {
       XMB.back();
       return;

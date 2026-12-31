@@ -403,14 +403,15 @@ const XMB = {
     if (it.load && !it.children) {
       const e = this.visibleEl(it);
       if (e) e.classList.add('loading');
-      this.busy = true;
+      const wait = this.busy = {};
       try {
         it.children = await it.load();
       } catch (err) {
-        it.children = [infoItem("Couldn't open this folder", String(err && err.message || err), 'warn')];
+        if (this.busy === wait) it.children = [infoItem("Couldn't open this folder", String(err && err.message || err), 'warn')];
       }
-      this.busy = false;
       if (e) e.classList.remove('loading');
+      if (this.busy !== wait) return;
+      this.busy = false;
       if (this.current() !== it) return;
     }
     const children = it.children && it.children.length ? it.children : [infoItem('There are no items.', '', 'info')];
@@ -420,6 +421,9 @@ const XMB = {
     this.layout();
     this.focusChanged();
   },
+
+  /* A folder that is still loading no longer opens once its items arrive, and the keys work again right away. */
+  giveUp() { this.busy = false; },
 
   back() {
     if (!this.stack.length) {
