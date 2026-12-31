@@ -11,6 +11,7 @@ import android.os.SystemClock;
 import android.util.Log;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.SurfaceView;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -46,7 +47,7 @@ public class BottomActivity extends Activity {
     /** From when on another app in front ends that (elapsed realtime), and for how many seconds the page hasn't answered. */
     private long overSince;
     private int silent;
-    private final Runnable guard = this::guard;
+    private final Runnable guard = this::guard, appear = this::appear, lower = this::lower;
     /** When a finger last went down on this page. */
     long touchedAt;
     private long focusReturnedAt;
@@ -177,25 +178,67 @@ public class BottomActivity extends Activity {
         if (over != null) return;
         WindowManager.LayoutParams p = App.I.edge.page();
         setContentView(new View(this));
+        // In another window the page has to draw itself again. Until then it would be black, so the game stays in view.
+        hide(true);
+        h.postDelayed(appear, 500);
+        WindowManager w;
         try {
-            WindowManager w = createWindowContext(p.type, null).getSystemService(WindowManager.class);
+            w = createWindowContext(p.type, null).getSystemService(WindowManager.class);
             w.addView(root, p);
-            over = w;
-            overSince = SystemClock.elapsedRealtime() + grace;
-            silent = 0;
-            run(true);
-            h.postDelayed(guard, 1000);
         } catch (RuntimeException e) {
             Log.w(App.TAG, "could not go over the game: " + e);
             setContentView(root);
+            appear();
+            return;
         }
-        moved();
+        over = w;
+        overSince = SystemClock.elapsedRealtime() + grace;
+        silent = 0;
+        h.postDelayed(guard, 1000);
+        run(true);
+        // This runs after the window's first frame. Before that, the WebView wouldn't wait for its picture.
+        root.post(() -> {
+            if (over != w) return;
+            boolean[] changed = new boolean[1];
+            web.evaluateJavascript("window.Bottom&&Bottom.setOver(true)", v -> changed[0] = true);
+            appearDrawn(w, changed);
+        });
+    }
+
+    /** Takes everything in this page out of view. A surface behind the page doesn't fade with it, so that one moves aside. */
+    private void hide(boolean on) {
+        root.setAlpha(on ? 0 : 1);
+        wall.hold(on);
+        for (int i = 0; i < root.getChildCount(); i++) {
+            View v = root.getChildAt(i);
+            if (v instanceof SurfaceView) v.setTranslationX(on ? 1e5f : 0);
+        }
+    }
+
+    /** Shows the page once the WebView has drawn it. Before the page has changed, the WebView says so too early, so then it's asked again. */
+    private void appearDrawn(WindowManager w, boolean[] changed) {
+        web.postVisualStateCallback(0, new WebView.VisualStateCallback() {
+            @Override
+            public void onComplete(long id) {
+                // After the time limit, the page is there already.
+                if (over != w || root.getAlpha() == 1) return;
+                if (changed[0]) appear();
+                else appearDrawn(w, changed);
+            }
+        });
+    }
+
+    private void appear() {
+        h.removeCallbacks(appear);
+        hide(false);
+        App.I.edge.refresh();
     }
 
     /** Takes the page back into this activity, so the game's lower screen shows again. */
     void lower() {
         if (over == null) return;
         h.removeCallbacks(guard);
+        h.removeCallbacks(lower);
         try {
             over.removeViewImmediate(root);
         } catch (RuntimeException e) {
@@ -203,15 +246,34 @@ public class BottomActivity extends Activity {
         }
         over = null;
         setContentView(root);
+        appear();
         run(showing);
-        moved();
+        js("window.Bottom&&Bottom.setOver(false)");
+    }
+
+    /**
+     * The same when the game has probably ended. Without its lower screen this activity would be black until the page has
+     * drawn itself here, so Android fades the window's last picture out over it.
+     */
+    void fade() {
+        if (over == null) return;
+        if (!showing) {
+            lower();
+            return;
+        }
+        wall.hold(true);
+        WindowManager.LayoutParams p = (WindowManager.LayoutParams) root.getLayoutParams();
+        p.windowAnimations = android.R.style.Animation_Toast;
+        over.updateViewLayout(root, p);
+        // That and the last picture take a moment to arrive.
+        h.postDelayed(lower, 100);
     }
 
     /** Gives the game's lower screen back once another app is in front, or when the page hangs and its X would do nothing. */
     private void guard() {
         long since = System.currentTimeMillis() - (SystemClock.elapsedRealtime() - overSince);
         if (Screens.otherInFront(this, since) || ++silent > 5) {
-            lower();
+            fade();
             return;
         }
         if (web != null) web.evaluateJavascript("!!window.Bottom", v -> {
@@ -227,11 +289,6 @@ public class BottomActivity extends Activity {
         }
         if (on) wall.resume();
         else wall.pause();
-    }
-
-    private void moved() {
-        App.I.edge.refresh();
-        js("window.Bottom&&Bottom.setOver(" + raised() + ")");
     }
 
     /** The tabs or a home button asked for this page. */

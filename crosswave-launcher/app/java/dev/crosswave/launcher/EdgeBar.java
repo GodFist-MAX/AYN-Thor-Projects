@@ -54,7 +54,7 @@ final class EdgeBar implements DisplayManager.DisplayListener {
     private static final Typeface BOLD = Typeface.create(Typeface.SANS_SERIF, 600, false);
 
     private final App app;
-    private final Runnable apply = this::apply, gather = this::gather, lower = this::lower;
+    private final Runnable apply = this::apply, gather = this::gather, fade = this::fade;
     private Context screen;
     private WindowManager windows;
     private int display = Display.INVALID_DISPLAY;
@@ -95,10 +95,10 @@ final class EdgeBar implements DisplayManager.DisplayListener {
         app.main.post(() -> {
             covered = on;
             coveredAt = now;
-            app.main.removeCallbacks(lower);
+            app.main.removeCallbacks(fade);
             // A game that left the top screen takes its lower one away a moment later.
             if (on) lower();
-            else app.main.postDelayed(lower, 1500);
+            else app.main.postDelayed(fade, 1500);
             apply();
         });
     }
@@ -124,6 +124,11 @@ final class EdgeBar implements DisplayManager.DisplayListener {
     private void lower() {
         BottomActivity b = app.bottom;
         if (b != null) b.lower();
+    }
+
+    private void fade() {
+        BottomActivity b = app.bottom;
+        if (b != null) b.fade();
     }
 
     private void apply() {
@@ -201,7 +206,6 @@ final class EdgeBar implements DisplayManager.DisplayListener {
     /** The whole screen, for Crosswave's page over a game's lower one. */
     LayoutParams page() {
         LayoutParams p = above(window(LayoutParams.MATCH_PARENT, 0));
-        p.format = PixelFormat.OPAQUE;
         p.setTitle("Crosswave page");
         return p;
     }
