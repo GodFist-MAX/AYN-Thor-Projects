@@ -3,7 +3,9 @@ package dev.crosswave.launcher;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.drawable.BitmapDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -11,6 +13,7 @@ import android.os.SystemClock;
 import android.util.Log;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.PixelCopy;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.WindowInsets;
@@ -208,7 +211,9 @@ public class BottomActivity extends Activity {
         wall.hold(on);
         for (int i = 0; i < root.getChildCount(); i++) {
             View v = root.getChildAt(i);
-            if (v instanceof SurfaceView) v.setTranslationX(on ? 1e5f : 0);
+            if (!(v instanceof SurfaceView)) continue;
+            v.setTranslationX(on ? 1e5f : 0);
+            v.setBackground(null);
         }
     }
 
@@ -259,11 +264,26 @@ public class BottomActivity extends Activity {
             return;
         }
         wall.hold(true);
+        for (int i = 0; i < root.getChildCount(); i++) {
+            if (root.getChildAt(i) instanceof SurfaceView) paint((SurfaceView) root.getChildAt(i));
+        }
         WindowManager.LayoutParams p = (WindowManager.LayoutParams) root.getLayoutParams();
         p.windowAnimations = android.R.style.Animation_Toast;
         over.updateViewLayout(root, p);
         // That and the last picture take a moment to arrive.
         h.postDelayed(lower, 100);
+    }
+
+    /**
+     * A surface behind the page goes the moment its window does, while the window's last picture still fades out. So what it
+     * shows is painted into that picture. A theme's video is hidden by now, its first picture is in the window already.
+     */
+    private void paint(SurfaceView v) {
+        if (v.getVisibility() != View.VISIBLE || !v.getHolder().getSurface().isValid()) return;
+        Bitmap b = Bitmap.createBitmap(v.getWidth(), v.getHeight(), Bitmap.Config.ARGB_8888);
+        PixelCopy.request(v, b, result -> {
+            if (result == PixelCopy.SUCCESS && over != null) v.setBackground(new BitmapDrawable(getResources(), b));
+        }, h);
     }
 
     /** Gives the game's lower screen back once another app is in front, or when the page hangs and its X would do nothing. */
