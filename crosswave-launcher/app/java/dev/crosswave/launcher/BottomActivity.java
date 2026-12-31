@@ -248,7 +248,11 @@ public class BottomActivity extends Activity {
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
-        if (i == null || !i.hasCategory(Intent.CATEGORY_SECONDARY_HOME)) return;
+        if (i == null || !Intent.ACTION_MAIN.equals(i.getAction())) return;
+        if (!App.I.asked.get().isEmpty()) {
+            js("window.Bottom&&Bottom.asked()");
+            return;
+        }
         js("window.Bottom&&Bottom.onHome()");
         MainActivity m = App.I.top;
         if (m != null && App.I.topVisible) m.js("window.CB&&CB.onHome()");
@@ -258,6 +262,7 @@ public class BottomActivity extends Activity {
     protected void onStart() {
         super.onStart();
         showing = true;
+        App.I.edge.refresh();
         h.removeCallbacks(reclaim);
         if (web != null) web.onResume();
         wall.resume();
@@ -283,6 +288,7 @@ public class BottomActivity extends Activity {
     protected void onStop() {
         super.onStop();
         showing = false;
+        App.I.edge.refresh();
         if (web != null) web.onPause();
         wall.pause();
         LkdDirector.glPause(false, true);

@@ -25,6 +25,12 @@ final class BottomBridge {
         return app.bottomState;
     }
 
+    /** What this page should open, only once (App.asked). */
+    @JavascriptInterface
+    public String asked() {
+        return app.asked.getAndSet("");
+    }
+
     @JavascriptInterface
     public boolean topVisible() {
         return app.topVisible;

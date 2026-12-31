@@ -342,7 +342,8 @@ final class Api {
                 "romTree", Platforms.hasRomTree(app, app.store.str("romRoot")),
                 "home", isDefaultHome(app), "shortcuts", app.apps.shortcutsAvailable(),
                 "usage", app.apps.usageAllowed(), "bottomScreen", Screens.bottomEnabled(app),
-                "shizuku", Shell.state(app), "canWrite", android.provider.Settings.System.canWrite(app));
+                "overlay", android.provider.Settings.canDrawOverlays(app), "shizuku", Shell.state(app),
+                "canWrite", android.provider.Settings.System.canWrite(app));
     }
 
     static boolean isDefaultHome(Context c) {

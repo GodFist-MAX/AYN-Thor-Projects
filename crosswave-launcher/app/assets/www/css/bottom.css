@@ -419,6 +419,25 @@ svg.g { width: 100%; height: 100%; overflow: visible; filter: var(--line) drop-s
 .q .qby { max-width: 40%; color: var(--fg2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qempty { padding: 12px 16px; font-size: 24px; color: var(--fg2); }
 .qlist .q span { height: auto; white-space: normal; overflow-wrap: anywhere; }
+.frs h3 { min-height: 56px; margin-bottom: 14px; }
+.frcols { flex: 1; min-height: 0; display: flex; gap: 30px; }
+.frcol { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.frhead { flex: none; display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.frhead svg { width: 42px; height: 42px; }
+.frhead b { flex: 1; font-size: 30px; font-weight: 600; }
+.frhead span { font-size: 22px; color: rgba(255, 255, 255, .75); }
+.frlist { display: flex; flex-direction: column; gap: 10px; }
+.frlist > * { flex: none; }
+.frlist .slbl { margin: 14px 0 2px; overflow-wrap: anywhere; }
+.frr { display: flex; align-items: center; gap: 18px; min-height: 88px; padding: 10px 18px 10px 12px; border-radius: 20px; background: rgba(255, 255, 255, .06); }
+.frr div { min-width: 0; }
+.frr b { display: block; font-size: 26px; font-weight: 600; overflow-wrap: anywhere; }
+.frr div span { font-size: 21px; color: rgba(255, 255, 255, .8); overflow-wrap: anywhere; }
+.frpic { position: relative; width: 66px; height: 66px; flex: none; border-radius: 50%; overflow: hidden; display: flex; align-items: center; justify-content: center; font-style: normal; font-size: 30px; font-weight: 700; background: rgba(255, 255, 255, .16); }
+.frpic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #141b2f; }
+.frsay { padding: 20px 22px; border-radius: 20px; font-size: 23px; line-height: 1.4; color: rgba(255, 255, 255, .8); background: rgba(255, 255, 255, .06); }
+.frsay b { display: block; margin-bottom: 6px; font-size: 27px; font-weight: 600; color: #fff; }
+.frsay.wait { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; background: none; }
 .vid { justify-content: center; }
 .vid .t { margin-top: 12px; font-size: 40px; font-weight: 400; }
 .vid .prog { margin-top: 40px; }
@@ -465,6 +484,7 @@ svg.g { width: 100%; height: 100%; overflow: visible; filter: var(--line) drop-s
 /* ---------- while a game or app covers the menu ---------- */
 #away { position: absolute; left: 0; right: 0; top: 104px; bottom: 176px; z-index: 9; opacity: 0; pointer-events: none; transition: opacity .5s; }
 #away.on { opacity: 1; pointer-events: auto; }
+#stage.own #away { opacity: 0; pointer-events: none; }
 .aw { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 34px; padding: 0 36px; }
 .awcard { width: 100%; display: flex; align-items: center; gap: 34px; padding: 28px; border-radius: 34px; background: rgba(10, 14, 26, .7); box-shadow: 0 20px 60px rgba(0, 0, 0, .5), inset 0 0 0 1px rgba(255, 255, 255, .12); }
 .awart { width: 230px; height: 230px; }

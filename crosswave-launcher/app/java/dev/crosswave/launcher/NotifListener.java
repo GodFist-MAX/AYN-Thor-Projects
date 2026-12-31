@@ -137,7 +137,7 @@ public class NotifListener extends NotificationListenerService {
     public void onNotificationPosted(StatusBarNotification sbn) {
         JSONObject o = add(sbn, true);
         if (o != null && o.optBoolean("fresh") && App.I.store.notifAllowed(o.optString("pkg"))) App.I.notifsChanged(o.toString());
-        else listChanged();
+        else if (o != null) listChanged();
         Organizer.notification(sbn);
     }
 
