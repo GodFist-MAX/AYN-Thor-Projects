@@ -89,6 +89,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        // Android can make this menu again after its process has ended. A request it was opened with has been answered then.
+        if (b != null) setIntent(new Intent());
         getWindow().setDecorFitsSystemWindows(false);
         WebView.setWebContentsDebuggingEnabled(App.I.store.bool("devMode"));
         App.I.top = this;
@@ -106,8 +108,7 @@ public class MainActivity extends Activity {
         root.addOnLayoutChangeListener((v, l, t, r, bottom, ol, ot, or, ob) -> widgets.place(r - l, bottom - t));
         widgets.frame(App.I.store.str("digiviceDock"), App.I.store.str("digiviceSize"),
                 "digivice".equals(App.I.store.str("topLayout")), App.I.store.str("digiviceSkin"));
-        // Android can make this menu again after its process has ended. The request it was opened with has been answered then.
-        if (b == null) widgets.acceptPin(getIntent());
+        widgets.acceptPin(getIntent());
         hideSystemUi();
         requestRuntimePermissions();
         getContentResolver().registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, videoObserver);
