@@ -973,14 +973,28 @@ async function applyTheme(t) {
   Panels.toast('Theme: ' + t.name, 'palette');
 }
 
-async function pioneerItems() {
+/* A clip of the live background, or Off, in the words of its rows and of the list under Animation. */
+function clipName(id) {
+  if (!id || id === 'off') return 'Off';
+  const name = id === 'preview' ? 'Preview' : id.replace(/\.lkd$/i, '').replace(/_/g, ' ');
+  return id === Pioneer.missing ? 'Can\u2019t read ' + name : name;
+}
+/* The list opens with what's in the folder right then. The chosen clip stays in it while its file is gone. */
+async function chooseClip(row) {
   let files = [];
-  try { files = await Api.get('/api/lkd'); } catch (e) { files = []; }
-  const choices = [['off', 'Off']];
-  files.forEach(f => choices.push([f.id, f.name]));
-  if (Model.settings().pioneerAnim === 'preview' && !choices.some(c => c[0] === 'preview')) choices.push(['preview', 'Preview']);
+  try { files = await Api.get('/api/lkd'); } catch (e) { /* Off and the chosen clip are still there */ }
+  if ((XMB.current() || {}).id !== row.id || Overlay.top()) return;
+  const cur = Model.settings().pioneerAnim || 'off';
+  Panels.choose(row.label, [...new Set(['off', ...files, cur])].map(id => ({ label: clipName(id), value: id, checked: id === cur })), v => saveSetting('pioneerAnim', v));
+}
+function pioneerItems() {
   return [
-    setting('Animation', 'pioneerAnim', choices, 'display', { detail: { title: 'Animation', desc: 'An .lkd animation behind the whole menu. Off uses the theme. It ignores the wheel, widgets and touch, and it pauses while an app is open or the screen is off.' } }),
+    mk({
+      kind: 'setting', id: 'set:pioneerAnim', label: 'Animation', icon: { glyph: 'display' },
+      detail: { title: 'Animation', desc: 'An .lkd animation behind the whole menu. Off uses the theme. It ignores the wheel, widgets and touch, and it pauses while an app is open or the screen is off.' },
+      get sub() { return clipName(Model.settings().pioneerAnim); },
+      run: chooseClip,
+    }),
     setting('Playback Speed', 'pioneerSpeed', [[0.5, 'Half'], [1, 'Normal'], [1.5, 'Fast'], [2, 'Double']], 'refresh', { detail: { title: 'Playback Speed', desc: 'Normal is one frame every 60 ms, the pace of the old Pioneer clips. Drawing still stops at the 30 or 60 FPS preset.' } }),
     setting('Brightness', 'pioneerDim', [[0.35, 'Dim'], [0.7, 'Medium'], [1, 'Bright']], 'display', { detail: { title: 'Brightness', desc: 'How bright the animation is behind the menu.' } }),
     setting('Scale', 'pioneerScale', [['stretch', 'Stretch to fill'], ['crop', 'Crop/zoom to fill']], 'display', { detail: { title: 'Scale', desc: 'Both fill the whole screen. Stretch to fill shows all of the clip in the screen\u2019s shape. Crop/zoom to fill keeps the clip\u2019s own shape and trims the edges.' } }),
@@ -1025,11 +1039,9 @@ function settingsCat() {
       folderItem('Live Background', 'display', {
         id: 'set:pioneer', value: true,
         get sub() {
-          const id = Model.settings().pioneerAnim;
-          if (!id || id === 'off') return 'Off';
-          return id === 'preview' ? 'Preview' : String(id).replace(/\.lkd$/i, '');
+          return clipName(Model.settings().pioneerAnim);
         },
-        load: pioneerItems,
+        children: pioneerItems(),
       }),
       setting('Wave Color', 'waveColor', [['auto', 'Match Selection'], ['month', 'Change Every Month'], ['blue', 'Blue'], ['purple', 'Purple'], ['red', 'Red'], ['green', 'Green'], ['gold', 'Gold'], ['pink', 'Pink'], ['teal', 'Teal'], ['orange', 'Orange'], ['silver', 'Silver']], 'palette'),
       setting('Light Wave Over Theme Wallpaper', 'themeWave', ONOFF, 'display', { detail: { title: 'Light Wave Over Theme Wallpaper', desc: 'Draws CrossBar\u2019s moving light wave over the theme\u2019s wallpaper too.' } }),

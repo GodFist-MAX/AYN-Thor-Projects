@@ -228,7 +228,7 @@ const CB = window.CB = {
     if (!this.ready) return;
     Companion.launched(null);
     pollStatus();
-    this.reload(true);
+    this.reloading = this.reload(true);
   },
 
   onPause() {
@@ -238,8 +238,10 @@ const CB = window.CB = {
     VideoOv.pause();
   },
 
-  pioneerImported(name) {
+  async pioneerImported(name) {
     Panels.toast('Imported ' + name, 'display');
+    // Coming back from the file picker loads the menu again, with the settings from before the import.
+    await this.reloading;
     saveSetting('pioneerAnim', name);
   },
 

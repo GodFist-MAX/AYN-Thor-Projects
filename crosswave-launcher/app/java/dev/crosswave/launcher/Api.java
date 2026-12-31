@@ -145,13 +145,7 @@ final class Api {
 
     private JSONArray lkdList() {
         JSONArray a = new JSONArray();
-        for (File f : LkdLibrary.list(app)) {
-            JSONObject o = new JSONObject();
-            String name = f.getName().replaceFirst("(?i)\\.lkd$", "").replace('_', ' ');
-            Util.put(o, "id", f.getName());
-            Util.put(o, "name", name);
-            a.put(o);
-        }
+        for (File f : LkdLibrary.list(app)) a.put(f.getName());
         return a;
     }
 

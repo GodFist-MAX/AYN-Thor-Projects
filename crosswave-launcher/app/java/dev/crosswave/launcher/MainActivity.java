@@ -314,11 +314,11 @@ public class MainActivity extends Activity {
 
     private boolean pioneerOn;
 
-    /** The .lkd surface came onto this screen, behind the WebView, or left it. */
-    void pioneer(boolean on) {
+    /** The .lkd surface came onto this screen, behind the WebView, or left it. missing: the chosen clip while it can't be read, or null. */
+    void pioneer(boolean on, String missing) {
         pioneerOn = on;
         backdrop();
-        js("typeof Pioneer!=='undefined'&&Pioneer.live(" + on + ")");
+        js("typeof Pioneer!=='undefined'&&Pioneer.live(" + on + "," + org.json.JSONObject.quote(missing) + ")");
     }
 
     /** The page is transparent over a surface that draws the background, and black over none. */
@@ -529,7 +529,8 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) {
                 }
             }
-            App.I.io.execute(() -> {
+            // After onResume(), which runs next: the page then hears of its return first and of the clip second.
+            h.post(() -> App.I.io.execute(() -> {
                 try (java.io.InputStream in = getContentResolver().openInputStream(picked)) {
                     if (in == null) throw new java.io.IOException("empty");
                     String name = null;
@@ -543,7 +544,7 @@ public class MainActivity extends Activity {
                 } catch (Exception e) {
                     js("window.CB&&CB.toast('Could not import that animation')");
                 }
-            });
+            }));
             return;
         }
         if (req == REQ_TREE && res == RESULT_OK && data != null && data.getData() != null) {

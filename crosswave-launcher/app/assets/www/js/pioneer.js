@@ -8,6 +8,8 @@ const Pioneer = {
   /* The clip the settings name, or '' for Off, and whether it is on the screen: not while its file can't be read. */
   id: '',
   on: false,
+  /* The clip that couldn't be read at the last try, or ''. */
+  missing: '',
   frames: [],
   w: 0,
   h: 0,
@@ -37,9 +39,15 @@ const Pioneer = {
   },
 
   /* The clip came onto the screen, or left it and the theme's own background is back. */
-  live(on) {
+  live(on, missing = '') {
     on = on && !!this.id;
-    if (on === this.on) return;
+    const news = missing !== this.missing;
+    this.missing = missing;
+    if (on === this.on) {
+      if (!news || !XMB.cats.length) return;
+      XMB.refresh();
+      return Companion.sync();
+    }
     this.on = on;
     document.documentElement.classList.toggle('pioneer', on);
     if (on) Bg.suppressForLive();
@@ -72,7 +80,7 @@ const Pioneer = {
       if (token !== this.token) return;
       if (!again) Api.log('lkd: ' + (e && e.message ? e.message : e));
       this.stop();
-      this.live(false);
+      this.live(false, id);
       this.wait = setTimeout(() => this.load(true), 2000);
     }
   },
