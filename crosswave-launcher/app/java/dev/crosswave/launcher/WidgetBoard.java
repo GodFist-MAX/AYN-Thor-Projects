@@ -6,7 +6,6 @@ import android.appwidget.AppWidgetHost;
 import android.appwidget.AppWidgetHostView;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProviderInfo;
-import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.LauncherActivityInfo;
 import android.content.pm.LauncherApps;
@@ -343,8 +342,7 @@ final class WidgetBoard extends FrameLayout {
         List<LauncherActivityInfo> items = list;
         new AlertDialog.Builder(act).setTitle("Pin an app").setItems(labels, (d, i) -> {
             LauncherActivityInfo info = items.get(i);
-            ComponentName cn = info.getComponentName();
-            desk.pin(cn.getPackageName(), "", labels[i]);
+            desk.pin(info.getComponentName().flattenToString(), "", labels[i]);
             save();
             reload();
         }).show();

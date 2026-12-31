@@ -212,7 +212,7 @@ function launchVM(it) {
     Object.assign(o, { title: g.title, sub: g.platform, img: g.cover, pixel: g.pixel, small: g.small, glyph: g.glyph, game: g.id });
     o.hero = sized((it.heroes || [])[0], 1280) || '';
   } else if (it.app) {
-    Object.assign(o, { sub: KIND_LABEL[it.app.kind] || 'App', img: appImg(it.app), app: it.app.pkg, appIcon: true });
+    Object.assign(o, { sub: KIND_LABEL[it.app.kind] || 'App', img: appImg(it.app), app: it.app.pkg.split('/')[0], appIcon: true });
   } else {
     o.sub = it.sub ? String(it.sub) : '';
     o.img = it.icon && it.icon.img ? it.icon.img : '';

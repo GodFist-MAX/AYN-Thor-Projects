@@ -167,7 +167,7 @@ final class Bridge {
     @JavascriptInterface
     public void appInfo(String pkg) {
         try {
-            act.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg))
+            act.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + AppsRepo.pkgOf(pkg)))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (Exception ignored) {
         }
@@ -176,7 +176,7 @@ final class Bridge {
     @JavascriptInterface
     public void uninstall(String pkg) {
         try {
-            act.startActivity(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            act.startActivity(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + AppsRepo.pkgOf(pkg))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (Exception ignored) {
         }
     }
