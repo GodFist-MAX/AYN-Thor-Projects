@@ -72,5 +72,3 @@ html.lightcard .qs .knob { background: #04101c; }
 html.lightcard .qsay { color: inherit; }
 html.mixcard .qpanel { text-shadow: var(--ring) 0 0 transparent; }
 html.mixcard .qpanel :is(.sti, .qt:not(.on) .gl, .qs .gl, .qb) svg:not(.flat) { filter: var(--rings); }
-/* With a live background, bottom.css's dark plate for a notification's page lands on the song's name as well. */
-html.pioneer.lightcard .qnp .nt { padding: 0; background: none; box-shadow: none; }

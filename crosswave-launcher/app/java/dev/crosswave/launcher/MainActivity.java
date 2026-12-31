@@ -88,9 +88,7 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(Color.BLACK);
         setContentView(root);
         wall = new WallLayer(this, root);
-        wall.whenInactive(() -> {
-            if (web != null) web.setBackgroundColor(Color.BLACK);
-        });
+        wall.whenInactive(this::backdrop);
         applyPerf();
         createWebView();
         // Behind the WebView, so the XMB, a later Digivice wheel inside that page, and a widget
@@ -116,7 +114,7 @@ public class MainActivity extends Activity {
             web.destroy();
         }
         web = new WebView(this);
-        web.setBackgroundColor(wall.active() ? Color.TRANSPARENT : Color.BLACK);
+        backdrop();
         web.setDefaultFocusHighlightEnabled(false);
         web.setVerticalScrollBarEnabled(false);
         web.setHorizontalScrollBarEnabled(false);
@@ -278,16 +276,24 @@ public class MainActivity extends Activity {
         LkdDirector.topRunning(true);
     }
 
-    /** The page goes transparent where the .lkd surface, behind this WebView, should show. */
+    private boolean pioneerOn;
+
+    /** The .lkd surface came onto this screen, behind the WebView, or left it. */
     void pioneer(boolean on) {
-        if (web != null) web.setBackgroundColor(on || wall.active() ? Color.TRANSPARENT : Color.BLACK);
-        js("document.documentElement?.classList.toggle('pioneer'," + on + ")");
+        pioneerOn = on;
+        backdrop();
+        js("typeof Pioneer!=='undefined'&&Pioneer.live(" + on + ")");
+    }
+
+    /** The page is transparent over a surface that draws the background, and black over none. */
+    private void backdrop() {
+        if (web != null) web.setBackgroundColor(pioneerOn || wall.active() ? Color.TRANSPARENT : Color.BLACK);
     }
 
     /** The theme's moving wallpaper (a video or GIF file) behind the page, or null; from the page through Bridge.wall. */
     void setWall(File f, boolean video) {
         wall.show(f, video);
-        if (web != null) web.setBackgroundColor(wall.active() ? Color.TRANSPARENT : Color.BLACK);
+        backdrop();
     }
 
     /**
@@ -325,7 +331,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
-        LkdDirector.glPause(true, true);
+        if (App.I.top == this) LkdDirector.glPause(true, true);
         resumed = false;
         stickDir = null;
         h.removeCallbacks(stickRepeat);
@@ -344,7 +350,7 @@ public class MainActivity extends Activity {
         super.onStop();
         setTopVisible(false);
         wall.pause();
-        LkdDirector.topRunning(false);
+        if (App.I.top == this) LkdDirector.topRunning(false);
         h.removeCallbacks(yieldBottom);
         h.postDelayed(yieldBottom, 700);
     }
@@ -517,10 +523,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         h.removeCallbacks(yieldBottom);
-        LkdDirector.unbindTop();
         wall.clear();
         getContentResolver().unregisterContentObserver(videoObserver);
         if (App.I.top == this) {
+            LkdDirector.unbindTop();
             App.I.top = null;
             App.I.apps.onPackagesChanged = null;
         }

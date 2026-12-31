@@ -570,6 +570,7 @@ const Bottom = window.Bottom = {
       if (s) this.vm = JSON.parse(s);
     } catch (e) { /* first start */ }
     if (this.vm) Perf.set(this.vm.perf);
+    document.documentElement.classList.toggle('pioneer', NB.live() === true);
     this.render();
     this.pollStatus();
     this.startPolling();

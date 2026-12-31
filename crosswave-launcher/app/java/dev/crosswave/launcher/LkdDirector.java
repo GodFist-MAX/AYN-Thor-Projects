@@ -14,20 +14,28 @@ import java.io.IOException;
 /**
  * Plays one .lkd clip behind the menu and, when Span both screens is on, the matching lower band
  * on the bottom screen. Drawing stops when another app is in front or the screen is off, and it
- * never asks the GPU for more frames than the 30 or 60 FPS preset.
+ * never asks the GPU for more frames than the 30 or 60 FPS preset. While the clip can't be read,
+ * both screens show the theme's own background, and the clip starts once its file is there.
  */
 final class LkdDirector {
+    /** How often a clip that couldn't be read is looked for again, while the menu is on the screen. */
+    private static final long RETRY_MS = 2000;
+
     private static LkdLayer top, bottom;
     private static DisplayManager.DisplayListener displays;
     private static volatile LkdFile clip;
     private static volatile String loadedId = "";
+    /** The clip that is being read right now, or null. */
+    private static String loading;
+    /** The clip the settings name while it can't be read, or null, and the stamp its file had at the last try. */
+    private static String missing, tried;
+    private static boolean looking;
     private static volatile float speed = 1f;
     private static volatile float dim = 1f;
     private static volatile boolean span;
     private static boolean crop;
     private static volatile boolean hold = true;
     private static volatile int fpsCap = 60;
-    private static int generation;
     private static boolean topStarted, bottomStarted;
     private static long baseNs, frozenNs;
     private static boolean ticking;
@@ -40,6 +48,23 @@ final class LkdDirector {
             if (top != null) top.present();
             if (span && bottom != null) bottom.present();
             schedule();
+        }
+    };
+
+    private static final Runnable look = new Runnable() {
+        @Override
+        public void run() {
+            looking = false;
+            App app = App.I;
+            String id = missing, was = tried;
+            if (app == null || id == null) return;
+            app.io.execute(() -> {
+                boolean changed = !stamp(LkdLibrary.find(app, id)).equals(was);
+                app.main.post(() -> {
+                    if (changed && id.equals(missing)) apply(app);
+                    else sync();
+                });
+            });
         }
     };
 
@@ -85,44 +110,56 @@ final class LkdDirector {
         span = app.store.bool("pioneerSpan");
         crop = LkdFit.CROP.equals(app.store.str("pioneerScale"));
         String id = app.store.str("pioneerAnim");
-        if (id == null || id.isEmpty()) id = "off";
-        if ("off".equals(id)) {
-            generation++;
+        String want = id == null || "off".equals(id) ? "" : id;
+        if (want.isEmpty()) {
             clip = null;
             loadedId = "";
+            missing = null;
+        }
+        if (want.isEmpty() || playing(want) || want.equals(loading)) {
+            if (!want.equals(loading)) loading = null;
             publish(app);
             return;
         }
-        if (id.equals(loadedId) && clip != null) {
-            publish(app);
-            return;
-        }
-        final String want = id;
-        final int gen = ++generation;
-        File file = LkdLibrary.find(app, want);
-        if (file == null) {
-            clip = null;
-            loadedId = "";
-            publish(app);
-            return;
-        }
+        loading = want;
         app.io.execute(() -> {
+            File file = LkdLibrary.find(app, want);
+            // From before the reading: a file that is still being copied has another one the next time.
+            String stamp = stamp(file);
             LkdFile decoded = null;
-            try {
-                decoded = LkdFile.decode(read(file));
-                LkdGlow.add(decoded);
-            } catch (IOException e) {
-                Log.w(App.TAG, "lkd: " + e.getMessage());
+            String error = "not in the lkd folder";
+            if (file != null) {
+                try {
+                    decoded = LkdFile.decode(read(file));
+                    LkdGlow.add(decoded);
+                } catch (IOException e) {
+                    error = e.getMessage();
+                }
             }
+            if (decoded == null) Log.w(App.TAG, "lkd: can't play " + want + ": " + error);
             LkdFile got = decoded;
             app.main.post(() -> {
-                if (gen != generation) return;
+                // Off, or another clip, was picked meanwhile.
+                if (!want.equals(loading)) return;
+                loading = null;
                 clip = got;
                 loadedId = got == null ? "" : want;
+                missing = got == null ? want : null;
+                tried = stamp;
                 if (got != null && !hold) baseNs = System.nanoTime();
                 publish(app);
             });
         });
+    }
+
+    /** Whether that clip is the one on the screen. Safe from any thread. */
+    static boolean playing(String id) {
+        return clip != null && loadedId.equals(id);
+    }
+
+    /** What a clip's file looks like from outside, or "" without one. A new or changed file is worth another try. */
+    private static String stamp(File f) {
+        return f == null ? "" : f.getPath() + '|' + f.length() + '|' + f.lastModified();
     }
 
     static void topRunning(boolean on) {
@@ -164,7 +201,8 @@ final class LkdDirector {
         App app = App.I;
         boolean screen = app != null && screenOn(app);
         boolean covered = app == null || !app.topVisible || app.gameTop || app.appTop || app.topAway;
-        boolean run = clip != null && topStarted && screen && !covered;
+        boolean seen = topStarted && screen && !covered;
+        boolean run = clip != null && seen;
         setHold(!run);
         if (top != null) {
             if (run) top.wake();
@@ -175,6 +213,11 @@ final class LkdDirector {
             else bottom.sleep();
         }
         if (run) schedule();
+        boolean wait = missing != null && seen;
+        if (app == null || wait == looking) return;
+        looking = wait;
+        if (wait) app.main.postDelayed(look, RETRY_MS);
+        else app.main.removeCallbacks(look);
     }
 
     private static void setHold(boolean on) {

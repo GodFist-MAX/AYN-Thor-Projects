@@ -5,6 +5,8 @@
    preview, where there is no GL surface: it sits under the menu and ignores the pointer. */
 
 const Pioneer = {
+  /* The clip the settings name, or '' for Off, and whether it is on the screen: not while its file can't be read. */
+  id: '',
   on: false,
   frames: [],
   w: 0,
@@ -19,42 +21,44 @@ const Pioneer = {
   dim: 1,
   crop: false,
 
-  async apply(s) {
-    const id = s && s.pioneerAnim && s.pioneerAnim !== 'off' ? s.pioneerAnim : '';
+  apply(s) {
+    this.id = s && s.pioneerAnim && s.pioneerAnim !== 'off' ? s.pioneerAnim : '';
     this.speed = Number(s && s.pioneerSpeed) || 1;
     this.dim = s && s.pioneerDim != null && s.pioneerDim !== '' ? Number(s.pioneerDim) : 1;
     this.crop = !!s && s.pioneerScale === 'crop';
-    this.on = !!id;
-    const html = document.documentElement, was = html.classList.contains('pioneer');
-    html.classList.toggle('pioneer', this.on);
-    // The same menu, drawn again: a theme's icons have no outline over a live background (Theme.orb).
-    if (was !== this.on && XMB.cats.length) XMB.setCategories(XMB.cats);
-    let native = false;
-    const bridge = window.Native;
-    if (bridge && bridge.lkd) {
-      try { native = bridge.lkd(id) === true; } catch (e) { native = false; }
-    }
-    if (this.on) {
-      try { NativeWall.set(''); } catch (e) { /* preview has no wall bridge */ }
-      if (typeof Bg !== 'undefined' && Bg.suppressForLive) Bg.suppressForLive();
-    }
-    if (!this.on || native) {
+    if (!this.id) {
       this.stop();
-      return;
+      this.live(false);
     }
-    const hold = document.getElementById('pioneer-cv');
-    if (hold) {
-      const ctx = hold.getContext('2d');
-      ctx.fillStyle = '#06242c';
-      ctx.fillRect(0, 0, hold.width, hold.height);
-    }
-    const token = ++this.token;
+    // The Thor says whether the clip is on the screen already. If not, MainActivity.pioneer calls live() once it is.
+    const there = Native.lkd(this.id);
+    if (there === true) this.live(true);
+    else if (there !== false && this.id) this.load();
+  },
+
+  /* The clip came onto the screen, or left it and the theme's own background is back. */
+  live(on) {
+    on = on && !!this.id;
+    if (on === this.on) return;
+    this.on = on;
+    document.documentElement.classList.toggle('pioneer', on);
+    if (on) Bg.suppressForLive();
+    else Bg.wallKey = Bg.heroKey = '';
+    // The same menu, drawn again: a theme's icons have no outline over a live background (Theme.orb).
+    if (XMB.cats.length) XMB.setCategories(XMB.cats);
+    Panels.tall();
+  },
+
+  /* Desktop preview only. A clip that can't be read is looked for again, as LkdDirector does on the Thor. */
+  async load(again) {
+    clearTimeout(this.wait);
+    const id = this.id, token = ++this.token;
     try {
       const url = id === 'preview' ? '/lkd/preview.lkd' : '/lkd/file?name=' + encodeURIComponent(id);
       const res = await fetch(url, { cache: 'no-store' });
       if (!res.ok) throw new Error('missing ' + id);
       const decoded = await decodeLkd(new Uint8Array(await res.arrayBuffer()));
-      if (token !== this.token || !this.on) return;
+      if (token !== this.token) return;
       this.frames = decoded.frames;
       this.w = decoded.width;
       this.h = decoded.height;
@@ -62,9 +66,14 @@ const Pioneer = {
       this.elapsed = 0;
       this.started = performance.now();
       this.playing = !(window.CB && CB.paused) && !document.hidden;
+      this.live(true);
       this.loop();
     } catch (e) {
-      Api.log('lkd: ' + (e && e.message ? e.message : e));
+      if (token !== this.token) return;
+      if (!again) Api.log('lkd: ' + (e && e.message ? e.message : e));
+      this.stop();
+      this.live(false);
+      this.wait = setTimeout(() => this.load(true), 2000);
     }
   },
 
@@ -85,8 +94,11 @@ const Pioneer = {
   stop() {
     this.playing = false;
     this.frames = [];
-    this.token = (this.token || 0) + 1;
+    this.token++;
     clearTimeout(this.timer);
+    clearTimeout(this.wait);
+    const cv = document.getElementById('pioneer-cv');
+    if (cv) cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
   },
 
   loop() {

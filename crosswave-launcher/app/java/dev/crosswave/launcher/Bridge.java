@@ -37,11 +37,11 @@ final class Bridge {
         return f != null;
     }
 
-    /** Plays an imported .lkd behind the page. False when the page should draw it itself (the desktop preview). */
+    /** Plays an imported .lkd behind the page. False while that one isn't on the screen yet: MainActivity.pioneer tells the page. */
     @JavascriptInterface
     public boolean lkd(String id) {
         act.runOnUiThread(() -> LkdDirector.apply(app));
-        return LkdLibrary.find(app, id) != null;
+        return LkdDirector.playing(id);
     }
 
     /** Storage picker. The file lands in /sdcard/Crosswave/lkd and the page is told its name. */
