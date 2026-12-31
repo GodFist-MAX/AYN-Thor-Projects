@@ -552,6 +552,7 @@ html.themefont button, html.themefont input, html.themefont textarea { font-fami
 .ic.glyph .orbx, .tg .orbx { position: relative; width: 100%; height: 100%; display: block; }
 .ic.glyph .orbx img.orb, .tg .orbx img.orb { position: absolute; left: 0; top: 0; margin: -15%; }
 .ic.glyph .orbx svg.g, .tg .orbx svg.g { position: absolute; left: 25%; top: 25%; width: 50%; height: 50%; filter: drop-shadow(0 2px 5px rgba(6, 18, 60, .55)); }
+html.paleorb .ic.glyph .orbx svg.g, html.paleorb .tg .orbx svg.g { filter: drop-shadow(1px 0 #0b1220) drop-shadow(-1px 0 #0b1220) drop-shadow(0 1px #0b1220) drop-shadow(0 -1px #0b1220); }
 .tg { display: flex; align-items: center; justify-content: center; }
 .ic.app.orbapp img { border-radius: 0; transform: scale(1.3); }
 html.themed .tab.on { background: linear-gradient(180deg, var(--card0), var(--card1)); box-shadow: inset 0 0 0 2px var(--sel1), 0 0 26px var(--glow); }

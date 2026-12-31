@@ -573,13 +573,14 @@ final class Themes {
             } catch (IOException ignored) {
             }
         }
-        if (out == null) {
+        boolean own = out != null;
+        if (!own) {
             Bitmap g = glyph(glyph);
             if (g == null) g = glyph("apps");
             out = compose(base(t), g);
         }
         out = Bitmap.createScaledBitmap(out, s, s, true);
-        b = Util.png(edged ? standOut(out) : out);
+        b = Util.png(edged && own ? standOut(out) : out);
         orbs.put(ck, b);
         return b;
     }

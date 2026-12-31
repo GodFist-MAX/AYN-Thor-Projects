@@ -363,6 +363,7 @@ const Theme = {
     set('--on-sel', sel < 0.18 ? '#fff' : sel < 0.2 ? '#000' : '');
     html.classList.toggle('themed', this.on);
     html.classList.toggle('orbs', this.orbs);
+    if (this.orbs && this.orbOf !== this.stamp) this.lookAtOrb();
     this.applyFonts(this.on && t.fonts ? t.fonts : []);
     Sound.useTheme(this.on && this.s.themeSounds !== false ? t.sounds : null, t && t.sfxVolume);
   },
@@ -378,6 +379,17 @@ const Theme = {
     st.textContent = fonts.map(f => '@font-face{font-family:CWTheme;font-display:block;src:url("' + f.url.replace(/"/g, '%22') + '");'
       + (f.range ? 'unicode-range:' + f.range + ';' : '') + (f.weight ? 'font-weight:' + f.weight + ';' : '') + '}').join('\n');
     document.documentElement.classList.toggle('themefont', fonts.length > 0);
+  },
+  /* An empty orb too pale for a white symbol: the symbol gets a dark edge (.paleorb), like the ones Themes.compose draws. */
+  lookAtOrb() {
+    this.orbOf = this.stamp;
+    const im = new Image();
+    im.onload = () => {
+      const cx = document.createElement('canvas').getContext('2d');
+      cx.drawImage(im, im.width / 2, im.height / 2, 1, 1, 0, 0, 1, 1);
+      document.documentElement.classList.toggle('paleorb', this.light(cx.getImageData(0, 0, 1, 1).data.slice(0, 3)) > 0.3);
+    };
+    im.src = this.orb('base', 64);
   },
   /* How light a color of the theme, 'rgba(r,g,b,a)', is on black: 0 to 1 (WCAG's relative luminance). */
   light(v) {
