@@ -2,10 +2,9 @@ package dev.thor.livewallpaper;
 
 import android.content.SharedPreferences;
 
-import java.util.HashSet;
-import java.util.Set;
+import dev.thor.lkd.Fit;
 
-/** Which file each Thor screen plays, and the frame caps. */
+/** Which file each Thor screen plays, how it fills the screen, and the frame caps. */
 public final class Assignments {
     public static final String PREFS = "thor_wallpapers";
     public static final int DISPLAY_TOP = 0;
@@ -21,21 +20,40 @@ public final class Assignments {
         public final String topId;
         public final String bottomId;
         public final String spanId;
+        /** Stretch or crop. Either one fills the screen, whatever shape the wallpaper has. */
+        public final Fit.Scale scale;
         public final int lkdFps;
         public final int otherFps;
-        public final Set<String> displays;
 
-        State(String topId, String bottomId, String spanId, int lkdFps, int otherFps, Set<String> displays) {
+        State(String topId, String bottomId, String spanId, Fit.Scale scale, int lkdFps, int otherFps) {
             this.topId = topId == null ? "" : topId;
             this.bottomId = bottomId == null ? "" : bottomId;
             this.spanId = spanId == null ? "" : spanId;
+            this.scale = scale;
             this.lkdFps = lkdFps;
             this.otherFps = otherFps;
-            this.displays = displays;
         }
 
         public boolean span() {
             return !spanId.isEmpty();
+        }
+
+        /** The wallpaper one display plays, or "" for black. A span covers both screens. */
+        public String idOn(int displayId) {
+            if (span()) return spanId;
+            return displayId == DISPLAY_BOTTOM ? bottomId : topId;
+        }
+
+        /**
+         * These assignments with one change. Putting a wallpaper on one screen takes the span down,
+         * because the span would cover it. The other screen goes back to its own wallpaper.
+         */
+        public State with(Target target, String id) {
+            return switch (target) {
+                case TOP -> new State(id, bottomId, "", scale, lkdFps, otherFps);
+                case BOTTOM -> new State(topId, id, "", scale, lkdFps, otherFps);
+                case SPAN -> new State(topId, bottomId, id, scale, lkdFps, otherFps);
+            };
         }
     }
 
@@ -43,18 +61,32 @@ public final class Assignments {
     }
 
     public static State read(SharedPreferences prefs) {
-        Set<String> seen = prefs.getStringSet("displays", new HashSet<>());
         return new State(
                 prefs.getString("slot0", ""),
                 prefs.getString("slot4", ""),
                 prefs.getString("span", ""),
+                "crop".equals(prefs.getString("scale", "")) ? Fit.Scale.CROP : Fit.Scale.STRETCH,
                 lkdFps(prefs.getInt("fpsLkd", 16)),
-                otherFps(prefs.getInt("fpsOther", 30)),
-                new HashSet<>(seen));
+                otherFps(prefs.getInt("fpsOther", 30)));
     }
 
     public static void assign(SharedPreferences prefs, Target target, String id) {
         prefs.edit().putString(key(target), id == null ? "" : id).apply();
+    }
+
+    /** Puts a wallpaper on a target so that it shows. See {@link State#with}. */
+    public static void put(SharedPreferences prefs, Target target, String id) {
+        State next = read(prefs).with(target, id);
+        prefs.edit()
+                .putString(key(Target.TOP), next.topId)
+                .putString(key(Target.BOTTOM), next.bottomId)
+                .putString(key(Target.SPAN), next.spanId)
+                .apply();
+    }
+
+    /** Stored in the words Crosswave stores for its own Scale setting. */
+    public static void setScale(SharedPreferences prefs, Fit.Scale scale) {
+        prefs.edit().putString("scale", scale == Fit.Scale.CROP ? "crop" : "stretch").apply();
     }
 
     public static void setLkdFps(SharedPreferences prefs, int fps) {
@@ -63,12 +95,6 @@ public final class Assignments {
 
     public static void setOtherFps(SharedPreferences prefs, int fps) {
         prefs.edit().putInt("fpsOther", otherFps(fps)).apply();
-    }
-
-    public static void noteDisplay(SharedPreferences prefs, int displayId) {
-        Set<String> next = new HashSet<>(prefs.getStringSet("displays", new HashSet<>()));
-        next.add(Integer.toString(displayId));
-        prefs.edit().putStringSet("displays", next).apply();
     }
 
     public static int lkdFps(int fps) {

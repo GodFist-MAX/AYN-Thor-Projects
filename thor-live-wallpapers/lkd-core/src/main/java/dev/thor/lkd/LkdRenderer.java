@@ -18,7 +18,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Draws a {@link FrameSource} into a {@link Surface} with nearest-neighbor letterbox.
+ * Draws a {@link FrameSource} into a {@link Surface} with nearest-neighbor sampling. It is
+ * letterboxed unless {@link #setScale} says otherwise.
  *
  * <p>The GL thread sleeps until the next frame is due ({@link FrameClock}). A one-frame source
  * is drawn once and the thread stops asking for frames. {@link #pause()} drops those callbacks,
@@ -49,6 +50,7 @@ public final class LkdRenderer {
     private boolean dirty = true;
     private FrameSource source;
     private Fit.Crop crop = Fit.Crop.FIT;
+    private Fit.Scale scale = Fit.Scale.LETTERBOX;
     private long periodNs = FrameClock.periodNs(LkdClip.DEFAULT_FPS);
     private int viewW = 1;
     private int viewH = 1;
@@ -60,6 +62,8 @@ public final class LkdRenderer {
     private EGLDisplay display = EGL14.EGL_NO_DISPLAY;
     private EGLContext context = EGL14.EGL_NO_CONTEXT;
     private EGLSurface window = EGL14.EGL_NO_SURFACE;
+    private int windowW;
+    private int windowH;
     private EGLConfig config;
     private int program;
     private int tex;
@@ -91,6 +95,18 @@ public final class LkdRenderer {
     public void setCrop(Fit.Crop crop) {
         onGl(() -> {
             this.crop = crop == null ? Fit.Crop.FIT : crop;
+            dirty = true;
+            clock.contentChanged();
+            if (!paused) wake();
+        });
+    }
+
+    /** Draws again at once, also a still. The scale it already has changes nothing. */
+    public void setScale(Fit.Scale scale) {
+        onGl(() -> {
+            Fit.Scale next = scale == null ? Fit.Scale.LETTERBOX : scale;
+            if (next == this.scale) return;
+            this.scale = next;
             dirty = true;
             clock.contentChanged();
             if (!paused) wake();
@@ -235,6 +251,8 @@ public final class LkdRenderer {
                     new int[]{EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE}, 0);
             if (context == null || context == EGL14.EGL_NO_CONTEXT) return false;
         }
+        // A window has its next buffer waiting in the old size, and a still gets only one draw.
+        if (windowW != viewW || windowH != viewH) destroyWindow();
         if (window == EGL14.EGL_NO_SURFACE) {
             window = EGL14.eglCreateWindowSurface(display, config, androidSurface, new int[]{EGL14.EGL_NONE}, 0);
             if (window == null || window == EGL14.EGL_NO_SURFACE) {
@@ -242,8 +260,10 @@ public final class LkdRenderer {
                 window = EGL14.EGL_NO_SURFACE;
                 return false;
             }
+            windowW = viewW;
+            windowH = viewH;
             if (!EGL14.eglMakeCurrent(display, window, window, context)) return false;
-            initGl();
+            if (program == 0) initGl();
             dirty = true;
             uploaded = -1;
         }
@@ -312,7 +332,7 @@ public final class LkdRenderer {
         GLES20.glViewport(0, 0, viewW, viewH);
         GLES20.glClearColor(0f, 0f, 0f, 1f);
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
-        Fit.Quad q = Fit.place(sw, sh, viewW, viewH, crop);
+        Fit.Quad q = Fit.place(sw, sh, viewW, viewH, crop, scale);
         putQuad(q);
         GLES20.glUseProgram(program);
         quad.position(0);

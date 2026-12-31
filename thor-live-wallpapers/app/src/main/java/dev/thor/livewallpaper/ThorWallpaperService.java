@@ -9,6 +9,7 @@ import android.view.SurfaceHolder;
 
 import dev.thor.lkd.Fit;
 
+import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -26,15 +27,32 @@ public class ThorWallpaperService extends WallpaperService {
 
     private static final Set<Integer> SEEN = ConcurrentHashMap.newKeySet();
     private static volatile boolean armed;
+    /** Main thread only, like every engine callback. */
+    private static final Set<PanelEngine> RUNNING = new HashSet<>();
+    private static Runnable watcher;
 
     @Override
     public Engine onCreateEngine() {
         return new PanelEngine();
     }
 
-    static void noteDisplay(ThorWallpaperService service, int displayId) {
+    /**
+     * The displays this app is the wallpaper on right now, without Android's own preview.
+     * Android 13 does not tell ordinary apps what the wallpaper is, so the engines keep count.
+     */
+    static Set<Integer> displays() {
+        Set<Integer> out = new HashSet<>();
+        for (PanelEngine engine : RUNNING) out.add(engine.displayId);
+        return out;
+    }
+
+    /** Runs {@code change} on the main thread after {@link #displays} changed. Null stops it. */
+    static void watch(Runnable change) {
+        watcher = change;
+    }
+
+    private static void noteDisplay(int displayId) {
         boolean added = SEEN.add(displayId);
-        Assignments.noteDisplay(service.getSharedPreferences(Assignments.PREFS, MODE_PRIVATE), displayId);
         Log.i(TAG, "wallpaper engine created for display " + displayId);
         if (displayId == Assignments.DISPLAY_BOTTOM) {
             Log.i(TAG, "display 4 engine is up (bottom 1240x1080)");
@@ -100,6 +118,7 @@ public class ThorWallpaperService extends WallpaperService {
         public void onDestroy() {
             prefs.unregisterOnSharedPreferenceChangeListener(listener);
             playback.release();
+            if (RUNNING.remove(this)) tellWatcher();
             super.onDestroy();
         }
 
@@ -116,7 +135,12 @@ public class ThorWallpaperService extends WallpaperService {
                 displayId = Assignments.DISPLAY_TOP;
                 Log.e(TAG, "wallpaper engine display id failed; assuming display 0. " + e.getMessage());
             }
-            noteDisplay(ThorWallpaperService.this, displayId);
+            noteDisplay(displayId);
+            if (!isPreview() && RUNNING.add(this)) tellWatcher();
+        }
+
+        private void tellWatcher() {
+            if (watcher != null) main.post(watcher);
         }
 
         private void reload() {
@@ -126,8 +150,8 @@ public class ThorWallpaperService extends WallpaperService {
             }
             Assignments.State state = Assignments.read(prefs);
             boolean span = state.span();
-            String id = span ? state.spanId : (displayId == Assignments.DISPLAY_BOTTOM ? state.bottomId : state.topId);
-            if (id == null || id.isEmpty()) {
+            String id = state.idOn(displayId);
+            if (id.isEmpty()) {
                 playback.clear();
                 return;
             }
@@ -140,8 +164,8 @@ public class ThorWallpaperService extends WallpaperService {
             int fps = item.kind == Library.Kind.LKD ? state.lkdFps : state.otherFps;
             Fit.Crop crop = Fit.Crop.forDisplay(span, displayId);
             Log.i(TAG, "display " + displayId + " play " + item.title + " " + item.kind
-                    + " " + item.width + "x" + item.height + " fps " + fps + " " + crop);
-            playback.play(item, crop, fps);
+                    + " " + item.width + "x" + item.height + " fps " + fps + " " + crop + " " + state.scale);
+            playback.play(item, crop, state.scale, fps);
         }
     }
 }

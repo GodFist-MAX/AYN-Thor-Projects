@@ -27,9 +27,9 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Plays a video into a {@link Surface} with MediaCodec. Frames go to a SurfaceTexture and a
- * letterboxed quad, so the picture is not stretched. Extra frames inside the 30 or 60 fps cap
- * are dropped. The pump sleeps until the next frame is due.
+ * Plays a video into a {@link Surface} with MediaCodec. Frames go to a SurfaceTexture, and
+ * {@link Fit} places them as it does every other picture. Extra frames inside the 30 or 60 fps
+ * cap are dropped. The pump sleeps until the next frame is due.
  */
 final class VideoRenderer {
     private static final String TAG = "ThorWallpaper";
@@ -55,6 +55,7 @@ final class VideoRenderer {
     private int fps = 30;
     private long periodNs = FrameClock.periodNs(30);
     private Fit.Crop crop = Fit.Crop.FIT;
+    private Fit.Scale scale = Fit.Scale.STRETCH;
     private int viewW = 1;
     private int viewH = 1;
     private int videoW = 16;
@@ -69,6 +70,8 @@ final class VideoRenderer {
     private EGLDisplay display = EGL14.EGL_NO_DISPLAY;
     private EGLContext context = EGL14.EGL_NO_CONTEXT;
     private EGLSurface window = EGL14.EGL_NO_SURFACE;
+    private int windowW;
+    private int windowH;
     private EGLConfig config;
     private int program;
     private int aPos;
@@ -100,6 +103,10 @@ final class VideoRenderer {
 
     void setCrop(Fit.Crop crop) {
         onGl(() -> this.crop = crop == null ? Fit.Crop.FIT : crop);
+    }
+
+    void setScale(Fit.Scale scale) {
+        onGl(() -> this.scale = scale);
     }
 
     void attach(Surface surface, int width, int height) {
@@ -297,7 +304,7 @@ final class VideoRenderer {
         GLES20.glViewport(0, 0, viewW, viewH);
         GLES20.glClearColor(0f, 0f, 0f, 1f);
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
-        Fit.Quad q = Fit.place(videoW, videoH, viewW, viewH, crop);
+        Fit.Quad q = Fit.place(videoW, videoH, viewW, viewH, crop, scale);
         putQuad(q);
         GLES20.glUseProgram(program);
         GLES20.glUniformMatrix4fv(uST, 1, false, stMatrix, 0);
@@ -314,12 +321,14 @@ final class VideoRenderer {
     }
 
     private void putQuad(Fit.Quad q) {
-        // v = 0 at the bottom of the quad. SurfaceTexture's matrix turns that into the picture.
+        // Fit counts v from the top of the picture, and SurfaceTexture's matrix wants it from the bottom.
+        float top = 1f - q.v0;
+        float bottom = 1f - q.v1;
         float[] d = {
-                q.left, q.bottom, q.u0, q.v1,
-                q.right, q.bottom, q.u1, q.v1,
-                q.left, q.top, q.u0, q.v0,
-                q.right, q.top, q.u1, q.v0
+                q.left, q.bottom, q.u0, bottom,
+                q.right, q.bottom, q.u1, bottom,
+                q.left, q.top, q.u0, top,
+                q.right, q.top, q.u1, top
         };
         if (quad == null || quad.capacity() < d.length) {
             quad = ByteBuffer.allocateDirect(d.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
@@ -379,6 +388,8 @@ final class VideoRenderer {
                     new int[]{EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE}, 0);
             if (context == null || context == EGL14.EGL_NO_CONTEXT) return false;
         }
+        // A window has its next buffer waiting in the old size.
+        if (windowW != viewW || windowH != viewH) destroyWindow();
         if (window == EGL14.EGL_NO_SURFACE) {
             window = EGL14.eglCreateWindowSurface(display, config, androidSurface, new int[]{EGL14.EGL_NONE}, 0);
             if (window == null || window == EGL14.EGL_NO_SURFACE) {
@@ -386,6 +397,8 @@ final class VideoRenderer {
                 Log.e(TAG, "video has no EGL window");
                 return false;
             }
+            windowW = viewW;
+            windowH = viewH;
             if (!EGL14.eglMakeCurrent(display, window, window, context)) return false;
             if (!glReady) {
                 program = link(VERT, FRAG);

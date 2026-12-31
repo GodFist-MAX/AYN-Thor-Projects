@@ -46,6 +46,8 @@ public final class Library {
         public final String id;
         public final Kind kind;
         public final String title;
+        /** The file name without its extension, with underscores as spaces. */
+        public final String name;
         public final File root;
         public final int width;
         public final int height;
@@ -56,6 +58,9 @@ public final class Library {
             this.id = id;
             this.kind = kind;
             this.title = title;
+            String plain = title.replaceFirst("(?i)\\.(lkd|gif|png|jpe?g|webp|mp4|m4v|webm|mkv)$", "")
+                    .replace('_', ' ').trim();
+            name = plain.isEmpty() ? title : plain;
             this.root = root;
             this.width = width;
             this.height = height;
@@ -77,12 +82,15 @@ public final class Library {
             return new File(root, String.format(Locale.US, "frame-%03d.png", index));
         }
 
-        public String label() {
-            String size = width > 0 ? width + "×" + height : "";
-            String count = frames > 1 ? frames + " frames" : "still";
-            if (kind == Kind.VIDEO) count = "video";
-            if (kind == Kind.GIF) count = "gif";
-            return title + " · " + size + " · " + count;
+        /** Short text for the kind of file. */
+        public String badge() {
+            return switch (kind) {
+                case LKD -> "LKD";
+                case GIF -> "GIF";
+                case VIDEO -> "VIDEO";
+                case SEQUENCE -> frames + " PICTURES";
+                case STILL -> "PICTURE";
+            };
         }
     }
 

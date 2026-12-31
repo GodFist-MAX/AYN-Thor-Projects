@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same mark for themed icons. Android uses only its shape. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group>
+        <clip-path android:pathData="M37.2,28.6h33.6a4.2,4.2 0 0 1 4.2,4.2v15.2a4.2,4.2 0 0 1 -4.2,4.2h-33.6a4.2,4.2 0 0 1 -4.2,-4.2v-15.2a4.2,4.2 0 0 1 4.2,-4.2zM44.7,55.8h18.6a4.2,4.2 0 0 1 4.2,4.2v15.2a4.2,4.2 0 0 1 -4.2,4.2h-18.6a4.2,4.2 0 0 1 -4.2,-4.2v-15.2a4.2,4.2 0 0 1 4.2,-4.2z" />
+        <path
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="5"
+            android:pathData="M39,54a15,15 0 1 1 30,0a15,15 0 1 1 -30,0z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M48,54a6,6 0 1 1 12,0a6,6 0 1 1 -12,0z" />
+    </group>
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.4"
+        android:pathData="M37.2,28.6h33.6a4.2,4.2 0 0 1 4.2,4.2v15.2a4.2,4.2 0 0 1 -4.2,4.2h-33.6a4.2,4.2 0 0 1 -4.2,-4.2v-15.2a4.2,4.2 0 0 1 4.2,-4.2zM44.7,55.8h18.6a4.2,4.2 0 0 1 4.2,4.2v15.2a4.2,4.2 0 0 1 -4.2,4.2h-18.6a4.2,4.2 0 0 1 -4.2,-4.2v-15.2a4.2,4.2 0 0 1 4.2,-4.2z" />
+</vector>

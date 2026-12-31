@@ -24,8 +24,22 @@ android {
             minifyEnabled false
         }
     }
+
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+            all { test ->
+                test.maxHeapSize = "1g"
+                // Gives each activity a display, like on a device.
+                test.systemProperty "robolectric.createActivityContexts", "true"
+            }
+        }
+    }
 }
 
 dependencies {
     implementation project(":lkd-core")
+
+    testImplementation "junit:junit:4.13.2"
+    testImplementation "org.robolectric:robolectric:4.14.1"
 }
