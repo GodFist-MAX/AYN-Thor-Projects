@@ -497,6 +497,8 @@ svg.g { width: 100%; height: 100%; overflow: visible; filter: var(--line) drop-s
 #tabs .status { text-shadow: var(--ink) 0 2px 8px rgba(0, 0, 0, .6); }
 /* Gray words need to be a little lighter to stand out from that edge. */
 :where(html:not(.pioneer)) :is(#main, #away) { --fg2: rgba(255, 255, 255, .7); }
+.row .chev { color: var(--fg2); }
+.trk .tn { color: rgba(255, 255, 255, .88); }
 .status .sti svg, .kicker svg, .btn:not(.primary) svg, .btn:not(.primary) .k, .rbtn svg, .rbtn .k, .frgame svg, .start svg, .dot { filter: var(--line); }
 /* The selected row's light frame, on a white wallpaper. */
 :where(html:not(.pioneer, .flat)) :is(.row, .trk).cur { outline: 1.5px solid rgba(0, 0, 0, .55); }
