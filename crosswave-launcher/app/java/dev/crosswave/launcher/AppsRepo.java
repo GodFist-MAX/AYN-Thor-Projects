@@ -85,6 +85,8 @@ final class AppsRepo {
             "com.microsoft.emmx", "com.duckduckgo.mobile.android", "com.google.android.apps.chromecast.app",
             "com.google.android.apps.docs", "dev.imranr.obtainium", "com.android.vending", "com.google.android.gm",
             "com.google.android.googlequicksearchbox");
+    /** Galleries that may not say so in their manifest. Android's own doesn't. */
+    static final Set<String> PHOTO = set("com.android.gallery3d", "com.google.android.apps.photos");
 
     private static final Pattern JUST_VIDEO = Pattern.compile("(my )?(videos?|movies?|tv)|(video|movie) ?player", Pattern.CASE_INSENSITIVE);
     private static final Pattern VIDEO_WORD = Pattern.compile("video|movie|film|cinema|\\btv\\b", Pattern.CASE_INSENSITIVE);
@@ -328,6 +330,7 @@ final class AppsRepo {
         if (MUSIC.contains(pkg)) return "music";
         if (SOCIAL.contains(pkg)) return "social";
         if (NETWORK.contains(pkg)) return "network";
+        if (PHOTO.contains(pkg)) return "photo";
         if (ai.category == ApplicationInfo.CATEGORY_GAME || (ai.flags & ApplicationInfo.FLAG_IS_GAME) != 0) return "game";
         switch (ai.category) {
             case ApplicationInfo.CATEGORY_VIDEO: return "video";
