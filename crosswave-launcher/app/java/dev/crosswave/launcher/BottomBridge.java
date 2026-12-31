@@ -25,9 +25,27 @@ final class BottomBridge {
         return app.bottomState;
     }
 
+    /** What this page should open, only once (App.asked). */
+    @JavascriptInterface
+    public String asked() {
+        return app.asked.getAndSet("");
+    }
+
     @JavascriptInterface
     public boolean topVisible() {
         return app.topVisible;
+    }
+
+    /** Whether this page lies over a game's lower screen (BottomActivity.raise). */
+    @JavascriptInterface
+    public boolean over() {
+        return act.raised();
+    }
+
+    /** Back to the game's lower screen. */
+    @JavascriptInterface
+    public void lower() {
+        act.runOnUiThread(act::lower);
     }
 
     /** The theme's moving wallpaper for the native layer behind the page (WallLayer); false when the page draws it itself. */

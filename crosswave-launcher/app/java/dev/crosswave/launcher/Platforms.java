@@ -178,6 +178,18 @@ final class Platforms {
         return null;
     }
 
+    /**
+     * Whether that's an emulator that draws a second screen on the bottom one: all for the DS and the 3DS, and the two
+     * that show a page about the game there.
+     */
+    static boolean twoScreens(String pkg) {
+        if ("dev.igawa6.edenduo".equals(pkg) || "org.ppsspp.ppssppduo".equals(pkg)) return true;
+        for (String id : new String[]{"nds", "n3ds"}) {
+            for (Player pl : byId(id).players) if (pl.pkg != null && pl.pkg.equals(pkg)) return true;
+        }
+        return false;
+    }
+
     static boolean installed(Context c, String pkg) {
         if (pkg == null) return false;
         try {
@@ -302,6 +314,7 @@ final class Platforms {
             }
         }
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | pl.flags);
+        App.I.edge.covered(twoScreens(pl.pkg));
         try {
             c.startActivity(i, Screens.top());
             return null;

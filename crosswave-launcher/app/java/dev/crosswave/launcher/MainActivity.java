@@ -374,6 +374,7 @@ public class MainActivity extends Activity {
 
     private void setTopVisible(boolean on) {
         App.I.topVisible = on;
+        App.I.edge.refresh();
         App.I.themeMusic.homeVisible(on);
         App.I.lights.refresh();
         BottomActivity b = App.I.bottom;

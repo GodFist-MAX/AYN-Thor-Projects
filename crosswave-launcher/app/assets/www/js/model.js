@@ -733,14 +733,6 @@ function notifControls(id, label, socialOnly) {
 }
 
 // ---------- Friends ----------
-const STEAM_STATES = ['Offline', 'Online', 'Busy', 'Away', 'Snooze', 'Looking to trade', 'Looking to play'];
-function presence(state, game) {
-  if (game) return `<span class="dot game"></span>Playing ${esc(game)}`;
-  const on = state === 'online' || state === 1 || state === 5 || state === 6;
-  const away = state === 'idle' || state === 'dnd' || state === 2 || state === 3 || state === 4;
-  const label = typeof state === 'number' ? STEAM_STATES[state] || 'Online' : ({ online: 'Online', idle: 'Away', dnd: 'Do Not Disturb', offline: 'Offline' }[state] || state);
-  return `<span class="dot ${on ? 'on' : away ? 'away' : 'off'}"></span>${esc(label)}`;
-}
 function goAccounts() { XMB.goto('settings', ['set:accounts']); }
 function setupItem(label, sub) { return actionItem(label, 'key', goAccounts, { sub, id: 'setup:' + label }); }
 
@@ -940,6 +932,23 @@ function bottomScreenSetting() {
   });
 }
 
+/* Android gives its permission only on a page of its own, which Crosswave can open. */
+function edgeBarSetting() {
+  const perms = () => Model.H.perms || {};
+  const on = () => !!Model.settings().edgeBar;
+  return setting('Swipe-Up Tabs', 'edgeBar', ONOFF, 'nds', {
+    get sub() { return !on() ? 'Off' : !perms().bottomScreen ? 'On · needs Two Screens' : perms().overlay ? 'On' : 'On · needs Display over other apps'; },
+    detail: { title: 'Swipe-Up Tabs', desc: 'Swipe up from the bottom edge of the bottom screen, over any app, for Music, Friends and Home. A swipe down or a tap elsewhere hides them. Needs Android\u2019s \u201cDisplay over other apps\u201d.' },
+    run: () => Panels.choose('Swipe-Up Tabs', ONOFF.map(([v, l]) => ({ label: l, value: v, checked: v === on() })), async v => {
+      await saveSetting('edgeBar', v);
+      if (v && !perms().overlay) {
+        Panels.confirm('Display over other apps', 'Android has to allow the tabs over other apps. On the next page, choose Crosswave and turn on \u201cAllow display over other apps\u201d.',
+          () => Native.openSettings('overlay'), 'Open Settings');
+      }
+    }),
+  });
+}
+
 /* Settings › Theme Settings › Theme: Crosswave, every theme Cocoon downloaded, your own, and CrossBar Classic. */
 async function themeItems() {
   const list = await Api.get('/api/themes');
@@ -1081,7 +1090,7 @@ function settingsCat() {
       actionItem('Shizuku', 'key', () => { Native.quick('shizuku', ''); Panels.toast('Say yes in Shizuku so the quick settings can switch Wi-Fi and Bluetooth', 'key'); }, {
         id: 'sys:shizuku', value: true, get sub() { return ({ granted: 'Allowed · the quick settings switch Wi-Fi and Bluetooth', running: 'Not allowed yet · press A to ask', stopped: 'Not running', missing: 'Not installed' })[(Model.H.perms || {}).shizuku] || ''; } }),
       actionItem('Default Home App', 'home', () => Native.requestDefaultHome(), { id: 'sys:home', get sub() { return (Model.H.perms || {}).home ? 'Crosswave is the home screen' : 'Make Crosswave the home screen'; } }),
-      ...((H.device || {}).dualScreen ? [bottomScreenSetting()] : []),
+      ...((H.device || {}).dualScreen ? [bottomScreenSetting(), edgeBarSetting()] : []),
       sys('Android Settings', 'settings', 'all'),
       setting('Theme Development Mode', 'devMode', ONOFF, 'palette', {
         detail: { title: 'Theme Development Mode', desc: 'Loads the menu from /Crosswave/dev-www and allows USB debugging of the menu. Leave this off unless you are editing the theme.' },

@@ -31,6 +31,12 @@ Package: `dev.crosswave.launcher`. It installs next to CrossBar and keeps its ow
   - **Notifications (Alerts on the bottom screen, or X in Quick Settings):** your notifications with their buttons (Y dismisses one, a sideways swipe too), and below them the recent messages from social apps that you dismissed.
 - **Notification controls:** Friends › Notification Controls and Network › Notification Controls list social apps such as X, YouTube, Discord and Twitch with an on/off switch each. Settings › Notification Settings has the same for every app, and Pop-up Banners: new notifications slide in on the bottom screen.
 - **One-screen mode (Settings › System Settings › Screens, or the quick menu):** the bottom screen goes back to Android's launcher, and the quick menu and banners show on the top screen.
+- **Swipe-Up Tabs (Settings › System Settings, off by default):** while another app is on the bottom screen, a swipe up from its bottom edge shows Music, Friends and Home over that app. A swipe down or a tap anywhere else hides them.
+  - **Music** opens the player, and **Friends** lists who's online on Steam and Discord and what they're playing. Both open on the bottom screen, so a game on the top screen keeps running. **Home** brings Crosswave back there.
+  - It needs Android's "Display over other apps". The setting leads to that page: choose Crosswave and turn on "Allow display over other apps".
+  - **Games with two screens** draw their lower one over every app down there, so the player, the list and Crosswave's page lie over that screen. The game keeps running and keeps the controller. The X or **Back to the Game** brings its lower screen back, and it comes back by itself when another app comes to the front or when Crosswave crashes. Crosswave knows melonDS, DraStic, Azahar, Citra, Mandarine, Eden Duo and PPSSPP Duo. Any other such game gives itself away with the first touch on its lower screen.
+  - An invisible strip, 12 dp tall, along the bottom edge (or right above Android's three buttons) waits for the swipe. A tap on it doesn't reach the app. A centered 4:3 picture of a DS or 3DS game ends well above it. A page of Eden Duo or PPSSPP Duo fills the screen, so a button at its very edge takes taps only above the strip.
+  - Android's own Settings, permission dialogs and apps that hide such windows hide the strip for as long as they show, on either screen.
 - **From Cocoon:** Game › Play Log (play time and launches for every app and game) and Photo › Screenshots by Game (grouped by the app they were taken in), plus Cocoon's themes, game art and descriptions.
 - **Launcher basics:** open on either screen, app shortcuts (once Crosswave is the default home), Close App, App Info and Uninstall.
 - **Problem reports:** when [Coronamon](../coronamon/README.md) is installed, script errors, renderer crashes and launches that fail go to his bug log.
@@ -75,13 +81,15 @@ The first build creates a signing key in `keys/`. Keep it private and backed up;
 adb install -r build/Crosswave.apk
 P=dev.crosswave.launcher
 adb shell appops set $P MANAGE_EXTERNAL_STORAGE allow     # themes and ROM folders
-adb shell appops set $P GET_USAGE_STATS allow             # play time, Play Log
+adb shell appops set $P GET_USAGE_STATS allow             # play time, Play Log, Swipe-Up Tabs over games with two screens
 adb shell appops set $P WRITE_SETTINGS allow              # the brightness slider
 adb shell cmd notification allow_listener $P/$P.NotifListener
 adb shell cmd package set-home-activity $P/.MainActivity
 ```
 
 Crosswave asks for notification, music, video and photo access when it first opens. To try it without making it the home app, open Crosswave from the app list; Home then still goes to the current launcher. Settings › System Settings › Default Home App makes it the home screen.
+
+Swipe-Up Tabs need one more permission, which Android only gives on a page of its own: Settings › System Settings › Swipe-Up Tabs › On › Open Settings, choose Crosswave, turn on "Allow display over other apps", then go back. The same page is in Android under Settings › Apps › Special app access › Display over other apps. After a restart or an update, the swipe works again by itself when Crosswave has notification access, otherwise once Crosswave is opened.
 
 Crosswave reads `/sdcard/Crosswave/config.json` for Steam, Discord and YouTube keys, and CrossBar's `/sdcard/CrossBar/config.json` when it has none of its own. With CrossBar installed too, only CrossBar sorts finished LibreTorrent downloads into show folders, so the two never move the same files.
 
@@ -122,3 +130,4 @@ A theme is a folder with a `theme.json`, in Cocoon's format (`wallpapers/`, `fol
 - **2026-12-07:** Themes can give each menu category its own backgrounds (wallpapers/<category>/ in the theme), which change like CrossBar's wallpapers, with the theme's own moving light over them (theme.json "wave"): CrossBar's light wave, or the new vibranium style with chevrons, hatched lines and traveling energy. Settings › Theme Settings › Theme Background Animation turns it on or off (on by default).
 - **2026-12-08:** Themes can bring more than one set of category backgrounds (theme.json "wallpaper_sets"), chosen in Settings › Theme Settings › Theme Backgrounds, where All of Them takes turns between every set. Themes can also bring live wallpapers (theme.json "live_wallpapers"): videos that play natively behind every category when Settings › Theme Settings › Live Wallpaper turns one on (off by default), and pause while a game or app covers the menu. The theme's own moving light stays off over video wallpapers.
 - **2026-12-29:** The video player casts: Y › Cast to TV… lists the Chromecasts and TVs with Chromecast built in on the same Wi-Fi, and the video carries on there from where it was. The Thor serves the file (MP4, MKV or WebM; the TV plays its first sound track), its text subtitles as WebVTT and its thumbnail, and keeps serving with the screen off. The player becomes the remote: A, ◀ ▶, ▲ ▼, L1 and R1 work the TV, the next video in the folder follows, Y switches the TV's subtitles or stops casting (carrying on here from the TV's spot), X or Home makes a small remote over the menu, and B stops casting and closes the player.
+- **2026-12-31:** Swipe-Up Tabs: a swipe up from the bottom edge of the bottom screen shows Music, Friends and Home over any app and over the lower screen of games with two screens, with "Display over other apps" allowed. Friends is a new list on the bottom screen that also works while a game covers the top screen, and with the Digivice wheel on.

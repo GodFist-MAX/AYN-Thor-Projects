@@ -3,7 +3,9 @@ package dev.crosswave.launcher;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.drawable.BitmapDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -11,6 +13,8 @@ import android.os.SystemClock;
 import android.util.Log;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.PixelCopy;
+import android.view.SurfaceView;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -41,6 +45,14 @@ public class BottomActivity extends Activity {
     private boolean topResumed;
     /** Started and not stopped: this companion, not another launcher's, is what the bottom screen shows. */
     private volatile boolean showing;
+    /** Holds the page while it lies over a game's lower screen, or null while it's in this activity as usual. */
+    private volatile WindowManager over;
+    /** From when on another app in front ends that (elapsed realtime), and for how many seconds the page hasn't answered. */
+    private long overSince;
+    private int silent;
+    private final Runnable guard = this::guard, appear = this::appear, lower = this::lower;
+    /** When a finger last went down on this page. */
+    long touchedAt;
     private long focusReturnedAt;
     private final Runnable refocus = this::returnFocus;
     /**
@@ -72,7 +84,10 @@ public class BottomActivity extends Activity {
         // on this screen later starts the system's own home task: keep only the newest.
         BottomActivity old = App.I.bottom;
         App.I.bottom = this;
-        if (old != null && old != this) old.finish();
+        if (old != null && old != this) {
+            old.lower();
+            old.finish();
+        }
         updateFocusable();
     }
 
@@ -113,7 +128,10 @@ public class BottomActivity extends Activity {
             public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
                 Log.w(App.TAG, "bottom WebView renderer gone; recreating");
                 CoroBugs.rendererGone(BottomActivity.this, "bottom", d.didCrash());
-                h.post(() -> createWebView());
+                h.post(() -> {
+                    lower();
+                    createWebView();
+                });
                 return true;
             }
         });
@@ -145,6 +163,160 @@ public class BottomActivity extends Activity {
 
     boolean isShowing() {
         return showing;
+    }
+
+    boolean raised() {
+        return over != null;
+    }
+
+    /**
+     * Puts the page over a game's lower screen, which Android draws over every app down here. This activity can also be
+     * behind another app then. The game keeps running and keeps the controller. What comes to the front in the next grace
+     * milliseconds belongs to the start of this page.
+     */
+    void raise(int grace) {
+        if (over != null) return;
+        WindowManager.LayoutParams p = App.I.edge.page();
+        setContentView(new View(this));
+        // In another window the page has to draw itself again. Until then it would be black, so the game stays in view.
+        hide(true);
+        h.postDelayed(appear, 500);
+        WindowManager w;
+        try {
+            w = createWindowContext(p.type, null).getSystemService(WindowManager.class);
+            w.addView(root, p);
+        } catch (RuntimeException e) {
+            Log.w(App.TAG, "could not go over the game: " + e);
+            setContentView(root);
+            appear();
+            return;
+        }
+        over = w;
+        overSince = SystemClock.elapsedRealtime() + grace;
+        silent = 0;
+        h.postDelayed(guard, 1000);
+        run(true);
+        // This runs after the window's first frame. Before that, the WebView wouldn't wait for its picture.
+        root.post(() -> {
+            if (over != w) return;
+            boolean[] changed = new boolean[1];
+            web.evaluateJavascript("window.Bottom&&Bottom.setOver(true)", v -> changed[0] = true);
+            appearDrawn(w, changed);
+        });
+    }
+
+    /** Takes everything in this page out of view. A surface behind the page doesn't fade with it, so that one moves aside. */
+    private void hide(boolean on) {
+        root.setAlpha(on ? 0 : 1);
+        wall.hold(on);
+        for (int i = 0; i < root.getChildCount(); i++) {
+            View v = root.getChildAt(i);
+            if (!(v instanceof SurfaceView)) continue;
+            v.setTranslationX(on ? 1e5f : 0);
+            v.setBackground(null);
+        }
+    }
+
+    /** Shows the page once the WebView has drawn it. Before the page has changed, the WebView says so too early, so then it's asked again. */
+    private void appearDrawn(WindowManager w, boolean[] changed) {
+        web.postVisualStateCallback(0, new WebView.VisualStateCallback() {
+            @Override
+            public void onComplete(long id) {
+                // After the time limit, the page is there already.
+                if (over != w || root.getAlpha() == 1) return;
+                if (changed[0]) appear();
+                else appearDrawn(w, changed);
+            }
+        });
+    }
+
+    private void appear() {
+        h.removeCallbacks(appear);
+        hide(false);
+        App.I.edge.refresh();
+    }
+
+    /** Takes the page back into this activity, so the game's lower screen shows again. */
+    void lower() {
+        if (over == null) return;
+        h.removeCallbacks(guard);
+        h.removeCallbacks(lower);
+        try {
+            over.removeViewImmediate(root);
+        } catch (RuntimeException e) {
+            Log.w(App.TAG, "the page was no longer over the game: " + e);
+        }
+        over = null;
+        setContentView(root);
+        appear();
+        run(showing);
+        js("window.Bottom&&Bottom.setOver(false)");
+    }
+
+    /**
+     * The same when the game has probably ended. Without its lower screen this activity would be black until the page has
+     * drawn itself here, so Android fades the window's last picture out over it.
+     */
+    void fade() {
+        if (over == null) return;
+        if (!showing) {
+            lower();
+            return;
+        }
+        wall.hold(true);
+        for (int i = 0; i < root.getChildCount(); i++) {
+            if (root.getChildAt(i) instanceof SurfaceView) paint((SurfaceView) root.getChildAt(i));
+        }
+        WindowManager.LayoutParams p = (WindowManager.LayoutParams) root.getLayoutParams();
+        p.windowAnimations = android.R.style.Animation_Toast;
+        over.updateViewLayout(root, p);
+        // That and the last picture take a moment to arrive.
+        h.postDelayed(lower, 100);
+    }
+
+    /**
+     * A surface behind the page goes the moment its window does, while the window's last picture still fades out. So what it
+     * shows is painted into that picture. A theme's video is hidden by now, its first picture is in the window already.
+     */
+    private void paint(SurfaceView v) {
+        if (v.getVisibility() != View.VISIBLE || !v.getHolder().getSurface().isValid()) return;
+        Bitmap b = Bitmap.createBitmap(v.getWidth(), v.getHeight(), Bitmap.Config.ARGB_8888);
+        PixelCopy.request(v, b, result -> {
+            if (result == PixelCopy.SUCCESS && over != null) v.setBackground(new BitmapDrawable(getResources(), b));
+        }, h);
+    }
+
+    /** Gives the game's lower screen back once another app is in front, or when the page hangs and its X would do nothing. */
+    private void guard() {
+        long since = System.currentTimeMillis() - (SystemClock.elapsedRealtime() - overSince);
+        if (Screens.otherInFront(this, since) || ++silent > 5) {
+            fade();
+            return;
+        }
+        if (web != null) web.evaluateJavascript("!!window.Bottom", v -> {
+            if ("true".equals(v)) silent = 0;
+        });
+        h.postDelayed(guard, 1000);
+    }
+
+    private void run(boolean on) {
+        if (web != null) {
+            if (on) web.onResume();
+            else web.onPause();
+        }
+        if (on) wall.resume();
+        else wall.pause();
+    }
+
+    /** The tabs or a home button asked for this page. */
+    void called() {
+        if (!App.I.asked.get().isEmpty()) {
+            js("window.Bottom&&Bottom.asked()");
+            return;
+        }
+        js("window.Bottom&&Bottom.onHome()");
+        MainActivity m = App.I.top;
+        if (m != null && App.I.topVisible) m.js("window.CB&&CB.onHome()");
     }
 
     /** The theme's moving wallpaper (a video or GIF file) behind the page, or null; from the page through BottomBridge.wall. */
@@ -195,7 +367,11 @@ public class BottomActivity extends Activity {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
-        if (e.getActionMasked() == MotionEvent.ACTION_DOWN && App.I.topVisible) App.I.bottomFocus = true;
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            touchedAt = e.getEventTime();
+            App.I.edge.touched();
+            if (App.I.topVisible) App.I.bottomFocus = true;
+        }
         return super.dispatchTouchEvent(e);
     }
 
@@ -228,19 +404,23 @@ public class BottomActivity extends Activity {
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
-        if (i == null || !i.hasCategory(Intent.CATEGORY_SECONDARY_HOME)) return;
-        js("window.Bottom&&Bottom.onHome()");
-        MainActivity m = App.I.top;
-        if (m != null && App.I.topVisible) m.js("window.CB&&CB.onHome()");
+        if (i != null && Intent.ACTION_MAIN.equals(i.getAction())) called();
     }
 
     @Override
     protected void onStart() {
         super.onStart();
         showing = true;
+        App.I.edge.refresh();
         h.removeCallbacks(reclaim);
-        if (web != null) web.onResume();
-        wall.resume();
+        run(true);
+        if (App.I.edge.raising()) raise(3000);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        lower();
     }
 
     @Override
@@ -261,8 +441,8 @@ public class BottomActivity extends Activity {
     protected void onStop() {
         super.onStop();
         showing = false;
-        if (web != null) web.onPause();
-        wall.pause();
+        App.I.edge.refresh();
+        run(false);
         h.removeCallbacks(reclaim);
         h.postDelayed(reclaim, 700);
     }
@@ -286,6 +466,7 @@ public class BottomActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        lower();
         h.removeCallbacksAndMessages(null);
         wall.clear();
         if (App.I.bottom == this) App.I.bottom = null;

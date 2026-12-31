@@ -40,6 +40,7 @@ final class Bridge {
     @JavascriptInterface
     public String launchApp(String pkg) {
         app.opening(true, app.apps.isGame(pkg));
+        app.edge.covered(Platforms.twoScreens(pkg));
         if (!app.apps.launch(pkg)) {
             app.back(true);
             CoroBugs.launchFailed(act, "Couldn't open an app from the menu", "package " + pkg);
@@ -147,6 +148,7 @@ final class Bridge {
             case "notifications": action = Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS; break;
             case "allfiles": action = Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION; break;
             case "usage": action = Settings.ACTION_USAGE_ACCESS_SETTINGS; break;
+            case "overlay": action = Settings.ACTION_MANAGE_OVERLAY_PERMISSION; break;
             default: action = Settings.ACTION_SETTINGS; break;
         }
         Intent i = new Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);

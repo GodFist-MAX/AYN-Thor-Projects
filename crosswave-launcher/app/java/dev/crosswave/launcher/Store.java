@@ -54,6 +54,7 @@ final class Store {
                 "themeMusicVol", 1.0,
                 "stickLights", "theme",
                 "banners", true,
+                "edgeBar", false,
                 "notifApps", new JSONObject(),
                 "catApps", new JSONObject(),
                 "hidden", new org.json.JSONArray(),

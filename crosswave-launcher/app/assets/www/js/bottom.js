@@ -499,6 +499,10 @@ const Sheets = {
       <div class="upnext"><div class="slbl">Up Next</div><div class="qlist"></div></div>
       <div class="sh-close" data-cmd="${attr({ t: 'key', k: 'back' })}">${closeMark()}</div></div>`;
   },
+  friends() {
+    return `<div class="sh-card frs"><h3>Friends</h3><div class="frcols"></div>
+      <div class="sh-close" data-cmd="${attr({ t: 'key', k: 'back' })}">${closeMark()}</div></div>`;
+  },
   video(ov) {
     const c = cmd => attr({ t: 'video', cmd });
     return `<div class="sh-card vid">
@@ -526,6 +530,36 @@ const Sheets = {
         <div class="btn ghost" data-cmd="${attr({ t: 'key', k: 'back' })}">Close</div></div></div>`;
   },
 };
+
+/* Who's online and what they're playing (/api/social), or in words why nobody is listed. */
+function friendsHtml(s) {
+  const say = (title, text) => `<div class="frsay">${title ? `<b>${esc(title)}</b>` : ''}<span>${esc(text)}</span></div>`;
+  const row = (f, state, where) => `<div class="frr"><i class="frpic">${esc((f.name || '?').charAt(0))}${f.avatar ? `<img src="${esc(f.avatar)}" alt="" onerror="this.remove()">` : ''}</i>
+    <div><b>${esc(f.name)}</b><span>${presence(state, f.game)}${where ? ' · in ' + esc(where) : ''}</span></div></div>`;
+  const col = (icon, name, friends, body) => `<div class="frcol"><div class="frhead">${miniGlyph(icon)}<b>${name}</b><span>${friends.length ? `${friends.length} online` : ''}</span></div>
+    <div class="frlist scroll">${body}</div></div>`;
+  const first = (a, b) => (b.game ? 1 : 0) - (a.game ? 1 : 0);
+  if (!s.updated) return `<div class="frsay wait"><i class="spin"></i><span>Asking Steam and Discord…</span></div>`;
+
+  const st = s.steam || {}, on = (st.friends || []).filter(f => f.state > 0 || f.game);
+  const steam = !st.configured ? say('Steam isn’t set up', 'Add a Steam Web API key and your SteamID in Settings › Accounts.')
+    : on.length ? on.map(f => row(f, f.state)).join('')
+      : st.error ? say('Steam didn’t send your friends', st.error)
+        : st.friends && st.friends.length ? say('No friends online right now', `${st.friends.length} offline`)
+          : say('No friends found', 'Your Steam friends list may be private.');
+
+  const d = s.discord || {}, known = d.friends || [], pals = known.filter(f => f.status !== 'offline').sort(first);
+  const servers = (d.servers || []).map(v => {
+    const list = (v.members || []).slice().sort(first), more = (v.online || 0) - list.length;
+    return `<div class="slbl">${esc(v.name)}${v.error ? '' : ` · ${v.online || 0} online`}</div>`
+      + (v.error ? say('', v.error) : list.map(m => row(m, m.status, m.channel)).join('') + (more > 0 ? say('', `${more} more online`) : ''));
+  });
+  const discord = !d.configured ? say('Discord isn’t set up', 'Discord gives apps no friends list. Add the user IDs of friends who joined the Lanyard server, or the IDs of servers with Server Widget on, in Settings › Accounts.')
+    : (pals.length ? pals.map(f => row(f, f.status)).join('')
+      : known.length ? say('No friends online right now', `${known.length} offline`)
+        : servers.length ? '' : say('No friends found', 'Friends show up here once they join the Lanyard server.')) + servers.join('');
+  return col('steam', 'Steam', on, steam) + col('discord', 'Discord', pals, discord);
+}
 
 /* Now Playing for a video app's session. This screen's own, not a mirror of the top's overlays, so it also works while a game covers the top. */
 function npvHtml(src) {
@@ -565,6 +599,7 @@ function npvHtml(src) {
 const Bottom = window.Bottom = {
   vm: null,
   topVisible: true,
+  over: false,
   awaySince: 0,
   status: null,
   info: new Map(),
@@ -590,6 +625,7 @@ const Bottom = window.Bottom = {
     this.loadTheme();
     this.topVisible = !!NB.topVisible();
     if (!this.topVisible) this.awaySince = Date.now();
+    this.over = !!NB.over();
     try {
       const s = NB.state();
       if (s) this.vm = JSON.parse(s);
@@ -599,6 +635,7 @@ const Bottom = window.Bottom = {
     this.pollStatus();
     this.startPolling();
     this.tick();
+    this.asked();
     setTimeout(() => $('#boot').classList.add('out'), this.vm ? 300 : 2500);
   },
 
@@ -654,7 +691,9 @@ const Bottom = window.Bottom = {
   },
 
   update(vm) {
-    const first = !this.vm;
+    const first = !this.vm, at = v => [v.cat, v.item && v.item.id, v.ov && v.ov.type].join();
+    // Whoever goes on in the menu is done with the sheet down here.
+    if (this.own && this.topVisible && this.vm && at(vm) !== at(this.vm)) this.openOwn('');
     this.vm = vm;
     if (vm.theme !== undefined && vm.theme !== this.themeStamp) {
       this.themeStamp = vm.theme;
@@ -674,11 +713,44 @@ const Bottom = window.Bottom = {
     this.render();
   },
 
+  /* Whether this page lies over a game's lower screen (BottomActivity.raise). Whoever closes it gets the game back. */
+  setOver(on) {
+    this.over = on;
+    this.render();
+    this.pollStatus();
+  },
+
   onHome() {
     this.poke();
+    QuickPanel.hide(true);
     this.closeVideo();
+    if (this.own) this.openOwn('');
     const sc = this.main.querySelector('.page:not(.out) .scroll');
     if (sc) sc.scrollTop = 0;
+  },
+
+  /* A sheet that this page opens by itself, so it works while a game covers the top screen, too: 'music' or 'friends'. */
+  openOwn(type) {
+    this.own = type ? { type } : null;
+    this.stage.classList.toggle('own', !!type);
+    this.keys.sheet = '';
+    this.render();
+  },
+
+  /* What was tapped in the tabs over another app (EdgeBar.java). The menu shows its own player while it's visible. */
+  async asked() {
+    const what = NB.asked();
+    if (!what) return;
+    this.poke();
+    QuickPanel.hide(true);
+    this.closeVideo();
+    if (what === 'friends') return this.openOwn(what);
+    if (this.own) this.openOwn('');
+    await this.pollStatus();
+    const src = npSource(this.status && this.status.np);
+    if (src && src.video) this.openVideo(src, true);
+    else if (this.topVisible) send({ t: 'music', cmd: 'open' });
+    else this.openOwn(what);
   },
 
   changed(name, value) {
@@ -700,6 +772,7 @@ const Bottom = window.Bottom = {
     this.renderDock();
     if (!this.topVisible) {
       this.renderAway();
+      if (this.own) this.renderSheet();
     } else {
       this.away.classList.remove('on');
       this.stage.classList.remove('dim');
@@ -963,7 +1036,7 @@ const Bottom = window.Bottom = {
   },
 
   renderSheet() {
-    const ov = this.vm && this.vm.ov;
+    const ov = this.own || (this.vm && this.vm.ov);
     const type = ov && Sheets[ov.type] ? ov.type : '';
     if (!this.changed('sheet', ov)) return;
     this.sheet.classList.toggle('on', !!type);
@@ -972,10 +1045,17 @@ const Bottom = window.Bottom = {
     if (!type) return;
     const sameType = this.sheetType === type && type === 'music';
     this.sheetType = type;
-    if (!sameType) this.sheet.innerHTML = Sheets[type](ov);
+    if (!sameType) {
+      this.sheet.innerHTML = Sheets[type](ov);
+      this.keys.queue = this.musicArt = '';
+    }
     if (type === 'music') {
       this.musicSheet();
-      this.sheetTimer = setInterval(() => this.musicSheet(), 1500);
+      this.sheetTimer = setInterval(() => document.hidden || this.musicSheet(), 1500);
+    } else if (type === 'friends') {
+      this.keys.friends = '';
+      this.friendsSheet();
+      this.sheetTimer = setInterval(() => document.hidden || this.friendsSheet(), 3000);
     } else if (type === 'video') {
       this.videoBase = { pos: ov.pos, dur: ov.dur, paused: ov.paused, at: Date.now() };
       this.videoTick();
@@ -1043,6 +1123,16 @@ const Bottom = window.Bottom = {
     } catch (e) { /* queue unavailable */ }
   },
 
+  async friendsSheet() {
+    let s;
+    try { s = await Api.get('/api/social'); } catch (e) { return; }
+    const box = $('.frcols', this.sheet), html = friendsHtml(s), lists = () => box.querySelectorAll('.frlist');
+    if (!box || !this.changed('friends', html)) return;
+    const at = [...lists()].map(l => l.scrollTop);
+    box.innerHTML = html;
+    lists().forEach((l, i) => { l.scrollTop = at[i] || 0; });
+  },
+
   songs() {
     if (!this.songList) this.songList = Api.get('/api/music').catch(() => { this.songList = null; return []; });
     return this.songList;
@@ -1059,12 +1149,14 @@ const Bottom = window.Bottom = {
   renderAway() {
     const l = this.launch();
     this.away.classList.add('on');
-    this.sheet.classList.remove('on');
     this.main.classList.add('under');
-    clearInterval(this.sheetTimer);
-    this.keys.sheet = '';
+    if (!this.own) {
+      this.sheet.classList.remove('on');
+      clearInterval(this.sheetTimer);
+      this.keys.sheet = '';
+    }
     this.keys.page = '';
-    if (!this.changed('away', l)) return this.tick();
+    if (!this.changed('away', [l, this.over])) return this.tick();
     const art = l && l.img
       ? `<div class="awart${l.pixel ? ' pixel' : ''}${l.small ? ' small' : ''}${l.appIcon ? ' appicon' : ''}"><div class="bl" data-blur="${esc(l.img)}" data-look="cover"></div><img src="${esc(l.img)}" alt="" data-fb="${esc(l.glyph || 'game')}" onerror="imgFail(this)"></div>`
       : `<div class="awart glyph">${glyph(l ? l.glyph || 'game' : 'home')}</div>`;
@@ -1076,7 +1168,7 @@ const Bottom = window.Bottom = {
           <div class="since"></div></div>
       </div>
       <div class="awclock"><div class="time"></div><div class="date"></div><div class="bat"></div></div>
-      <div class="awbtns"><div class="btn" data-act="showTop">${miniGlyph('home')}<span>Return to Crosswave</span></div></div>
+      <div class="awbtns">${this.over ? `<div class="btn" data-act="lower">${miniGlyph('game')}<span>Back to the Game</span></div>` : ''}<div class="btn" data-act="showTop">${miniGlyph('home')}<span>Return to Crosswave</span></div></div>
     </div>`;
     this.settle();
     this.tick();
@@ -1166,7 +1258,7 @@ const Bottom = window.Bottom = {
    * first, since the app takes the controller; it's also the way to open the app instead, or the only
    * option when the app has nothing it can show here.
    */
-  openVideo(src) {
+  openVideo(src, stay) {
     this.closeVideo();
     this.npv = { pkg: src.pkg, src, at: Date.now(), busy: false, note: '', gone: 0, art: null, artUrl: '' };
     this.keys.npvst = this.keys.npvplay = '';
@@ -1177,7 +1269,7 @@ const Bottom = window.Bottom = {
     this.npvRender();
     this.npvPollT = setInterval(() => this.npvPoll(), 1000);
     this.npvTickT = setInterval(() => this.npvTick(), 500);
-    if (this.topVisible && src.canShow) this.watchHere();
+    if (this.topVisible && src.canShow && !stay) this.watchHere();
   },
 
   closeVideo() {
@@ -1223,7 +1315,11 @@ const Bottom = window.Bottom = {
     if (!v) return;
     if (cmd === 'watch') return this.watchHere();
     if (cmd === 'open') return this.openApp();
-    if (cmd === 'close') return this.closeVideo();
+    if (cmd === 'close') {
+      this.closeVideo();
+      if (this.over) NB.lower();
+      return;
+    }
     if (v.gone >= 3) return;
     NB.mediaControl(v.pkg, cmd);
     if (cmd === 'toggle') {
@@ -1341,6 +1437,7 @@ const Bottom = window.Bottom = {
     if (k === 'npv') return this.npvAct(v);
     if (k === 'quick') return this.openQuick(v);
     if (k === 'showTop') return NB.showTop();
+    if (k === 'lower') return NB.lower();
     return null;
   },
 
@@ -1385,6 +1482,13 @@ const Bottom = window.Bottom = {
       if (!t || t.closest('.inert')) return;
       e.stopPropagation();
       NB.haptic(8);
+      if (this.own && (t.closest('.sh-close') || !t.closest('#sheet, .ctl'))) {
+        this.openOwn('');
+        if (t.closest('.sh-close')) {
+          if (this.over) NB.lower();
+          return;
+        }
+      }
       if (t.dataset.act) return this.act(t.dataset.act);
       let cmd;
       try { cmd = JSON.parse(t.dataset.cmd); } catch (err) { return; }

@@ -175,6 +175,16 @@ const Fmt = {
   plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); },
 };
 
+/* What a friend is up to. A Discord activity comes with its verb. */
+const STEAM_STATES = ['Offline', 'Online', 'Busy', 'Away', 'Snooze', 'Looking to trade', 'Looking to play'];
+function presence(state, game) {
+  if (game) return `<span class="dot game"></span>${/^(Playing|Listening to|Watching) /.test(game) ? '' : 'Playing '}${esc(game)}`;
+  const on = state === 'online' || state === 1 || state === 5 || state === 6;
+  const away = state === 'idle' || state === 'dnd' || state === 2 || state === 3 || state === 4;
+  const label = typeof state === 'number' ? STEAM_STATES[state] || 'Online' : ({ online: 'Online', idle: 'Away', dnd: 'Do Not Disturb', offline: 'Offline' }[state] || state);
+  return `<span class="dot ${on ? 'on' : away ? 'away' : 'off'}"></span>${esc(label)}`;
+}
+
 /* Menu sounds: the theme's own (Cocoon's names, see Theme), else CrossBar's synthesized ones. */
 const THEME_SOUND = {
   move: 'navigate', cat: 'navigate', ok: 'select', open: 'folder_open', back: 'back', error: 'error',

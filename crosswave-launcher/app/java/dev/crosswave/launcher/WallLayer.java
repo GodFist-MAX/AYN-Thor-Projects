@@ -1,10 +1,13 @@
 package dev.crosswave.launcher;
 
 import android.app.Activity;
+import android.graphics.Bitmap;
 import android.graphics.ImageDecoder;
 import android.graphics.drawable.AnimatedImageDrawable;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.media.AudioAttributes;
+import android.media.MediaMetadataRetriever;
 import android.media.MediaPlayer;
 import android.util.Log;
 import android.view.Gravity;
@@ -15,6 +18,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.Locale;
 
 /**
@@ -30,6 +34,7 @@ final class WallLayer {
     private final Activity act;
     private final FrameLayout root;
     private SurfaceView surface;
+    /** The image, or a video's first picture: that lies over the video until it draws, or every new surface would be black. */
     private ImageView image;
     private MediaPlayer player;
     private File file;
@@ -78,7 +83,15 @@ final class WallLayer {
         file = f;
         video = isVideo;
         if (isVideo) startVideo();
-        else startImage();
+        startImage();
+    }
+
+    /**
+     * Leaves only a video's first picture, while the page isn't drawn yet in a new window, and before its window goes: the
+     * video is gone from that one at once.
+     */
+    void hold(boolean on) {
+        if (surface != null) surface.setVisibility(on ? View.INVISIBLE : View.VISIBLE);
     }
 
     void pause() {
@@ -137,7 +150,9 @@ final class WallLayer {
 
             @Override
             public void surfaceDestroyed(SurfaceHolder h) {
-                if (surface == sv) releasePlayer();
+                if (surface != sv) return;
+                releasePlayer();
+                if (image != null) image.setVisibility(View.VISIBLE);
             }
         });
         root.addView(sv, 0, new FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER));
@@ -163,6 +178,13 @@ final class WallLayer {
                 if (player != mp) return;
                 prepared = true;
                 if (!paused) mp.start();
+            });
+            p.setOnInfoListener((mp, what, extra) -> {
+                // The video's picture is only on its way to the screen by now, so the one over it goes a few frames later.
+                if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) root.postDelayed(() -> {
+                    if (player == mp) image.setVisibility(View.INVISIBLE);
+                }, 100);
+                return true;
             });
             p.setOnErrorListener((mp, what, extra) -> {
                 if (player == mp) {
@@ -214,12 +236,13 @@ final class WallLayer {
         ImageView iv = new ImageView(act);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
         image = iv;
-        root.addView(iv, 0, new FrameLayout.LayoutParams(MATCH, MATCH));
+        boolean first = video;
+        root.addView(iv, first ? 1 : 0, new FrameLayout.LayoutParams(MATCH, MATCH));
         File f = file;
         App.I.io.execute(() -> {
             Drawable d;
             try {
-                d = ImageDecoder.decodeDrawable(ImageDecoder.createSource(f));
+                d = first ? firstPicture(f) : ImageDecoder.decodeDrawable(ImageDecoder.createSource(f));
             } catch (Exception e) {
                 Log.w(App.TAG, "wallpaper image: " + e);
                 return;
@@ -233,5 +256,13 @@ final class WallLayer {
                 }
             });
         });
+    }
+
+    private Drawable firstPicture(File f) throws IOException {
+        try (MediaMetadataRetriever r = new MediaMetadataRetriever()) {
+            r.setDataSource(f.getPath());
+            Bitmap b = r.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 960, 960);
+            return b == null ? null : new BitmapDrawable(act.getResources(), b.copy(Bitmap.Config.HARDWARE, false));
+        }
     }
 }

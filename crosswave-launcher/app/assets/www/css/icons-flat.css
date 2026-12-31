@@ -57,6 +57,7 @@ html.flat .sh-close svg { width: 38px; height: 38px; }
 html.flat #dock .ctl i svg { opacity: 1; }
 html.flat #dock .ctl .on svg { filter: var(--lit); }
 html.flat #dock .ctl .on g { fill: var(--amber); }
+html.flat .frpic { font-size: 40px; font-weight: 800; background: none; text-shadow: var(--hug); }
 html.flat .frav .ic.glyph, html.flat .people .ic.glyph { border-radius: 0; overflow: visible; box-shadow: none; }
 html.flat #stage .stile.cur img[src*="&m=1"] { filter: drop-shadow(0 0 12px rgba(255, 255, 255, .55)); }
 /* What can't be used stays dimmer, but not too faint to see over a white wallpaper. */
