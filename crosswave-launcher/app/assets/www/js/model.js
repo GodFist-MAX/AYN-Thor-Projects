@@ -1009,7 +1009,7 @@ function settingsCat() {
       ...(lives.length ? [themeOption('Live Wallpaper', 'themeLive', [['off', 'Off'], ...lives.map(x => [x.id, x.name])], 'display',
         'An animated wallpaper from the theme that plays behind every category in place of the backgrounds. It pauses while a game or app covers the menu.')] : []),
       folderItem('Live Background', 'display', {
-        id: 'set:pioneer',
+        id: 'set:pioneer', value: true,
         get sub() {
           const id = Model.settings().pioneerAnim;
           if (!id || id === 'off') return 'Off';
