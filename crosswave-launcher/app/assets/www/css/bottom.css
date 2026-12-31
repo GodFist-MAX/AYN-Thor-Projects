@@ -14,7 +14,8 @@
      a symbol's own filter. */
   --ring: 1px 0 #000, -1px 0 #000, 0 1px #000, 0 -1px #000, .75px .75px #000, -.75px .75px #000, .75px -.75px #000, -.75px -.75px #000, 0 0 4px #000,;
   --ink: var(--ring);
-  --line: drop-shadow(1px 0 #000) drop-shadow(-1px 0 #000) drop-shadow(0 1px #000) drop-shadow(0 -1px #000) drop-shadow(0 0 2px rgba(0, 0, 0, .8));
+  --rings: drop-shadow(1px 0 #000) drop-shadow(-1px 0 #000) drop-shadow(0 1px #000) drop-shadow(0 -1px #000) drop-shadow(0 0 2px rgba(0, 0, 0, .8));
+  --line: var(--rings);
 }
 /* A live background's plates and the Time Stranger look take care of that themselves. */
 html.pioneer, html.flat { --ink: ; --line: ; }
@@ -549,6 +550,10 @@ html.themed .status .clock { border-color: var(--border); }
 /* This card is dark (Theme.messageCards), and the theme's own words may be too. */
 html.clearcard #banner { --text: #fff; --text2: rgba(255, 255, 255, .8); }
 #banner.on { transform: none; opacity: 1; }
+/* On a light card (Theme.cardKind) they are dark, and so is the open tab's symbol. On a mixed one, white with a dark edge. */
+html.lightcard .tab.on { color: var(--text); text-shadow: none; }
+html.lightcard .tab.on .tg > svg.g { filter: invert(1); }
+html.mixcard :is(.tab.on, #banner) { --line: var(--rings); text-shadow: var(--ring) 0 0 transparent; }
 #banner img { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; flex: none; background: rgba(255, 255, 255, .08); }
 #banner .bt { min-width: 0; flex: 1; }
 #banner .ba { font-size: 18px; font-weight: 600; color: var(--text2, rgba(255, 255, 255, .62)); }

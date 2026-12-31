@@ -15,7 +15,8 @@
      own filter. */
   --ring: 1px 0 #000, -1px 0 #000, 0 1px #000, 0 -1px #000, .75px .75px #000, -.75px .75px #000, .75px -.75px #000, -.75px -.75px #000, 0 0 4px #000,;
   --ink: var(--ring);
-  --line: drop-shadow(1px 0 #000) drop-shadow(-1px 0 #000) drop-shadow(0 1px #000) drop-shadow(0 -1px #000) drop-shadow(0 0 2px rgba(0, 0, 0, .8));
+  --rings: drop-shadow(1px 0 #000) drop-shadow(-1px 0 #000) drop-shadow(0 1px #000) drop-shadow(0 -1px #000) drop-shadow(0 0 2px rgba(0, 0, 0, .8));
+  --line: var(--rings);
 }
 /* A live background's plates and the wheel take care of that themselves. */
 html.pioneer { --ink: ; --line: ; }
@@ -311,7 +312,7 @@ html.themed #clock { border-color: var(--border); }
 html.themed .it.sel .ic.tile, html.themed .it.sel .ic.photo {
   box-shadow: 0 0 0 4px var(--sel0), 0 0 34px var(--glow), 0 14px 32px rgba(0, 0, 0, .6);
 }
-html.themed #boot .bs { color: var(--text2); }
+html.themed #boot .bs { color: var(--sub, rgba(255, 255, 255, .75)); }
 
 /* ---------- the menu over a live background ----------
    The clip is a surface of its own under the WebView: backdrop-filter can't see it, and it can be anything from white to
@@ -370,3 +371,20 @@ html.pioneer #opts {
 html.pioneer #opts .o { color: rgba(255, 255, 255, .86); }
 html.pioneer #opts .o.off { opacity: .62; }
 html.themed.pioneer #opts .o.sel { background: linear-gradient(rgba(8, 12, 24, .6), rgba(8, 12, 24, .6)), linear-gradient(90deg, var(--acc0), rgba(255, 255, 255, .04)); }
+
+/* ---------- words on a theme's light cards ----------
+   Theme.cardKind picks the class, and --text and --text2 are dark there. On mixed cards white words get the dark edge, also
+   over a live background. The wheel's messages lie on its own glass. */
+html.lightcard :is(#dialog .box, #stage:not(.digivice) #toast, #opts, .pill:not(.primary)) { --ink: ; --line: ; color: var(--text); }
+html.lightcard :is(#dialog p, #opts h3, #opts .o) { color: var(--text2); }
+html.themed.lightcard #opts .o.sel {
+  color: #04101c; background: linear-gradient(rgba(255, 255, 255, .6), rgba(255, 255, 255, .6)), linear-gradient(90deg, var(--acc0), rgba(255, 255, 255, .04));
+}
+html.themed.lightcard #opts .o.off { opacity: 1; color: rgba(4, 16, 28, .7); }
+html.lightcard #dialog input { color: inherit; background: none; border-color: var(--text2); }
+:is(html.lightcard, html.mixcard) #dialog input::placeholder { color: var(--text2); }
+html.lightcard #dialog .btn:not(.sel) { background: none; box-shadow: inset 0 0 0 2px var(--text2); }
+html.lightcard #stage:not(.digivice) #toast .ti svg { filter: invert(1); }
+html.mixcard :is(#dialog .box, #dialog input, #stage:not(.digivice) #toast, #opts, .pill:not(.primary)) { --ink: var(--ring); --line: var(--rings); text-shadow: var(--ink) 0 0 transparent; }
+html.mixcard #dialog .btn.sel { text-shadow: none; }
+html.mixcard #stage:not(.digivice) #toast .ti svg { filter: var(--line); }

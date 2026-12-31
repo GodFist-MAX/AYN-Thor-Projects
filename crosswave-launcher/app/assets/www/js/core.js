@@ -352,10 +352,18 @@ const Theme = {
     const sel = this.on ? (this.light(c.selection_gradient_start) + this.light(c.selection_gradient_end)) / 2 : 1;
     set('--sub', this.on && this.light(c.text_secondary) > 0.18 ? c.text_secondary : '');
     set('--on-sel', sel < 0.18 ? '#fff' : sel < 0.2 ? '#000' : '');
-    const msg = this.on ? this.messageCards([c.card_gradient_start, c.card_gradient_end]) : [];
+    const cards = this.on ? [c.card_gradient_start, c.card_gradient_end] : [], msg = this.messageCards(cards);
     set('--msg0', msg[0]);
     set('--msg1', msg[1]);
     html.classList.toggle('clearcard', msg.length > 0);
+    const kind = this.on ? this.cardKind(cards, !msg.length) : '';
+    html.classList.toggle('lightcard', kind === 'light');
+    html.classList.toggle('mixcard', kind === 'mixed');
+    if (kind) {
+      const word = (v, dark, light) => kind === 'mixed' ? light : this.readsOn(v, cards) ? v : dark;
+      set('--text', word(c.text_primary, '#04101c', '#fff'));
+      set('--text2', word(c.text_secondary, 'rgba(4,16,28,.82)', 'rgba(255,255,255,.8)'));
+    }
     html.classList.toggle('themed', this.on);
     html.classList.toggle('orbs', this.orbs);
     if (this.orbs && this.orbOf !== this.stamp) this.lookAtOrb();
@@ -401,6 +409,21 @@ const Theme = {
       const own = Math.min(a, (0.05 / this.light([r, g, b])) ** 0.45);
       return `rgba(${[[r, 8], [g, 12], [b, 24]].map(([x, base]) => Math.round(x * own + base * (1 - own)))},.9)`;
     });
+  },
+  /* A color of the theme on top of another one, as [r, g, b]. */
+  over(v, under) {
+    const [r, g, b, a = 1] = (String(v).match(/[\d.]+/g) || [0, 0, 0]).map(Number);
+    return [r, g, b].map((x, i) => x * a + under[i] * (1 - a));
+  },
+  /* Which words can be read on both of the theme's card colors, over any wallpaper: '' for white ones, 'light' for dark ones.
+     'mixed' for neither, as on a card that runs from light to dark: white ones with a dark edge. */
+  cardKind(cards, solid) {
+    const on = (...u) => cards.map(v => this.light(this.over(v, u)));
+    if (solid && Math.min(...on(0, 0, 0)) > 0.45) return 'light';
+    return Math.max(...(solid ? on(255, 255, 255) : on(0, 0, 0))) > (solid ? 0.125 : 0.05) ? 'mixed' : '';
+  },
+  readsOn(word, cards) {
+    return cards.map(v => this.over(v, [0, 0, 0])).every(u => (this.light(u) + 0.05) / (this.light(this.over(word, u)) + 0.05) >= 4.5);
   },
   /* The theme's accent as #rrggbb, for the wave and the avatar. */
   accent() {

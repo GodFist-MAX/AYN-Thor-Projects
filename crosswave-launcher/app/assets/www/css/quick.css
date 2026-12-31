@@ -65,3 +65,12 @@
 .qfocus { box-shadow: 0 0 0 4px var(--sel1, rgba(255, 255, 255, .9)), 0 0 26px 4px var(--glow, rgba(255, 255, 255, .25)) !important; }
 .qn.qfocus, .qs.qfocus, .qnp .qb.qfocus, .qt.qfocus, .qf.qfocus { background: rgba(255, 255, 255, .14); }
 .qsay { padding: 12px 18px; border-radius: 18px; background: rgba(255, 255, 255, .1); font-size: 19px; font-weight: 600; color: var(--warn, #f0c14a); }
+/* On a theme's light cards (Theme.cardKind) the symbols are dark like the words, and on mixed ones all of it has a dark edge. */
+html.lightcard .qpanel :is(.sti, .qt:not(.on) .gl, .qs .gl, .qb) svg:not(.flat) { filter: invert(1) hue-rotate(180deg); }
+html.lightcard .qs .track { background: rgba(4, 16, 28, .3); }
+html.lightcard .qs .knob { background: #04101c; }
+html.lightcard .qsay { color: inherit; }
+html.mixcard .qpanel { text-shadow: var(--ring) 0 0 transparent; }
+html.mixcard .qpanel :is(.sti, .qt:not(.on) .gl, .qs .gl, .qb) svg:not(.flat) { filter: var(--rings); }
+/* With a live background, bottom.css's dark plate for a notification's page lands on the song's name as well. */
+html.pioneer.lightcard .qnp .nt { padding: 0; background: none; box-shadow: none; }
