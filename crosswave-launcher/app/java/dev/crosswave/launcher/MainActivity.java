@@ -348,7 +348,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
-        setTopVisible(false);
+        if (App.I.top == this) setTopVisible(false);
         wall.pause();
         if (App.I.top == this) LkdDirector.topRunning(false);
         h.removeCallbacks(yieldBottom);

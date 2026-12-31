@@ -302,7 +302,7 @@ svg.g { width: 100%; height: 100%; overflow: visible; filter: var(--line) drop-s
 .pres { margin-top: 10px; font-size: 25px; color: rgba(255, 255, 255, .85); }
 .frgame { display: inline-flex; align-items: center; gap: 12px; margin-top: 16px; padding: 12px 22px; border-radius: 16px; font-size: 24px; font-weight: 600; background: rgba(96, 165, 250, .18); box-shadow: inset 0 0 0 1px rgba(96, 165, 250, .5); }
 .frgame svg { width: 34px; height: 34px; }
-.nt { padding: 40px 34px 0; }
+.page.nt { padding: 40px 34px 0; }
 .nthead { display: flex; align-items: center; gap: 16px; font-size: 24px; }
 .nthead .ic.mini { width: 60px; height: 60px; }
 .nthead span { color: var(--fg2); }
