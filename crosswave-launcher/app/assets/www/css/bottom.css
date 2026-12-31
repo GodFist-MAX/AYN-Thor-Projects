@@ -14,7 +14,8 @@
      a symbol's own filter. */
   --ring: 1px 0 #000, -1px 0 #000, 0 1px #000, 0 -1px #000, .75px .75px #000, -.75px .75px #000, .75px -.75px #000, -.75px -.75px #000, 0 0 4px #000,;
   --ink: var(--ring);
-  --line: drop-shadow(1px 0 #000) drop-shadow(-1px 0 #000) drop-shadow(0 1px #000) drop-shadow(0 -1px #000) drop-shadow(0 0 2px rgba(0, 0, 0, .8));
+  --rings: drop-shadow(1px 0 #000) drop-shadow(-1px 0 #000) drop-shadow(0 1px #000) drop-shadow(0 -1px #000) drop-shadow(0 0 2px rgba(0, 0, 0, .8));
+  --line: var(--rings);
 }
 /* A live background's plates and the Time Stranger look take care of that themselves. */
 html.pioneer, html.flat { --ink: ; --line: ; }
@@ -599,6 +600,15 @@ html[data-quick=settings] #tabs .clock, html[data-quick=notifs] .dk.alerts { bac
 /* This card is dark (Theme.messageCards), and the theme's own words may be too. */
 html.clearcard #banner { --text: #fff; --text2: rgba(255, 255, 255, .8); }
 #banner.on { transform: none; opacity: 1; }
+/* On a light card (Theme.cardKind) they are dark, and so is the open tab's symbol. On a mixed one, white with a dark edge. */
+html.lightcard .tab.on { color: var(--text); text-shadow: none; }
+html.lightcard .tab.on .tg > svg.g:not(.flat) { filter: invert(1); }
+html.mixcard :is(.tab.on, #banner) { --line: var(--rings); text-shadow: var(--ring) 0 0 transparent; }
+/* The time and Alerts lie on these cards too while their part of the quick menu is open. A see-through card shows the wallpaper. */
+html.lightcard[data-quick=settings] #tabs .clock, html.lightcard[data-quick=notifs] #dock .alerts .l { color: var(--text); text-shadow: none; }
+html.lightcard[data-quick=notifs] #dock .alerts svg:not(.flat) { filter: invert(1); }
+html.mixcard[data-quick=settings] #tabs .clock, html:is(.mixcard, .clearcard)[data-quick=notifs] #dock .alerts .l { color: #fff; text-shadow: var(--ring) 0 0 transparent; }
+html:is(.mixcard, .clearcard)[data-quick=notifs] #dock .alerts svg:not(.flat) { filter: var(--rings); }
 #banner img { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; flex: none; background: rgba(255, 255, 255, .08); }
 #banner .bt { min-width: 0; flex: 1; }
 #banner .ba { font-size: 18px; font-weight: 600; color: var(--text2, rgba(255, 255, 255, .62)); }
@@ -619,7 +629,7 @@ html.pioneer .dot.off { background: rgba(255, 255, 255, .55); }
 
 html.pioneer #tabs .tabs, html.pioneer #tabs .status, html.pioneer #stage.away #tabs::before,
 html.pioneer .phead, html.pioneer .fhead, html.pioneer .aptop, html.pioneer .gntop, html.pioneer .frtop, html.pioneer .mvtop,
-html.pioneer .vtop, html.pioneer .sgtop, html.pioneer .nt, html.pioneer .live .lrow::before, html.pioneer .desc, html.pioneer .tile,
+html.pioneer .vtop, html.pioneer .sgtop, html.pioneer .page.nt, html.pioneer .live .lrow::before, html.pioneer .desc, html.pioneer .tile,
 html.pioneer .row:not(.cur), html.pioneer .trk:not(.cur), html.pioneer .si, html.pioneer .scb, html.pioneer .fcard, html.pioneer .frowi,
 html.pioneer .fposter, html.pioneer .empty, html.pioneer .slbl, html.pioneer .fhelp, html.pioneer .empty-page .bl, html.pioneer .awcard,
 html.pioneer .awclock, html.pioneer .awbtns .btn, html.pioneer .dk { background: var(--plate); box-shadow: var(--rim); }
@@ -635,7 +645,7 @@ html.pioneer #stage.away #tabs::before { opacity: 1; }
 html.pioneer .phead, html.pioneer .fhead { margin: 10px 16px 14px; padding: 16px 20px; border-radius: 28px; }
 html.pioneer .aptop, html.pioneer .gntop, html.pioneer .frtop { margin: -24px -16px 0; padding: 22px 20px; border-radius: 30px; }
 html.pioneer .mvtop, html.pioneer .vtop, html.pioneer .sgtop { margin: -12px -10px 0; padding: 16px; border-radius: 30px; }
-html.pioneer .nt { inset: 14px 16px auto; padding: 26px 24px 28px; border-radius: 30px; }
+html.pioneer .page.nt { inset: 14px 16px auto; padding: 26px 24px 28px; border-radius: 30px; }
 html.pioneer .live .lrow::before { content: ''; position: absolute; z-index: -1; inset: 68px 0 -10px -22px; border-radius: 26px; }
 html.pioneer .live .rbtns { padding-right: 14px; }
 /* As tall as its text, all of it readable to the last line. */
