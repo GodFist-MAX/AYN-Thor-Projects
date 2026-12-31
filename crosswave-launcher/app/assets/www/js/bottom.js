@@ -151,7 +151,7 @@ function feedItemHtml(x, style) {
 
 function stripHtml(vm, items, label, cls = '') {
   const cur = vm.item.id;
-  return `<div class="strip ${cls}">${label ? `<div class="slbl">${esc(label)}</div>` : ''}<div class="srow">${items.slice(0, 24).map(x =>
+  return `<div class="strip ${cls}">${label ? `<div class="slbl">${esc(label)}</div>` : ''}<div class="srow">${items.map(x =>
     `<div class="stile${x.id === cur ? ' cur' : ''}" data-cmd="${attr({ t: 'select', id: x.id, run: x.id === cur })}">${iconHtml(x.icon)}</div>`).join('')}</div></div>`;
 }
 
@@ -303,13 +303,15 @@ const Pages = {
       return `<div class="page fold">${head}<div class="empty">${it.loading ? '<div class="spin"></div><b>Loading…</b>' : `${glyph('folder')}<b>Nothing here yet</b>`}</div></div>`;
     }
     const layout = folderLayout(kids);
-    const cmd = x => ({ t: 'child', id: x.id });
+    const cmd = x => ({ t: kids.includes(x) ? 'child' : 'select', id: x.id });
+    // The wheel's Video & TV is two folders, and this page is only the chosen one: its first tile leads to the other.
+    const all = vm.cat === 'videotv' && !vm.depth ? vm.list.items.filter(x => x.id !== it.id).concat(kids) : kids;
     const help = vm.cat === 'settings' && !vm.depth ? '<div class="sysinfo compact"></div>'
       : it.help ? `<div class="help fhelp">${esc(it.help)}</div>` : '';
     let body;
-    if (layout === 'list') body = `<div class="rows scroll">${kids.map(x => rowHtml(x, cmd(x))).join('')}</div>`;
+    if (layout === 'list') body = `<div class="rows scroll">${all.map(x => rowHtml(x, cmd(x))).join('')}</div>`;
     else if (layout === 'photos') body = `<div class="grid photos scroll">${kids.map(x => `<div class="ptile" data-cmd="${attr(cmd(x))}">${iconHtml(x.icon)}</div>`).join('')}</div>`;
-    else body = `<div class="grid ${layout} scroll">${kids.map(x => tileHtml(x, cmd(x))).join('')}</div>`;
+    else body = `<div class="grid ${layout} scroll">${all.map(x => tileHtml(x, cmd(x))).join('')}</div>`;
     return `<div class="page fold${help ? ' hashelp' : ''}">${head}${help}${body}</div>`;
   },
 
@@ -897,12 +899,18 @@ const Bottom = window.Bottom = {
     this.settle();
   },
 
-  /* Item names are never cut, so where one gets long something else gives way: its size in the dock and on the away card,
-     a little of a game's banner, the end of a movie's description, or the songs farthest from the selected one. A page
-     that is still too tall scrolls. It all depends on the room and the font, so this runs again when they change. */
+  /* Names and the lines under them are never cut, so where one gets long something else gives way: its size in the dock
+     and on the away card, a little of a game's banner, the end of a movie's description, or the songs farthest from the
+     selected one. A page that is still too tall scrolls. Only a song that doesn't fit into the dock at its smallest ends
+     with "…". It all depends on the room and the font, so this runs again when they change. */
   settle() {
-    const song = $('.music b', this.dock), away = $('.aw', this.away), page = this.main.querySelector('.page:not(.out)');
-    if (song) shrink(song, song, 16);
+    const song = $('.music .txt', this.dock), away = $('.aw', this.away), page = this.main.querySelector('.page:not(.out)');
+    if (song) {
+      const title = song.firstElementChild;
+      title.style.webkitLineClamp = '';
+      shrink(song, song, 16);
+      for (let n = 5; n && song.scrollHeight > song.clientHeight; n--) title.style.webkitLineClamp = n;
+    }
     if (away) shrink($('.t', away), away, 28);
     if (!page) return;
     fitWords(page);
@@ -910,7 +918,7 @@ const Bottom = window.Bottom = {
     const banner = $('.banner', page), help = $('.mvinfo .help', page), songs = [...page.querySelectorAll('.trk')];
     if (banner) {
       banner.style.height = '';
-      const title = $('.linfo .t', page), more = title.offsetHeight - parseFloat(getComputedStyle(title).lineHeight);
+      const more = [...page.querySelectorAll('.linfo .t, .linfo .m')].reduce((sum, x) => sum + x.offsetHeight - parseFloat(getComputedStyle(x).lineHeight), 0);
       const give = Math.min(more, 50, 76 - $('.desc', page).offsetHeight);
       if (give > 0) banner.style.height = banner.offsetHeight - give + 'px';
     }
@@ -989,6 +997,7 @@ const Bottom = window.Bottom = {
       }
       const banner = $('.banner', page);
       if (info.thumb && banner.classList.contains('blur') && g) blurInto($('.bimg', banner), info.thumb, 'banner');
+      this.settle();
     } else if (pageFor(it) === 'app') {
       const a = it.app;
       this.fillFeed(page, a.pkg);

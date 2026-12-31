@@ -112,6 +112,12 @@ function addedApps(cat, o = {}) {
   return catApps(cat).map(p => Model.app(p)).filter(a => a && !isHidden(a.pkg))
     .map(a => appItem(a, Object.assign({ id: 'added:' + cat + ':' + a.pkg, sub: 'Added · ' + (KIND_LABEL[a.kind] || 'App') }, o)));
 }
+/* The apps of a kind that a category lists by itself. One that was added there by hand shows once, as the added one, and
+   one that only its name tells (AppsRepo) stays where it was put by hand. A pin in Apps isn't such a place. */
+function appsOfKind(kind, cat) {
+  const byHand = a => ADD_CATS.some(([id]) => id !== 'apps' && (id === cat || a.byName) && catApps(id).includes(a.pkg));
+  return visibleApps().filter(a => a.kind === kind && !byHand(a));
+}
 async function toggleCatApp(cat, pkg) {
   const all = Object.assign({}, Model.settings().catApps || {});
   const list = (all[cat] || []).filter(p => p !== pkg);
@@ -393,13 +399,12 @@ function youtubeFolder(app) {
 }
 
 function tvCat() {
-  const H = Model.H;
   const items = [];
   const gtv = Model.app(GTV_PKG);
   if (gtv) items.push(googleTvFolder(gtv));
   const yt = Model.app(YT_PKG);
   if (yt) items.push(youtubeFolder(yt));
-  H.apps.filter(a => a.kind === 'video' && a.pkg !== GTV_PKG && a.pkg !== YT_PKG && !isHidden(a.pkg))
+  appsOfKind('video', 'tv').filter(a => a.pkg !== GTV_PKG && a.pkg !== YT_PKG)
     .forEach(a => items.push(appItem(a, { glyph: APP_GLYPH[a.pkg], sub: 'Watch', wallKey: 'tv' })));
   items.push(...addedApps('tv', { wallKey: 'tv' }));
   if (!items.length) items.push(infoItem('No TV apps installed', 'Install Google TV or YouTube to see them here', 'tv'));
@@ -647,6 +652,7 @@ function photoCat() {
   } else {
     items.push(infoItem('No photos on this device', 'Screenshots and pictures appear here', 'photo'));
   }
+  appsOfKind('photo', 'photo').forEach(a => items.push(appItem(a, { sub: 'Photo app', wallKey: 'photo' })));
   items.push(...addedApps('photo', { wallKey: 'photo' }));
   items.push(addAppsFolder('photo'));
   return { id: 'photo', label: 'Photo', glyph: 'photo', accent: CAT_ACCENT.photo, wallKey: 'photo', items };
@@ -683,8 +689,7 @@ function appsCat() {
 }
 function networkCat() {
   const items = [actionItem('Internet Search', 'search', () => openUrl('https://www.google.com/', ''), { id: 'net:search', sub: 'Open the web browser' })];
-  const added = catApps('network');
-  visibleApps().filter(a => a.kind === 'network' && !added.includes(a.pkg)).forEach(a => items.push(appItem(a, { wallKey: 'network' })));
+  appsOfKind('network', 'network').forEach(a => items.push(appItem(a, { wallKey: 'network' })));
   items.push(...addedApps('network', { wallKey: 'network' }));
   items.push(notifControls('net:notifctl', 'Notification Controls', true));
   items.push(actionItem('Wi-Fi Settings', 'wifi', () => Native.openSettings('wifi'), { id: 'net:wifi' }));
