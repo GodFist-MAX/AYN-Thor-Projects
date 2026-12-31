@@ -32,6 +32,16 @@ public class WidgetDeskCheck {
         again.stopListening();
         System.out.println("cycle " + again.listening);
 
+        // Two open menus share one host. Only the one that started last stops it, also when that is the older menu.
+        WidgetDesk older = new WidgetDesk();
+        WidgetDesk newer = new WidgetDesk();
+        older.startListening();
+        newer.startListening();
+        System.out.print("shared " + older.stopListening() + " " + newer.stopListening());
+        newer.startListening();
+        older.startListening();
+        System.out.println(" back " + newer.stopListening() + " " + older.stopListening());
+
         // The open side is 1056 of 1920 pixels in standard. Buttons that need more of it leave room for fewer columns.
         System.out.println("columns " + WidgetDesk.columns(1000, 214) + " " + WidgetDesk.columns(1000, 280) + " " + WidgetDesk.columns(400, 280)
                 + " " + WidgetDesk.columns(100, 280));

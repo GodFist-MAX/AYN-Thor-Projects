@@ -90,6 +90,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        // Android can make this menu again after its process has ended. A request it was opened with has been answered then.
+        if (b != null) setIntent(new Intent());
         getWindow().setDecorFitsSystemWindows(false);
         WebView.setWebContentsDebuggingEnabled(App.I.store.bool("devMode"));
         App.I.top = this;
