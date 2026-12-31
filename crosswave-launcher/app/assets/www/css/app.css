@@ -304,9 +304,9 @@ html.themed .pill { background: linear-gradient(180deg, var(--card0), var(--card
 html.themed .pill.primary { background: linear-gradient(180deg, var(--sel0), var(--sel1)); color: var(--on-sel, #04101c); box-shadow: 0 8px 24px var(--glow); }
 html.themed #opts { background: linear-gradient(90deg, rgba(0, 0, 0, 0), var(--card0) 20%, var(--card1)); }
 html.themed #opts .o.sel { background: linear-gradient(90deg, var(--acc0), rgba(255, 255, 255, .04)); box-shadow: inset 0 0 0 2px var(--sel1), 0 0 30px var(--glow); }
-html.themed #dialog .box { background: linear-gradient(180deg, var(--card0), var(--card1)); box-shadow: 0 30px 90px rgba(0, 0, 0, .65), inset 0 0 0 1px var(--border); }
+html.themed #dialog .box { background: linear-gradient(180deg, var(--msg0, var(--card0)), var(--msg1, var(--card1))); box-shadow: 0 30px 90px rgba(0, 0, 0, .65), inset 0 0 0 1px var(--border); }
 html.themed #dialog .btn.sel { background: linear-gradient(180deg, var(--sel0), var(--sel1)); color: var(--on-sel, #04101c); }
-html.themed #toast { background: linear-gradient(180deg, var(--card0), var(--card1)); box-shadow: 0 12px 40px rgba(0, 0, 0, .55), inset 0 0 0 1px var(--border); }
+html.themed #toast { background: linear-gradient(180deg, var(--msg0, var(--card0)), var(--msg1, var(--card1))); box-shadow: 0 12px 40px rgba(0, 0, 0, .55), inset 0 0 0 1px var(--border); }
 html.themed #clock { border-color: var(--border); }
 html.themed .it.sel .ic.tile, html.themed .it.sel .ic.photo {
   box-shadow: 0 0 0 4px var(--sel0), 0 0 34px var(--glow), 0 14px 32px rgba(0, 0, 0, .6);

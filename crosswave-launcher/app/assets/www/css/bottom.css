@@ -543,9 +543,11 @@ html.themed .status .clock { border-color: var(--border); }
 /* Pop-up banners for new notifications (tap to open). */
 #banner { position: absolute; left: 50%; top: 18px; width: 900px; margin-left: -450px; z-index: 50; display: flex; gap: 20px; align-items: center;
   padding: 18px 24px; border-radius: 28px; color: var(--text, #fff);
-  background: linear-gradient(180deg, var(--card0, rgba(20, 26, 46, .97)), var(--card1, rgba(8, 12, 24, .98)));
+  background: linear-gradient(180deg, var(--msg0, var(--card0, rgba(20, 26, 46, .97))), var(--msg1, var(--card1, rgba(8, 12, 24, .98))));
   box-shadow: 0 18px 50px rgba(0, 0, 0, .6), inset 0 0 0 2px var(--border, rgba(255, 255, 255, .16));
   transform: translateY(-160px); opacity: 0; transition: transform .35s cubic-bezier(.2, .8, .2, 1), opacity .3s; }
+/* This card is dark (Theme.messageCards), and the theme's own words may be too. */
+html.clearcard #banner { --text: #fff; --text2: rgba(255, 255, 255, .8); }
 #banner.on { transform: none; opacity: 1; }
 #banner img { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; flex: none; background: rgba(255, 255, 255, .08); }
 #banner .bt { min-width: 0; flex: 1; }
