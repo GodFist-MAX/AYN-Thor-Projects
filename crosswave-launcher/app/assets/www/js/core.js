@@ -346,8 +346,27 @@ const Theme = {
       if (this.on && c[v]) root.setProperty('--' + k, c[v]);
       else root.removeProperty('--' + k);
     }
+    // Words on the wallpaper have a dark edge, so they can't use a dark secondary color (--sub), and a dark selection
+    // color gets white words (--on-sel).
+    const set = (k, v) => v ? root.setProperty(k, v) : root.removeProperty(k);
+    const sel = this.on ? (this.light(c.selection_gradient_start) + this.light(c.selection_gradient_end)) / 2 : 1;
+    set('--sub', this.on && this.light(c.text_secondary) > 0.18 ? c.text_secondary : '');
+    set('--on-sel', sel < 0.18 ? '#fff' : sel < 0.2 ? '#000' : '');
+    const cards = this.on ? [c.card_gradient_start, c.card_gradient_end] : [], msg = this.messageCards(cards);
+    set('--msg0', msg[0]);
+    set('--msg1', msg[1]);
+    html.classList.toggle('clearcard', msg.length > 0);
+    const kind = this.on ? this.cardKind(cards, !msg.length) : '';
+    html.classList.toggle('lightcard', kind === 'light');
+    html.classList.toggle('mixcard', kind === 'mixed');
+    if (kind) {
+      const word = (v, dark, light) => kind === 'mixed' ? light : this.readsOn(v, cards) ? v : dark;
+      set('--text', word(c.text_primary, '#04101c', '#fff'));
+      set('--text2', word(c.text_secondary, 'rgba(4,16,28,.82)', 'rgba(255,255,255,.8)'));
+    }
     html.classList.toggle('themed', this.on);
     html.classList.toggle('orbs', this.orbs);
+    if (this.orbs && this.orbOf !== this.stamp) this.lookAtOrb();
     this.applyFonts(this.on && t.fonts ? t.fonts : []);
     Sound.useTheme(this.on && this.s.themeSounds !== false ? t.sounds : null, t && t.sfxVolume);
   },
@@ -364,13 +383,60 @@ const Theme = {
       + (f.range ? 'unicode-range:' + f.range + ';' : '') + (f.weight ? 'font-weight:' + f.weight + ';' : '') + '}').join('\n');
     document.documentElement.classList.toggle('themefont', fonts.length > 0);
   },
+  /* An empty orb too pale for a white symbol: the symbol gets a dark edge (.paleorb), like the ones Themes.compose draws. */
+  lookAtOrb() {
+    this.orbOf = this.stamp;
+    const im = new Image();
+    im.onload = () => {
+      const cx = document.createElement('canvas').getContext('2d');
+      cx.drawImage(im, im.width / 2, im.height / 2, 1, 1, 0, 0, 1, 1);
+      document.documentElement.classList.toggle('paleorb', this.light(cx.getImageData(0, 0, 1, 1).data.slice(0, 3)) > 0.3);
+    };
+    im.src = this.orb('base', 64);
+  },
+  /* How light a color of the theme, 'rgba(r,g,b,a)', is on black: 0 to 1 (WCAG's relative luminance). */
+  light(v) {
+    const [r, g, b, a = 1] = (String(v).match(/[\d.]+/g) || [255, 255, 255]).map(Number);
+    return [0.2126 * r ** 2.2, 0.7152 * g ** 2.2, 0.0722 * b ** 2.2].reduce((s, x) => s + x) * (a / 255) ** 2.2;
+  },
+  /* What a message lies on: the theme's two card colors, or none when they do as they are. A card that lets more than a fifth
+     of the wallpaper through is too clear for light words over a bright one, so there it is 90% solid, on a dark base. A dark
+     card keeps its color, a pale one only a hint of it. */
+  messageCards(cards) {
+    const rgba = cards.map(v => (String(v).match(/[\d.]+/g) || [0, 0, 0]).map(Number));
+    if (!rgba.some(([, , , a]) => a < 0.79)) return [];
+    return rgba.map(([r, g, b, a = 1]) => {
+      const own = Math.min(a, (0.05 / this.light([r, g, b])) ** 0.45);
+      return `rgba(${[[r, 8], [g, 12], [b, 24]].map(([x, base]) => Math.round(x * own + base * (1 - own)))},.9)`;
+    });
+  },
+  /* A color of the theme on top of another one, as [r, g, b]. */
+  over(v, under) {
+    const [r, g, b, a = 1] = (String(v).match(/[\d.]+/g) || [0, 0, 0]).map(Number);
+    return [r, g, b].map((x, i) => x * a + under[i] * (1 - a));
+  },
+  /* Which words can be read on both of the theme's card colors, over any wallpaper: '' for white ones, 'light' for dark ones.
+     'mixed' for neither, as on a card that runs from light to dark: white ones with a dark edge. */
+  cardKind(cards, solid) {
+    const on = (...u) => cards.map(v => this.light(this.over(v, u)));
+    if (solid && Math.min(...on(0, 0, 0)) > 0.45) return 'light';
+    return Math.max(...(solid ? on(255, 255, 255) : on(0, 0, 0))) > (solid ? 0.125 : 0.05) ? 'mixed' : '';
+  },
+  readsOn(word, cards) {
+    return cards.map(v => this.over(v, [0, 0, 0])).every(u => (this.light(u) + 0.05) / (this.light(this.over(word, u)) + 0.05) >= 4.5);
+  },
   /* The theme's accent as #rrggbb, for the wave and the avatar. */
   accent() {
     const v = this.t && this.t.colors && this.t.colors.accent_gradient_start;
     const m = v && v.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
     return m ? '#' + [m[1], m[2], m[3]].map(x => (+x).toString(16).padStart(2, '0')).join('') : null;
   },
-  orb(key, size = 256) { return `/img/orb?t=${enc(this.t ? this.t.id : '')}&k=${enc(key)}&s=${size}&v=${enc(this.stamp)}`; },
+  /* e=1: art that is dark or light all over gets a thin outline (Themes.standOut). A live background's look and the wheel
+     have their own. */
+  orb(key, size = 256) {
+    const own = document.documentElement.classList.contains('pioneer') || document.getElementById('stage').classList.contains('digivice');
+    return `/img/orb?t=${enc(this.t ? this.t.id : '')}&k=${enc(key)}&s=${size}&v=${enc(this.stamp)}${own ? '' : '&e=1'}`;
+  },
   appOrb(a, size = 256) {
     return `/img/apporb?t=${enc(this.t ? this.t.id : '')}&pkg=${enc(a.pkg)}&cls=${enc(a.cls || '')}&s=${size}&v=${a.updated || 0}${enc(this.stamp)}`;
   },

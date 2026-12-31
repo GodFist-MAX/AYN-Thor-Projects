@@ -25,7 +25,12 @@ THEMES = os.path.join(ROOT, 'app', 'assets', 'themes')
 THEME_DIR = os.path.abspath(os.environ.get('PREVIEW_THEME') or os.path.join(THEMES, 'crosswave'))
 THEME_ID = os.path.basename(THEME_DIR)
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
+sys.path.insert(0, os.path.join(ROOT, 'tools', 'lkd-gen'))
 import make_glyphs  # noqa: E402
+import lkd_gen  # noqa: E402
+
+# A generated sample, not a Pioneer clip. The page plays it behind the menu when pioneerAnim is preview.
+SAMPLE_LKD = lkd_gen.pack(lkd_gen.demo_frames(480, 270, 12))
 
 SAMPLE = [
     ('com.android.chrome', 'Chrome', 'network'), ('com.google.android.youtube', 'YouTube', 'video'),
@@ -50,7 +55,8 @@ STATE = {'settings': None}
 def defaults():
     return {'theme': 'crosswave', 'themeIcons': True, 'themedIcons': False, 'themeSounds': True, 'themeMusic': True, 'themeMusicVol': 1.0,
             'stickLights': 'theme', 'banners': True, 'notifApps': {}, 'catApps': {}, 'hidden': [], 'bgMode': 'theme', 'themeAnim': True,
-            'themeWallSet': '', 'themeLive': 'off', 'themeWave': False, 'waveColor': 'auto',
+            'themeWallSet': '', 'themeLive': 'off', 'pioneerAnim': 'preview', 'pioneerSpeed': 1, 'pioneerDim': 1,
+            'pioneerScale': 'stretch', 'pioneerSpan': False, 'themeWave': False, 'waveColor': 'auto',
             'waveOverlay': True, 'rotateSec': 15, 'heroArt': True, 'sounds': True, 'soundVol': 0.6, 'clock24': False, 'showDate': True,
             'downloadArt': True, 'onlineGameInfo': True, 'musicDuringGames': False, 'musicAllFolders': False, 'organizeEpisodes': True,
             'customBg': '', 'romRoot': '/storage/emulated/0/Roms', 'userName': 'Player', 'players': {}, 'perfPreset': 'smooth60', 'devMode': False}
@@ -224,7 +230,22 @@ def thumb(i, w, h):
 BASE = None
 
 
-def orb(key, size):
+def stand_out(im):
+    """Themes.standOut: a thin outline around art that is dark or light all over."""
+    px = im.resize((64, 64)).tobytes()
+    lum = [sum(k * (v / 255) ** 2.2 for k, v in zip((.2126, .7152, .0722), px[i:i + 3])) for i in range(0, len(px), 4) if px[i + 3] >= 160]
+    light, dark = sum(v > .1 for v in lum), sum(v < .3 for v in lum)
+    if min(light, dark) > len(lum) // 16:
+        return im
+    line, out, r = Image.new('RGBA', im.size, (244, 241, 255) if light < dark else (0, 0, 0)), Image.new('RGBA', im.size), im.width // 64
+    line.putalpha(im.getchannel('A'))
+    for x, y in ((r, 0), (-r, 0), (0, r), (0, -r), (r, r), (-r, r), (r, -r), (-r, -r)):
+        out.alpha_composite(line, (max(x, 0), max(y, 0)), (max(-x, 0), max(-y, 0)))
+    out.alpha_composite(im)
+    return out
+
+
+def orb(key, size, edged=False):
     global BASE
     if BASE is None:
         BASE = Image.open(os.path.join(THEME_DIR, 'orb.png')).convert('RGBA')
@@ -237,7 +258,8 @@ def orb(key, size):
         for e in ('.webp', '.png'):
             f = os.path.join(THEME_DIR, r + e)
             if os.path.isfile(f):
-                return png(Image.open(f).convert('RGBA').resize((size, size), Image.LANCZOS))
+                im = Image.open(f).convert('RGBA').resize((size, size), Image.LANCZOS)
+                return png(stand_out(im) if edged else im)
     g = {'plat': {'switch': 'switch', 'psx': 'disc', 'gba': 'ppsspp', 'gb': 'ppsspp', 'gbc': 'ppsspp'}.get(name, 'game'), 'smart': 'retroarch'}.get(kind, name)
     gp = os.path.join(WWW, 'glyphs', g + '.png')
     if not os.path.isfile(gp):
@@ -307,6 +329,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send(routes[p]())
         if p == '/dev/vm':
             return self.send(Handler.vm.encode())
+        if p == '/lkd/preview.lkd':
+            return self.send(SAMPLE_LKD, 'application/octet-stream')
+        if p == '/api/lkd':
+            return self.send(['preview'])
         if p == '/theme/file':
             f = os.path.normpath(os.path.join(THEME_DIR, q.get('p', '')))
             if not f.startswith(THEME_DIR + os.sep) or not os.path.isfile(f):
@@ -317,7 +343,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if p == '/img/app':
             return self.send(app_icon(q.get('pkg', '')), 'image/png')
         if p == '/img/orb':
-            return self.send(orb(q.get('k', 'glyph:apps'), int(q.get('s', '256'))), 'image/png')
+            return self.send(orb(q.get('k', 'glyph:apps'), int(q.get('s', '256')), q.get('e') == '1'), 'image/png')
         if p == '/img/apporb':
             g = GLYPHS.get(q.get('pkg', ''))
             return self.send(orb('glyph:' + g, int(q.get('s', '256'))) if g else app_icon(q.get('pkg', '')), 'image/png')

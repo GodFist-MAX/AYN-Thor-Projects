@@ -932,6 +932,39 @@ async function applyTheme(t) {
   Panels.toast('Theme: ' + t.name, 'palette');
 }
 
+/* A clip of the live background, or Off, in the words of its rows and of the list under Animation. */
+function clipName(id) {
+  if (!id || id === 'off') return 'Off';
+  const name = id === 'preview' ? 'Preview' : id.replace(/\.lkd$/i, '').replace(/_/g, ' ');
+  return id === Pioneer.missing ? 'Can\u2019t read ' + name : name;
+}
+/* The list opens with what's in the folder right then. The chosen clip stays in it while its file is gone. */
+async function chooseClip(row) {
+  let files = [];
+  try { files = await Api.get('/api/lkd'); } catch (e) { /* Off and the chosen clip are still there */ }
+  if ((XMB.current() || {}).id !== row.id || Overlay.top()) return;
+  const cur = Model.settings().pioneerAnim || 'off';
+  Panels.choose(row.label, [...new Set(['off', ...files, cur])].map(id => ({ label: clipName(id), value: id, checked: id === cur })), v => saveSetting('pioneerAnim', v));
+}
+function pioneerItems() {
+  return [
+    mk({
+      kind: 'setting', id: 'set:pioneerAnim', label: 'Animation', icon: { glyph: 'display' },
+      detail: { title: 'Animation', desc: 'An .lkd animation behind the whole menu. Off uses the theme. It ignores the wheel, widgets and touch, and it pauses while an app is open or the screen is off.' },
+      get sub() { return clipName(Model.settings().pioneerAnim); },
+      run: chooseClip,
+    }),
+    setting('Playback Speed', 'pioneerSpeed', [[0.5, 'Half'], [1, 'Normal'], [1.5, 'Fast'], [2, 'Double']], 'refresh', { detail: { title: 'Playback Speed', desc: 'Normal is one frame every 60 ms, the pace of the old Pioneer clips. Drawing still stops at the 30 or 60 FPS preset.' } }),
+    setting('Brightness', 'pioneerDim', [[0.35, 'Dim'], [0.7, 'Medium'], [1, 'Bright']], 'display', { detail: { title: 'Brightness', desc: 'How bright the animation is behind the menu.' } }),
+    setting('Scale', 'pioneerScale', [['stretch', 'Stretch to fill'], ['crop', 'Crop/zoom to fill']], 'display', { detail: { title: 'Scale', desc: 'Both fill the whole screen. Stretch to fill shows all of the clip in the screen\u2019s shape. Crop/zoom to fill keeps the clip\u2019s own shape and trims the edges.' } }),
+    setting('Bottom Screen', 'pioneerSpan', [[false, 'Top only'], [true, 'Span both screens']], 'nds', { detail: { title: 'Bottom Screen', desc: 'Span both screens shares one picture. The top screen shows the upper 1920×1080. The bottom screen shows a centered 1240-wide band of the lower half. Top only leaves the bottom screen on the theme.' } }),
+    actionItem('Import from Storage', 'folder', () => Native.pickLkd(), { id: 'set:pioneerImport', sub: 'Copy an .lkd file into Crosswave/lkd' }),
+    actionItem('Import from a Link', 'link', () => Panels.input('Import from a Link', 'An https link to an .lkd file. It is copied onto this Thor.', '', v => {
+      if (v && String(v).trim() && Native.importLkdUrl) Native.importLkdUrl(String(v).trim());
+    }), { id: 'set:pioneerUrl', sub: 'https only' }),
+  ];
+}
+
 function settingsCat() {
   const H = Model.H;
   const perms = H.perms || {};
@@ -952,6 +985,13 @@ function settingsCat() {
         'Which of the theme\u2019s sets of category backgrounds to show. All of Them takes turns between every set.')] : []),
       ...(lives.length ? [themeOption('Live Wallpaper', 'themeLive', [['off', 'Off'], ...lives.map(x => [x.id, x.name])], 'display',
         'An animated wallpaper from the theme that plays behind every category in place of the backgrounds. It pauses while a game or app covers the menu.')] : []),
+      folderItem('Live Background', 'display', {
+        id: 'set:pioneer',
+        get sub() {
+          return clipName(Model.settings().pioneerAnim);
+        },
+        children: pioneerItems(),
+      }),
       setting('Wave Color', 'waveColor', [['auto', 'Match Selection'], ['month', 'Change Every Month'], ['blue', 'Blue'], ['purple', 'Purple'], ['red', 'Red'], ['green', 'Green'], ['gold', 'Gold'], ['pink', 'Pink'], ['teal', 'Teal'], ['orange', 'Orange'], ['silver', 'Silver']], 'palette'),
       setting('Light Wave Over Theme Wallpaper', 'themeWave', ONOFF, 'display', { detail: { title: 'Light Wave Over Theme Wallpaper', desc: 'Draws CrossBar\u2019s moving light wave over the theme\u2019s wallpaper too.' } }),
       setting('Wave Over Wallpapers', 'waveOverlay', ONOFF, 'display'),

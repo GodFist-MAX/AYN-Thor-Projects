@@ -78,6 +78,8 @@ final class Api {
             case "/api/sysinfo": return Resp.json(sysInfo());
             case "/api/googletv": return Resp.json(GoogleTv.downloads(app));
             case "/api/appfeed": return Resp.json(app.feeds.get(r.q("pkg")));
+            case "/api/lkd": return Resp.json(lkdList());
+            case "/lkd/file": return lkdFile(r.q("name"));
             case "/api/settings":
                 if ("POST".equals(r.method)) {
                     app.store.update(new JSONObject(r.bodyText()));
@@ -99,7 +101,7 @@ final class Api {
             }
             case "/img/shortcut": return image(app.apps.shortcutIcon(r.q("pkg"), r.q("id")), "image/png");
             case "/theme/file": return app.themes.file(r, r.q("id"), r.q("p"));
-            case "/img/orb": return image(app.themes.orb(r.q("t"), r.q("k"), parseInt(r.q("s"), 256)), "image/png");
+            case "/img/orb": return image(app.themes.orb(r.q("t"), r.q("k"), parseInt(r.q("s"), 256), "1".equals(r.q("e"))), "image/png");
             case "/img/apporb": {
                 byte[] b = app.themes.appOrb(r.q("t"), r.q("pkg"), r.q("cls"), parseInt(r.q("s"), 256));
                 // No themed version: the app's own icon, so an <img> never breaks.
@@ -137,6 +139,20 @@ final class Api {
         } catch (Exception e) {
             return def;
         }
+    }
+
+    private JSONArray lkdList() {
+        JSONArray a = new JSONArray();
+        for (File f : LkdLibrary.list(app)) a.put(f.getName());
+        return a;
+    }
+
+    private Resp lkdFile(String name) {
+        File f = LkdLibrary.find(app, name);
+        if (f == null) return Resp.text(404, "not found");
+        Resp res = Resp.file(f, "application/octet-stream");
+        res.header("Cache-Control", "no-cache");
+        return res;
     }
 
     private static Resp image(byte[] b, String type) {

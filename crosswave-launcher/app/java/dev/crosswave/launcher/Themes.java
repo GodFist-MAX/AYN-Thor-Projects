@@ -531,13 +531,13 @@ final class Themes {
     /**
      * A system icon for a theme. key is "folder:game" (folder art), "plat:psp" (a platform's smart folder),
      * "smart:emulators", or "glyph:apps" (one of Crosswave's symbols). The theme's own picture wins; else
-     * the symbol is drawn on the theme's empty orb.
+     * the symbol is drawn on the theme's empty orb. edged: see standOut.
      */
-    byte[] orb(String themeId, String key, int size) {
+    byte[] orb(String themeId, String key, int size, boolean edged) {
         Theme t = themeId == null || themeId.isEmpty() ? current() : byId(themeId);
         if (t == null) t = current();
         int s = Math.max(64, Math.min(512, size));
-        String ck = t.id + "@" + t.stamp + "|" + key + "|" + s;
+        String ck = t.id + "@" + t.stamp + "|" + key + "|" + s + (edged ? "|e" : "");
         byte[] b = orbs.get(ck);
         if (b != null) return b;
         if (key.equals("base")) {
@@ -573,14 +573,48 @@ final class Themes {
             } catch (IOException ignored) {
             }
         }
-        if (out == null) {
+        boolean own = out != null;
+        if (!own) {
             Bitmap g = glyph(glyph);
             if (g == null) g = glyph("apps");
             out = compose(base(t), g);
         }
-        b = Util.png(Bitmap.createScaledBitmap(out, s, s, true));
+        out = Bitmap.createScaledBitmap(out, s, s, true);
+        b = Util.png(edged && own ? standOut(out) : out);
         orbs.put(ck, b);
         return b;
+    }
+
+    /**
+     * A theme's art with only dark parts can't be seen on a black wallpaper, and one with only light parts can't on a
+     * white one. Such a picture gets a thin outline of the other kind. Art with both kinds stays as it is.
+     */
+    static Bitmap standOut(Bitmap art) {
+        int n = 64, solid = 0, light = 0, dark = 0;
+        int[] px = new int[n * n];
+        Bitmap.createScaledBitmap(art, n, n, true).getPixels(px, 0, n, 0, 0, n, n);
+        for (int p : px) {
+            if (Color.alpha(p) < 160) continue;
+            float l = Color.luminance(p);
+            solid++;
+            if (l > 0.1f) light++; // 3:1 on black
+            if (l < 0.3f) dark++; // 3:1 on white
+        }
+        if (Math.min(light, dark) > solid / 16) return art;
+        Bitmap out = Bitmap.createBitmap(art.getWidth(), art.getHeight(), Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(out);
+        outline(c, art.extractAlpha(), light < dark ? 0xfff4f1ff : Color.BLACK);
+        c.drawBitmap(art, 0, 0, null);
+        return out;
+    }
+
+    private static void outline(Canvas c, Bitmap mask, int color) {
+        Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
+        p.setColor(color);
+        float r = c.getWidth() / 64f;
+        for (int i = 0; i < 16; i++) {
+            c.drawBitmap(mask, r * (float) Math.cos(i * Math.PI / 8), r * (float) Math.sin(i * Math.PI / 8), p);
+        }
     }
 
     /** An app's themed icon: its own monochrome icon, else Crosswave's symbol for it, on the theme's orb. */
@@ -792,6 +826,8 @@ final class Themes {
         Paint sp = new Paint(Paint.FILTER_BITMAP_FLAG);
         sp.setColor(Color.argb(97, 6, 18, 60));
         c.drawBitmap(shadow, off[0], off[1] + 3, sp);
+        // A pale orb is too light for a white symbol.
+        if (Color.luminance(base.getPixel(base.getWidth() / 2, base.getHeight() / 2)) > 0.3f) outline(c, mask, 0xff0b1220);
         Paint wp = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
         wp.setColor(Color.WHITE);
         c.drawBitmap(mask, 0, 0, wp);

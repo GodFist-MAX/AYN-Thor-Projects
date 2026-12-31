@@ -39,6 +39,12 @@ final class BottomBridge {
         return f != null;
     }
 
+    /** Whether the live background is on this screen, for a page that starts after it. BottomActivity.pioneer tells later changes. */
+    @JavascriptInterface
+    public boolean live() {
+        return act.live();
+    }
+
     /** Sends a command (a JSON object) to the top screen's menu. */
     @JavascriptInterface
     public void toTop(String json) {

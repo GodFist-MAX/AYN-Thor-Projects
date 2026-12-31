@@ -58,10 +58,11 @@ function batterySvg(level, charging) {
 
 function wifiSvg(on, level, max) {
   const n = on ? Math.max(1, Math.round(3 * (level + 1) / Math.max(1, max + 1))) : 0;
-  const a = i => (on && i <= n ? 1 : 0.28);
+  const a = i => (!on ? 0.5 : i <= n ? 1 : 0.28);
   return `<svg viewBox="0 0 64 64" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round">` +
     `<path d="M8 25a34 34 0 0 1 48 0" opacity="${a(3)}"/><path d="M17 35a21 21 0 0 1 30 0" opacity="${a(2)}"/>` +
-    `<path d="M26 45a8.5 8.5 0 0 1 12 0" opacity="${a(1)}"/><circle cx="32" cy="53" r="3" fill="#fff" stroke="none" opacity="${on ? 1 : 0.28}"/></svg>`;
+    `<path d="M26 45a8.5 8.5 0 0 1 12 0" opacity="${a(1)}"/><circle cx="32" cy="53" r="3" fill="#fff" stroke="none" opacity="${a(0)}"/>` +
+    (on ? '' : '<path d="M12 12 52 56" stroke="#ff6b6b"/>') + '</svg>';
 }
 
 /* Same icon objects as the top screen's items: { glyph } or { img, shape, style, blur, fallback }. */
@@ -569,6 +570,7 @@ const Bottom = window.Bottom = {
       if (s) this.vm = JSON.parse(s);
     } catch (e) { /* first start */ }
     if (this.vm) Perf.set(this.vm.perf);
+    document.documentElement.classList.toggle('pioneer', NB.live() === true);
     this.render();
     this.pollStatus();
     this.startPolling();
@@ -591,6 +593,16 @@ const Bottom = window.Bottom = {
       this.keys = {};
       this.render();
     } catch (e) { /* the server is starting; the next view model tries again */ }
+  },
+
+  /* The live background came onto this screen or left it: a theme's icons have no outline over it (Theme.orb). */
+  live(on) {
+    const html = document.documentElement;
+    if (html.classList.contains('pioneer') === on) return;
+    html.classList.toggle('pioneer', on);
+    if (!this.vm) return;
+    this.keys.tabs = this.keys.page = this.keys.sheet = '';
+    this.render();
   },
 
   /* Messages from the top screen besides the selection: the quick menu, and keys while it's open. */
@@ -663,6 +675,7 @@ const Bottom = window.Bottom = {
     if (vm && vm.accent && this.changed('accent', vm.accent)) {
       document.documentElement.style.setProperty('--accent', vm.accent);
       document.documentElement.style.setProperty('--accent-fg', lightColor(vm.accent) ? '#10131c' : '#fff');
+      document.documentElement.classList.toggle('lightaccent', lightColor(vm.accent));
     }
     this.renderTabs();
     this.renderDock();

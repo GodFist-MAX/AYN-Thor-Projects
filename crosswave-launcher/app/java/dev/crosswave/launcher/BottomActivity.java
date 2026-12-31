@@ -62,9 +62,7 @@ public class BottomActivity extends Activity {
         root.setBackgroundColor(Color.BLACK);
         setContentView(root);
         wall = new WallLayer(this, root);
-        wall.whenInactive(() -> {
-            if (web != null) web.setBackgroundColor(Color.BLACK);
-        });
+        wall.whenInactive(this::backdrop);
         applyPerf();
         createWebView();
         hideSystemUi();
@@ -73,6 +71,7 @@ public class BottomActivity extends Activity {
         BottomActivity old = App.I.bottom;
         App.I.bottom = this;
         if (old != null && old != this) old.finish();
+        LkdDirector.bindBottom(this, root);
         updateFocusable();
     }
 
@@ -87,7 +86,7 @@ public class BottomActivity extends Activity {
             web.destroy();
         }
         web = new WebView(this);
-        web.setBackgroundColor(wall.active() ? Color.TRANSPARENT : Color.BLACK);
+        backdrop();
         web.setDefaultFocusHighlightEnabled(false);
         web.setVerticalScrollBarEnabled(false);
         web.setHorizontalScrollBarEnabled(false);
@@ -147,10 +146,39 @@ public class BottomActivity extends Activity {
         return showing;
     }
 
+    private File savedWall;
+    private boolean savedVideo;
+    private volatile boolean pioneerOn;
+
     /** The theme's moving wallpaper (a video or GIF file) behind the page, or null; from the page through BottomBridge.wall. */
     void setWall(File f, boolean video) {
-        wall.show(f, video);
-        if (web != null) web.setBackgroundColor(wall.active() ? Color.TRANSPARENT : Color.BLACK);
+        savedWall = f;
+        savedVideo = video;
+        if (pioneerOn) wall.show(null, false);
+        else wall.show(f, video);
+        backdrop();
+    }
+
+    /**
+     * Span puts the shared .lkd on this screen. The theme's own moving wallpaper has to stop, or it
+     * keeps a second surface in front of the animation.
+     */
+    void pioneer(boolean on) {
+        pioneerOn = on;
+        if (on) wall.show(null, false);
+        else wall.show(savedWall, savedVideo);
+        backdrop();
+        js("window.Bottom&&Bottom.live(" + on + ")");
+    }
+
+    /** Whether the shared .lkd is on this screen. */
+    boolean live() {
+        return pioneerOn;
+    }
+
+    /** The page is transparent over a surface that draws the background, and black over none. */
+    private void backdrop() {
+        if (web != null) web.setBackgroundColor(pioneerOn || wall.active() ? Color.TRANSPARENT : Color.BLACK);
     }
 
     /**
@@ -241,6 +269,7 @@ public class BottomActivity extends Activity {
         h.removeCallbacks(reclaim);
         if (web != null) web.onResume();
         wall.resume();
+        LkdDirector.bottomRunning(true);
     }
 
     @Override
@@ -248,6 +277,7 @@ public class BottomActivity extends Activity {
         super.onResume();
         hideSystemUi();
         applyPerf();
+        LkdDirector.glPause(false, false);
         App.I.back(false);
         // Starting here moves system-wide focus to this display; give it back to the menu.
         App.I.bottomFocus = true;
@@ -263,6 +293,10 @@ public class BottomActivity extends Activity {
         showing = false;
         if (web != null) web.onPause();
         wall.pause();
+        if (App.I.bottom == this) {
+            LkdDirector.glPause(false, true);
+            LkdDirector.bottomRunning(false);
+        }
         h.removeCallbacks(reclaim);
         h.postDelayed(reclaim, 700);
     }
@@ -288,7 +322,10 @@ public class BottomActivity extends Activity {
     protected void onDestroy() {
         h.removeCallbacksAndMessages(null);
         wall.clear();
-        if (App.I.bottom == this) App.I.bottom = null;
+        if (App.I.bottom == this) {
+            LkdDirector.unbindBottom();
+            App.I.bottom = null;
+        }
         if (web != null) web.destroy();
         super.onDestroy();
     }

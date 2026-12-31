@@ -203,10 +203,14 @@ const XMB = {
     const ty = sel ? (e._hasSub ? -40 : -23) : -23;
     const ts = sel ? 1 : 0.8;
     e._tx.style.transform = `translate3d(${tx}px,${ty}px,0) scale(${ts})`;
-    if (underDetail) e._tx.style.setProperty('--tw', Math.max(160, (L.detailX - x - tx) / ts) + 'px');
+    const room = Math.max(160, (L.detailX - x - tx) / ts) + 'px';
+    e._tx.style.setProperty('--room', room);
+    if (underDetail) e._tx.style.setProperty('--tw', room);
     else e._tx.style.removeProperty('--tw');
     e._tx.style.opacity = '1';
-    e.style.opacity = String(op);
+    // A live background sets --row. A row that would run under the breadcrumbs and the status is hidden (app.css).
+    e.style.opacity = op ? `var(--row, ${op})` : '0';
+    e.classList.toggle('high', y < 100);
   },
 
   layoutActive(col, items, si, x, depth) {
@@ -221,7 +225,7 @@ const XMB = {
       if (i === si) y = L.selY;
       else if (i > si) y = L.selY + L.belowSel + (i - si - 1) * L.gap;
       else y = (depth === 0 ? L.aboveY : L.selY - L.belowSel + 24) - (si - 1 - i) * L.gap;
-      let op = i < si ? 0.6 : (i === si ? 1 : 0.92);
+      let op = i < si ? 0.66 : (i === si ? 1 : 0.92);
       if (y > 1110 || y < -40) op = 0;
       this.place(e, x, y, i === si, op, hasDetail && i > si);
     }
@@ -263,7 +267,7 @@ const XMB = {
       e.classList.toggle('sel', sel);
       e.style.transform = `translate3d(${x}px,${L.catY}px,0)`;
       e._ic.style.transform = `scale(${sel ? 1 : 0.72})`;
-      e.style.opacity = x < -120 || x > 2040 ? 0 : (sel ? 1 : 0.85);
+      e.style.opacity = x < -120 || x > 2040 ? 0 : (sel ? 1 : 'var(--row, 0.85)');
     });
     this.bar.classList.toggle('hidden', this.stack.length > 0);
   },

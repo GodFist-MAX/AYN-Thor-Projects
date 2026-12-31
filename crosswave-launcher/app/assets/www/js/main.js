@@ -26,10 +26,10 @@ function batterySvg(level, charging) {
 
 function wifiSvg(on, level, max) {
   const n = on ? Math.max(1, Math.round(3 * (level + 1) / Math.max(1, max + 1))) : 0;
-  const a = i => (on && i <= n ? 1 : 0.28);
+  const a = i => (!on ? 0.5 : i <= n ? 1 : 0.28);
   return `<svg viewBox="0 0 64 64" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round">` +
     `<path d="M8 25a34 34 0 0 1 48 0" opacity="${a(3)}"/><path d="M17 35a21 21 0 0 1 30 0" opacity="${a(2)}"/>` +
-    `<path d="M26 45a8.5 8.5 0 0 1 12 0" opacity="${a(1)}"/><circle cx="32" cy="53" r="3" fill="#fff" stroke="none" opacity="${on ? 1 : 0.28}"/>` +
+    `<path d="M26 45a8.5 8.5 0 0 1 12 0" opacity="${a(1)}"/><circle cx="32" cy="53" r="3" fill="#fff" stroke="none" opacity="${a(0)}"/>` +
     (on ? '' : '<path d="M12 12 52 56" stroke="#ff6b6b"/>') + '</svg>';
 }
 
@@ -82,6 +82,7 @@ function applySettings(s) {
   Sound.on = s.sounds !== false;
   Sound.setVol(Number(s.soundVol) || 0.6);
   Bg.configure(s);
+  if (typeof Pioneer !== 'undefined') Pioneer.apply(s);
   Status.h24 = !!s.clock24;
   Status.showDate = s.showDate !== false;
   Status.tick();
@@ -200,18 +201,27 @@ const CB = window.CB = {
   onResume() {
     this.paused = false;
     Bg.resume();
+    if (typeof Pioneer !== 'undefined') Pioneer.resume();
     Status.tick();
     $('#stage').classList.remove('launching');
     if (!this.ready) return;
     Companion.launched(null);
     pollStatus();
-    this.reload(true);
+    this.reloading = this.reload(true);
   },
 
   onPause() {
     this.paused = true;
     Bg.pause();
+    if (typeof Pioneer !== 'undefined') Pioneer.pause();
     VideoOv.pause();
+  },
+
+  async pioneerImported(name) {
+    Panels.toast('Imported ' + name, 'display');
+    // Coming back from the file picker loads the menu again, with the settings from before the import.
+    await this.reloading;
+    saveSetting('pioneerAnim', name);
   },
 
   onHome() {

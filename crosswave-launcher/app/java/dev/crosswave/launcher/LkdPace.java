@@ -1,0 +1,32 @@
+package dev.crosswave.launcher;
+
+/**
+ * When the next .lkd frame is due. A clip steps every {@link LkdFile#FRAME_MS} milliseconds at
+ * speed 1 (about 16 fps), and never faster than the menu's 30 or 60 FPS preset. A still has one
+ * frame and is not drawn again.
+ */
+final class LkdPace {
+    private LkdPace() {
+    }
+
+    static long stepNs(float speed) {
+        float sp = speed < 0.25f ? 0.25f : (speed > 4f ? 4f : speed);
+        long step = (long) (LkdFile.FRAME_MS * 1_000_000d / sp);
+        return step < 1 ? 1 : step;
+    }
+
+    static int frameAt(long elapsedNs, int count, float speed) {
+        if (count <= 1 || elapsedNs <= 0) return 0;
+        long step = stepNs(speed);
+        return (int) ((elapsedNs / step) % count);
+    }
+
+    /** Milliseconds until the next draw, or -1 when the clip is a still and must not be redrawn. */
+    static long redrawDelayMs(int count, float speed, int fpsCap) {
+        if (count <= 1) return -1;
+        long stepMs = Math.max(1L, stepNs(speed) / 1_000_000L);
+        int cap = fpsCap <= 30 ? 30 : 60;
+        long capMs = Math.max(1L, 1000L / cap);
+        return Math.max(stepMs, capMs);
+    }
+}

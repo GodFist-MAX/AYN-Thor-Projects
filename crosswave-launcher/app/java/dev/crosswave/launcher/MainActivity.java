@@ -40,6 +40,7 @@ public class MainActivity extends Activity {
     static final int REQ_TREE = 41;
     static final int REQ_PERMS = 42;
     static final int REQ_HOME = 43;
+    static final int REQ_LKD = 44;
 
     private FramePacer root;
     private WallLayer wall;
@@ -87,11 +88,12 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(Color.BLACK);
         setContentView(root);
         wall = new WallLayer(this, root);
-        wall.whenInactive(() -> {
-            if (web != null) web.setBackgroundColor(Color.BLACK);
-        });
+        wall.whenInactive(this::backdrop);
         applyPerf();
         createWebView();
+        // Behind the WebView, so the XMB, a later Digivice wheel inside that page, and a widget
+        // host added after the WebView all stay in front and keep their own touches.
+        LkdDirector.bindTop(this, root);
         hideSystemUi();
         requestRuntimePermissions();
         getContentResolver().registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, videoObserver);
@@ -112,7 +114,7 @@ public class MainActivity extends Activity {
             web.destroy();
         }
         web = new WebView(this);
-        web.setBackgroundColor(wall.active() ? Color.TRANSPARENT : Color.BLACK);
+        backdrop();
         web.setDefaultFocusHighlightEnabled(false);
         web.setVerticalScrollBarEnabled(false);
         web.setHorizontalScrollBarEnabled(false);
@@ -271,12 +273,27 @@ public class MainActivity extends Activity {
         h.removeCallbacks(yieldBottom);
         setTopVisible(true);
         wall.resume();
+        LkdDirector.topRunning(true);
+    }
+
+    private boolean pioneerOn;
+
+    /** The .lkd surface came onto this screen, behind the WebView, or left it. missing: the chosen clip while it can't be read, or null. */
+    void pioneer(boolean on, String missing) {
+        pioneerOn = on;
+        backdrop();
+        js("typeof Pioneer!=='undefined'&&Pioneer.live(" + on + "," + org.json.JSONObject.quote(missing) + ")");
+    }
+
+    /** The page is transparent over a surface that draws the background, and black over none. */
+    private void backdrop() {
+        if (web != null) web.setBackgroundColor(pioneerOn || wall.active() ? Color.TRANSPARENT : Color.BLACK);
     }
 
     /** The theme's moving wallpaper (a video or GIF file) behind the page, or null; from the page through Bridge.wall. */
     void setWall(File f, boolean video) {
         wall.show(f, video);
-        if (web != null) web.setBackgroundColor(wall.active() ? Color.TRANSPARENT : Color.BLACK);
+        backdrop();
     }
 
     /**
@@ -292,11 +309,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        LkdDirector.glPause(true, false);
         resumed = true;
         hideSystemUi();
         if (refocusing) {
             refocusing = false;
-            return;
+            // Past a second onPause took it for a real one, and the menu would stay marked as covered.
+            if (!App.I.topAway) return;
         }
         App.I.store.returned();
         App.I.back(true);
@@ -312,6 +331,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        if (App.I.top == this) LkdDirector.glPause(true, true);
         resumed = false;
         stickDir = null;
         h.removeCallbacks(stickRepeat);
@@ -328,8 +348,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
-        setTopVisible(false);
+        if (App.I.top == this) setTopVisible(false);
         wall.pause();
+        if (App.I.top == this) LkdDirector.topRunning(false);
         h.removeCallbacks(yieldBottom);
         h.postDelayed(yieldBottom, 700);
     }
@@ -459,6 +480,33 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == REQ_LKD && res == RESULT_OK && data != null && data.getData() != null) {
+            Uri picked = data.getData();
+            final int flags = data.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION;
+            if (flags != 0) {
+                try {
+                    getContentResolver().takePersistableUriPermission(picked, flags);
+                } catch (Exception ignored) {
+                }
+            }
+            // After onResume(), which runs next: the page then hears of its return first and of the clip second.
+            h.post(() -> App.I.io.execute(() -> {
+                try (java.io.InputStream in = getContentResolver().openInputStream(picked)) {
+                    if (in == null) throw new java.io.IOException("empty");
+                    String name = null;
+                    try (android.database.Cursor c = getContentResolver().query(picked,
+                            new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                        if (c != null && c.moveToFirst()) name = c.getString(0);
+                    } catch (Exception ignored) {
+                    }
+                    java.io.File saved = LkdLibrary.importStream(this, in, name);
+                    js("window.CB&&CB.pioneerImported(" + org.json.JSONObject.quote(saved.getName()) + ")");
+                } catch (Exception e) {
+                    js("window.CB&&CB.toast('Could not import that animation')");
+                }
+            }));
+            return;
+        }
         if (req == REQ_TREE && res == RESULT_OK && data != null && data.getData() != null) {
             Uri u = data.getData();
             try {
@@ -479,6 +527,7 @@ public class MainActivity extends Activity {
         wall.clear();
         getContentResolver().unregisterContentObserver(videoObserver);
         if (App.I.top == this) {
+            LkdDirector.unbindTop();
             App.I.top = null;
             App.I.apps.onPackagesChanged = null;
         }

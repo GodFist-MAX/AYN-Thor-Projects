@@ -18,6 +18,10 @@
   </defs>
 </svg>
 <div id="stage">
+  <!-- Behind the XMB. The Digivice wheel, when that layout is in this page, is a later sibling
+       (#digivice, z-index 6). This canvas does not take touches or scroll. On the Thor the real
+       picture is a GL surface behind the WebView, and this element stays empty. -->
+  <div id="pioneer" aria-hidden="true"><canvas id="pioneer-cv" width="1920" height="1080"></canvas></div>
   <div class="layer" id="bg-base"></div>
   <div class="layer"><video class="wall" id="wall-v" muted loop playsinline></video><div class="wall" id="wall-a"></div><div class="wall" id="wall-b"></div></div>
   <div class="layer"><div class="hero" id="hero-a"></div><div class="hero" id="hero-b"></div></div>
@@ -53,6 +57,7 @@
 <script src="js/icons.js"></script>
 <script src="js/wave.js"></script>
 <script src="js/bg.js"></script>
+<script src="js/pioneer.js"></script>
 <script src="js/model.js"></script>
 <script src="js/panels.js"></script>
 <script src="js/media.js"></script>
