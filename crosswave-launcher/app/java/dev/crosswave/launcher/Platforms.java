@@ -178,8 +178,12 @@ final class Platforms {
         return null;
     }
 
-    /** Whether that's an emulator for a system with two screens. It can draw the lower one on the bottom screen. */
+    /**
+     * Whether that's an emulator that draws a second screen on the bottom one: all for the DS and the 3DS, and the two
+     * that show a page about the game there.
+     */
     static boolean twoScreens(String pkg) {
+        if ("dev.igawa6.edenduo".equals(pkg) || "org.ppsspp.ppssppduo".equals(pkg)) return true;
         for (String id : new String[]{"nds", "n3ds"}) {
             for (Player pl : byId(id).players) if (pl.pkg != null && pl.pkg.equals(pkg)) return true;
         }

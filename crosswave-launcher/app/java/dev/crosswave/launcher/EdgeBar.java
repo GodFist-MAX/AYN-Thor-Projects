@@ -63,7 +63,7 @@ final class EdgeBar implements DisplayManager.DisplayListener {
     private Now now;
     /**
      * Whether a game's lower screen lies over the bottom screen, as far as Crosswave can tell: Android draws it over every
-     * app there and tells none of them. The DS and 3DS emulators are known (Platforms.twoScreens). Any other game gives
+     * app there and tells none of them. The emulators that do this are known (Platforms.twoScreens). Any other game gives
      * itself away with the first touch that Crosswave's page doesn't get.
      */
     private volatile boolean covered;

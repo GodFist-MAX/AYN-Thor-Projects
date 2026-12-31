@@ -66,8 +66,8 @@ final class Screens {
     }
 
     /**
-     * Whether a DS or 3DS emulator is in front on one of the screens, whoever started it. Read from usage events; false
-     * when unsure.
+     * Whether an emulator with two screens is in front on one of the Thor's, whoever started it. Read from usage events;
+     * false when unsure.
      */
     static boolean twoScreensInFront(Context c) {
         Map<String, Long> front = new HashMap<>();
