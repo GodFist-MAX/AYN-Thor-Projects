@@ -682,9 +682,9 @@ const Bottom = window.Bottom = {
   },
 
   update(vm) {
-    const first = !this.vm, at = v => [v.cat, v.item && v.item.id].join();
+    const first = !this.vm, at = v => [v.cat, v.item && v.item.id, v.ov && v.ov.type].join();
     // Whoever goes on in the menu is done with the sheet down here.
-    if (this.own && this.topVisible && this.vm && (vm.ov || at(vm) !== at(this.vm))) this.openOwn('');
+    if (this.own && this.topVisible && this.vm && at(vm) !== at(this.vm)) this.openOwn('');
     this.vm = vm;
     if (vm.theme !== undefined && vm.theme !== this.themeStamp) {
       this.themeStamp = vm.theme;
@@ -1103,8 +1103,11 @@ const Bottom = window.Bottom = {
   async friendsSheet() {
     let s;
     try { s = await Api.get('/api/social'); } catch (e) { return; }
-    const box = $('.frcols', this.sheet), html = friendsHtml(s);
-    if (box && this.changed('friends', html)) box.innerHTML = html;
+    const box = $('.frcols', this.sheet), html = friendsHtml(s), lists = () => box.querySelectorAll('.frlist');
+    if (!box || !this.changed('friends', html)) return;
+    const at = [...lists()].map(l => l.scrollTop);
+    box.innerHTML = html;
+    lists().forEach((l, i) => { l.scrollTop = at[i] || 0; });
   },
 
   songs() {
