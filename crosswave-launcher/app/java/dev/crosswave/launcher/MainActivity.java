@@ -383,7 +383,7 @@ public class MainActivity extends Activity {
     protected void onStop() {
         if (widgets != null) widgets.onHostStop();
         super.onStop();
-        setTopVisible(false);
+        if (App.I.top == this) setTopVisible(false);
         wall.pause();
         if (App.I.top == this) LkdDirector.topRunning(false);
         h.removeCallbacks(yieldBottom);
