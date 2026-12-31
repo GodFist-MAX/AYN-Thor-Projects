@@ -3,6 +3,10 @@
 
 const SETTING_HELP = {
   'set:theme': 'The theme: its icons, wallpapers, sounds and music, the stick lights, and the menu background.',
+  'set:topLayout': 'Crosswave XMB is the horizontal menu. Digivice is a circular side wheel, with widgets and pinned apps beside it.',
+  'set:digiviceSkin': 'Time Stranger is an amber glass crescent. Cyber Sleuth is a cobalt ring.',
+  'set:digiviceDock': 'Puts the wheel on the left or the right.',
+  'set:digiviceSize': 'Standard gives the wheel about half the screen width. Compact leaves more room for widgets.',
   'set:themes': 'Crosswave, every theme Cocoon has downloaded, your own in /Crosswave/themes, or CrossBar Classic.',
   'set:bgMode': 'Theme Wallpaper shows the theme\'s own pictures on both screens. CrossBar Wallpapers rotate behind the wave. Wave Only shows just the animated wave. Custom Image keeps one picture.',
   'set:themeIcons': 'Draws the menu\'s own icons as the theme\'s glass orbs.',
@@ -84,7 +88,7 @@ function appVM(a) {
   return {
     pkg: a.pkg, label: a.label, kind: a.kind, kindLabel: KIND_LABEL[a.kind] || 'App', system: !!a.system,
     fgTime: a.fgTime || 0, last: Math.max(a.lastUsed || 0, h.last || 0), count: h.count || 0,
-    icon: appIconUrl(a), isGame: a.kind === 'game',
+    icon: appImg(a), isGame: a.kind === 'game',
     shortcuts: ((Model.H.shortcuts || {})[a.pkg] || []).slice(0, 6).map(s => ({ id: s.id, label: s.label })),
     feed, hasFeed: !!a.feed || feed.length > 0,
   };
@@ -208,7 +212,7 @@ function launchVM(it) {
     Object.assign(o, { title: g.title, sub: g.platform, img: g.cover, pixel: g.pixel, small: g.small, glyph: g.glyph, game: g.id });
     o.hero = sized((it.heroes || [])[0], 1280) || '';
   } else if (it.app) {
-    Object.assign(o, { sub: KIND_LABEL[it.app.kind] || 'App', img: appIconUrl(it.app), app: it.app.pkg, appIcon: true });
+    Object.assign(o, { sub: KIND_LABEL[it.app.kind] || 'App', img: appImg(it.app), app: it.app.pkg.split('/')[0], appIcon: true });
   } else {
     o.sub = it.sub ? String(it.sub) : '';
     o.img = it.icon && it.icon.img ? it.icon.img : '';
@@ -272,6 +276,7 @@ const Companion = {
       ov: overlayVM(),
       friends: friendsVM(),
       launch: this.launch,
+      wheel: typeof Digivice === 'undefined' ? null : Digivice.view(),
     };
   },
 
@@ -279,11 +284,11 @@ const Companion = {
   command(c) {
     if (Overlay.top() && !['opt', 'dialog', 'video', 'photo', 'music', 'key'].includes(c.t)) Overlay.closeAll();
     switch (c.t) {
-      case 'key': return CB.key(c.k, false);
+      // The bottom screen's main button always means the chosen item, even while the wheel keeps its list closed.
+      case 'key': return c.k === 'ok' && !Overlay.top() ? XMB.activate() : CB.key(c.k, false);
       case 'select': return XMB.selectId(c.id, c.run);
       case 'child': return XMB.openChild(c.id, c.run);
       case 'cat': return XMB.showCategory(c.id);
-      case 'goto': return XMB.goto(c.cat, c.path || []).then(() => { if (c.sel) XMB.selectId(c.sel, c.run); });
       case 'home': return XMB.home();
       case 'opt': return Overlay.top() === Opts ? Opts.pick(c.i) : null;
       case 'dialog': return Overlay.top() === Dialog ? Dialog.pick(c.i) : null;

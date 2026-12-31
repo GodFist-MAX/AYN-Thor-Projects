@@ -43,6 +43,7 @@ public class MainActivity extends Activity {
 
     private FramePacer root;
     private WallLayer wall;
+    WidgetBoard widgets;
     WebView web;
     volatile boolean textMode;
     private boolean resumed;
@@ -68,18 +69,28 @@ public class MainActivity extends Activity {
     };
     private String stickDir;
     private long lastDpadKey;
+    private long stickHeldAt;
+    private float stickMag;
     private final Runnable stickRepeat = new Runnable() {
         @Override
         public void run() {
             if (stickDir == null) return;
             key(stickDir, true);
-            h.postDelayed(this, 95);
+            long wait = 95;
+            if (digiviceOn()) wait = StickNav.heldRepeatMs(SystemClock.uptimeMillis() - stickHeldAt, stickMag);
+            h.postDelayed(this, wait);
         }
     };
+
+    private boolean digiviceOn() {
+        return "digivice".equals(App.I.store.str("topLayout"));
+    }
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        // Android can make this menu again after its process has ended. A request it was opened with has been answered then.
+        if (b != null) setIntent(new Intent());
         getWindow().setDecorFitsSystemWindows(false);
         WebView.setWebContentsDebuggingEnabled(App.I.store.bool("devMode"));
         App.I.top = this;
@@ -92,6 +103,12 @@ public class MainActivity extends Activity {
         });
         applyPerf();
         createWebView();
+        widgets = new WidgetBoard(this);
+        root.addView(widgets, new FrameLayout.LayoutParams(0, 0));
+        root.addOnLayoutChangeListener((v, l, t, r, bottom, ol, ot, or, ob) -> widgets.place(r - l, bottom - t));
+        widgets.frame(App.I.store.str("digiviceDock"), App.I.store.str("digiviceSize"),
+                "digivice".equals(App.I.store.str("topLayout")), App.I.store.str("digiviceSkin"));
+        widgets.acceptPin(getIntent());
         hideSystemUi();
         requestRuntimePermissions();
         getContentResolver().registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, videoObserver);
@@ -158,11 +175,13 @@ public class MainActivity extends Activity {
             }
         });
         root.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        if (widgets != null) widgets.bringToFront();
         web.requestFocus();
         load();
     }
 
     void load() {
+        if (widgets != null) widgets.cover(true);
         LocalServer srv = App.I.server;
         web.loadUrl(srv.url("/app/index.html?t=" + srv.token));
     }
@@ -246,19 +265,36 @@ public class MainActivity extends Activity {
             float x = e.getAxisValue(MotionEvent.AXIS_X), y = e.getAxisValue(MotionEvent.AXIS_Y);
             float hx = e.getAxisValue(MotionEvent.AXIS_HAT_X), hy = e.getAxisValue(MotionEvent.AXIS_HAT_Y);
             String d = null;
+            float mag = 0;
             boolean hatRecentlyKeyed = SystemClock.uptimeMillis() - lastDpadKey < 400;
-            if (!hatRecentlyKeyed && (Math.abs(hx) > 0.5f || Math.abs(hy) > 0.5f)) {
+            if (digiviceOn()) {
+                // Right stick X is Z on most pads and RX on others. Y is not read: it must not rotate the ring or send up/down.
+                float zx = e.getAxisValue(MotionEvent.AXIS_Z);
+                float rx = e.getAxisValue(MotionEvent.AXIS_RX);
+                float rightX = Math.abs(rx) >= Math.abs(zx) ? rx : zx;
+                if (!hatRecentlyKeyed && (Math.abs(hx) > 0.5f || Math.abs(hy) > 0.5f)) {
+                    d = Math.abs(hx) >= Math.abs(hy) ? (hx > 0 ? "right" : "left") : (hy > 0 ? "down" : "up");
+                    mag = 1f;
+                } else {
+                    d = StickNav.digivice(x, rightX, StickNav.DEADZONE);
+                    mag = d == null ? 0f : Math.max(Math.abs(x), Math.abs(rightX));
+                }
+            } else if (!hatRecentlyKeyed && (Math.abs(hx) > 0.5f || Math.abs(hy) > 0.5f)) {
                 d = Math.abs(hx) > Math.abs(hy) ? (hx > 0 ? "right" : "left") : (hy > 0 ? "down" : "up");
-            } else if (Math.abs(x) > 0.55f || Math.abs(y) > 0.55f) {
+            } else if (!digiviceOn() && (Math.abs(x) > 0.55f || Math.abs(y) > 0.55f)) {
                 d = Math.abs(x) > Math.abs(y) ? (x > 0 ? "right" : "left") : (y > 0 ? "down" : "up");
             }
             if (!Objects.equals(d, stickDir)) {
                 stickDir = d;
+                stickMag = mag;
                 h.removeCallbacks(stickRepeat);
                 if (d != null) {
+                    stickHeldAt = SystemClock.uptimeMillis();
                     key(d, false);
-                    h.postDelayed(stickRepeat, 360);
+                    h.postDelayed(stickRepeat, digiviceOn() ? StickNav.firstRepeatMs(mag) : 360);
                 }
+            } else if (d != null) {
+                stickMag = mag;
             }
             return true;
         }
@@ -271,6 +307,7 @@ public class MainActivity extends Activity {
         h.removeCallbacks(yieldBottom);
         setTopVisible(true);
         wall.resume();
+        if (widgets != null) widgets.onHostStart();
     }
 
     /** The theme's moving wallpaper (a video or GIF file) behind the page, or null; from the page through Bridge.wall. */
@@ -327,6 +364,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onStop() {
+        if (widgets != null) widgets.onHostStop();
         super.onStop();
         setTopVisible(false);
         wall.pause();
@@ -415,6 +453,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
+        if (widgets != null && widgets.acceptPin(i)) return;
         if (i != null && i.getBooleanExtra(EXTRA_REFOCUS, false)) {
             refocusing = !resumed;
             return;
@@ -459,6 +498,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (widgets != null && widgets.onActivityResult(req, res, data)) return;
         if (req == REQ_TREE && res == RESULT_OK && data != null && data.getData() != null) {
             Uri u = data.getData();
             try {
@@ -475,6 +515,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (widgets != null) widgets.onHostStop();
         h.removeCallbacks(yieldBottom);
         wall.clear();
         getContentResolver().unregisterContentObserver(videoObserver);

@@ -167,7 +167,7 @@ final class Bridge {
     @JavascriptInterface
     public void appInfo(String pkg) {
         try {
-            act.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg))
+            act.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + AppsRepo.pkgOf(pkg)))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (Exception ignored) {
         }
@@ -176,7 +176,7 @@ final class Bridge {
     @JavascriptInterface
     public void uninstall(String pkg) {
         try {
-            act.startActivity(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            act.startActivity(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + AppsRepo.pkgOf(pkg))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (Exception ignored) {
         }
     }
@@ -363,6 +363,58 @@ final class Bridge {
     @JavascriptInterface
     public void clearNotifications() {
         NotifListener.cancelAll();
+    }
+
+    /** Digivice layout: which side the wheel is on, whether the widget panel should show, and the look it matches. */
+    @JavascriptInterface
+    public void widgetFrame(String dock, String size, boolean on, String look) {
+        act.runOnUiThread(() -> {
+            if (act.widgets != null) act.widgets.frame(dock, size, on, look);
+        });
+    }
+
+    /** The startup logo has faded, so the widget panel, which lies over the page, can show. */
+    @JavascriptInterface
+    public void logoGone() {
+        act.runOnUiThread(() -> {
+            if (act.widgets != null) act.widgets.cover(false);
+        });
+    }
+
+    /** Something opened over the page's menu, such as the music player or a dialog, or the last of it has closed. */
+    @JavascriptInterface
+    public void widgetsAway(boolean on) {
+        act.runOnUiThread(() -> {
+            if (act.widgets != null) act.widgets.away(on);
+        });
+    }
+
+    /** The category list beside the ring is this wide, or 0 when it is closed, so the widget host leaves that strip. */
+    @JavascriptInterface
+    public void widgetList(int width) {
+        act.runOnUiThread(() -> {
+            if (act.widgets != null) act.widgets.showList(width);
+        });
+    }
+
+    /** The widest that list can be with a column of widgets beside it. 0 until the panel has been laid out. */
+    @JavascriptInterface
+    public int listRoom() {
+        return act.widgets == null ? 0 : act.widgets.listRoom();
+    }
+
+    @JavascriptInterface
+    public void pickWidget() {
+        act.runOnUiThread(() -> {
+            if (act.widgets != null) act.widgets.pickWidget();
+        });
+    }
+
+    @JavascriptInterface
+    public void pinApp() {
+        act.runOnUiThread(() -> {
+            if (act.widgets != null) act.widgets.pinApp();
+        });
     }
 
     /** The page applied a theme or changed a setting the native side follows (lights, theme music, frame rate). */

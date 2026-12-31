@@ -17,6 +17,7 @@ const Stage = {
 };
 
 function batterySvg(level, charging) {
+  if (Theme.flat) return flatBattery(level, charging);
   const w = Math.round(38 * clamp(level, 0, 100) / 100);
   const low = level <= 15 && !charging;
   return `<svg viewBox="0 0 64 64"><rect x="4" y="19" width="51" height="27" rx="6" fill="none" stroke="#fff" stroke-width="4"/>` +
@@ -25,6 +26,7 @@ function batterySvg(level, charging) {
 }
 
 function wifiSvg(on, level, max) {
+  if (Theme.flat) return flatWifi(on, level, max);
   const n = on ? Math.max(1, Math.round(3 * (level + 1) / Math.max(1, max + 1))) : 0;
   const a = i => (on && i <= n ? 1 : 0.28);
   return `<svg viewBox="0 0 64 64" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round">` +
@@ -44,10 +46,15 @@ const Status = {
     this.wifi = $('#st-wifi');
     this.bat = $('#st-bat');
     this.clock = $('#clock');
+    this.draw();
+    this.tick();
+  },
+  /* The symbols, again when Theme.setFlat changed them. */
+  draw() {
     $('.sti', this.np).innerHTML = miniGlyph('music');
     $('.sti', this.friends).innerHTML = miniGlyph('friends');
     $('.sti', this.notifs).innerHTML = miniGlyph('bell');
-    this.tick();
+    if (this.last) this.update(this.last);
   },
   /* Redraws the clock and sleeps until the next minute starts. */
   tick() {
@@ -57,6 +64,7 @@ const Status = {
     this.tt = setTimeout(() => this.tick(), 60500 - d.getSeconds() * 1000 - d.getMilliseconds());
   },
   update(s) {
+    this.last = s;
     const bat = `<span class="sti">${batterySvg(s.battery, s.charging)}</span><span class="n">${s.battery}%</span>`;
     if (bat !== this.batHtml) this.bat.innerHTML = this.batHtml = bat;
     const wifi = `<span class="sti">${wifiSvg(s.wifi, s.wifiLevel || 0, s.wifiMax || 4)}</span>`;
@@ -77,6 +85,11 @@ const Status = {
 };
 
 function applySettings(s) {
+  if (Theme.setFlat(s.topLayout === 'digivice' && s.digiviceSkin !== 'sleuth')) {
+    Status.draw();
+    MusicOv.draw();
+    if (QuickPanel.open) QuickPanel.render();
+  }
   Theme.apply(Model.H && Model.H.theme, s);
   if (Perf.set(s.perfPreset)) startPolling();
   Sound.on = s.sounds !== false;
@@ -86,6 +99,7 @@ function applySettings(s) {
   Status.showDate = s.showDate !== false;
   Status.tick();
   $('#avatar').textContent = ((s.userName || '').trim().charAt(0) || 'P').toUpperCase();
+  if (typeof Digivice !== 'undefined') Digivice.apply(s);
   if (XMB.cats.length) XMB.focusChanged(true);
 }
 
@@ -111,14 +125,17 @@ async function loadSocial(force) {
     if (key === socialKey) return;
     socialKey = key;
     Model.social = S;
-    XMB.replaceCategory(friendsCat());
-    XMB.replaceCategory(tvCat());
+    if (Model.digiviceOn()) XMB.replaceCategory(videoTvCat());
+    else {
+      XMB.replaceCategory(friendsCat());
+      XMB.replaceCategory(tvCat());
+    }
     Companion.sync();
   } catch (e) { /* offline */ }
 }
 
-/* The quick menu: on the bottom screen with two screens (the controller still drives it from up here),
-   on the top screen with one. */
+/* The quick menu, opened at the quick settings: on the bottom screen with two screens (the controller still drives it
+   from up here), on the top screen with one. */
 const Quick = {
   bottom: false,
   isOpen() { return this.bottom || QuickPanel.open; },
@@ -131,7 +148,8 @@ const Quick = {
       Sound.play('open');
       return;
     }
-    QuickPanel.show($('#quick'), Native, () => Companion.sync());
+    QuickPanel.show($('#quick'), Native, 'settings', () => { Overlay.syncWidgets(); Companion.sync(); });
+    Overlay.syncWidgets();
   },
   close(sound) {
     if (this.bottom) {
@@ -143,8 +161,8 @@ const Quick = {
   },
   key(k) {
     if (this.bottom) {
-      if (k === 'select' || k === 'home') return this.close(true), true;
-      Native.bottomEvent(JSON.stringify({ type: 'key', k }));
+      if (k === 'home') return this.close(true), true;
+      this.bottom = Native.bottomEvent(JSON.stringify({ type: 'key', k })) !== false;
       return true;
     }
     if (QuickPanel.open) return QuickPanel.key(k), true;
@@ -164,6 +182,7 @@ const CB = window.CB = {
     if (k === 'select' && !Overlay.top()) return this.quickMenu();
     const ov = Overlay.top();
     if (ov) return ov.key(k, rep);
+    if (typeof Digivice !== 'undefined' && Digivice.key(k)) return;
     XMB.key(k, rep);
   },
 
@@ -172,6 +191,7 @@ const CB = window.CB = {
   /* A switch in the quick menu needs the top screen: settings it changed, the screens, or a place to go. */
   fromQuick(c) {
     switch (c.cmd) {
+      case 'opened': Quick.bottom = true; break;
       case 'closed': Quick.bottom = false; break;
       case 'settingsChanged': this.reload(true); break;
       case 'screens':
@@ -179,7 +199,7 @@ const CB = window.CB = {
         Native.setBottomScreen(!!c.on);
         Quick.bottom = false;
         XMB.refresh();
-        Panels.toast(c.on ? 'Two screens: Crosswave is on the bottom screen too' : 'One screen: the quick menu and banners show up here', 'nds');
+        Panels.toast(c.on ? 'Two screens: Crosswave is on the bottom screen too' : 'One screen: quick settings, notifications and banners show up here', 'nds');
         break;
       case 'goto': Quick.close(); XMB.goto(c.cat); break;
       case 'music': Media.control(c.what); break;
@@ -190,6 +210,7 @@ const CB = window.CB = {
   /* A new notification (n), or the list changed (null): banners up here with one screen, and fresh counts. */
   onNotif(n) {
     if (!this.ready) return;
+    if (QuickPanel.open) QuickPanel.refresh(true);
     if (n && !Quick.dual() && Model.settings().banners !== false && !this.paused) {
       Panels.toast(`${n.app}: ${n.title || n.text || 'New notification'}`, 'bell');
     }
@@ -237,7 +258,7 @@ const CB = window.CB = {
         this.settingsKey = sk;
         applySettings(H.settings);
       }
-      XMB.setCategories(Model.build());
+      XMB.setCategories(Model.categories());
       return H;
     } catch (e) {
       if (!quiet) Panels.error('Crosswave could not reload: ' + e.message);
@@ -280,6 +301,7 @@ async function boot() {
   Panels.init();
   Media.init();
   XMB.init();
+  Digivice.init();
   Status.init();
   initKeyboard();
   const t0 = Date.now();
@@ -298,7 +320,7 @@ async function boot() {
   Model.setHome(H);
   CB.settingsKey = JSON.stringify(H.settings);
   applySettings(H.settings);
-  XMB.setCategories(Model.build());
+  XMB.setCategories(Model.categories());
   CB.ready = true;
   Companion.init();
   Companion.sync(true);
@@ -308,7 +330,13 @@ async function boot() {
   setTimeout(() => loadSocial(false), 6000);
   awaitMovieTitles(H, 4);
   setInterval(() => loadSocial(false), 60000);
-  setTimeout(() => $('#boot').classList.add('out'), Math.max(0, 2400 - (Date.now() - t0)));
+  setTimeout(async () => {
+    const logo = $('#boot');
+    logo.classList.add('out');
+    // The widgets lie over the page, so they wait until the logo has faded.
+    await Promise.allSettled(logo.getAnimations().map(a => a.finished));
+    Native.logoGone();
+  }, Math.max(0, 2400 - (Date.now() - t0)));
 }
 
 boot();

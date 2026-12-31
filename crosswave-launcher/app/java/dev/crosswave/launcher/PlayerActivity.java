@@ -87,6 +87,8 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
     static final String EXTRA_LIST = "dev.crosswave.launcher.VIDEOS";
     static final String EXTRA_INDEX = "dev.crosswave.launcher.INDEX";
     private static final String ACTION_PIP = "dev.crosswave.launcher.PIP_ACTION";
+    /** Sent when settings change, for a player that is open in a small window meanwhile. */
+    static final String ACTION_LOOK = "dev.crosswave.launcher.LOOK";
     private static final int A_REWIND = 1, A_PLAY = 2, A_PAUSE = 3, A_FORWARD = 4, A_NEXT = 5;
     private static final long STEP_US = 10_000_000L, JUMP_US = 60_000_000L;
 
@@ -192,6 +194,11 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
                 pauseHere();
                 return;
             }
+            if (ACTION_LOOK.equals(i.getAction())) {
+                FlatIcon.refresh(getWindow().getDecorView());
+                updatePip();
+                return;
+            }
             switch (i.getIntExtra("a", 0)) {
                 case A_REWIND: seekBy(-STEP_US); break;
                 case A_FORWARD: seekBy(STEP_US); break;
@@ -231,6 +238,7 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
         session.setActive(true);
         IntentFilter f = new IntentFilter(ACTION_PIP);
         f.addAction(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+        f.addAction(ACTION_LOOK);
         registerReceiver(receiver, f, Context.RECEIVER_NOT_EXPORTED);
         load(getIntent());
         open(index);
@@ -492,7 +500,7 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
 
     private void playingChanged() {
         boolean on = isPlaying();
-        playBtn.setImageResource(on ? R.drawable.ic_pause : R.drawable.ic_play);
+        FlatIcon.put(playBtn, on ? R.drawable.ic_pause : R.drawable.ic_play);
         // A remote for the TV may sleep: the video keeps being served with the screen off.
         if (on && !casting()) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -636,7 +644,7 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
     private RemoteAction action(int id, int icon, String label) {
         Intent i = new Intent(ACTION_PIP).setPackage(getPackageName()).putExtra("a", id);
         PendingIntent pi = PendingIntent.getBroadcast(this, id, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        return new RemoteAction(Icon.createWithResource(this, icon), label, label, pi);
+        return new RemoteAction(Icon.createWithResource(this, FlatIcon.of(icon)), label, label, pi);
     }
 
     @Override
@@ -1203,6 +1211,14 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
 
         spinner = new ProgressBar(this);
         spinner.setIndeterminateTintList(ColorStateList.valueOf(0xCCFFFFFF));
+        // Its path, dark: the last picture of the video before can still be there.
+        GradientDrawable path = new GradientDrawable();
+        path.setShape(GradientDrawable.RING);
+        path.setLevel(10000);
+        path.setInnerRadius(dp(13.5f));
+        path.setThickness(dp(6));
+        path.setColor(0xB3070605);
+        spinner.setBackground(path);
         root.addView(spinner, new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER));
 
         flash = new ImageView(this);
@@ -1252,7 +1268,7 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.VERTICAL);
         top.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xC0000000, 0x00000000}));
-        top.setPadding(dp(32), dp(22), dp(32), dp(48));
+        top.setPadding(dp(30), dp(22), dp(30), dp(48));
         title = text(21, 0xFFFFFFFF, true);
         sub = text(14, 0xCCFFFFFF, false);
         top.addView(title);
@@ -1274,7 +1290,7 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
         times.addView(pos);
         times.addView(gap, new LinearLayout.LayoutParams(0, 1, 1));
         times.addView(dur);
-        times.setPadding(dp(6), 0, dp(6), 0);
+        times.setPadding(dp(4), 0, dp(4), 0);
         bottom.addView(times);
 
         FrameLayout row = new FrameLayout(this);
@@ -1321,7 +1337,7 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER_HORIZONTAL);
         castIcon = new ImageView(this);
-        castIcon.setImageResource(R.drawable.ic_cast);
+        FlatIcon.put(castIcon, R.drawable.ic_cast);
         card.addView(castIcon, new LinearLayout.LayoutParams(dp(72), dp(72)));
         castLine = text(24, 0xFFFFFFFF, true);
         castTitle = text(16, 0xE6FFFFFF, false);
@@ -1338,13 +1354,39 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
         return v;
     }
 
+    /** Text over the video. Each letter has a dark edge, as in the Time Stranger look's menus (icons-flat.css). */
+    private static final class Caption extends TextView {
+        Caption(Context c) {
+            super(c);
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            if (getLayout() != null) {
+                Paint p = getPaint();
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeJoin(Paint.Join.ROUND);
+                p.setStrokeWidth(1.5f * getResources().getDisplayMetrics().density);
+                p.setColor(FlatIcon.DARK);
+                c.save();
+                c.translate(getTotalPaddingLeft(), getTotalPaddingTop());
+                getLayout().draw(c);
+                c.restore();
+                p.setStyle(Paint.Style.FILL);
+            }
+            super.onDraw(c);
+        }
+    }
+
     private TextView text(float sp, int color, boolean bold) {
-        TextView t = new TextView(this);
+        TextView t = new Caption(this);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         t.setTextColor(color);
         t.setSingleLine(true);
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         t.setShadowLayer(dp(3), 0, dp(1), 0x99000000);
+        // Room for the dark edge of the first and the last letter.
+        t.setPadding(dp(2), 0, dp(2), 0);
         if (bold) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         return t;
     }
@@ -1358,12 +1400,12 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
 
     private ImageButton button(int icon, String label, int sizeDp, View.OnClickListener l) {
         ImageButton b = new ImageButton(this);
-        b.setImageResource(icon);
         b.setContentDescription(label);
         b.setScaleType(ImageView.ScaleType.FIT_CENTER);
         int pad = dp(sizeDp / 4.5f);
         b.setPadding(pad, pad, pad, pad);
         b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x66FFFFFF), oval(0x26FFFFFF), null));
+        FlatIcon.put(b, icon);
         b.setFocusable(false);
         b.setOnClickListener(v -> {
             l.onClick(v);
@@ -1404,7 +1446,7 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
 
     private void flash(int icon) {
         if (inPip) return;
-        flash.setImageResource(icon);
+        FlatIcon.put(flash, icon);
         flash.animate().cancel();
         flash.setAlpha(1f);
         flash.animate().alpha(0f).setStartDelay(450).setDuration(300).start();
@@ -1476,10 +1518,11 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
     private final class Bar extends View {
         float value;
         boolean dragging;
-        private final Paint back = new Paint(Paint.ANTI_ALIAS_FLAG), front = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG), back = new Paint(Paint.ANTI_ALIAS_FLAG), front = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         Bar(Context c) {
             super(c);
+            edge.setColor(FlatIcon.DARK);
             back.setColor(0x47FFFFFF);
             front.setColor(Color.WHITE);
         }
@@ -1491,8 +1534,10 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
 
         @Override
         protected void onDraw(Canvas c) {
-            float r = dp(dragging ? 8 : 6), th = dp(dragging ? 5 : 4), y = getHeight() / 2f;
-            float x0 = r, x1 = getWidth() - r, x = x0 + (x1 - x0) * value;
+            float r = dp(dragging ? 8 : 6), th = dp(dragging ? 5 : 4), e = dp(1.5f), y = getHeight() / 2f;
+            float x0 = r + e, x1 = getWidth() - r - e, x = x0 + (x1 - x0) * value;
+            c.drawRoundRect(x0 - e, y - th / 2 - e, x1 + e, y + th / 2 + e, th / 2 + e, th / 2 + e, edge);
+            c.drawCircle(x, y, r + e, edge);
             c.drawRoundRect(x0, y - th / 2, x1, y + th / 2, th / 2, th / 2, back);
             c.drawRoundRect(x0, y - th / 2, x, y + th / 2, th / 2, th / 2, front);
             c.drawCircle(x, y, r, front);
@@ -1500,7 +1545,7 @@ public class PlayerActivity extends Activity implements VideoEngine.Listener {
 
         @Override
         public boolean onTouchEvent(MotionEvent e) {
-            float r = dp(6);
+            float r = dp(7.5f);
             float v = (e.getX() - r) / Math.max(1, getWidth() - 2 * r);
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:

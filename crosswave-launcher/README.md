@@ -17,12 +17,18 @@ Package: `dev.crosswave.launcher`. It installs next to CrossBar and keeps its ow
   - **Themed App Icons (option):** apps with an Android 13 themed icon, and apps Crosswave has a symbol for (emulators, browsers, Settings, Files and others), get the theme's orb too
   - **Theme Sounds** and **Theme Music:** the theme's interface sounds, and its background music while the menu is on screen; the music steps aside for other music and videos
   - **Stick Lights:** the joystick rings in the theme's colors (Theme Colors), following the artwork of what's playing (Match Media), or your own Thor colors. Crosswave only sets them while it's the home screen or on screen.
+- **Digivice layout (Settings › Theme Settings › Top Screen, off by default):** a round wheel docked at one side of the top screen takes the menu's place, and Android widgets and pinned apps fill the rest. It has six categories: Games, Video & TV, Apps, Settings, Music and Photos.
+  - A swipe, or left and right on the d-pad and on both sticks, turns the wheel. Down or A opens the category's list beside it, where a setting's row shows its value.
+  - The rows below Top Screen choose the look (Time Stranger with white icons, or Cyber Sleuth), the side and the size. The Widget and Pin buttons on the top screen add widgets and apps, which can be moved, resized and removed. With Crosswave as the home app, other apps can add their widgets and shortcuts there too.
+  - The bottom screen follows the wheel, without the Friends button. Video & TV has two folders there, TV with the video apps and Video with the files, and the first tile of each leads to the other. While only the wheel shows, a tap on a folder or an app opens the wheel's list at it.
 - **Same selection by every input:** the d-pad, left stick and touch move through the same menu. On the top screen, a swipe steps once for every icon it passes (left and right for categories, up and down for items), a tap selects and a second tap opens, and a long press opens the options. The bottom screen works by touch as in CrossBar.
-- **Categories you choose apps for:**
-  - Options › **Add to Category…** on any app puts it in Game, Apps, Network, TV & Video, Music, Photo or Friends (or takes it out again).
+- **Categories you choose apps for:** every app is in Apps, and also in the category it fits. Crosswave knows many apps, and goes by the category the others give themselves. One that gives none is a video app when it is simply called Video, Movies or TV, or when it opens videos and its name says video or player, but not when it says gallery, files, music or the like. Android's own Gallery, which gives none either, and Google Photos are photo apps. On the bottom screen, the apps in Photo come before its pictures and albums. Every icon of an app counts by itself, such as a gallery's second one for videos. The video player of a system app, such as a gallery's, is listed under its own name even if it has no icon, and opens that app's list of videos.
+  - Options › **Add to Category…** on any app puts it in Game, Apps, Network, TV & Video, Music, Photo or Friends (or takes it out again). A video app that only its name tells moves there from TV & Video.
   - Each of those categories ends with **Add Apps**, a list of every app to switch in or out with A. In Apps it pins apps to the top.
   - Options › **Hide App** takes an app out of every category; Settings › System Settings › Hidden Apps brings it back.
-- **Quick menu (Select, or tap the status on the bottom screen):** Wi-Fi, Bluetooth, Quiet (Do Not Disturb), stick lights, theme music, one or two screens, and Settings; brightness and volume sliders; what's playing, with its controls; and your notifications with their buttons (Y dismisses one, a sideways swipe too). It opens on the bottom screen and the controller still drives it from the top. Wi-Fi and Bluetooth switch through [Shizuku](https://github.com/RikkaApps/Shizuku) once it has said yes to Crosswave; without it they open Android's own panel.
+- **Quick menu:** one of two windows at a time. They open on the bottom screen, and the controller still drives them from the top.
+  - **Quick Settings (Select, or tap the time on the bottom screen):** Wi-Fi, Bluetooth, Quiet (Do Not Disturb), stick lights, theme music, one or two screens, and Settings; brightness and volume sliders; and what's playing, with its controls. Wi-Fi and Bluetooth switch through [Shizuku](https://github.com/RikkaApps/Shizuku) once it has said yes to Crosswave; without it they open Android's own panel.
+  - **Notifications (Alerts on the bottom screen, or X in Quick Settings):** your notifications with their buttons (Y dismisses one, a sideways swipe too), and below them the recent messages from social apps that you dismissed.
 - **Notification controls:** Friends › Notification Controls and Network › Notification Controls list social apps such as X, YouTube, Discord and Twitch with an on/off switch each. Settings › Notification Settings has the same for every app, and Pop-up Banners: new notifications slide in on the bottom screen.
 - **One-screen mode (Settings › System Settings › Screens, or the quick menu):** the bottom screen goes back to Android's launcher, and the quick menu and banners show on the top screen.
 - **From Cocoon:** Game › Play Log (play time and launches for every app and game) and Photo › Screenshots by Game (grouped by the app they were taken in), plus Cocoon's themes, game art and descriptions.
@@ -31,15 +37,16 @@ Package: `dev.crosswave.launcher`. It installs next to CrossBar and keeps its ow
 
 ## Controls
 
-The same as CrossBar's, with Select for the quick menu.
+The same as CrossBar's, with Select for Quick Settings.
 
 | Button | Menu | Quick menu |
 |---|---|---|
 | D-pad, left stick | Move | Move |
 | A | Open | Press |
 | B | Back | Close |
+| X | | Change to the other window |
 | Y | Options | Dismiss a notification |
-| Select | Quick menu | Close |
+| Select | Quick Settings | Close; in Notifications, back to Quick Settings |
 | Start | Music | |
 | L1 / R1 | Up / down 5 items | |
 | L2 / R2 | First / last item | |

@@ -1,6 +1,7 @@
 package dev.crosswave.launcher;
 
 import android.app.Application;
+import android.content.Intent;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
@@ -93,6 +94,7 @@ public class App extends Application {
         MusicService.mixChanged();
         lights.themeChanged();
         themeMusic.settingsChanged();
+        sendBroadcast(new Intent(PlayerActivity.ACTION_LOOK).setPackage(getPackageName()));
         main.post(() -> {
             MainActivity m = top;
             if (m != null) m.applyPerf();

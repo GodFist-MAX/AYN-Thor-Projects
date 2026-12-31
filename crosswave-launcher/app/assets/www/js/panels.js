@@ -3,13 +3,27 @@
 
 const Overlay = {
   stack: [],
-  push(o) { if (!this.stack.includes(o)) this.stack.push(o); },
+  push(o) {
+    if (!this.stack.includes(o)) this.stack.push(o);
+    // What opened last gets the keys, so it lies on top. A photo would hide its own options menu otherwise, and the
+    // player that the bottom screen opens over it.
+    o.el.style.zIndex = 21 + this.stack.indexOf(o);
+    this.syncWidgets();
+  },
   pop(o) {
     const i = this.stack.lastIndexOf(o);
     if (i >= 0) this.stack.splice(i, 1);
+    this.syncWidgets();
   },
   top() { return this.stack[this.stack.length - 1]; },
   closeAll() { while (this.stack.length) this.stack[this.stack.length - 1].close(true); },
+  /* The Digivice layout's widgets lie over the page and take its touches, so they are away while anything is open
+     here. They come back once the last of it has faded, which also keeps a quick second tap from landing on them. */
+  syncWidgets() {
+    clearTimeout(this.wt);
+    if (this.stack.length || QuickPanel.open) Native.widgetsAway(true);
+    else this.wt = setTimeout(() => Native.widgetsAway(false), 350);
+  },
 };
 
 /* PS3-style side menu used for options and choices. */
@@ -33,7 +47,7 @@ const Opts = {
     this.si = clamp(si, 0, items.length - 1);
     this.title.textContent = title;
     this.list.innerHTML = '<div class="rows">' + items.map((o, i) =>
-      `<div class="o${o.disabled ? ' off' : ''}" data-i="${i}"><span>${esc(o.label)}</span>${o.checked != null ? `<span class="chk">${o.checked ? '✓' : ''}</span>` : ''}</div>`).join('') + '</div>';
+      `<div class="o${o.disabled ? ' off' : ''}" data-i="${i}"><span>${esc(o.label)}</span>${o.checked != null ? `<span class="chk">${o.checked ? checkMark() : ''}</span>` : ''}</div>`).join('') + '</div>';
     this.rows = this.list.firstChild;
     this.render();
     this.el.classList.add('on');

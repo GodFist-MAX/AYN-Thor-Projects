@@ -49,6 +49,7 @@ function stars(r) {
 }
 
 function batterySvg(level, charging) {
+  if (Theme.flat) return flatBattery(level, charging);
   const w = Math.round(38 * clamp(level, 0, 100) / 100);
   const low = level <= 15 && !charging;
   return `<svg viewBox="0 0 64 64"><rect x="4" y="19" width="51" height="27" rx="6" fill="none" stroke="#fff" stroke-width="4"/>` +
@@ -57,6 +58,7 @@ function batterySvg(level, charging) {
 }
 
 function wifiSvg(on, level, max) {
+  if (Theme.flat) return flatWifi(on, level, max);
   const n = on ? Math.max(1, Math.round(3 * (level + 1) / Math.max(1, max + 1))) : 0;
   const a = i => (on && i <= n ? 1 : 0.28);
   return `<svg viewBox="0 0 64 64" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round">` +
@@ -83,6 +85,20 @@ function imgFail(img) {
 function imgAlt(img) {
   img.onerror = null;
   if (img.dataset.alt) img.src = img.dataset.alt;
+}
+
+/* Names wrap between words. A word too long for its tile gets smaller, down to 15 px, before it breaks in the middle. */
+function fitWords(page) {
+  const names = [...page.querySelectorAll('.tile .tl, .ft b, .fposter b')];
+  for (const e of names) e.style.cssText = 'overflow-wrap: normal';
+  const sizes = names.map(e => (e.scrollWidth > e.clientWidth ? parseFloat(getComputedStyle(e).fontSize) * e.clientWidth / e.scrollWidth : 0));
+  names.forEach((e, i) => { if (sizes[i]) e.style.cssText = `font-size: ${Math.max(15, Math.floor(sizes[i]))}px`; });
+}
+
+/* Makes a name smaller, down to min px, until its box holds all of it. */
+function shrink(name, box, min) {
+  name.style.fontSize = '';
+  for (let px = parseFloat(getComputedStyle(name).fontSize) - 1; px >= min && box.scrollHeight > box.clientHeight; px--) name.style.fontSize = px + 'px';
 }
 
 /* Scrolls a strip or list so the child is centered, without moving any outer container. */
@@ -122,7 +138,8 @@ function feedHtml(sections) {
 
 function feedItemHtml(x, style) {
   const cmd = x.cmd ? ` data-cmd="${attr(x.cmd)}"` : '';
-  const img = x.img ? `<img${x.pixel ? ' class="px"' : ''} src="${esc(x.img)}" alt="" decoding="async" onerror="this.remove()">` : '';
+  const src = String(x.img || '').startsWith('/img/app?') ? flatIcon(x.img) : x.img;
+  const img = src ? `<img${x.pixel ? ' class="px"' : ''} src="${esc(src)}" alt="" decoding="async" onerror="this.remove()">` : '';
   const prog = x.progress > 0 ? `<div class="fprog"><i style="width:${Math.round(x.progress * 100)}%"></i></div>` : '';
   const when = x.at ? Fmt.ago(x.at) : '';
   if (style === 'posters') return `<div class="fposter"${cmd}><div class="fi">${img}</div><b>${esc(x.title)}</b><span>${esc(x.sub || when)}</span></div>`;
@@ -134,7 +151,7 @@ function feedItemHtml(x, style) {
 
 function stripHtml(vm, items, label, cls = '') {
   const cur = vm.item.id;
-  return `<div class="strip ${cls}">${label ? `<div class="slbl">${esc(label)}</div>` : ''}<div class="srow">${items.slice(0, 24).map(x =>
+  return `<div class="strip ${cls}">${label ? `<div class="slbl">${esc(label)}</div>` : ''}<div class="srow">${items.map(x =>
     `<div class="stile${x.id === cur ? ' cur' : ''}" data-cmd="${attr({ t: 'select', id: x.id, run: x.id === cur })}">${iconHtml(x.icon)}</div>`).join('')}</div></div>`;
 }
 
@@ -228,7 +245,7 @@ const Pages = {
       [String(g.count || 0), g.count === 1 ? 'Session' : 'Sessions'], [Fmt.size(g.size) || '—', 'Size'],
     ] : [[a.last ? Fmt.ago(a.last) : 'Never', 'Last played'], [dur(a.fgTime), 'Play time'], ['Android', 'Platform']];
     const sibs = (vm.list.items || []).filter(x => x.kind === it.kind && !String(x.id).startsWith('emu:'));
-    const bannerBg = hero || (g ? '' : cover) || backdropUrl(vm.bg) || '';
+    const bannerBg = hero || (g ? '' : fullIcon(cover)) || backdropUrl(vm.bg) || '';
     const label = vm.depth && g ? `More ${g.short || g.platform} games` : `More in ${vm.path[vm.path.length - 1]}`;
     return `<div class="page live${sibs.length > 1 ? '' : ' nostrip'}">
       <div class="banner${hero ? '' : ' blur'}">
@@ -282,17 +299,23 @@ const Pages = {
       <div class="finfo"><div class="kicker">${esc(vm.path.join('  ›  '))}</div><div class="t big">${esc(it.title)}</div>
       <div class="m">${metaHtml(meta)}</div></div>
       <div class="btn primary" data-cmd="${attr(OK)}">Open</div></div>`;
+    const cmd = x => ({ t: kids.includes(x) ? 'child' : 'select', id: x.id });
+    // Photo opens with one of its folders, so its apps come before what that folder holds.
+    const apps = vm.cat === 'photo' && !vm.depth ? vm.list.items.filter(x => x.kind === 'app').map(x => tileHtml(x, cmd(x))).join('') : '';
+    const appGrid = apps && `<div class="grid squares">${apps}</div>`;
     if (!kids.length) {
-      return `<div class="page fold">${head}<div class="empty">${it.loading ? '<div class="spin"></div><b>Loading…</b>' : `${glyph('folder')}<b>Nothing here yet</b>`}</div></div>`;
+      const empty = `<div class="empty">${it.loading ? '<div class="spin"></div><b>Loading…</b>' : `${glyph('folder')}<b>Nothing here yet</b>`}</div>`;
+      return `<div class="page fold">${head}${appGrid && !it.loading ? `<div class="rows scroll">${appGrid}${empty}</div>` : empty}</div>`;
     }
     const layout = folderLayout(kids);
-    const cmd = x => ({ t: 'child', id: x.id });
+    // The wheel's Video & TV is two folders, and this page is only the chosen one: its first tile leads to the other.
+    const all = vm.cat === 'videotv' && !vm.depth ? vm.list.items.filter(x => x.id !== it.id).concat(kids) : kids;
     const help = vm.cat === 'settings' && !vm.depth ? '<div class="sysinfo compact"></div>'
       : it.help ? `<div class="help fhelp">${esc(it.help)}</div>` : '';
     let body;
-    if (layout === 'list') body = `<div class="rows scroll">${kids.map(x => rowHtml(x, cmd(x))).join('')}</div>`;
-    else if (layout === 'photos') body = `<div class="grid photos scroll">${kids.map(x => `<div class="ptile" data-cmd="${attr(cmd(x))}">${iconHtml(x.icon)}</div>`).join('')}</div>`;
-    else body = `<div class="grid ${layout} scroll">${kids.map(x => tileHtml(x, cmd(x))).join('')}</div>`;
+    if (layout === 'list') body = `<div class="rows scroll">${appGrid}${all.map(x => rowHtml(x, cmd(x))).join('')}</div>`;
+    else if (layout === 'photos') body = `<div class="grid photos scroll">${apps}${kids.map(x => `<div class="ptile" data-cmd="${attr(cmd(x))}">${iconHtml(x.icon)}</div>`).join('')}</div>`;
+    else body = `<div class="grid ${layout} scroll">${apps}${all.map(x => tileHtml(x, cmd(x))).join('')}</div>`;
     return `<div class="page fold${help ? ' hashelp' : ''}">${head}${help}${body}</div>`;
   },
 
@@ -367,7 +390,8 @@ const Pages = {
   app(vm, it) {
     const a = it.app;
     const stats = [[a.last ? Fmt.ago(a.last) : 'Not yet', 'Last used'], [dur(a.fgTime), 'Time used'], [a.kindLabel, 'Type']];
-    const sibs = vm.list.items.filter(x => x.icon && x.icon.img);
+    // In Photo they are also the way back from an app to the pictures.
+    const sibs = vm.list.items.filter(x => vm.cat === 'photo' || x.icon && x.icon.img);
     const sibCls = sibs.every(x => x.kind === 'app') ? 'apps' : '';
     return `<div class="page ap">
       <div class="aptop">
@@ -451,7 +475,7 @@ function pageFor(it) {
 const Sheets = {
   options(ov) {
     return `<div class="sh-card opts"><h3>${esc(ov.title)}</h3><div class="olist scroll">${ov.items.map((o, i) =>
-      `<div class="orow${i === ov.si ? ' sel' : ''}${o.off ? ' off' : ''}" data-cmd="${attr({ t: 'opt', i })}"><span>${esc(o.label)}</span>${o.checked ? '<b>✓</b>' : ''}</div>`).join('')}</div>
+      `<div class="orow${i === ov.si ? ' sel' : ''}${o.off ? ' off' : ''}" data-cmd="${attr({ t: 'opt', i })}"><span>${esc(o.label)}</span>${o.checked ? `<b>${checkMark()}</b>` : ''}</div>`).join('')}</div>
       <div class="sh-foot"><div class="btn ghost" data-cmd="${attr({ t: 'key', k: 'back' })}">Cancel</div></div></div>`;
   },
   dialog(ov) {
@@ -473,7 +497,7 @@ const Sheets = {
         </div>
       </div>
       <div class="upnext"><div class="slbl">Up Next</div><div class="qlist"></div></div>
-      <div class="sh-close" data-cmd="${attr({ t: 'key', k: 'back' })}">✕</div></div>`;
+      <div class="sh-close" data-cmd="${attr({ t: 'key', k: 'back' })}">${closeMark()}</div></div>`;
   },
   video(ov) {
     const c = cmd => attr({ t: 'video', cmd });
@@ -505,7 +529,7 @@ const Sheets = {
 
 /* Now Playing for a video app's session. This screen's own, not a mirror of the top's overlays, so it also works while a game covers the top. */
 function npvHtml(src) {
-  const icon = esc(`/img/app?pkg=${encodeURIComponent(src.pkg)}`);
+  const icon = esc(pkgIcon(src.pkg));
   const c = cmd => `data-act="npv:${cmd}"`;
   return `<div class="sh-card npv">
     <div class="kicker"><img class="appi" src="${icon}" alt="" onerror="this.remove()"><span>Now Playing · ${esc(src.app)}</span></div>
@@ -533,7 +557,7 @@ function npvHtml(src) {
       <div class="btn xl primary b-watch" ${c('watch')}>${miniGlyph('play')}<span>Watch Here</span></div>
       <div class="btn xl b-open" ${c('open')}><img class="bi" src="${icon}" alt="" onerror="this.remove()"><span>Open ${esc(src.app)}</span></div>
     </div>
-    <div class="sh-close" ${c('close')}>✕</div>
+    <div class="sh-close" ${c('close')}>${closeMark()}</div>
   </div>`;
 }
 
@@ -561,6 +585,8 @@ const Bottom = window.Bottom = {
     this.npvEl = $('#npv');
     this.dock = $('#dock');
     this.initTouch();
+    new ResizeObserver(() => this.settle()).observe(this.main);
+    document.fonts.addEventListener('loadingdone', () => this.settle());
     this.loadTheme();
     this.topVisible = !!NB.topVisible();
     if (!this.topVisible) this.awaySince = Date.now();
@@ -597,24 +623,28 @@ const Bottom = window.Bottom = {
   event(e) {
     if (!e) return;
     if (e.type === 'quick') {
-      if (e.open) this.openQuick();
+      if (e.open) this.openQuick('settings');
       else QuickPanel.hide(true);
     } else if (e.type === 'key') {
       if (!QuickPanel.key(e.k)) NB.toTop(JSON.stringify({ t: 'quick', cmd: 'closed' }));
     }
   },
 
-  openQuick() {
+  /* The time opens the quick settings, Alerts the notifications. Either one takes the other's place, and closes its own. */
+  openQuick(part) {
     this.poke();
-    QuickPanel.show($('#quick'), NB, () => NB.toTop(JSON.stringify({ t: 'quick', cmd: 'closed' })));
+    if (QuickPanel.open && QuickPanel.part === part) return QuickPanel.hide();
+    NB.toTop(JSON.stringify({ t: 'quick', cmd: 'opened' }));
+    QuickPanel.show($('#quick'), NB, part, () => NB.toTop(JSON.stringify({ t: 'quick', cmd: 'closed' })));
   },
 
   /* A new notification: a banner across the top of this screen for a few seconds (Settings › Notification Settings). */
   onNotif(n) {
+    this.pollStatus();
     if (QuickPanel.open) QuickPanel.refresh(true);
     if (!n || Theme.s.banners === false) return;
     const b = $('#banner');
-    b.innerHTML = `<img src="/img/notif?key=${enc(n.key)}" onerror="this.onerror=null;this.src='/img/app?pkg=${enc(n.pkg)}'">`
+    b.innerHTML = `<img src="/img/notif?key=${enc(n.key)}" onerror="this.onerror=null;this.src='${pkgIcon(n.pkg)}'">`
       + `<div class="bt"><div class="ba">${esc(n.app)}</div><b>${esc(n.title)}</b><p>${esc(n.text)}</p></div>`;
     b.dataset.key = n.key;
     b.classList.add('on');
@@ -660,11 +690,13 @@ const Bottom = window.Bottom = {
 
   render() {
     const vm = this.vm;
+    if (Theme.setFlat(!!(vm && vm.wheel && vm.wheel.skin !== 'sleuth'))) this.redraw();
     if (vm && vm.accent && this.changed('accent', vm.accent)) {
       document.documentElement.style.setProperty('--accent', vm.accent);
       document.documentElement.style.setProperty('--accent-fg', lightColor(vm.accent) ? '#10131c' : '#fff');
     }
     this.renderTabs();
+    this.renderWheel();
     this.renderDock();
     if (!this.topVisible) {
       this.renderAway();
@@ -680,6 +712,18 @@ const Bottom = window.Bottom = {
     this.stage.classList.toggle('away', !this.topVisible);
   },
 
+  /* Theme.setFlat changed the symbols: forgets what is drawn, so all of it is drawn again. */
+  redraw() {
+    this.keys = {};
+    this.sheetType = this.musicArt = '';
+    if (this.npv) {
+      this.npvEl.innerHTML = npvHtml(this.npv.src);
+      this.npv.art = null;
+    }
+    if (QuickPanel.open) QuickPanel.render();
+    this.renderStatus();
+  },
+
   renderBg() {
     const vm = this.vm;
     let url = '', blur = true;
@@ -690,7 +734,7 @@ const Bottom = window.Bottom = {
     const mirror = backdropUrl(vm && vm.bg);
     if (!this.topVisible) {
       const l = this.launch();
-      url = l ? (l.hero || l.img) : themed ? '' : mirror;
+      url = l ? (l.hero || fullIcon(l.img)) : themed ? '' : mirror;
     } else if (!themed) {
       url = mirror;
     }
@@ -746,6 +790,21 @@ const Bottom = window.Bottom = {
       `<div class="tg">${iconGlyph(c.glyph, 128)}</div><div class="tl">${esc(c.label)}</div></div>`).join('');
   },
 
+  renderWheel() {
+    const w = this.vm && this.vm.wheel;
+    this.stage.classList.toggle('wheel', !!w);
+    if (!this.changed('wheel', w || null)) return;
+    const n = $('#wheel-note');
+    if (!w) {
+      n.className = '';
+      n.innerHTML = '';
+      return;
+    }
+    const label = w.label || '';
+    n.className = 'on ' + (w.skin === 'sleuth' ? 'skin-sleuth' : 'skin-stranger');
+    n.innerHTML = `<b><i>${esc(label.slice(0, 1))}</i>${esc(label.slice(1))}</b><span>${esc(w.note || '')}</span>`;
+  },
+
   renderStatus() {
     const s = this.status;
     if (!s) return;
@@ -769,6 +828,42 @@ const Bottom = window.Bottom = {
     this.pageId = it.id;
     const page = this.swap(Pages[pageFor(it)](vm, it), !same);
     this.fill(page, vm, it);
+    this.settle();
+  },
+
+  /* Names and the lines under them are never cut, so where one gets long something else gives way: its size in the dock
+     and on the away card, a little of a game's banner, the end of a movie's description, or the songs farthest from the
+     selected one. A page that is still too tall scrolls. Only a song that doesn't fit into the dock at its smallest ends
+     with "…". It all depends on the room and the font, so this runs again when they change. */
+  settle() {
+    const song = $('.music .txt', this.dock), away = $('.aw', this.away), page = this.main.querySelector('.page:not(.out)');
+    if (song) {
+      const title = song.firstElementChild;
+      title.style.webkitLineClamp = '';
+      shrink(song, song, 16);
+      for (let n = 5; n && song.scrollHeight > song.clientHeight; n--) title.style.webkitLineClamp = n;
+    }
+    if (away) shrink($('.t', away), away, 28);
+    if (!page) return;
+    fitWords(page);
+    const tall = () => page.scrollHeight > page.clientHeight;
+    const banner = $('.banner', page), help = $('.mvinfo .help', page), songs = [...page.querySelectorAll('.trk')];
+    if (banner) {
+      banner.style.height = '';
+      const more = [...page.querySelectorAll('.linfo .t, .linfo .m')].reduce((sum, x) => sum + x.offsetHeight - parseFloat(getComputedStyle(x).lineHeight), 0);
+      const give = Math.min(more, 50, 76 - $('.desc', page).offsetHeight);
+      if (give > 0) banner.style.height = banner.offsetHeight - give + 'px';
+    }
+    if (help) {
+      const info = help.parentElement, poster = info.previousElementSibling;
+      help.style.webkitLineClamp = '';
+      for (let n = 4; n && tall() && info.offsetHeight > poster.offsetHeight; n--) help.style.webkitLineClamp = n;
+    }
+    const at = songs.findIndex(x => x.classList.contains('cur'));
+    for (const x of songs) x.style.display = '';
+    for (const { x, far } of songs.map((x, i) => ({ x, far: Math.abs(i - at) })).sort((a, b) => b.far - a.far)) {
+      if (far && tall()) x.style.display = 'none';
+    }
   },
 
   /* Replaces the page; a different item slides in, the same item updates in place. */
@@ -834,6 +929,7 @@ const Bottom = window.Bottom = {
       }
       const banner = $('.banner', page);
       if (info.thumb && banner.classList.contains('blur') && g) blurInto($('.bimg', banner), info.thumb, 'banner');
+      this.settle();
     } else if (pageFor(it) === 'app') {
       const a = it.app;
       this.fillFeed(page, a.pkg);
@@ -853,7 +949,9 @@ const Bottom = window.Bottom = {
   async fillFeed(page, pkg) {
     const f = await this.cached('feed:' + pkg, '/api/appfeed?pkg=' + encodeURIComponent(pkg), 15000);
     const box = page.isConnected && $('.feed .fj', page);
-    if (box && f.sections && f.sections.length) box.innerHTML = feedHtml(f.sections);
+    if (!box || !f.sections || !f.sections.length) return;
+    box.innerHTML = feedHtml(f.sections);
+    this.settle();
   },
 
   async cached(key, url, ttl = 0) {
@@ -980,6 +1078,7 @@ const Bottom = window.Bottom = {
       <div class="awclock"><div class="time"></div><div class="date"></div><div class="bat"></div></div>
       <div class="awbtns"><div class="btn" data-act="showTop">${miniGlyph('home')}<span>Return to Crosswave</span></div></div>
     </div>`;
+    this.settle();
     this.tick();
   },
 
@@ -1036,8 +1135,9 @@ const Bottom = window.Bottom = {
         <div class="avs">${av || `<span class="av glyph">${miniGlyph('friends')}</span>`}</div>
         <div class="txt"><b>${online ? online + ' online' : 'Friends'}</b><span>${playing ? playing + ' playing' : online ? 'Tap to see' : 'Nobody online'}</span></div>
       </div>
-      <div class="dk icon${away ? ' inert' : ''}" data-cmd="${attr({ t: 'goto', cat: 'friends', path: ['friends:notifs'] })}">${miniGlyph('bell')}${s.notifs ? `<span class="n">${s.notifs}</span>` : ''}<span class="l">Alerts</span></div>
+      <div class="dk icon alerts" data-act="quick:notifs">${miniGlyph('bell')}${s.notifs ? `<span class="n">${s.notifs}</span>` : ''}<span class="l">Alerts</span></div>
       <div class="dk icon" ${away ? 'data-act="showTop"' : `data-cmd="${attr({ t: 'home' })}"`}>${miniGlyph('home')}<span class="l">Home</span></div>`;
+    this.settle();
   },
 
   musicCmd(cmd) {
@@ -1114,7 +1214,7 @@ const Bottom = window.Bottom = {
     if (!v) return;
     const err = NB.openOnTop(v.pkg);
     if (err) return this.toast(err);
-    this.ownLaunch = { title: v.src.app, sub: v.src.title, img: `/img/app?pkg=${encodeURIComponent(v.pkg)}`, appIcon: true, glyph: 'video', app: v.pkg, at: Date.now() };
+    this.ownLaunch = { title: v.src.app, sub: v.src.title, img: pkgIcon(v.pkg), appIcon: true, glyph: 'video', app: v.pkg, at: Date.now() };
     this.closeVideo();
   },
 
@@ -1239,6 +1339,7 @@ const Bottom = window.Bottom = {
     const [k, v] = a.split(':');
     if (k === 'music') return this.musicCmd(v);
     if (k === 'npv') return this.npvAct(v);
+    if (k === 'quick') return this.openQuick(v);
     if (k === 'showTop') return NB.showTop();
     return null;
   },
@@ -1272,8 +1373,6 @@ const Bottom = window.Bottom = {
     this.stage.addEventListener('pointercancel', release, { passive: true });
     this.stage.addEventListener('click', e => {
       if (this.swallow || e.target.closest('#quick')) return;
-      // The status (Wi-Fi, battery, clock) opens the quick menu, like Select on the controller.
-      if (e.target.closest('#tabs .status')) { NB.haptic(8); this.openQuick(); return; }
       const bn = e.target.closest('#banner.on');
       if (bn) {
         bn.classList.remove('on');
@@ -1281,6 +1380,8 @@ const Bottom = window.Bottom = {
         return;
       }
       const t = target(e);
+      // The header and the dock can be used while the quick menu is open. Only its own two buttons don't close it.
+      if (!t || !/^quick:/.test(t.dataset.act)) QuickPanel.hide(!!t);
       if (!t || t.closest('.inert')) return;
       e.stopPropagation();
       NB.haptic(8);

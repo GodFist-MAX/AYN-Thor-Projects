@@ -7,6 +7,7 @@ import android.app.usage.UsageStatsManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.LauncherApps;
 import android.content.pm.PackageManager;
@@ -15,10 +16,14 @@ import android.content.pm.ShortcutInfo;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
+import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.drawable.AdaptiveIconDrawable;
 import android.graphics.drawable.Drawable;
+import android.net.Uri;
 import android.os.Process;
 import android.util.LruCache;
 import android.view.Display;
@@ -29,14 +34,24 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
-/** Installed apps, their icons and launcher shortcuts. */
+/**
+ * Installed apps, their icons and launcher shortcuts.
+ *
+ * An app goes by its package, here, in the menu and in what is saved about it. When a package has more than one icon, such as
+ * a gallery with one for its videos, each further icon is an app of its own and goes by package/activity. So does the video
+ * player of a system app that has a name but no icon.
+ */
 final class AppsRepo {
     static final Set<String> EMULATORS = set(
             "org.ppsspp.ppsspp", "org.ppsspp.ppssppgold", "xyz.aethersx2.android", "me.magnum.melonds",
@@ -70,9 +85,17 @@ final class AppsRepo {
             "com.microsoft.emmx", "com.duckduckgo.mobile.android", "com.google.android.apps.chromecast.app",
             "com.google.android.apps.docs", "dev.imranr.obtainium", "com.android.vending", "com.google.android.gm",
             "com.google.android.googlequicksearchbox");
+    /** Galleries that may not say so in their manifest. Android's own doesn't. */
+    static final Set<String> PHOTO = set("com.android.gallery3d", "com.google.android.apps.photos");
+
+    private static final Pattern JUST_VIDEO = Pattern.compile("(my )?(videos?|movies?|tv)|(video|movie) ?player", Pattern.CASE_INSENSITIVE);
+    private static final Pattern VIDEO_WORD = Pattern.compile("video|movie|film|cinema|\\btv\\b", Pattern.CASE_INSENSITIVE);
+    /** Names of what else opens videos. */
+    private static final Pattern OTHER_WORD = Pattern.compile("gall?er|photo|pictur|album|camera|record|file|brows|music|audio|song|mp3"
+            + "|radio|podcast|emulat|game", Pattern.CASE_INSENSITIVE);
 
     /** Symbols for apps that have no monochrome icon of their own, when themed icons are on. */
-    static final Map<String, String> GLYPHS = new HashMap<>();
+    static final Map<String, String> GLYPHS = Collections.synchronizedMap(new HashMap<>());
 
     static {
         String[][] g = {
@@ -115,6 +138,15 @@ final class AppsRepo {
         }
     };
 
+    /** What each app in the last list is, see kind(). */
+    private volatile Map<String, String> kinds = new HashMap<>();
+
+    /** The activity a package stands for in the last list, where it has several icons. */
+    private volatile Map<String, String> mainIcons = new HashMap<>();
+
+    /** For each package whose list of videos has been opened: whether that was the last of it to open, and not the app itself. */
+    private final Map<String, Boolean> videosOpen = new ConcurrentHashMap<>();
+
     /** Called on the main thread when an app is installed, updated or removed. */
     volatile Runnable onPackagesChanged;
 
@@ -140,7 +172,7 @@ final class AppsRepo {
     /** When the app was last installed or updated: part of its icon's cache key and URL, so updates show their new icon. */
     long updated(String pkg) {
         try {
-            return pm.getPackageInfo(pkg, 0).lastUpdateTime;
+            return pm.getPackageInfo(pkgOf(pkg), 0).lastUpdateTime;
         } catch (Exception e) {
             return 0;
         }
@@ -150,34 +182,122 @@ final class AppsRepo {
         return new HashSet<>(Arrays.asList(s));
     }
 
+    /** The package of an app, which may be one of its further icons. */
+    static String pkgOf(String app) {
+        int i = app == null ? -1 : app.indexOf('/');
+        return i < 0 ? app : app.substring(0, i);
+    }
+
     JSONArray json() {
+        Map<String, List<ResolveInfo>> icons = new LinkedHashMap<>();
         Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        List<ResolveInfo> list = pm.queryIntentActivities(main, 0);
+        for (ResolveInfo ri : pm.queryIntentActivities(main, 0)) icons.computeIfAbsent(ri.activityInfo.packageName, p -> new ArrayList<>()).add(ri);
+        Map<String, List<ActivityInfo>> players = videoPlayers();
+        for (String pkg : players.keySet()) icons.putIfAbsent(pkg, new ArrayList<>());
+        icons.remove(app.getPackageName());
         Map<String, UsageStats> usage = usage(90);
         Set<String> feeds = app.feeds.withSections();
         List<JSONObject> out = new ArrayList<>();
-        Set<String> seen = new HashSet<>();
-        for (ResolveInfo ri : list) {
-            String pkg = ri.activityInfo.packageName;
-            if (pkg.equals(app.getPackageName()) || !seen.add(pkg)) continue;
-            ApplicationInfo ai = ri.activityInfo.applicationInfo;
-            long up = updated(pkg);
-            JSONObject o = Util.obj("pkg", pkg, "cls", ri.activityInfo.name,
-                    "label", String.valueOf(ri.loadLabel(pm)), "kind", classify(ai, pkg),
-                    "system", (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0, "updated", up,
-                    "mono", hasMonochrome(pkg, ri.activityInfo.name, up), "glyph", GLYPHS.containsKey(pkg) ? GLYPHS.get(pkg) : "");
-            UsageStats u = usage.get(pkg);
-            if (u != null) {
-                Util.put(o, "lastUsed", u.getLastTimeUsed());
-                Util.put(o, "fgTime", u.getTotalTimeInForeground());
+        Map<String, String> kinds = new HashMap<>(), mainIcons = new HashMap<>();
+        for (Map.Entry<String, List<ResolveInfo>> e : icons.entrySet()) {
+            String pkg = e.getKey();
+            List<ResolveInfo> own = e.getValue();
+            List<ActivityInfo> opens = players.getOrDefault(pkg, Collections.emptyList());
+            ApplicationInfo ai = (own.isEmpty() ? opens.get(0) : own.get(0).activityInfo).applicationInfo;
+            String name = String.valueOf(ai.loadLabel(pm)), kind = classify(ai, pkg);
+            if (own.size() > 1) {
+                own.sort(Comparator.comparingInt(ri -> {
+                    String label = String.valueOf(ri.loadLabel(pm));
+                    return (isVideo(kind, !opens.isEmpty(), true, label.equals(name) ? "" : label, ri.activityInfo.name, pkg) ? 2 : 0) + (label.equals(name) ? 0 : 1);
+                }));
+                mainIcons.put(pkg, own.get(0).activityInfo.name);
             }
-            if (feeds.contains(pkg)) Util.put(o, "feed", true);
-            out.add(o);
+            boolean video = false;
+            for (ResolveInfo ri : own) {
+                boolean further = kinds.containsKey(pkg);
+                String cls = ri.activityInfo.name, label = String.valueOf(ri.loadLabel(pm));
+                boolean byName = !kind.equals("video") && isVideo(kind, !opens.isEmpty(), further, further && label.equals(name) ? "" : label, cls, pkg);
+                video |= byName || kind.equals("video");
+                JSONObject o = entry(further ? pkg + "/" + cls : pkg, ai, cls, label, byName ? "video" : kind, byName, kinds);
+                UsageStats u = further ? null : usage.get(pkg);
+                if (u != null) {
+                    Util.put(o, "lastUsed", u.getLastTimeUsed());
+                    Util.put(o, "fgTime", u.getTotalTimeInForeground());
+                }
+                if (!further && feeds.contains(pkg)) Util.put(o, "feed", true);
+                out.add(o);
+            }
+            ActivityInfo player = video ? null : player(ai, name, own, opens);
+            if (player == null) continue;
+            String id = pkg + "/" + player.name;
+            GLYPHS.put(id, "video");
+            out.add(entry(id, ai, player.name, String.valueOf(player.loadLabel(pm)), "video", true, kinds));
         }
+        this.kinds = kinds;
+        this.mainIcons = mainIcons;
         Collections.sort(out, (a, b) -> a.optString("label").compareToIgnoreCase(b.optString("label")));
         JSONArray arr = new JSONArray();
         for (JSONObject o : out) arr.put(o);
         return arr;
+    }
+
+    private JSONObject entry(String id, ApplicationInfo ai, String cls, String label, String kind, boolean byName, Map<String, String> kinds) {
+        kinds.put(id, kind);
+        long up = updated(id);
+        JSONObject o = Util.obj("pkg", id, "cls", cls, "label", label, "kind", kind,
+                "system", (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0, "updated", up,
+                "mono", hasMonochrome(id, cls, up), "glyph", GLYPHS.containsKey(id) ? GLYPHS.get(id) : "");
+        // The menu leaves such an app where someone put it by hand.
+        if (byName) Util.put(o, "byName", true);
+        return o;
+    }
+
+    /** The activities that say they open videos, by package. Saying it of every kind of file doesn't count. */
+    private Map<String, List<ActivityInfo>> videoPlayers() {
+        Map<String, List<ActivityInfo>> out = new HashMap<>();
+        for (String uri : new String[]{"content://media/external/video/media/1", "file:///sdcard/Movies/1.mp4"}) {
+            Intent view = new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), "video/*");
+            for (ResolveInfo ri : pm.queryIntentActivities(view, PackageManager.GET_RESOLVED_FILTER)) {
+                boolean video = false;
+                for (int i = 0; ri.filter != null && i < ri.filter.countDataTypes(); i++) video |= ri.filter.getDataType(i).startsWith("video");
+                if (video) out.computeIfAbsent(ri.activityInfo.packageName, p -> new ArrayList<>()).add(ri.activityInfo);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The video player of a system app that has a name of its own but no icon, such as the one in the gallery of many devices.
+     * Android shows it by that name where it asks what to open a video with, so people look for it in the menu too.
+     */
+    private ActivityInfo player(ApplicationInfo ai, String name, List<ResolveInfo> icons, List<ActivityInfo> players) {
+        if ((ai.flags & ApplicationInfo.FLAG_SYSTEM) == 0) return null;
+        if (icons.isEmpty() && pm.resolveActivity(videosOf(ai.packageName), 0) == null) return null;
+        Set<String> taken = new HashSet<>();
+        taken.add(name);
+        for (ResolveInfo ri : icons) Collections.addAll(taken, String.valueOf(ri.loadLabel(pm)), ri.activityInfo.name, ri.activityInfo.targetActivity);
+        for (ActivityInfo a : players) {
+            String label = String.valueOf(a.loadLabel(pm));
+            if (a.exported && !taken.contains(label) && !taken.contains(a.name) && isVideo("app", true, true, label, a.name, ai.packageName)) return a;
+        }
+        return null;
+    }
+
+    /**
+     * Whether an app is for videos that classify() doesn't know as one. Most system apps don't say what they are, and
+     * galleries, file managers, browsers, music players and emulators open videos too, so their names decide: the first of
+     * label, activity and package that says anything. A further icon can be something else than its package, so it goes by
+     * its own two, also when the package says what it is.
+     */
+    private static boolean isVideo(String kind, boolean opens, boolean further, String label, String cls, String pkg) {
+        if (JUST_VIDEO.matcher(label.trim()).matches()) return true;
+        if (!opens || !further && !kind.equals("app")) return false;
+        String[] names = {label, cls.replace(pkg, ""), further ? "" : pkg};
+        for (String name : names) {
+            if (OTHER_WORD.matcher(name).find()) return false;
+            if (VIDEO_WORD.matcher(name).find()) return true;
+        }
+        return String.join(" ", names).toLowerCase(Locale.ROOT).contains("player");
     }
 
     /** Whether a package is a game or an emulator. */
@@ -192,10 +312,12 @@ final class AppsRepo {
         return g;
     }
 
-    /** What classify() makes of an installed package: game, emulator, video, music, ... or "app". */
+    /** What an app is: game, emulator, video, music, ... or "app". */
     String kind(String pkg) {
+        String kind = kinds.get(pkg);
+        if (kind != null) return kind;
         try {
-            return classify(pm.getApplicationInfo(pkg, 0), pkg);
+            return classify(pm.getApplicationInfo(pkgOf(pkg), 0), pkgOf(pkg));
         } catch (PackageManager.NameNotFoundException e) {
             return "app";
         }
@@ -208,6 +330,7 @@ final class AppsRepo {
         if (MUSIC.contains(pkg)) return "music";
         if (SOCIAL.contains(pkg)) return "social";
         if (NETWORK.contains(pkg)) return "network";
+        if (PHOTO.contains(pkg)) return "photo";
         if (ai.category == ApplicationInfo.CATEGORY_GAME || (ai.flags & ApplicationInfo.FLAG_IS_GAME) != 0) return "game";
         switch (ai.category) {
             case ApplicationInfo.CATEGORY_VIDEO: return "video";
@@ -237,6 +360,7 @@ final class AppsRepo {
     }
 
     private Drawable drawable(String pkg, String cls) throws PackageManager.NameNotFoundException {
+        pkg = pkgOf(pkg);
         return cls != null && !cls.isEmpty() ? pm.getActivityIcon(new ComponentName(pkg, cls)) : pm.getApplicationIcon(pkg);
     }
 
@@ -251,6 +375,49 @@ final class AppsRepo {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /**
+     * The icon for the Digivice's Time Stranger look: the app's monochrome one in white, with the dark edge of that look's
+     * own symbols (icons-flat.css) and about their size. The app's usual icon when it has none.
+     */
+    byte[] flatIcon(String pkg, String cls) {
+        String key = "flat:" + pkg + "/" + cls + "@" + updated(pkg);
+        byte[] b = icons.get(key);
+        if (b != null) return b;
+        Bitmap mono = monochrome(pkg, cls);
+        Rect ink = mono == null ? new Rect() : ink(mono);
+        if (ink.isEmpty()) return icon(pkg, cls);
+        int size = 256, edge = 11;
+        float scale = 0.72f * size / Math.max(ink.width(), ink.height());
+        RectF to = new RectF(0, 0, ink.width() * scale, ink.height() * scale);
+        to.offset((size - to.width()) / 2, (size - to.height()) / 2);
+        Bitmap dark = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        FlatIcon.outline(new Canvas(dark), mono, ink, to, edge, FlatIcon.DARK);
+        Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(out);
+        Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
+        p.setAlpha(214);
+        c.drawBitmap(dark, 0, 0, p);
+        p.setAlpha(255);
+        c.drawBitmap(mono, ink, to, p);
+        b = Util.png(out);
+        icons.put(key, b);
+        return b;
+    }
+
+    /** The part of a picture that isn't see-through. */
+    private static Rect ink(Bitmap b) {
+        int w = b.getWidth(), h = b.getHeight();
+        int[] px = new int[w * h];
+        b.getPixels(px, 0, w, 0, 0, w, h);
+        Rect r = new Rect(w, h, 0, 0);
+        for (int i = 0; i < px.length; i++) {
+            if (px[i] >>> 24 < 32) continue;
+            int x = i % w, y = i / w;
+            r.set(Math.min(r.left, x), Math.min(r.top, y), Math.max(r.right, x + 1), Math.max(r.bottom, y + 1));
+        }
+        return r;
     }
 
     private boolean hasMonochrome(String pkg, String cls, long updated) {
@@ -303,17 +470,50 @@ final class AppsRepo {
     /** Stops an app that is in the background (Options › Close App). The system won't stop the app on screen. */
     void close(String pkg) {
         ActivityManager am = app.getSystemService(ActivityManager.class);
-        if (am != null) am.killBackgroundProcesses(pkg);
+        if (am != null) am.killBackgroundProcesses(pkgOf(pkg));
     }
 
     boolean launch(String pkg) {
         return launch(pkg, Display.DEFAULT_DISPLAY);
     }
 
-    boolean launch(String pkg, int displayId) {
-        Intent i = pm.getLaunchIntentForPackage(pkg);
+    /** Opens an app. A player without an icon only plays a video that it's given, so its app's list of videos opens instead. */
+    boolean launch(String id, int displayId) {
+        String pkg = pkgOf(id), main = mainIcons.get(id);
+        ComponentName icon = main != null ? new ComponentName(pkg, main) : ComponentName.unflattenFromString(id);
+        if (icon != null && !hasIcon(icon)) {
+            if (start(videosOf(pkg), asLeft(pkg, true), displayId)) return true;
+            icon = null;
+        }
+        int asLeft = asLeft(pkg, false);
+        return icon != null && start(Intent.makeMainActivity(icon), asLeft, displayId)
+                || start(pm.getLaunchIntentForPackage(pkg), asLeft, displayId);
+    }
+
+    /**
+     * Android keeps an app and its list of videos in one task, and would bring back whichever was open. So the other one
+     * starts anew, and the same one comes back the way it was left.
+     */
+    private int asLeft(String pkg, boolean videos) {
+        Boolean was = videos ? videosOpen.put(pkg, true) : videosOpen.replace(pkg, false);
+        if (was == null && !videos) return 0;
+        return was != null && was == videos ? Intent.FLAG_ACTIVITY_SINGLE_TOP : Intent.FLAG_ACTIVITY_CLEAR_TASK;
+    }
+
+    private boolean hasIcon(ComponentName activity) {
+        Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(activity.getPackageName());
+        for (ResolveInfo ri : pm.queryIntentActivities(main, 0)) if (ri.activityInfo.name.equals(activity.getClassName())) return true;
+        return false;
+    }
+
+    /** An app's list of videos. A gallery that has none doesn't answer it. */
+    private static Intent videosOf(String pkg) {
+        return new Intent(Intent.ACTION_VIEW).setType("vnd.android.cursor.dir/video").setPackage(pkg);
+    }
+
+    private boolean start(Intent i, int flags, int displayId) {
         if (i == null) return false;
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+        i.addFlags(flags | Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
         try {
             app.startActivity(i, Screens.on(displayId));
             return true;

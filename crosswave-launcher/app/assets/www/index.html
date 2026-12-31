@@ -6,6 +6,8 @@
 <title>Crosswave</title>
 <link rel="preload" href="fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/icons-flat.css">
+<link rel="stylesheet" href="css/digivice.css">
 <link rel="stylesheet" href="css/quick.css">
 </head>
 <body>
@@ -27,6 +29,24 @@
   <div class="layer" id="detail-shade"></div>
 
   <div id="xmb"><div id="bar"></div></div>
+  <div id="digivice">
+    <div class="dv-face">
+      <svg class="dv-dial" aria-hidden="true"></svg>
+      <div class="dv-readout dv-plate">
+        <div class="dv-kicker">DIGIVICE</div>
+        <div class="dv-title"><span class="dv-a"></span><span class="dv-b"></span></div>
+        <div class="dv-item"></div>
+        <div class="dv-note"></div>
+      </div>
+    </div>
+    <svg class="dv-ring" aria-hidden="true"></svg>
+    <div class="dv-orbs"></div>
+  </div>
+  <div id="dv-tools">
+    <button type="button" id="dv-widget">Widget</button>
+    <button type="button" id="dv-pin">Pin</button>
+  </div>
+  <div id="dv-list" class="dv-plate"></div>
   <div id="crumbs"></div>
   <div id="status">
     <div class="st hide" id="st-np"><span class="sti"></span><span id="np-mini"></span></div>
@@ -51,12 +71,14 @@
 </div>
 <script src="js/core.js"></script>
 <script src="js/icons.js"></script>
+<script src="js/icons-flat.js"></script>
 <script src="js/wave.js"></script>
 <script src="js/bg.js"></script>
 <script src="js/model.js"></script>
 <script src="js/panels.js"></script>
 <script src="js/media.js"></script>
 <script src="js/xmb.js"></script>
+<script src="js/digivice.js"></script>
 <script src="js/companion.js"></script>
 <script src="js/quickpanel.js"></script>
 <script src="js/main.js"></script>

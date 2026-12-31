@@ -92,7 +92,8 @@ final class Api {
             }
             case "/img/app": {
                 // Versioned URLs (&v=lastUpdateTime) change with each update and can be kept; bare ones mustn't be.
-                Resp res = image(app.apps.icon(r.q("pkg"), r.q("cls")), "image/png");
+                String pkg = r.q("pkg"), cls = r.q("cls");
+                Resp res = image("1".equals(r.q("m")) ? app.apps.flatIcon(pkg, cls) : app.apps.icon(pkg, cls), "image/png");
                 String v = r.q("v");
                 if (v == null || v.isEmpty()) res.header("Cache-Control", "no-cache");
                 return res;
@@ -232,7 +233,7 @@ final class Api {
             JSONObject g = app.games.byId(id);
             return g == null ? new JSONObject() : app.gameInfo.forGame(g);
         }
-        return app.gameInfo.forApp(r.q("app"), r.q("title"));
+        return app.gameInfo.forApp(AppsRepo.pkgOf(r.q("app")), r.q("title"));
     }
 
     private JSONObject sysInfo() {
@@ -276,9 +277,10 @@ final class Api {
         JSONArray apps = app.apps.json();
         for (int i = 0; i < apps.length(); i++) {
             JSONObject a = apps.optJSONObject(i);
-            String k = a.optString("kind");
+            String k = a.optString("kind"), pkg = a.optString("pkg");
+            if (!pkg.equals(AppsRepo.pkgOf(pkg))) continue;
             if (k.equals("social") || k.equals("network") || k.equals("video") || k.equals("music")
-                    || NotifListener.SOCIAL.contains(a.optString("pkg"))) pkgs.add(a.optString("pkg"));
+                    || NotifListener.SOCIAL.contains(pkg)) pkgs.add(pkg);
         }
         JSONArray out = new JSONArray();
         for (String p : pkgs) {

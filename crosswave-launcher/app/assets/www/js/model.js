@@ -44,6 +44,10 @@ const Model = {
   build() {
     return [settingsCat(), photoCat(), musicCat(), videoCat(), tvCat(), gameCat(), appsCat(), networkCat(), friendsCat()];
   },
+
+  /* Digivice is a top-screen layout. The XMB category list is unchanged unless it is on. */
+  digiviceOn() { return this.settings().topLayout === 'digivice'; },
+  categories() { return this.digiviceOn() ? digiviceCategories() : this.build(); },
 };
 
 // ---------- item helpers ----------
@@ -108,6 +112,12 @@ function addedApps(cat, o = {}) {
   return catApps(cat).map(p => Model.app(p)).filter(a => a && !isHidden(a.pkg))
     .map(a => appItem(a, Object.assign({ id: 'added:' + cat + ':' + a.pkg, sub: 'Added · ' + (KIND_LABEL[a.kind] || 'App') }, o)));
 }
+/* The apps of a kind that a category lists by itself. One that was added there by hand shows once, as the added one, and
+   one that only its name tells (AppsRepo) stays where it was put by hand. A pin in Apps isn't such a place. */
+function appsOfKind(kind, cat) {
+  const byHand = a => ADD_CATS.some(([id]) => id !== 'apps' && (id === cat || a.byName) && catApps(id).includes(a.pkg));
+  return visibleApps().filter(a => a.kind === kind && !byHand(a));
+}
 async function toggleCatApp(cat, pkg) {
   const all = Object.assign({}, Model.settings().catApps || {});
   const list = (all[cat] || []).filter(p => p !== pkg);
@@ -123,7 +133,7 @@ function chooseCategories(a) {
     const on = await toggleCatApp(cat, a.pkg);
     Panels.toast(on ? `Added ${a.label} to ${catLabel(cat)}` : `Removed ${a.label} from ${catLabel(cat)}`, on ? 'plus' : 'trash');
     if (XMB.stack.length) Model.dirty.add(cat);
-    else XMB.setCategories(Model.build());
+    else XMB.setCategories(Model.categories());
   });
 }
 /* A category's "Add Apps" folder: every app, each switched in or out with A. */
@@ -149,18 +159,19 @@ async function setHidden(pkg, on) {
   if (on) list.push(pkg);
   await saveSetting('hidden', list);
   if (XMB.stack.length) { Model.dirty.add('apps'); return; }
-  XMB.setCategories(Model.build());
+  XMB.setCategories(Model.categories());
 }
 /* The app's icon, or its glass orb with Themed App Icons on. */
+function appImg(a) { return a.mono ? flatIcon(appIconUrl(a)) : appIconUrl(a); }
 function appIcon(a) {
-  return Theme.appThemed(a) ? { img: Theme.appOrb(a), shape: 'sq', style: 'app orbapp' } : { img: appIconUrl(a), shape: 'sq', style: 'app' };
+  return Theme.appThemed(a) ? { img: Theme.appOrb(a), shape: 'sq', style: 'app orbapp' } : { img: appImg(a), shape: 'sq', style: 'app' };
 }
 function appItem(a, o = {}) {
   const g = o.glyph;
   delete o.glyph;
   return mk(props({
     kind: 'app', id: 'app:' + a.pkg, label: a.label, sub: KIND_LABEL[a.kind] || 'App', app: a,
-    icon: g && !Theme.appThemed(a) ? { glyph: g } : appIcon(a),
+    icon: g && !Theme.flat && !Theme.appThemed(a) ? { glyph: g } : appIcon(a),
     detail: { title: a.label, meta: appMeta(a), action: 'Open' },
     run: () => launchApp(a),
     options: () => appOptions(a),
@@ -254,7 +265,7 @@ function platformFolder(p, games) {
   const played = games.reduce((n, g) => n + ((hist['game:' + g.id] || {}).time || 0), 0);
   return folderItem(p.name, p.glyph, {
     id: 'plat:' + p.id, sub: `${emuName} · ${Fmt.plural(games.length, 'game')}`,
-    platform: { id: p.id, name: p.name, short: p.short, glyph: p.glyph, emulator: emuName, emuIcon: emuApp ? appIconUrl(emuApp) : '',
+    platform: { id: p.id, name: p.name, short: p.short, glyph: p.glyph, emulator: emuName, emuIcon: emuApp ? appImg(emuApp) : '',
       emuPkg: emuApp ? p.emulatorPkg : '',
       games: games.length, size: games.reduce((n, g) => n + (g.size || 0), 0), played },
     wallKey: p.id, accent: p.accent, children,
@@ -388,13 +399,12 @@ function youtubeFolder(app) {
 }
 
 function tvCat() {
-  const H = Model.H;
   const items = [];
   const gtv = Model.app(GTV_PKG);
   if (gtv) items.push(googleTvFolder(gtv));
   const yt = Model.app(YT_PKG);
   if (yt) items.push(youtubeFolder(yt));
-  H.apps.filter(a => a.kind === 'video' && a.pkg !== GTV_PKG && a.pkg !== YT_PKG && !isHidden(a.pkg))
+  appsOfKind('video', 'tv').filter(a => a.pkg !== GTV_PKG && a.pkg !== YT_PKG)
     .forEach(a => items.push(appItem(a, { glyph: APP_GLYPH[a.pkg], sub: 'Watch', wallKey: 'tv' })));
   items.push(...addedApps('tv', { wallKey: 'tv' }));
   if (!items.length) items.push(infoItem('No TV apps installed', 'Install Google TV or YouTube to see them here', 'tv'));
@@ -594,6 +604,26 @@ function videoCat() {
   return { id: 'video', label: 'Video', glyph: 'video', accent: CAT_ACCENT.video, wallKey: 'video', items };
 }
 
+/* Digivice's Video & TV wheel slot: TV and Video stay their own menus, opened from here. */
+function videoTvCat() {
+  const tv = tvCat();
+  const video = videoCat();
+  return {
+    id: 'videotv', label: 'Video & TV', glyph: 'tv', accent: CAT_ACCENT.tv, wallKey: 'tv',
+    items: [
+      folderItem('TV', 'tv', { id: 'videotv:tv', sub: 'Apps and channels', children: tv.items, wallKey: 'tv' }),
+      folderItem('Video', 'video', { id: 'videotv:video', sub: 'Movies and files', children: video.items, wallKey: 'video' }),
+    ],
+  };
+}
+function digiviceCategories() {
+  const game = gameCat();
+  game.label = 'Games';
+  const photo = photoCat();
+  photo.label = 'Photos';
+  return [game, videoTvCat(), appsCat(), settingsCat(), musicCat(), photo];
+}
+
 // ---------- Photo ----------
 function photoItem(p, list, i) {
   return mk({
@@ -622,6 +652,7 @@ function photoCat() {
   } else {
     items.push(infoItem('No photos on this device', 'Screenshots and pictures appear here', 'photo'));
   }
+  appsOfKind('photo', 'photo').forEach(a => items.push(appItem(a, { sub: 'Photo app', wallKey: 'photo' })));
   items.push(...addedApps('photo', { wallKey: 'photo' }));
   items.push(addAppsFolder('photo'));
   return { id: 'photo', label: 'Photo', glyph: 'photo', accent: CAT_ACCENT.photo, wallKey: 'photo', items };
@@ -658,8 +689,7 @@ function appsCat() {
 }
 function networkCat() {
   const items = [actionItem('Internet Search', 'search', () => openUrl('https://www.google.com/', ''), { id: 'net:search', sub: 'Open the web browser' })];
-  const added = catApps('network');
-  visibleApps().filter(a => a.kind === 'network' && !added.includes(a.pkg)).forEach(a => items.push(appItem(a, { wallKey: 'network' })));
+  appsOfKind('network', 'network').forEach(a => items.push(appItem(a, { wallKey: 'network' })));
   items.push(...addedApps('network', { wallKey: 'network' }));
   items.push(notifControls('net:notifctl', 'Notification Controls', true));
   items.push(actionItem('Wi-Fi Settings', 'wifi', () => Native.openSettings('wifi'), { id: 'net:wifi' }));
@@ -679,7 +709,7 @@ async function setNotifAllowed(pkg, on) {
 function notifControls(id, label, socialOnly) {
   return folderItem(label, socialOnly ? 'friends' : 'bell', {
     id, sub: socialOnly ? 'Choose which social apps, like X and YouTube, can notify you' : 'Every app that has notified you',
-    detail: { title: label, meta: [socialOnly ? 'Social apps' : 'All apps'], desc: 'Apps that are off don\u2019t show in Friends, the quick menu or pop-up banners. Press A to switch one.' },
+    detail: { title: label, meta: [socialOnly ? 'Social apps' : 'All apps'], desc: 'Apps that are off don\u2019t show in Friends, Alerts or pop-up banners. Press A to switch one.' },
     load: async () => {
       const apps = (await Api.get('/api/notifapps')).filter(a => !socialOnly || a.social)
         .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }));
@@ -688,7 +718,7 @@ function notifControls(id, label, socialOnly) {
         const a = Model.app(n.pkg);
         return mk({
           kind: 'setting', id: id + ':' + n.pkg, label: n.label,
-          icon: a ? appIcon(a) : { img: appIconUrl({ pkg: n.pkg, cls: '', updated: n.updated }), shape: 'sq', style: 'app', fallback: 'bell' },
+          icon: a ? appIcon(a) : { img: flatIcon(appIconUrl({ pkg: n.pkg, cls: '', updated: n.updated })), shape: 'sq', style: 'app', fallback: 'bell' },
           get sub() { return notifAllowed(n.pkg) ? 'Notifications On' : 'Notifications Off'; },
           run: async () => {
             const on = !notifAllowed(n.pkg);
@@ -830,7 +860,7 @@ async function saveSetting(key, value) {
   Model.H.settings[key] = value;
   applySettings(Model.H.settings);
   // Icons are drawn when items are made: new ones need the categories rebuilt.
-  if (key === 'themeIcons' || key === 'themedIcons') XMB.setCategories(Model.build());
+  if (key === 'themeIcons' || key === 'themedIcons' || key === 'topLayout' || key === 'digiviceSkin') XMB.setCategories(Model.categories());
   XMB.refresh();
   try { await Api.post('/api/settings', { [key]: value }); } catch (e) { Panels.error('Could not save the setting'); }
 }
@@ -842,6 +872,7 @@ function setCustomBackground(url) {
   Panels.toast('Background changed', 'image');
 }
 const ONOFF = [[true, 'On'], [false, 'Off']];
+/* A setting's sub is its value, which the Digivice's list shows too. Other items whose sub is one say so with value: true. */
 function setting(label, key, choices, g, o = {}) {
   const cur = () => Model.settings()[key];
   const labelOf = v => { const c = choices.find(x => x[0] === v); return c ? c[1] : String(v); };
@@ -899,7 +930,7 @@ function bottomScreenSetting() {
   return mk({
     kind: 'setting', id: 'set:bottomScreen', label: 'Screens', icon: { glyph: 'nds' },
     get sub() { return on() ? 'Two screens · Crosswave on both' : 'One screen · Crosswave on top only'; },
-    detail: { title: 'Screens', desc: 'Two Screens puts Crosswave\u2019s companion on the bottom screen. One Screen is for playing on the top screen alone: the bottom screen goes back to Android\u2019s launcher, and the quick menu and pop-up banners show on the top screen.' },
+    detail: { title: 'Screens', desc: 'Two Screens puts Crosswave\u2019s companion on the bottom screen. One Screen is for playing on the top screen alone: the bottom screen goes back to Android\u2019s launcher, and the quick settings, notifications and pop-up banners show on the top screen.' },
     run: () => Panels.choose('Screens', [[true, 'Two Screens'], [false, 'One Screen']].map(([v, l]) => ({ label: l, value: v, checked: v === on() })), v => {
       Model.H.perms.bottomScreen = v;
       Native.setBottomScreen(v);
@@ -939,7 +970,17 @@ function settingsCat() {
   const wallSets = (H.theme && H.theme.wallSets) || [], lives = (H.theme && H.theme.lives) || [];
   const theme = folderItem('Theme Settings', 'palette', {
     id: 'set:theme', get sub() { return ((Model.H.theme || {}).name || 'Crosswave') + ' · icons, wallpaper, sounds, music and lights'; }, children: [
-      folderItem('Theme', 'palette', { id: 'set:themes', get sub() { return (Model.H.theme || {}).name || 'Crosswave'; }, load: themeItems }),
+      folderItem('Theme', 'palette', { id: 'set:themes', value: true, get sub() { return (Model.H.theme || {}).name || 'Crosswave'; }, load: themeItems }),
+      setting('Top Screen', 'topLayout', [['xmb', 'Crosswave XMB'], ['digivice', 'Digivice']], 'display', {
+        detail: { title: 'Top Screen', desc: 'Crosswave XMB is the horizontal menu. Digivice is a circular side wheel, with widgets and pinned apps on the rest of the screen.' },
+      }),
+      setting('Digivice Look', 'digiviceSkin', [['stranger', 'Time Stranger'], ['sleuth', 'Cyber Sleuth']], 'palette', {
+        detail: { title: 'Digivice Look', desc: 'Time Stranger is an amber glass crescent. Cyber Sleuth is a cobalt ring.' },
+      }),
+      setting('Digivice Dock', 'digiviceDock', [['left', 'Left'], ['right', 'Right']], 'display'),
+      setting('Digivice Size', 'digiviceSize', [['standard', 'Standard'], ['compact', 'Compact']], 'display', {
+        detail: { title: 'Digivice Size', desc: 'Standard gives the wheel about half the screen width. Compact leaves more room for widgets.' },
+      }),
       setting('Theme Icons', 'themeIcons', ONOFF, 'apps', { detail: { title: 'Theme Icons', desc: 'Draws the menu\u2019s own icons (categories, folders and settings) as the theme\u2019s glass orbs.' } }),
       setting('Themed App Icons', 'themedIcons', ONOFF, 'apps', { detail: { title: 'Themed App Icons', desc: 'Apps with an Android 13 themed icon, and apps Crosswave has a symbol for (emulators, browsers, Settings, Files and others), get the theme\u2019s orb too.' } }),
       setting('Theme Sounds', 'themeSounds', ONOFF, 'sound'),
@@ -981,14 +1022,14 @@ function settingsCat() {
   const multi = (H.platforms || []).filter(p => (p.players || []).length > 1);
   const games = folderItem('Game Settings', 'game', {
     id: 'set:games', sub: 'ROM folder, artwork and emulators', children: [
-      infoItem('ROM Folder', (H.settings || {}).romRoot || '', 'folder', { id: 'set:romroot' }),
+      infoItem('ROM Folder', (H.settings || {}).romRoot || '', 'folder', { id: 'set:romroot', value: true }),
       actionItem('Grant ROM Folder Access', 'key', () => Native.requestRomAccess(), { id: 'set:romtree', get sub() { return (Model.H.perms || {}).romTree ? 'Granted' : 'Lets emulators open games directly from the folder'; } }),
       actionItem('Rescan Games', 'refresh', rescan, { id: 'set:rescan', sub: Fmt.plural(H.games.length, 'game') + ' found' }),
       setting('Download Game Artwork', 'downloadArt', ONOFF, 'image'),
       setting('Game Descriptions from Wikipedia', 'onlineGameInfo', ONOFF, 'info'),
       folderItem('Default Emulators', 'game', {
         id: 'set:emus', sub: 'Choose which emulator runs each system',
-        children: multi.length ? multi.map(p => actionItem(p.name, p.glyph, () => chooseEmulator(p), { id: 'set:emu:' + p.id, sub: p.emulator || '' })) : [infoItem('Only one emulator per system', '', 'info')],
+        children: multi.length ? multi.map(p => actionItem(p.name, p.glyph, () => chooseEmulator(p), { id: 'set:emu:' + p.id, value: true, sub: p.emulator || '' })) : [infoItem('Only one emulator per system', '', 'info')],
       }),
     ],
   });
@@ -1019,7 +1060,7 @@ function settingsCat() {
       setting('Pop-up Banners', 'banners', ONOFF, 'bell', { detail: { title: 'Pop-up Banners', desc: 'New notifications slide in on the bottom screen (or the top screen with One Screen).' } }),
       notifControls('set:notifsocial', 'Social Apps', true),
       notifControls('set:notifall', 'All Apps', false),
-      sys('Notification Access', 'bell', 'notifications', { get sub() { return (Model.H.perms || {}).listener ? 'On' : 'Off · needed for Friends, the quick menu and Now Playing'; } }),
+      sys('Notification Access', 'bell', 'notifications', { value: true, get sub() { return (Model.H.perms || {}).listener ? 'On' : 'Off · needed for Friends, Alerts and Now Playing'; } }),
     ],
   });
   const hidden = folderItem('Hidden Apps', 'apps', {
@@ -1037,8 +1078,8 @@ function settingsCat() {
       sys('Wi-Fi', 'wifi', 'wifi'), sys('Bluetooth', 'bluetooth', 'bluetooth'), sys('Display', 'display', 'display'),
       sys('Sound', 'sound', 'sound'), sys('Battery', 'battery', 'battery'), sys('Storage', 'storage', 'storage'), sys('Apps', 'apps', 'apps'),
       hidden,
-      actionItem('Shizuku', 'key', () => { Native.quick('shizuku', ''); Panels.toast('Say yes in Shizuku so the quick menu can switch Wi-Fi and Bluetooth', 'key'); }, {
-        id: 'sys:shizuku', get sub() { return ({ granted: 'Allowed · the quick menu switches Wi-Fi and Bluetooth', running: 'Not allowed yet · press A to ask', stopped: 'Not running', missing: 'Not installed' })[(Model.H.perms || {}).shizuku] || ''; } }),
+      actionItem('Shizuku', 'key', () => { Native.quick('shizuku', ''); Panels.toast('Say yes in Shizuku so the quick settings can switch Wi-Fi and Bluetooth', 'key'); }, {
+        id: 'sys:shizuku', value: true, get sub() { return ({ granted: 'Allowed · the quick settings switch Wi-Fi and Bluetooth', running: 'Not allowed yet · press A to ask', stopped: 'Not running', missing: 'Not installed' })[(Model.H.perms || {}).shizuku] || ''; } }),
       actionItem('Default Home App', 'home', () => Native.requestDefaultHome(), { id: 'sys:home', get sub() { return (Model.H.perms || {}).home ? 'Crosswave is the home screen' : 'Make Crosswave the home screen'; } }),
       ...((H.device || {}).dualScreen ? [bottomScreenSetting()] : []),
       sys('Android Settings', 'settings', 'all'),

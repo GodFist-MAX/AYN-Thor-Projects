@@ -282,6 +282,10 @@ const XMB = {
     const parts = [this.category().label, ...this.stack.map(s => s.folder.label)];
     const crumbs = parts.map((p, i) => `<span class="c${i === parts.length - 1 ? ' cur' : ''}${p.length > 16 ? ' long' : ''}">${esc(p)}</span>`).join('<span class="sep">›</span>');
     if (crumbs !== this.crumbsHtml) this.crumbs.innerHTML = this.crumbsHtml = crumbs;
+    // The bottom screen can open a folder while the wheel's list is closed. Without its list, a folder would take the
+    // keys from the wheel unseen.
+    if (Digivice.on && depth) Digivice.browsing = true;
+    if (Digivice.browsing) Digivice.renderList();
   },
 
   /* Re-renders labels of visible items (settings values, now playing). */
@@ -329,6 +333,7 @@ const XMB = {
   },
 
   applyFocus() {
+    if (typeof Digivice !== 'undefined') Digivice.follow();
     const it = this.current();
     Bg.setTheme(this.themeFor(it));
     Panels.detail(it);
@@ -394,21 +399,25 @@ const XMB = {
     this.dropCol(old, forward ? 'exit-l' : 'exit-r');
     this.layout();
     this.focusChanged();
+    Digivice.follow(true);
   },
 
   async open(it) {
+    // The wheel's list is where a slow folder shows that it's loading.
+    Digivice.enter();
     if (this.busy) return;
     if (it.load && !it.children) {
       const e = this.visibleEl(it);
       if (e) e.classList.add('loading');
-      this.busy = true;
+      const wait = this.busy = {};
       try {
         it.children = await it.load();
       } catch (err) {
-        it.children = [infoItem("Couldn't open this folder", String(err && err.message || err), 'warn')];
+        if (this.busy === wait) it.children = [infoItem("Couldn't open this folder", String(err && err.message || err), 'warn')];
       }
-      this.busy = false;
       if (e) e.classList.remove('loading');
+      if (this.busy !== wait) return;
+      this.busy = false;
       if (this.current() !== it) return;
     }
     const children = it.children && it.children.length ? it.children : [infoItem('There are no items.', '', 'info')];
@@ -418,6 +427,9 @@ const XMB = {
     this.layout();
     this.focusChanged();
   },
+
+  /* A folder that is still loading no longer opens once its items arrive, and the keys work again right away. */
+  giveUp() { this.busy = false; },
 
   back() {
     if (!this.stack.length) {
@@ -431,7 +443,7 @@ const XMB = {
     // Apps added to or removed from a category inside one of its folders show once the folder closes.
     if (!this.stack.length && Model.dirty.size) {
       Model.dirty.clear();
-      this.setCategories(Model.build());
+      this.setCategories(Model.categories());
       return;
     }
     this.layout();
@@ -458,6 +470,7 @@ const XMB = {
   },
 
   visibleEl(it) {
+    if (Digivice.browsing) return $('#dv-list').querySelectorAll('.dv-row')[this.list().indexOf(it)];
     const cols = [this.catCol, ...this.stack.map(s => s.col)];
     for (const c of cols) if (c.map.has(it)) return c.map.get(it);
     return null;
@@ -465,6 +478,7 @@ const XMB = {
 
   async goto(catId, path = []) {
     Overlay.closeAll();
+    this.giveUp();
     while (this.stack.length) {
       const t = this.stack.pop();
       this.dropCol(t.col, 'exit-r');
@@ -478,6 +492,7 @@ const XMB = {
       this.dropCol(old, forward ? 'exit-l' : 'exit-r');
     }
     this.layout();
+    Digivice.follow(true);
     for (const id of path) {
       const items = this.list();
       const idx = items.findIndex(x => x.id === id);
@@ -489,11 +504,14 @@ const XMB = {
     this.focusChanged();
   },
 
-  /* Touch on the bottom screen: select an item of the current column, optionally activating it. */
+  /* Touch on the bottom screen: select an item of the current column, optionally activating it. The wheel's list opens at
+     it, so both screens show the same item and the keys go on from there. */
   selectId(id, run) {
     const idx = this.list().findIndex(x => x.id === id);
     if (idx < 0) return Sound.play('bump');
     if (idx !== this.index()) {
+      this.giveUp();
+      Digivice.enter();
       this.setIndex(idx);
       Sound.play('move');
       this.layout();
@@ -506,6 +524,7 @@ const XMB = {
   async openChild(id, run) {
     const it = this.current();
     if (!it || it.kind !== 'folder') return;
+    this.giveUp();
     await this.open(it);
     if (this.stack.length && this.stack[this.stack.length - 1].folder === it) this.selectId(id, run);
   },
@@ -514,6 +533,7 @@ const XMB = {
   showCategory(id) {
     const ni = this.cats.findIndex(c => c.id === id);
     if (ni < 0) return;
+    this.giveUp();
     if (ni === this.ci) {
       if (this.stack.length) this.home();
       return;
@@ -528,6 +548,7 @@ const XMB = {
 
   home() {
     Overlay.closeAll();
+    this.giveUp();
     if (this.stack.length) {
       while (this.stack.length) {
         const t = this.stack.pop();
@@ -538,6 +559,7 @@ const XMB = {
       this.focusChanged();
       return;
     }
+    Digivice.leave();
     const gi = this.cats.findIndex(c => c.id === 'game');
     if (gi >= 0 && gi !== this.ci) this.switchCat(gi, gi > this.ci);
   },
@@ -560,6 +582,7 @@ const XMB = {
     const STEP = { x: 170, y: 116 };
     const cancelLong = () => { clearTimeout(longT); longT = 0; };
     stage.addEventListener('pointerdown', e => {
+      if (typeof Digivice !== 'undefined' && Digivice.on) return;
       sx = e.clientX; sy = e.clientY; down = true; axis = null; steps = 0; t0 = performance.now(); longDone = false;
       target = e.target;
       Bg.poke();
@@ -631,14 +654,16 @@ const XMB = {
         return;
       }
       const idx = this.list().indexOf(it);
-      if (idx < 0) return;
-      if (idx === this.index()) this.activate();
-      else {
-        this.setIndex(idx);
-        Sound.play('move');
-        this.layout();
-        this.focusChanged();
-      }
+      if (idx >= 0) this.tap(idx);
     });
+  },
+
+  /* The first tap on an item selects it, and the next one opens it. */
+  tap(idx) {
+    if (idx === this.index()) return this.activate();
+    this.setIndex(idx);
+    Sound.play('move');
+    this.layout();
+    this.focusChanged();
   },
 };

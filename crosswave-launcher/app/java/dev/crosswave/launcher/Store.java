@@ -86,7 +86,12 @@ final class Store {
                 "youtubeChannels", "",
                 "players", new JSONObject(),
                 "perfPreset", "smooth60",
-                "devMode", false);
+                "devMode", false,
+                "topLayout", "xmb",
+                "digiviceSkin", "stranger",
+                "digiviceDock", "left",
+                "digiviceSize", "standard",
+                "widgetBoard", "");
     }
 
     /** A file in /sdcard/Crosswave, or CrossBar's copy when Crosswave has none (both launchers read the same keys). */
