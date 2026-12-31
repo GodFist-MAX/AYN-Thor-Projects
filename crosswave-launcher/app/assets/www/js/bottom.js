@@ -60,10 +60,11 @@ function batterySvg(level, charging) {
 function wifiSvg(on, level, max) {
   if (Theme.flat) return flatWifi(on, level, max);
   const n = on ? Math.max(1, Math.round(3 * (level + 1) / Math.max(1, max + 1))) : 0;
-  const a = i => (on && i <= n ? 1 : 0.28);
+  const a = i => (!on ? 0.5 : i <= n ? 1 : 0.28);
   return `<svg viewBox="0 0 64 64" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round">` +
     `<path d="M8 25a34 34 0 0 1 48 0" opacity="${a(3)}"/><path d="M17 35a21 21 0 0 1 30 0" opacity="${a(2)}"/>` +
-    `<path d="M26 45a8.5 8.5 0 0 1 12 0" opacity="${a(1)}"/><circle cx="32" cy="53" r="3" fill="#fff" stroke="none" opacity="${on ? 1 : 0.28}"/></svg>`;
+    `<path d="M26 45a8.5 8.5 0 0 1 12 0" opacity="${a(1)}"/><circle cx="32" cy="53" r="3" fill="#fff" stroke="none" opacity="${a(0)}"/>` +
+    (on ? '' : '<path d="M12 12 52 56" stroke="#ff6b6b"/>') + '</svg>';
 }
 
 /* Same icon objects as the top screen's items: { glyph } or { img, shape, style, blur, fallback }. */

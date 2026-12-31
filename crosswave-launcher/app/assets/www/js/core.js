@@ -361,6 +361,10 @@ const Theme = {
     const sel = this.on ? (this.light(c.selection_gradient_start) + this.light(c.selection_gradient_end)) / 2 : 1;
     set('--sub', this.on && this.light(c.text_secondary) > 0.18 ? c.text_secondary : '');
     set('--on-sel', sel < 0.18 ? '#fff' : sel < 0.2 ? '#000' : '');
+    const msg = this.on ? this.messageCards([c.card_gradient_start, c.card_gradient_end]) : [];
+    set('--msg0', msg[0]);
+    set('--msg1', msg[1]);
+    html.classList.toggle('clearcard', msg.length > 0);
     html.classList.toggle('themed', this.on);
     html.classList.toggle('orbs', this.orbs);
     if (this.orbs && this.orbOf !== this.stamp) this.lookAtOrb();
@@ -395,6 +399,17 @@ const Theme = {
   light(v) {
     const [r, g, b, a = 1] = (String(v).match(/[\d.]+/g) || [255, 255, 255]).map(Number);
     return [0.2126 * r ** 2.2, 0.7152 * g ** 2.2, 0.0722 * b ** 2.2].reduce((s, x) => s + x) * (a / 255) ** 2.2;
+  },
+  /* What a message lies on: the theme's two card colors, or none when they do as they are. A card that lets more than a fifth
+     of the wallpaper through is too clear for light words over a bright one, so there it is 90% solid, on a dark base. A dark
+     card keeps its color, a pale one only a hint of it. */
+  messageCards(cards) {
+    const rgba = cards.map(v => (String(v).match(/[\d.]+/g) || [0, 0, 0]).map(Number));
+    if (!rgba.some(([, , , a]) => a < 0.79)) return [];
+    return rgba.map(([r, g, b, a = 1]) => {
+      const own = Math.min(a, (0.05 / this.light([r, g, b])) ** 0.45);
+      return `rgba(${[[r, 8], [g, 12], [b, 24]].map(([x, base]) => Math.round(x * own + base * (1 - own)))},.9)`;
+    });
   },
   /* The theme's accent as #rrggbb, for the wave and the avatar. */
   accent() {
