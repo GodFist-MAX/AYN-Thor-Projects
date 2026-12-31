@@ -386,5 +386,6 @@ html.lightcard #dialog input { color: inherit; background: none; border-color: v
 html.lightcard #dialog .btn:not(.sel) { background: none; box-shadow: inset 0 0 0 2px var(--text2); }
 html.lightcard #stage:not(.digivice) #toast .ti svg { filter: invert(1); }
 html.mixcard :is(#dialog .box, #dialog input, #stage:not(.digivice) #toast, #opts, .pill:not(.primary)) { --ink: var(--ring); --line: var(--rings); text-shadow: var(--ink) 0 0 transparent; }
+html.mixcard #opts .o.off { opacity: 1; color: rgba(255, 255, 255, .6); }
 html.mixcard #dialog .btn.sel { text-shadow: none; }
 html.mixcard #stage:not(.digivice) #toast .ti svg { filter: var(--line); }

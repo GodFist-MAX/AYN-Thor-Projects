@@ -554,6 +554,11 @@ html.clearcard #banner { --text: #fff; --text2: rgba(255, 255, 255, .8); }
 html.lightcard .tab.on { color: var(--text); text-shadow: none; }
 html.lightcard .tab.on .tg > svg.g { filter: invert(1); }
 html.mixcard :is(.tab.on, #banner) { --line: var(--rings); text-shadow: var(--ring) 0 0 transparent; }
+/* The time and Alerts lie on these cards too while their part of the quick menu is open. A see-through card shows the wallpaper. */
+html.lightcard[data-quick=settings] #tabs .clock, html.lightcard[data-quick=notifs] #dock .alerts .l { color: var(--text); text-shadow: none; }
+html.lightcard[data-quick=notifs] #dock .alerts svg:not(.flat) { filter: invert(1); }
+html.mixcard[data-quick=settings] #tabs .clock, html:is(.mixcard, .clearcard)[data-quick=notifs] #dock .alerts .l { color: #fff; text-shadow: var(--ring) 0 0 transparent; }
+html:is(.mixcard, .clearcard)[data-quick=notifs] #dock .alerts svg:not(.flat) { filter: var(--rings); }
 #banner img { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; flex: none; background: rgba(255, 255, 255, .08); }
 #banner .bt { min-width: 0; flex: 1; }
 #banner .ba { font-size: 18px; font-weight: 600; color: var(--text2, rgba(255, 255, 255, .62)); }
