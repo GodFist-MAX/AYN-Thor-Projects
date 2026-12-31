@@ -89,7 +89,7 @@ const QuickPanel = {
       + `<div class="qb" data-act="np-prev">${miniGlyph('prev')}</div><div class="qb" data-act="np-toggle">${miniGlyph(np.playing ? 'pause' : 'play')}</div><div class="qb" data-act="np-next">${miniGlyph('next')}</div></div>` : '';
     const row = (n, i) => {
       const acts = (n.actions || []).map(a => `<span class="na" data-act="na" data-i="${i}" data-a="${a.i}">${esc(a.title)}</span>`).join('');
-      return `<div class="qn${n.gone ? ' gone' : ''}" data-i="${i}"><img class="ni" src="${n.gone ? pkgIcon(n.pkg) : '/img/notif?key=' + enc(n.key)}" onerror="this.onerror=null;this.src='${pkgIcon(n.pkg)}'">`
+      return `<div class="qn" data-i="${i}"><img class="ni" src="${n.gone ? pkgIcon(n.pkg) : '/img/notif?key=' + enc(n.key)}" onerror="this.onerror=null;this.src='${pkgIcon(n.pkg)}'">`
         + `<div class="nb"><div class="nh"><span>${esc(n.app)}</span><em>${esc(Fmt.ago(n.time))}</em></div><b>${esc(n.title)}</b><p>${esc(n.text)}</p>${acts ? `<div class="nacts">${acts}</div>` : ''}</div>`
         + `${n.clearable ? `<span class="nx" data-act="nx" data-i="${i}">${closeMark()}</span>` : ''}</div>`;
     };
@@ -113,6 +113,9 @@ const QuickPanel = {
     this.panel = $('.qpanel', this.el) || this.el.appendChild(el('div'));
     this.panel.className = 'qpanel' + (notifs ? ' notifs' : '');
     this.panel.innerHTML = html;
+    // A long song gets smaller until the sheet holds all of it.
+    const song = $('.qnp .nt', this.panel), end = this.panel.lastElementChild;
+    for (let px = 23; song && px > 14 && end.offsetTop + end.offsetHeight > this.panel.clientHeight - 20; px--) song.style.fontSize = px + 'px';
     if (notifs) $('.qlist', this.el).scrollTop = at;
     this.buildGrid();
     this.paint();

@@ -70,6 +70,7 @@ html.flat #dock { --fg2: rgba(255, 255, 255, .72); }
 html.flat #main :is(.m, .help, .src, .ft em, .frowi > em, .phcap span), html.flat .awclock .date { color: rgba(255, 255, 255, .9); }
 
 /* ---------- quick menu ---------- */
+html.flat .qpanel { --sel1: var(--amber); --glow: rgba(255, 170, 40, .35); }
 html.flat .qt .gl, html.flat .qnp .qb, html.flat .qnp .qb.qfocus, html.flat .qn .nx { background: none; box-shadow: none; }
 html.flat .qt .gl svg, html.flat .qb svg { width: 42px; height: 42px; }
 html.flat .qn .nx { display: grid; place-items: center; }

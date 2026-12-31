@@ -508,12 +508,14 @@ const XMB = {
     this.focusChanged();
   },
 
-  /* Touch on the bottom screen: select an item of the current column, optionally activating it. */
+  /* Touch on the bottom screen: select an item of the current column, optionally activating it. The wheel's list opens at
+     it, so both screens show the same item and the keys go on from there. */
   selectId(id, run) {
     const idx = this.list().findIndex(x => x.id === id);
     if (idx < 0) return Sound.play('bump');
     if (idx !== this.index()) {
       this.giveUp();
+      Digivice.enter();
       this.setIndex(idx);
       Sound.play('move');
       this.layout();
