@@ -11,7 +11,9 @@ import java.util.Random;
 
 public final class CompareTest {
     private static String hunks(String a, String b, Compare.Options o) throws IOException {
-        return Compare.lines(Rope.of(a), Rope.of(b), o, Stop.NEVER).toString();
+        List<Compare.Hunk> all = Compare.lines(Rope.of(a), Rope.of(b), o, Stop.NEVER);
+        all.removeIf(h -> h.quiet);
+        return all.toString();
     }
 
     private static String hunks(String a, String b) throws IOException {
@@ -119,6 +121,68 @@ public final class CompareTest {
                 Check.same(b.size(), k, "all lines are shown");
             }
         }
+    }
+
+    @Test
+    public void emptyLinesDontCount() throws IOException {
+        Rope a = Rope.of("one\n\n\n\ntwo\nthree\nfour"), b = Rope.of("one\ntwo\n\nthree\nfive");
+        Compare.Options o = new Compare.Options();
+        o.emptyLines = true;
+        Compare.Rows r = Compare.rows(a, b, Compare.lines(a, b, o, Stop.NEVER), -1, Stop.NEVER);
+        StringBuilder s = new StringBuilder();
+        for (int i = 0; i < r.count(); i++) s.append(r.a(i)).append('/').append(r.b(i)).append(r.kind(i) == Compare.Rows.SAME ? " " : "! ");
+        Check.same("0/0 1/-1 2/-1 3/-1 4/1 -1/2 5/3 6/4! ", s.toString());
+        Check.same(1, r.hunks.length);
+        Check.same(7, r.hunks[0]);
+        Check.same(6, r.of.get(0).aFrom);
+    }
+
+    @Test
+    public void findsALineAgain() throws Exception {
+        StringBuilder x = new StringBuilder(), y = new StringBuilder();
+        for (int i = 0; i < 40; i++) {
+            x.append("line ").append(i).append('\n');
+            if (i == 20) y.append("new\n");
+            y.append(i == 30 ? "other" : "line " + i).append('\n');
+        }
+        Rope a = Rope.of(x), b = Rope.of(y);
+        List<Compare.Hunk> h = Compare.lines(a, b, new Compare.Options(), Stop.NEVER);
+        Compare.Rows all = Compare.rows(a, b, h, -1, Stop.NEVER), few = Compare.rows(a, b, h, 3, Stop.NEVER);
+        for (int i = 0; i < 40; i++) {
+            Check.same(i, all.a(all.row(i, -1)));
+            int r = few.row(i, -1);
+            Check.that(few.a(r) == i || few.kind(r) == Compare.Rows.FOLDED && few.a(r) < i && i < few.a(r) + few.folded(r), "line " + i);
+        }
+        Check.same(20, all.b(all.row(-1, 20)));
+        Check.same(20, few.b(few.row(-1, 20)));
+        Check.same(0, few.hunk(few.row(-1, 20)));
+    }
+
+    @Test
+    public void foldsOpen() throws IOException {
+        StringBuilder a = new StringBuilder(), b = new StringBuilder();
+        for (int i = 0; i < 100; i++) {
+            a.append("line ").append(i).append('\n');
+            b.append(i == 50 ? "other" : "line " + i).append('\n');
+        }
+        Rope x = Rope.of(a), y = Rope.of(b);
+        Compare.Rows r = Compare.rows(x, y, Compare.lines(x, y, new Compare.Options(), Stop.NEVER), 3, Stop.NEVER);
+        Check.same(9, r.count());
+        Check.same(Compare.Rows.FOLDED, r.kind(0));
+        Check.same(47, r.folded(0));
+        Check.same(4, r.hunks[0]);
+        Check.same(0, r.hunk(0));
+        Check.same(0, r.hunk(8));
+        r = r.unfold(0);
+        Check.same(55, r.count());
+        Check.same(50, r.hunks[0]);
+        Check.same(Compare.Rows.CHANGED, r.kind(50));
+        Check.same(51, r.end(0));
+        for (int i = 0; i < 50; i++) Check.same(i, r.a(i));
+        Check.same(Compare.Rows.FOLDED, r.kind(54));
+        r = r.unfold(54);
+        Check.same(x.lines(), r.count());
+        for (int i = 0; i < r.count(); i++) Check.that(r.a(i) == i && r.b(i) == i && r.kind(i) != Compare.Rows.FOLDED, "row " + i);
     }
 
     private static int shortest(List<String> a, List<String> b) {

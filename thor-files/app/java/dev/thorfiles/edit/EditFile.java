@@ -1,7 +1,6 @@
 package dev.thorfiles.edit;
 
 import java.io.BufferedOutputStream;
-import java.io.EOFException;
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -91,7 +90,7 @@ public final class EditFile {
             Load.Progress progress, Stop stop) throws IOException {
         // Its size and time are taken first. If it changes while it's being read, that shows before it is saved.
         FileItem item = source.stat(path, stop);
-        if (item == null) throw new SourceException(SourceException.Kind.NOT_FOUND, path);
+        if (item == null) throw new SourceException(SourceException.Kind.NOT_FOUND, "This file isn't there any more.");
         Draft draft = null;
         try (SeekableByteChannel in = source.open(path, stop)) {
             long size = Math.max(0, in.size());
@@ -151,7 +150,7 @@ public final class EditFile {
         return into -> {
             if (left[0] == 0) return -1;
             int n = in.read(ByteBuffer.wrap(into, 0, (int) Math.min(into.length, left[0])));
-            if (n < 0) throw new EOFException("the file got shorter while it was read");
+            if (n < 0) throw new SourceException(SourceException.Kind.DAMAGED, "The file got shorter while it was read.");
             copy.add(into, 0, n);
             left[0] -= n;
             return n;
@@ -294,7 +293,7 @@ public final class EditFile {
                 }
                 FileItem item = to.stat(path, stop);
                 if (item == null || item.size >= 0 && item.size != size) {
-                    throw new SourceException(SourceException.Kind.DAMAGED, "the file doesn't have the size that was written");
+                    throw new SourceException(SourceException.Kind.DAMAGED, "The saved file doesn't have the size that was written.");
                 }
                 target = to;
                 written = new Draft.About(to.id(), path, name, item.size, item.modified);

@@ -13,6 +13,7 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
@@ -56,7 +57,7 @@ final class CodeView extends View implements PadView, TextDoc.Watcher, LineBoxes
     static final float LEAST = 7, MOST = 48, NORMAL = 13.5f;
     private static final int BLINK = 530, KEPT = 500;
     private static final float BELOW = 0.6f;
-    private static final int NONE = -1, CARET = 0, FROM = 1, TO = 2, THUMB = 3;
+    private static final int NONE = -1, CARET = 0, FROM = 1, TO = 2, THUMB = 3, WORDS = 4;
 
     private final Kit k;
     private final Host host;
@@ -94,6 +95,10 @@ final class CodeView extends View implements PadView, TextDoc.Watcher, LineBoxes
     private boolean caretOn = true, typingNow, down, handles;
     private int grabbed = NONE;
     private float grabX, grabY, touchX, touchY;
+    /** The word under a long press, where the finger was then, and whether it has left that place. */
+    private int[] picked;
+    private float fromX, fromY;
+    private boolean left;
     private float lastFly;
     private long scrolledAt;
     private int[] pair;
@@ -727,17 +732,21 @@ final class CodeView extends View implements PadView, TextDoc.Watcher, LineBoxes
         public void onLongPress(MotionEvent e) {
             if (fingers.isInProgress() || e.getPointerCount() > 1) return;
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-            word(e);
-            grabbed = TO;
+            picked = word(e);
+            grabbed = WORDS;
             grabX = 0;
             grabY = 0;
+            fromX = e.getX();
+            fromY = e.getY();
+            left = false;
         }
 
-        private void word(MotionEvent e) {
+        private int[] word(MotionEvent e) {
             int[] w = typing.word(place(e.getX(), e.getY()));
             doc.select(w[0], w[1]);
             handles = true;
             invalidate();
+            return w;
         }
 
         @Override
@@ -796,7 +805,7 @@ final class CodeView extends View implements PadView, TextDoc.Watcher, LineBoxes
             if (grabbed == THUMB) {
                 float part = Math.max(0, Math.min(1, (touchY - k.dp(20)) / (getHeight() - k.dp(40))));
                 jump(part);
-            } else {
+            } else if (grabbed != WORDS || leaves()) {
                 drag();
                 removeCallbacks(pull);
                 post(pull);
@@ -807,7 +816,7 @@ final class CodeView extends View implements PadView, TextDoc.Watcher, LineBoxes
             removeCallbacks(pull);
             if (glass != null) glass.dismiss();
             glass = null;
-            if (grabbed == FROM || grabbed == TO) {
+            if (grabbed == FROM || grabbed == TO || grabbed == WORDS) {
                 // The gesture detector has to know that this one is over.
                 MotionEvent over = MotionEvent.obtain(e);
                 over.setAction(MotionEvent.ACTION_CANCEL);
@@ -833,6 +842,12 @@ final class CodeView extends View implements PadView, TextDoc.Watcher, LineBoxes
         invalidate();
     }
 
+    /** After a long press, small movements of the finger mean nothing. */
+    private boolean leaves() {
+        if (!left) left = Math.hypot(touchX - fromX, touchY - fromY) > ViewConfiguration.get(getContext()).getScaledTouchSlop();
+        return left;
+    }
+
     private void drag() {
         float x = touchX - grabX, y = Math.max(0, Math.min(getHeight() - 1, touchY - grabY));
         int at = place(x, y);
@@ -847,6 +862,11 @@ final class CodeView extends View implements PadView, TextDoc.Watcher, LineBoxes
             case TO:
                 if (at < doc.from()) grabbed = FROM;
                 doc.select(doc.from(), at);
+                break;
+            case WORDS:
+                int[] w = typing.word(at);
+                if (at < picked[0]) doc.select(picked[1], Math.min(picked[0], w[0]));
+                else doc.select(picked[0], at > picked[1] ? w[1] : picked[1]);
                 break;
             default:
                 return;

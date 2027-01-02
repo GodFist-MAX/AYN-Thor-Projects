@@ -134,7 +134,7 @@ final class Typist extends BaseInputConnection {
     /** Takes the place of what is still open, or of the selection. Gives where it starts. */
     private int put(TextDoc d, String s, int caret) {
         int from = view.openFrom >= 0 ? view.openFrom : d.from(), to = view.openFrom >= 0 ? view.openTo : d.to();
-        d.replace(from, to, s, TextDoc.Kind.TYPE);
+        d.replace(from, to, d.end().in(s), TextDoc.Kind.TYPE);
         int end = d.caret();
         if (caret != 1) d.moveTo(caret > 0 ? end + caret - 1 : from + caret);
         return from;

@@ -97,6 +97,8 @@ final class EditScreen extends DeskScreen {
     /** Where the text was, for when its views are built again or the file is read again. */
     private int top, caret;
     private boolean placed;
+    /** The line to begin at, or -1. */
+    private int start = -1;
     private String problem;
     private boolean notText, tooLarge;
     private double part = -1;
@@ -121,6 +123,13 @@ final class EditScreen extends DeskScreen {
     EditScreen(Opening what) {
         this(what.file, what.item.name);
         place(what.state);
+        open(null);
+    }
+
+    /** Opens a file at a line. */
+    EditScreen(Spot spot, int line) {
+        this(spot, spot.name());
+        start = line;
         open(null);
     }
 
@@ -230,10 +239,13 @@ final class EditScreen extends DeskScreen {
         if (!file.restored && caret > 0) doc.moveTo(Math.min(caret, doc.text().length()));
         placed = true;
         if (file.restored && top == 0) top = doc.caret();
+        if (start >= 0) doc.moveTo(top = doc.text().lineStart(Math.min(start, doc.text().lines() - 1)));
         put();
         build();
+        if (start > 0 && view != null) view.post(() -> view.reveal(top, true));
+        start = -1;
         if (find.active()) find.changed();
-        if (file.restored) {
+        if (file.restored && doc.unsaved()) {
             Say.it("This is the text from before, with changes that aren't saved yet.", "Discard them", this::discard);
             look();
         } else if (file.loaded.broken > 0) {
@@ -437,8 +449,8 @@ final class EditScreen extends DeskScreen {
 
     private View outline(Kit k) {
         outline = new Lines(k, new Names(k));
-        int now = section(doc.caret());
-        if (now >= 0) outline.row(now);
+        marked = section(doc.caret());
+        if (marked >= 0) outline.row(marked);
         return outline;
     }
 
@@ -464,6 +476,8 @@ final class EditScreen extends DeskScreen {
         outline.changed(marked);
         if (!outline.hasFocus() && marked >= 0) outline.row(marked);
     }
+
+    private static final String DEEPER = "\u2003".repeat(12);
 
     private final class Names extends Lines.Adapter {
         private final Kit k;
@@ -497,12 +511,10 @@ final class EditScreen extends DeskScreen {
             Row r = (Row) v;
             if (symbols.isEmpty()) {
                 r.title("Nothing to list in this text").end(null).marked(false);
-                r.setPadding(0, 0, 0, 0);
                 return;
             }
             Highlighter.Symbol s = symbols.get(i);
-            r.title(s.name).end(Texts.number(s.line + 1)).marked(i == marked).onIcon(null);
-            r.setPadding(k.dp(14 * Math.min(6, s.depth)), 0, 0, 0);
+            r.title(DEEPER.substring(0, 2 * Math.min(6, s.depth)) + s.name).end(Texts.number(s.line + 1)).marked(i == marked).onIcon(null);
         }
 
         @Override
@@ -1082,7 +1094,7 @@ final class EditScreen extends DeskScreen {
         }
         EditFile f = file;
         EditFile.Saving s = f.saving();
-        write(f, s, stop -> {
+        write(f, s, f.source(), stop -> {
             if (!sure && f.now(stop) == EditFile.Now.CHANGED) return false;
             s.run(stop);
             return true;
@@ -1094,8 +1106,24 @@ final class EditScreen extends DeskScreen {
         boolean run(Stop stop) throws IOException;
     }
 
-    private void write(EditFile f, EditFile.Saving s, Write how, Runnable ask, Runnable then) {
-        saving = Work.run(stop -> how.run(stop), done -> {
+    private void write(EditFile f, EditFile.Saving s, FileSource to, Write how, Runnable ask, Runnable then) {
+        FileSource use;
+        try {
+            // For itself, because it goes on when the screen is closed.
+            use = Sources.hold(to);
+        } catch (IOException e) {
+            cantSave(e, then);
+            return;
+        }
+        saving = Work.run(stop -> {
+            Closeable busy = use.busy();
+            try {
+                return how.run(stop);
+            } finally {
+                busy.close();
+                Sources.release(use);
+            }
+        }, done -> {
             saving = null;
             if (!done) {
                 closeThen = false;
@@ -1186,13 +1214,13 @@ final class EditScreen extends DeskScreen {
         Deck.saveAs("Save the text", spot == null ? null : spot.up(), called, to -> {
             if (f != file || saving != null) return;
             EditFile.Saving s = f.saving();
-            write(f, s, stop -> {
+            write(f, s, to.source, stop -> {
                 if (to.source.stat(to.path, stop) != null && !(spot != null && to.equals(spot))) return false;
                 s.run(to.source, to.path, to.name(), true, stop);
                 return true;
             }, () -> new Ask("Replace “" + to.name() + "”?").icon(Icons.WARNING).text("There is a file with this name already.").danger("Replace", () -> {
                 EditFile.Saving again = f.saving();
-                write(f, again, stop -> {
+                write(f, again, to.source, stop -> {
                     again.run(to.source, to.path, to.name(), true, stop);
                     return true;
                 }, null, then);
@@ -1219,6 +1247,8 @@ final class EditScreen extends DeskScreen {
     }
 
     private void compareSaved() {
+        if (file == null || spot == null) return;
+        Deck.open(new CompareScreen(new CompareScreen.Side(spot), new CompareScreen.Side(called + " as it is here", doc.text())));
     }
 
     // ---------- the controller ----------
@@ -1269,7 +1299,7 @@ final class EditScreen extends DeskScreen {
         if (file == null) return hintsWith();
         if (has(keys)) {
             return second ? Hints.of("A", "Capital", "X", "Delete a word", "L1/R1", "A word back, on")
-                    : Hints.of("X", "Delete", "Y", "Space", "L1/R1", "Left, right", "R2", "More signs", "Start", "New line", "B", "To the text");
+                    : Hints.of("X", "Delete", "Y", "Space", "L1/R1", "Left, right", "R2", "Signs", "Start", "New line", "B", "Text");
         }
         if (second) return Hints.of("↕↔", "Select", "A", "Select the word", "L1/R1", "Find back, on", "X", "Find");
         return hintsWith("X", "Save", "Y", "Menu", "L1/R1", "Undo, redo", "L2", "Select");

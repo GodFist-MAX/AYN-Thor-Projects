@@ -18,12 +18,15 @@ public final class Compare {
     /** Lines aFrom to aTo of the first text became bFrom to bTo of the second. One of the two may be empty. */
     public static final class Hunk {
         public final int aFrom, aTo, bFrom, bTo;
+        /** It only adds or takes away what doesn't count, see {@link Options#emptyLines}. */
+        public final boolean quiet;
 
-        Hunk(int aFrom, int aTo, int bFrom, int bTo) {
+        Hunk(int aFrom, int aTo, int bFrom, int bTo, boolean quiet) {
             this.aFrom = aFrom;
             this.aTo = aTo;
             this.bFrom = bFrom;
             this.bTo = bTo;
+            this.quiet = quiet;
         }
 
         @Override
@@ -59,8 +62,7 @@ public final class Compare {
             int i0 = i, k0 = k;
             while (gone[i]) i++;
             while (added[k]) k++;
-            if (o.emptyLines && only(x, i0, i, empty) && only(y, k0, k, empty)) continue;
-            out.add(new Hunk(i0, i, k0, k));
+            out.add(new Hunk(i0, i, k0, k, o.emptyLines && only(x, i0, i, empty) && only(y, k0, k, empty)));
         }
         return out;
     }
@@ -360,7 +362,8 @@ public final class Compare {
         private int[] a = new int[256], b = new int[256];
         private byte[] kind = new byte[256];
         private int count;
-        /** The first row of each hunk. */
+        /** The hunks that count, and the first row of each. */
+        public final List<Hunk> of = new ArrayList<>();
         public int[] hunks = {};
 
         public int count() {
@@ -388,6 +391,62 @@ public final class Compare {
 
         private int lines;
 
+        /** The same with the lines that a fold leaves out. */
+        public Rows unfold(int row) {
+            int more = folded(row) - 1, n = count + more;
+            Rows r = new Rows();
+            r.lines = lines;
+            r.count = n;
+            r.a = wider(a, row, more, n);
+            r.b = wider(b, row, more, n);
+            r.kind = Arrays.copyOf(kind, n);
+            System.arraycopy(kind, row, r.kind, row + more, count - row);
+            for (int i = 0; i <= more; i++) {
+                r.a[row + i] = a[row] + i;
+                r.b[row + i] = b[row] + i;
+                r.kind[row + i] = SAME;
+            }
+            r.of.addAll(of);
+            r.hunks = hunks.clone();
+            for (int i = 0; i < r.hunks.length; i++) if (r.hunks[i] > row) r.hunks[i] += more;
+            return r;
+        }
+
+        private int[] wider(int[] from, int row, int more, int n) {
+            int[] to = Arrays.copyOf(from, n);
+            System.arraycopy(from, row, to, row + more, count - row);
+            return to;
+        }
+
+        /** The row behind the last one of a hunk. */
+        public int end(int hunk) {
+            int r = hunks[hunk];
+            while (r < count && kind[r] != SAME && kind[r] != FOLDED && (hunk + 1 == hunks.length || r < hunks[hunk + 1])) r++;
+            return r;
+        }
+
+        /** The hunk that a row is in or that comes after it; the last one behind all of them; -1 if there are none. */
+        public int hunk(int row) {
+            int from = 0, to = hunks.length;
+            while (from < to) {
+                int mid = (from + to) / 2;
+                if (end(mid) <= row) from = mid + 1;
+                else to = mid;
+            }
+            return Math.min(from, hunks.length - 1);
+        }
+
+        /** The row with a line of the first text, or with one of the second text if x is -1. If it is folded up, the fold. */
+        public int row(int x, int y) {
+            int[] side = x >= 0 ? a : b;
+            int line = x >= 0 ? x : y, found = 0;
+            for (int i = 0; i < count; i++) {
+                if (side[i] > line) break;
+                if (side[i] >= 0) found = i;
+            }
+            return found;
+        }
+
         private void add(int x, int y, byte k) {
             if (count == a.length) {
                 int n = count * 2;
@@ -405,13 +464,18 @@ public final class Compare {
     public static Rows rows(Rope a, Rope b, List<Hunk> hunks, int around, Stop stop) throws IOException {
         Rows out = new Rows();
         out.lines = a.lines();
-        out.hunks = new int[hunks.size()];
-        int i = 0, k = 0;
+        for (Hunk h : hunks) if (!h.quiet) out.of.add(h);
+        out.hunks = new int[out.of.size()];
+        int i = 0, k = 0, loud = 0;
         for (int n = 0; n < hunks.size(); n++) {
             Hunk h = hunks.get(n);
             stop.check();
             same(out, i, k, h.aFrom - i, around, n > 0, true);
-            out.hunks[n] = out.count;
+            if (h.quiet) {
+                for (i = h.aFrom, k = h.bFrom; i < h.aTo || k < h.bTo; ) out.add(i < h.aTo ? i++ : -1, k < h.bTo ? k++ : -1, Rows.SAME);
+                continue;
+            }
+            out.hunks[loud++] = out.count;
             int[] with = pairs(a, b, h);
             int y = h.bFrom;
             for (int x = h.aFrom; x < h.aTo; x++) {
