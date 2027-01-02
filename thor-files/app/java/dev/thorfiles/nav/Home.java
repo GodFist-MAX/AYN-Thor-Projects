@@ -756,6 +756,10 @@ public final class Home extends Screen implements Tree.Taps {
                 case KeyEvent.KEYCODE_W:
                     front.close(front.at());
                     return true;
+                case KeyEvent.KEYCODE_L:
+                    // The action for it needs a folder, and the places are none.
+                    GoTo.show(front);
+                    return true;
                 default:
                     return false;
             }

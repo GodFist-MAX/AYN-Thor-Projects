@@ -252,7 +252,7 @@ final class Crumbs extends Drawn implements PadView {
     @Override
     public String hint() {
         Part p = chosen();
-        return p == null ? null : p.hidden != null ? "Folders above" : p == all.get(all.size() - 1) ? "Folder menu" : "Go there";
+        return p == null ? null : p.hidden != null ? "Folders above" : p.spot == null ? "To the places" : p == all.get(all.size() - 1) ? "Folder menu" : "Go there";
     }
 
     @Override

@@ -129,14 +129,14 @@ final class Drag implements Stage.Grip {
         card.setTranslationY(up >= 0 ? up : y - stage.getPaddingTop() + tick * 46);
     }
 
-    /** Near its edges the list moves along. */
+    /** Near its edges the list moves along, slowly at first, so that what is there can still be hit. */
     private void scroll(Lines list) {
         Rect r = on(stage, list);
-        int edge = Math.min(tick * 56, r.height() / 4);
+        int edge = Math.min(tick * 48, r.height() / 4);
         if (hinge != null && stage.top) r.bottom = Math.min(r.bottom, stage.getHeight() - hinge.getHeight());
         if (hinge != null && !stage.top) r.top = Math.max(r.top, hinge.getHeight());
         float by = y < r.top + edge ? y - r.top - edge : y > r.bottom - edge ? y - r.bottom + edge : 0;
-        if (by != 0 && y > r.top && y < r.bottom) list.scrollBy(0, Math.round(by / edge * tick * 11));
+        if (by != 0 && y > r.top && y < r.bottom) list.scrollBy(0, Math.round(by * Math.abs(by) / edge / edge * tick * 12));
     }
 
     private void aim(Target found) {
@@ -172,7 +172,8 @@ final class Drag implements Stage.Grip {
 
     /** A view's rectangle in the coordinates of its stage. */
     static Rect on(Stage s, View v) {
-        Rect r = new Rect(0, 0, v.getWidth(), v.getHeight());
+        Rect r = new Rect();
+        v.getDrawingRect(r);
         s.offsetDescendantRectToMyCoords(v, r);
         return r;
     }

@@ -142,14 +142,6 @@ public final class Menu extends Overlay {
         return first;
     }
 
-    private static View firstIn(View v) {
-        if (v.getVisibility() != View.VISIBLE || !v.isEnabled()) return null;
-        if (v.isClickable() || v instanceof PadView) return v;
-        View found = null;
-        for (int i = 0; v instanceof ViewGroup && found == null && i < ((ViewGroup) v).getChildCount(); i++) found = firstIn(((ViewGroup) v).getChildAt(i));
-        return found;
-    }
-
     @Override
     protected View make(Kit k) {
         LinearLayout l = k.column();
@@ -167,7 +159,7 @@ public final class Menu extends Overlay {
             inner.addView(v, v.getLayoutParams() != null ? v.getLayoutParams()
                     : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             if (i == checked) first = v;
-            else if (first == null) first = firstIn(v);
+            else if (first == null) first = Stage.firstIn(v);
         }
         inner.setPadding(0, 0, 0, k.dp(10));
         l.addView(k.growDown(k.scroll(inner)));

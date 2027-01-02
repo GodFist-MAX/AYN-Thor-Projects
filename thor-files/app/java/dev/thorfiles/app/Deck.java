@@ -76,6 +76,7 @@ public final class Deck {
     /** Opens a page of the settings, or the list of pages with null. */
     public static void settings(String page) {
         Show.open(new Settings(page), null, null);
+        Stages.use(Stages.of(page != null));
     }
 
     /** Opens a file with what fits best, and a folder in the pane in use. Around: the files for next and previous, or none. */

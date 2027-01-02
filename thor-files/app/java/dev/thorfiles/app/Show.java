@@ -35,6 +35,7 @@ final class Show {
         private FrameLayout first, second;
         private View focusFirst, focusSecond;
         private boolean full, keepOn, covered, attached;
+        private int[] wayFirst, waySecond;
 
         Entry(Screen screen, Stage where) {
             this.screen = screen;
@@ -79,11 +80,31 @@ final class Show {
 
         void again() {
             if (!attached) return;
+            keepFocus();
             screen.detach();
             first.removeAllViews();
             if (second != null) second.removeAllViews();
             screen.attach(first, second);
+            giveFocus();
             refresh();
+        }
+
+        /** The same views come again in a moment, and the focus has to be where it was. */
+        void keepFocus() {
+            wayFirst = way(first);
+            waySecond = way(second);
+        }
+
+        private static int[] way(FrameLayout f) {
+            Stage s = f == null ? null : Stage.of(f);
+            return s == null ? null : s.focusIn(f);
+        }
+
+        void giveFocus() {
+            // The panes know by themselves where the user is.
+            if (this == STACK.get(0)) return;
+            if (first != null) Stage.of(first).focusAt(first, wayFirst);
+            if (second != null) Stage.of(second).focusAt(second, waySecond);
         }
 
         void full(boolean on) {
@@ -184,8 +205,10 @@ final class Show {
 
     /** All views are built again, for other colors or another text size. */
     static void look() {
+        for (Entry e : STACK) e.keepFocus();
         for (DeckActivity a : THERE) a.stage().look();
         arrange(stages);
+        for (Entry e : STACK) e.giveFocus();
         if (gateUp) {
             dropGate();
             gate();

@@ -71,7 +71,7 @@ final class Buttons implements Pad.Target {
         Stage s = Stages.front();
         if (s == null) return;
         Screen c = current();
-        if (c == null) {
+        if (c == null || s.isHeld()) {
             s.press(p);
             return;
         }
