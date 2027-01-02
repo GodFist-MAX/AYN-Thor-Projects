@@ -82,7 +82,7 @@ final class Log {
     Run read(String id) throws IOException {
         Run known = null;
         for (Run r : runs()) if (r.id.equals(id)) known = r;
-        Run r = known == null ? null : parse(file(id));
+        Run r = known == null || !file(id).exists() ? null : parse(file(id));
         if (r == null) return null;
         r.end = known.end;
         r.why = known.why;
@@ -201,9 +201,12 @@ final class Log {
     synchronized void store(Run r, boolean always) throws IOException {
         r.count();
         List<Run> all = runs();
-        all.removeIf(o -> o.id.equals(r.id));
+        boolean known = all.removeIf(o -> o.id.equals(r.id));
         if (!always && r.nothing()) {
             file(r.id).delete();
+            if (!known) return;
+            runs = all;
+            store();
             return;
         }
         int at = 0;

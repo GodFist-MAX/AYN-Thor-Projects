@@ -258,6 +258,27 @@ public class RunnerTest {
         }
     }
 
+    /** The app ended after it had written down what it was about to do, and before anything happened. */
+    @Test
+    public void leavesNoEmptyRunInTheLog() throws Exception {
+        try (World w = new World()) {
+            w.file("/A/a.txt");
+            Rule r = w.on(w.rule("/A", "/B"));
+            w.before = s -> {
+                throw w.end();
+            };
+            Check.fails(World.Dead.class, () -> w.run(r));
+            w.before = s -> { };
+            w.begin();
+            String cut = w.store.log.runs().get(0).id;
+            Check.same(1, w.run(r).done);
+            Check.same(1, w.store.log.runs().size());
+            Check.same(null, w.store.log.read(cut));
+            w.begin();
+            Check.same(1, w.store.log.runs().size(), "also after the next start");
+        }
+    }
+
     /** The app ended after files were sent back and before that was written down. */
     @Test
     public void finishesAnUndo() throws Exception {
