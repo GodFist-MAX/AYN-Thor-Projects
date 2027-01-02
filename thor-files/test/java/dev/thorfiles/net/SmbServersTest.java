@@ -22,7 +22,7 @@ public final class SmbServersTest {
     }
 
     private static SmbSource source(Server server) {
-        return new SmbSource(server, Servers.SECRETS);
+        return new SmbSource(server, Servers.LOGINS);
     }
 
     private static void all(int port, String share) throws Exception {
@@ -103,21 +103,21 @@ public final class SmbServersTest {
         server.user = "";
         for (int port : new int[] {4445, 4448, 4449}) {
             server.port = port;
-            try (SmbSource s = new SmbSource(server, Servers.secrets(null, null, null))) {
+            try (SmbSource s = new SmbSource(server, Servers.logins(null, null, null))) {
                 that(SourceContract.list(s, "/").containsKey("Open"), "a guest sees the shares");
                 that(SourceContract.list(s, "/Open").size() > 0, "the open share");
                 fails(Kind.DENIED, () -> SourceContract.list(s, "/Files"));
             }
         }
         server.port = 4446;
-        try (SmbSource s = new SmbSource(server, Servers.secrets(null, null, null))) {
+        try (SmbSource s = new SmbSource(server, Servers.logins(null, null, null))) {
             Question q = Servers.asks(Question.Ask.SETTINGS, () -> SourceContract.list(s, "/"));
             that(q.getMessage().contains("user name"), q.getMessage());
         }
         // A guest has no key, so nothing can be encrypted.
         server.port = 4445;
         server.encrypt = true;
-        try (SmbSource s = new SmbSource(server, Servers.secrets(null, null, null))) {
+        try (SmbSource s = new SmbSource(server, Servers.logins(null, null, null))) {
             Servers.asks(Question.Ask.SETTINGS, () -> SourceContract.list(s, "/"));
             same(0, s.connections(), "nothing stays open");
         }
@@ -127,10 +127,10 @@ public final class SmbServersTest {
     public void wrongPasswordAndNobodyThere() throws Exception {
         if (!Servers.there(4445)) return;
         Server server = server(4445);
-        try (SmbSource s = new SmbSource(server, Servers.secrets(null, null, null))) {
+        try (SmbSource s = new SmbSource(server, Servers.logins(null, null, null))) {
             Servers.asks(Question.Ask.PASSWORD, () -> s.stat("/Files", Stop.NEVER));
         }
-        try (SmbSource s = new SmbSource(server, Servers.secrets("not this one", null, null))) {
+        try (SmbSource s = new SmbSource(server, Servers.logins("not this one", null, null))) {
             Question q = Servers.asks(Question.Ask.PASSWORD, () -> s.stat("/Files", Stop.NEVER));
             that(!q.getMessage().contains("not this one") && q.getCause() == null, "no password in the message");
         }

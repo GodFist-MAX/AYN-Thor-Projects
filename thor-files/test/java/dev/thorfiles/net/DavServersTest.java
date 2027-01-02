@@ -21,7 +21,7 @@ public final class DavServersTest {
     }
 
     private static DavSource source(Server server) {
-        return new DavSource(server, Servers.SECRETS);
+        return new DavSource(server, Servers.LOGINS);
     }
 
     private static void all(Server server, boolean broken, NetContract.Limits limits) throws Exception {
@@ -143,11 +143,11 @@ public final class DavServersTest {
         if (!Servers.there(8081)) return;
         for (String base : new String[] {"/dav", "/digest"}) {
             Server server = server(8081, Server.Safety.NONE, base);
-            try (DavSource s = new DavSource(server, Servers.secrets("not this one", null, null))) {
+            try (DavSource s = new DavSource(server, Servers.logins("not this one", null, null))) {
                 Question q = Servers.asks(Question.Ask.PASSWORD, () -> s.stat("/", Stop.NEVER));
                 that(!q.getMessage().contains("not this one"), "the message has no password");
             }
-            try (DavSource s = new DavSource(server, Servers.secrets(null, null, null))) {
+            try (DavSource s = new DavSource(server, Servers.logins(null, null, null))) {
                 Servers.asks(Question.Ask.PASSWORD, () -> s.stat("/", Stop.NEVER));
             }
             server.user = "";

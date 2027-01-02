@@ -52,8 +52,8 @@ public final class SmbSource extends NetSource implements Pool.Maker<SmbLink> {
     private final Shared<SmbLink> shared = new Shared<>(this);
     private volatile boolean known;
 
-    public SmbSource(Server server, Secrets secrets) {
-        super(server, secrets);
+    public SmbSource(Server server, Logins logins) {
+        super(server, logins);
     }
 
     /** A share and the path in it. */
@@ -114,7 +114,7 @@ public final class SmbSource extends NetSource implements Pool.Maker<SmbLink> {
     @Override
     public SmbLink make(Stop stop) throws IOException {
         try {
-            SmbLink link = new SmbLink(server, secrets, known, stop);
+            SmbLink link = new SmbLink(server, logins, known, stop);
             known = true;
             return link;
         } catch (IOException e) {
@@ -641,7 +641,7 @@ public final class SmbSource extends NetSource implements Pool.Maker<SmbLink> {
         });
     }
 
-    /** How many connections are open, for the tests. */
+    @Override
     int connections() {
         return shared.open();
     }

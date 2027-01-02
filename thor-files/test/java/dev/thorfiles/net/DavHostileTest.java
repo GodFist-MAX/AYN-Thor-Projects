@@ -24,7 +24,7 @@ public final class DavHostileTest {
     private static final String NO = Script.status("401 Unauthorized", "", "WWW-Authenticate: Basic realm=\"x\"");
 
     private static DavSource source(Script script, String base) {
-        return new DavSource(script.server(base), Servers.SECRETS);
+        return new DavSource(script.server(base), Servers.LOGINS);
     }
 
     private static String entry(String href, String props) {

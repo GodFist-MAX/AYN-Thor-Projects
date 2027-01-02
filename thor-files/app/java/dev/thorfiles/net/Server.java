@@ -11,11 +11,13 @@ import java.util.Map;
  */
 public final class Server {
     public enum Kind {
-        SMB(445), FTP(21), SFTP(22), WEBDAV(443);
+        SMB("SMB", 445), FTP("FTP", 21), SFTP("SFTP", 22), WEBDAV("WebDAV", 443);
 
+        public final String title;
         public final int port;
 
-        Kind(int port) {
+        Kind(String title, int port) {
+            this.title = title;
             this.port = port;
         }
     }
@@ -75,15 +77,25 @@ public final class Server {
     }
 
     public String passwordName() {
-        return "net." + id + ".password";
+        return secrets() + "password";
     }
 
     public String keyName() {
-        return "net." + id + ".key";
+        return secrets() + "key";
     }
 
     public String keyPasswordName() {
-        return "net." + id + ".key-password";
+        return secrets() + "key-password";
+    }
+
+    /** What all the names in the store for secrets start with. */
+    public String secrets() {
+        return id + "/";
+    }
+
+    /** What the user calls it, or else its address. */
+    public String label() {
+        return name.isEmpty() ? host : name;
     }
 
     public Server copy() {

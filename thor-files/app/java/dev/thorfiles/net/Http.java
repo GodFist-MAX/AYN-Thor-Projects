@@ -223,7 +223,7 @@ final class Http implements Pool.Maker<Http.Line>, Closeable {
     private static final Pattern FIELD = Pattern.compile("([A-Za-z0-9-]+)\\s*=\\s*(?:\"((?:[^\"\\\\]|\\\\.)*)\"|([^\\s,]+))");
 
     private final Server server;
-    private final Secrets secrets;
+    private final Logins logins;
     private final boolean safe;
     private final Pool<Line> pool = new Pool<>(6, this);
     private final SecureRandom random = new SecureRandom();
@@ -239,9 +239,9 @@ final class Http implements Pool.Maker<Http.Line>, Closeable {
      */
     private final Map<String, Cookie> cookies = new LinkedHashMap<>();
 
-    Http(Server server, Secrets secrets) {
+    Http(Server server, Logins logins) {
         this.server = server;
-        this.secrets = secrets;
+        this.logins = logins;
         safe = server.safety != Server.Safety.NONE;
     }
 
@@ -280,7 +280,7 @@ final class Http implements Pool.Maker<Http.Line>, Closeable {
     }
 
     private char[] password() throws IOException {
-        return NetSource.password(server, secrets);
+        return NetSource.password(server, logins);
     }
 
     /** A server says nothing on a resting connection unless it ends it. */

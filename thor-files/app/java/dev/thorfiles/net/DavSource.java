@@ -38,9 +38,9 @@ public final class DavSource extends NetSource {
     /** Whether the server takes the time of a file. Null: not tried yet. */
     private volatile Boolean times;
 
-    public DavSource(Server server, Secrets secrets) {
-        super(server, secrets);
-        http = new Http(this.server, secrets);
+    public DavSource(Server server, Logins logins) {
+        super(server, logins);
+        http = new Http(this.server, logins);
     }
 
     @Override
@@ -570,7 +570,7 @@ public final class DavSource extends NetSource {
         return e == null || e.free < 0 || e.used < 0 || e.free + e.used == 0 ? null : new Space(e.free + e.used, e.free);
     }
 
-    /** How many connections are open, for the tests. */
+    @Override
     int connections() {
         return http.connections();
     }

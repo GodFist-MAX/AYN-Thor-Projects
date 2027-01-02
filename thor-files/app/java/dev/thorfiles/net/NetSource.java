@@ -25,12 +25,12 @@ abstract class NetSource implements FileSource {
     }
 
     final Server server;
-    final Secrets secrets;
+    final Logins logins;
     private volatile boolean closed;
 
-    NetSource(Server server, Secrets secrets) {
+    NetSource(Server server, Logins logins) {
         this.server = server.copy();
-        this.secrets = secrets;
+        this.logins = logins;
     }
 
     @Override
@@ -40,7 +40,7 @@ abstract class NetSource implements FileSource {
 
     @Override
     public String name() {
-        return server.name.isEmpty() ? server.host : server.name;
+        return server.label();
     }
 
     @Override
@@ -68,13 +68,16 @@ abstract class NetSource implements FileSource {
         return "/";
     }
 
+    /** How many connections are open now. */
+    abstract int connections();
+
     /** The password, or the question for it. Only for servers with an account. */
     char[] password() throws IOException {
-        return password(server, secrets);
+        return password(server, logins);
     }
 
-    static char[] password(Server server, Secrets secrets) throws IOException {
-        char[] p = secrets.password(server);
+    static char[] password(Server server, Logins logins) throws IOException {
+        char[] p = logins.password(server);
         if (p == null) throw Question.password(server, false);
         return p;
     }

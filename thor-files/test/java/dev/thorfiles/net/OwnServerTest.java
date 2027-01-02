@@ -19,7 +19,7 @@ import java.util.Arrays;
 
 /** The app's FTP client and its FTP server with each other, as on two devices that both have the app. */
 public final class OwnServerTest {
-    private static final Secrets CODE = Servers.secrets(Served.CODE, null, null);
+    private static final Logins CODE = Servers.logins(Served.CODE, null, null);
     /** Android's shared storage takes fewer signs. */
     private static final String REFUSED = new File("/system/build.prop").exists() ? "\\*?\"<>|:" : "";
 

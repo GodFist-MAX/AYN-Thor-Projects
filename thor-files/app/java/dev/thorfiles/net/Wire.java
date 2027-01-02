@@ -224,7 +224,7 @@ public final class Wire {
     public static IOException explain(Server server, IOException e, Stop stop) {
         if (stop.stopped()) return new StoppedException();
         if (e instanceof SourceException || e instanceof StoppedException) return e;
-        String who = server.name.isEmpty() ? server.host : server.name;
+        String who = server.label();
         String say;
         if (e instanceof UnknownHostException) say = "There is no server called " + server.host + " on this network.";
         else if (e instanceof NoRouteToHostException) say = who + " can't be reached from this network.";

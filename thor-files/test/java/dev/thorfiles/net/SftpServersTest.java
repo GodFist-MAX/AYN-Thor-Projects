@@ -22,7 +22,7 @@ public final class SftpServersTest {
     }
 
     private static SftpSource source(Server server) {
-        return new SftpSource(server, Servers.SECRETS);
+        return new SftpSource(server, Servers.LOGINS);
     }
 
     /** Says yes to the server's key, as a user would after a look at it. */
@@ -94,28 +94,28 @@ public final class SftpServersTest {
             for (String name : new String[] {"ed25519", "ed25519-password", "rsa-pem", "rsa-password", "ecdsa", "putty.ppk"}) {
                 byte[] key = SourceContract.read(files, "/data2/keys/" + name);
                 boolean locked = name.contains("password") || name.contains("putty");
-                try (SftpSource s = new SftpSource(server, Servers.secrets(null, key.clone(), locked ? "green tea" : null))) {
+                try (SftpSource s = new SftpSource(server, Servers.logins(null, key.clone(), locked ? "green tea" : null))) {
                     that(s.stat("/data", Stop.NEVER).folder, name);
                 }
                 if (!locked) continue;
-                try (SftpSource s = new SftpSource(server, Servers.secrets(null, key.clone(), null))) {
+                try (SftpSource s = new SftpSource(server, Servers.logins(null, key.clone(), null))) {
                     Servers.asks(Question.Ask.KEY_PASSWORD, () -> s.stat("/data", Stop.NEVER));
                 }
-                try (SftpSource s = new SftpSource(server, Servers.secrets(null, key.clone(), "black tea"))) {
+                try (SftpSource s = new SftpSource(server, Servers.logins(null, key.clone(), "black tea"))) {
                     Question q = Servers.asks(Question.Ask.KEY_PASSWORD, () -> s.stat("/data", Stop.NEVER));
                     that(!q.getMessage().contains("black"), "no password in the message");
                 }
             }
             byte[] stranger = SourceContract.read(files, "/data2/keys/stranger");
-            try (SftpSource s = new SftpSource(server, Servers.secrets(null, stranger, null))) {
+            try (SftpSource s = new SftpSource(server, Servers.logins(null, stranger, null))) {
                 Question q = Servers.asks(Question.Ask.SETTINGS, () -> s.stat("/data", Stop.NEVER));
                 that(q.getMessage().contains("key"), q.getMessage());
             }
         }
-        try (SftpSource s = new SftpSource(server, Servers.secrets(null, "This is a text.".getBytes(), null))) {
+        try (SftpSource s = new SftpSource(server, Servers.logins(null, "This is a text.".getBytes(), null))) {
             Servers.asks(Question.Ask.SETTINGS, () -> s.stat("/data", Stop.NEVER));
         }
-        try (SftpSource s = new SftpSource(server, Servers.secrets(null, null, null))) {
+        try (SftpSource s = new SftpSource(server, Servers.logins(null, null, null))) {
             Servers.asks(Question.Ask.SETTINGS, () -> s.stat("/data", Stop.NEVER));
         }
     }
@@ -126,10 +126,10 @@ public final class SftpServersTest {
         if (!Servers.there(2222)) return;
         Server server = server(2222);
         // No password is asked for before the key is checked.
-        try (SftpSource s = new SftpSource(server, Servers.secrets(null, null, null))) {
+        try (SftpSource s = new SftpSource(server, Servers.logins(null, null, null))) {
             Servers.asks(Question.Ask.NEW_KEY, () -> s.stat("/", Stop.NEVER)).accept(server);
         }
-        try (SftpSource s = new SftpSource(server, Servers.secrets(null, null, null))) {
+        try (SftpSource s = new SftpSource(server, Servers.logins(null, null, null))) {
             Servers.asks(Question.Ask.PASSWORD, () -> s.stat("/", Stop.NEVER));
         }
         String first = server.hostKey;
@@ -138,7 +138,7 @@ public final class SftpServersTest {
             Server changed = server.copy();
             changed.port = other;
             boolean[] asked = {false};
-            Secrets watched = new Secrets() {
+            Logins watched = new Logins() {
                 @Override
                 public char[] password(Server s) {
                     asked[0] = true;
@@ -179,7 +179,7 @@ public final class SftpServersTest {
     public void wrongPasswordAndNobodyThere() throws Exception {
         if (!Servers.there(2222)) return;
         for (int port : new int[] {2222, 2223}) {
-            try (SftpSource s = new SftpSource(trusted(port), Servers.secrets("not this one", null, null))) {
+            try (SftpSource s = new SftpSource(trusted(port), Servers.logins("not this one", null, null))) {
                 Question q = Servers.asks(Question.Ask.PASSWORD, () -> s.stat("/", Stop.NEVER));
                 that(!q.getMessage().contains("not this one"), "no password in the message");
                 that(q.getCause() == null || !String.valueOf(q.getCause()).contains("not this one"), "nor in its cause");

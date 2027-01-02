@@ -3,7 +3,7 @@ package dev.thorfiles.net;
 import java.io.IOException;
 
 /** Where a server's password and key come from. The app reads them from its encrypted store only when it connects. */
-public interface Secrets {
+public interface Logins {
     /** Null if nothing is saved under this name. */
     char[] password(Server server) throws IOException;
 

@@ -13,7 +13,7 @@ final class Servers {
     /** Also write and read files over 4 GB. Takes a few minutes: JAVA_TOOL_OPTIONS=-Dbig=true ./test.sh net */
     static final boolean BIG = Boolean.getBoolean("big");
 
-    static final Secrets SECRETS = secrets(PASSWORD, null, null);
+    static final Logins LOGINS = logins(PASSWORD, null, null);
 
     static {
         // vsftpd's TLS tickets are valid for 68 years. Desktop Java throws those away, Android takes them.
@@ -33,8 +33,8 @@ final class Servers {
         }
     }
 
-    static Secrets secrets(String password, byte[] key, String keyPassword) {
-        return new Secrets() {
+    static Logins logins(String password, byte[] key, String keyPassword) {
+        return new Logins() {
             @Override
             public char[] password(Server server) {
                 return password == null ? null : password.toCharArray();

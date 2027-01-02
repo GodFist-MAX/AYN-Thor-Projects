@@ -52,8 +52,8 @@ public final class FtpSource extends NetSource implements Pool.Maker<FtpLink> {
         }
     });
 
-    public FtpSource(Server server, Secrets secrets) {
-        super(server, secrets);
+    public FtpSource(Server server, Logins logins) {
+        super(server, logins);
     }
 
     String versions() {
@@ -654,7 +654,7 @@ public final class FtpSource extends NetSource implements Pool.Maker<FtpLink> {
         return with(stop, true, link -> link.home);
     }
 
-    /** How many connections are open, for the tests. */
+    @Override
     int connections() {
         return pool.open();
     }

@@ -30,9 +30,9 @@ public final class SftpSource extends NetSource implements Pool.Maker<SftpLink> 
     private final Shared<SftpLink> shared = new Shared<>(this);
     private final Ssh ssh;
 
-    public SftpSource(Server server, Secrets secrets) {
-        super(server, secrets);
-        ssh = new Ssh(this.server, secrets);
+    public SftpSource(Server server, Logins logins) {
+        super(server, logins);
+        ssh = new Ssh(this.server, logins);
     }
 
     @Override
@@ -555,7 +555,7 @@ public final class SftpSource extends NetSource implements Pool.Maker<SftpLink> 
         });
     }
 
-    /** How many connections are open, for the tests. */
+    @Override
     int connections() {
         return shared.open();
     }

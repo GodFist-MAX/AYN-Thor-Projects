@@ -2,10 +2,13 @@
 # Starts all servers inside the container. Every server shows the same folder, /data.
 set -eu
 PASS='Blue kite 7ü#'
+# A second account with the same files, for tries by hand: adb can't type an ü.
+ANNA='paper-boat-12'
 HOST="${SERVER_NAME:-localhost}"
 
 useradd -u 1500 -d /data -s /bin/bash tester 2>/dev/null || true
-echo "tester:$PASS" | chpasswd
+useradd -o -u 1500 -d /data -s /bin/bash anna 2>/dev/null || true
+printf '%s\n' "tester:$PASS" "anna:$ANNA" | chpasswd
 mkdir -p /data /data2 /run/sshd /run/vsftpd/empty /var/run/samba /etc/certs
 # The files that the tests expect. The big one takes no space on the disk.
 cd /data
@@ -64,7 +67,8 @@ implicit_ssl=YES"
 # --- FTP: ProFTPD on 2131 (plain), 2132 (TLS), 2133 (only TLS 1.3)
 /opt/proftpd/usr/sbin/ftpasswd --help >/dev/null 2>&1 || true
 HASH=$(openssl passwd -6 "$PASS")
-echo "tester:$HASH:1500:1500::/data:/bin/bash" > /etc/ftp.passwd
+HASH2=$(openssl passwd -6 "$ANNA")
+printf '%s:1500:1500::/data:/bin/bash\n' "tester:$HASH" "anna:$HASH2" > /etc/ftp.passwd
 chmod 600 /etc/ftp.passwd
 proftpd_conf() {
   cat > "/etc/proftpd-$1.conf" <<CONF
@@ -107,7 +111,7 @@ TLSProtocol TLSv1.3"
 # --- FTP: Pure-FTPd on 2141 (TLS possible)
 mkdir -p /etc/pure-ftpd
 # Its own tool makes hashes that take seconds for each login.
-echo "tester:$HASH:1500:1500::/data/./::::::::::::" > /etc/pure-ftpd/passwd
+printf '%s:1500:1500::/data/./::::::::::::\n' "tester:$HASH" "anna:$HASH2" > /etc/pure-ftpd/passwd
 /opt/pureftpd/usr/bin/pure-pw mkdb /etc/pure-ftpd/pureftpd.pdb -f /etc/pure-ftpd/passwd
 /opt/pureftpd/usr/sbin/pure-ftpd -S 2141 -l puredb:/etc/pure-ftpd/pureftpd.pdb -p 30120:30139 -E -A -c 50 -C 50 \
   -Y 1 -2 /etc/certs/server.pem &
@@ -193,25 +197,26 @@ smb_conf() { # port, line about encryption, oldest and newest version
 [Files]
   path = /data
   read only = no
-  valid users = tester
+  valid users = tester anna
 [Photos of Ä & B]
   comment = A second share
   path = /data2
   read only = no
-  valid users = tester
+  valid users = tester anna
 [Read only]
   path = /data
   read only = yes
-  valid users = tester
+  valid users = tester anna
 [Open]
   path = /data2
   read only = yes
   guest ok = yes
 [Hidden\$]
   path = /data2
-  valid users = tester
+  valid users = tester anna
 CONF
   printf '%s\n%s\n' "$PASS" "$PASS" | smbpasswd -c "/etc/samba/smb-$1.conf" -s -a tester >/dev/null
+  printf '%s\n%s\n' "$ANNA" "$ANNA" | smbpasswd -c "/etc/samba/smb-$1.conf" -s -a anna >/dev/null
   smbd -D -s "/etc/samba/smb-$1.conf"
 }
 smb_conf 4445 "server smb encrypt = desired" SMB2_02 SMB3_11
@@ -222,6 +227,7 @@ smb_conf 4449 "server smb encrypt = desired" SMB2_02 SMB3_02
 
 # --- WebDAV: Apache on 8081 (Basic), 8444 (Basic, TLS), and /digest/ on both
 htpasswd -bc /etc/apache2/users "tester" "$PASS" 2>/dev/null
+htpasswd -b /etc/apache2/users "anna" "$ANNA" 2>/dev/null
 printf 'tester:Files:%s\n' "$(printf 'tester:Files:%s' "$PASS" | md5sum | cut -d' ' -f1)" > /etc/apache2/digest
 chmod 644 /etc/apache2/users /etc/apache2/digest
 a2enmod -q dav dav_fs auth_digest ssl alias >/dev/null

@@ -44,20 +44,20 @@ final class Ssh {
         "ecdsa-sha2-nistp521", "rsa-sha2-512", "rsa-sha2-256"};
 
     private final Server server;
-    private final Secrets secrets;
+    private final Logins logins;
     /** How this server takes the password: most in one piece, some only as the answer to a question. */
     private volatile String way = "password";
 
-    Ssh(Server server, Secrets secrets) {
+    Ssh(Server server, Logins logins) {
         this.server = server;
-        this.secrets = secrets;
+        this.logins = logins;
     }
 
     SftpLink connect(Stop stop) throws IOException {
         if (!server.hasAccount()) throw Question.settings(server, "SFTP needs a user name.");
         // Before the first contact, the key comes first, so that nobody types a password for the wrong computer.
         boolean known = !server.hostKey.isEmpty();
-        char[] password = server.useKey ? null : secrets.password(server);
+        char[] password = server.useKey ? null : logins.password(server);
         if (!server.useKey && password == null && known) throw Question.password(server, false);
         try {
             return connect(password, stop);
@@ -177,14 +177,14 @@ final class Ssh {
     }
 
     private Key key(JSch jsch) throws IOException {
-        byte[] file = secrets.key(server);
+        byte[] file = logins.key(server);
         if (file == null) throw Question.settings(server, "The SSH key for this server is missing.");
         char[] own = null;
         byte[] bytes = null;
         try {
             KeyPair pair = KeyPair.load(jsch, file, null);
             if (pair.isEncrypted()) {
-                own = secrets.keyPassword(server);
+                own = logins.keyPassword(server);
                 if (own == null) throw Question.keyPassword(server, false);
                 bytes = utf8(own);
                 if (!opens(pair, bytes)) throw Question.keyPassword(server, true);

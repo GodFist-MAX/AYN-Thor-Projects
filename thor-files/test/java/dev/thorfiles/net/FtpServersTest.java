@@ -18,7 +18,7 @@ public final class FtpServersTest {
     }
 
     private static FtpSource source(Server server) {
-        return new FtpSource(server, Servers.SECRETS);
+        return new FtpSource(server, Servers.LOGINS);
     }
 
     private static void plain(int port, NetContract.Limits limits) throws Exception {
@@ -130,11 +130,11 @@ public final class FtpServersTest {
     public void wrongAndMissingPassword() throws Exception {
         if (!Servers.there(2121)) return;
         Server server = server(2121, Server.Safety.NONE);
-        try (FtpSource s = new FtpSource(server, Servers.secrets("not this one", null, null))) {
+        try (FtpSource s = new FtpSource(server, Servers.logins("not this one", null, null))) {
             Question q = Servers.asks(Question.Ask.PASSWORD, () -> s.stat("/", Stop.NEVER));
             that(!q.getMessage().contains("not this one"), "the message has no password");
         }
-        try (FtpSource s = new FtpSource(server, Servers.secrets(null, null, null))) {
+        try (FtpSource s = new FtpSource(server, Servers.logins(null, null, null))) {
             Servers.asks(Question.Ask.PASSWORD, () -> s.stat("/", Stop.NEVER));
         }
     }

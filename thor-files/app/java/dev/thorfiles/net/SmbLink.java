@@ -381,7 +381,7 @@ final class SmbLink implements Closeable {
     final int write;
 
     /** @param known whether this server has answered before */
-    SmbLink(Server server, Secrets secrets, boolean known, Stop stop) throws IOException {
+    SmbLink(Server server, Logins logins, boolean known, Stop stop) throws IOException {
         String user = server.user;
         String domain = server.domain;
         int slash = user.indexOf('\\');
@@ -390,7 +390,7 @@ final class SmbLink implements Closeable {
             user = user.substring(slash + 1);
         }
         boolean account = !user.isEmpty();
-        char[] password = account ? NetSource.password(server, secrets) : null;
+        char[] password = account ? NetSource.password(server, logins) : null;
         host = name(Wire.plain(server.host));
         Socket socket = Wire.connect(server, stop);
         boolean good = false;
