@@ -99,7 +99,7 @@ final class MicrosoftStandIn extends StandIn {
         if (path.equals("me/drive")) {
             long used = 0;
             for (Item i : items.values()) used += i.data.length;
-            return json(c, select(c, Json.of("id", DRIVE, "driveType", work ? "business" : "personal", "owner", Json.of("user", Json.of("displayName", "Anna Example")),
+            return json(c, select(c, Json.of("id", DRIVE + user.hashCode(), "driveType", work ? "business" : "personal", "owner", Json.of("user", Json.of("displayName", "Anna Example")),
                     "quota", Json.of("total", 5_368_709_120L, "remaining", 5_368_709_120L - used))));
         }
         if (path.equals("me/drive/root")) return json(c, select(c, show(items.get(ROOT), false)));
@@ -219,9 +219,10 @@ final class MicrosoftStandIn extends StandIn {
         int top = Math.min(pageSize, Integer.parseInt(q.getOrDefault("$top", "200"))), from = Integer.parseInt(q.getOrDefault("$skiptoken", "0"));
         List<Item> all = in(folder.id);
         List<Object> value = new ArrayList<>();
+        if (emptyFirst && !q.containsKey("$skiptoken")) top = 0;
         int to = Math.min(all.size(), from + top);
         for (Item i : all.subList(Math.min(from, to), to)) value.add(select(c, show(i, false)));
-        return json(c, Json.of("value", value, "@odata.nextLink", to == all.size() ? null
+        return json(c, Json.of("value", value, "@odata.nextLink", to == all.size() && top > 0 ? null
                 : GRAPH + c.path + "?" + c.query.replaceAll("&\\$skiptoken=[0-9]+", "") + "&$skiptoken=" + to));
     }
 

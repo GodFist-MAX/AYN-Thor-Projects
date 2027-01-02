@@ -81,10 +81,32 @@ final class Dropbox extends Remote {
 
     @Override
     void list(Node folder, Consumer<Node> out, Stop stop) throws IOException {
-        Json page = call("files/list_folder", Json.of("path", folder.id, "limit", 2000), folder.name, stop);
+        list(folder, 2000, out, stop);
+    }
+
+    private void list(Node folder, int most, Consumer<Node> out, Stop stop) throws IOException {
+        for (int n = 1; ; n++) {
+            try {
+                listOnce(folder, most, out, stop);
+                return;
+            } catch (ApiException e) {
+                // So much has changed meanwhile that the rest doesn't fit what came before.
+                if (!e.code.startsWith("reset") || n == 5) throw e;
+            }
+        }
+    }
+
+    /** Most: so many items the service may send at once. With 1, the first one is enough. */
+    private void listOnce(Node folder, int most, Consumer<Node> out, Stop stop) throws IOException {
+        Json page = call("files/list_folder", Json.of("path", folder.id, "limit", most), folder.name, stop);
         while (true) {
-            // What Dropbox can't show in the account comes without a path.
-            for (Json m : page.at("entries").list()) if (!m.text(".tag").equals("deleted") && !m.text("path_display").isEmpty()) out.accept(node(m));
+            for (Json m : page.at("entries").list()) {
+                // What Dropbox can't show in the account comes without a path.
+                if (m.text(".tag").equals("deleted") || m.text("path_display").isEmpty()) continue;
+                out.accept(node(m));
+                if (most == 1) return;
+            }
+            // Even an empty page can have another one after it.
             if (!page.yes("has_more")) return;
             page = call("files/list_folder/continue", Json.of("cursor", page.text("cursor")), folder.name, stop);
         }
@@ -109,8 +131,9 @@ final class Dropbox extends Remote {
 
     @Override
     boolean empty(Node folder, Stop stop) throws IOException {
-        Json page = call("files/list_folder", Json.of("path", folder.id, "limit", 1), folder.name, stop);
-        return page.at("entries").list().isEmpty() && !page.yes("has_more");
+        boolean[] some = {false};
+        list(folder, 1, n -> some[0] = true, stop);
+        return !some[0];
     }
 
     @Override

@@ -42,6 +42,12 @@ final class PCloudStandIn extends StandIn {
         return t;
     }
 
+    /** Only those end that were taken back. */
+    @Override
+    synchronized void expire() {
+        access.keySet().retainAll(lasting);
+    }
+
     private String number() {
         long n = numbers.merge("", 1L, Long::sum);
         return "" + (1_729_212 + n);
@@ -149,7 +155,7 @@ final class PCloudStandIn extends StandIn {
             case "userinfo": {
                 long used = 0;
                 for (Item i : items.values()) used += i.data.length;
-                return json(c, Json.of("result", 0, "email", user, "userid", 1234, "quota", 10_737_418_240L, "usedquota", used));
+                return json(c, Json.of("result", 0, "email", user, "userid", 1234 + user.length(), "quota", 10_737_418_240L, "usedquota", used));
             }
             case "logout": {
                 String t = c.header("Authorization").substring(7);

@@ -213,6 +213,14 @@ final class Server implements Closeable {
         fault(fits, t, null, 1);
     }
 
+    /** The same for an answer that somebody else gives. Without one, the call goes on as usual. */
+    void instead(Predicate<Call> fits, Answer a) {
+        synchronized (faults) {
+            faults.clear();
+        }
+        fault(fits, null, a, 1);
+    }
+
     private void fault(Predicate<Call> fits, Trouble t, Answer instead, int times) {
         Fault f = new Fault();
         f.fits = fits;

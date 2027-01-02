@@ -142,6 +142,22 @@ public class ServicesTest {
         });
     }
 
+    /** A folder that only looks empty would take all that is in it to the trash. */
+    @Test
+    public void goesOnAfterAnEmptyPage() throws Exception {
+        each(p -> {
+            SourceContract.write(p.branch, "/box/a.txt", new byte[] {1}, false);
+            p.branch.makeFolder("/box/empty");
+            p.standIn.emptyFirst = true;
+            p.restart();
+            Check.same(2, SourceContract.list(p.branch, "/box").size());
+            Check.fails(Kind.EXISTS, () -> p.branch.delete("/box"));
+            Check.same(new byte[] {1}, SourceContract.read(p.branch, "/box/a.txt"));
+            p.branch.delete("/box/empty");
+            Check.same(1, SourceContract.list(p.branch, "/box").size());
+        });
+    }
+
     @Test
     public void survivesLostConnections() throws Exception {
         byte[] data = SourceContract.bytes(21_000_000, 8), small = SourceContract.bytes(200_000, 9);

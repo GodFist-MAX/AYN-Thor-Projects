@@ -211,7 +211,7 @@ final class GoogleStandIn extends StandIn {
         for (Item i : items.values()) used += i.data.length;
         String fields = c.fields().get("fields");
         if (fields == null) return error(400, "required", "The 'fields' parameter is required for this method.");
-        return json(c, pick(Json.of("user", Json.of("displayName", "Anna Example", "emailAddress", user, "permissionId", "01234567890123456789"),
+        return json(c, pick(Json.of("user", Json.of("displayName", "Anna Example", "emailAddress", user, "permissionId", "0123" + user.hashCode()),
                 "storageQuota", Json.of("limit", "16106127360", "usage", "" + used, "usageInDrive", "" + used)), fields));
     }
 
@@ -244,9 +244,10 @@ final class GoogleStandIn extends StandIn {
         if ("name".equals(q.get("orderBy"))) all.sort(Comparator.comparing((Item i) -> i.name, String.CASE_INSENSITIVE_ORDER));
         else mistake("the app wants lists in the order of names");
         List<Object> files = new ArrayList<>();
+        if (emptyFirst && !q.containsKey("pageToken")) size = 0;
         for (Item i : all.subList(Math.min(from, all.size()), Math.min(from + size, all.size()))) files.add(show(i, "id,name,mimeType,size,modifiedTime,md5Checksum,parents,trashed,shortcutDetails,webViewLink"));
         String next = null;
-        if (from + size < all.size()) {
+        if (from + size < all.size() || size == 0) {
             next = "token-" + (from + size);
             pages.put(next, q.get("q"));
         }

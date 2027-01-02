@@ -116,9 +116,9 @@ abstract class Service {
     static String words(Json a) {
         String s = a.text("error_description");
         if (s.isEmpty()) s = a.text("error");
+        s = s.replaceAll("\\s+", " ").trim();
         int i = s.indexOf(" Trace ID:");
         if (i > 0) s = s.substring(0, i);
-        s = s.replaceAll("\\s+", " ").trim();
         return s.length() > 300 ? s.substring(0, 300) + "…" : s;
     }
 

@@ -2,7 +2,6 @@ package dev.thorfiles.cloud;
 
 import dev.thorfiles.fs.Can;
 import dev.thorfiles.fs.FileItem;
-import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.FileSink;
 import dev.thorfiles.fs.FileSource;
 import dev.thorfiles.fs.SourceException;

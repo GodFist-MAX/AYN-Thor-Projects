@@ -50,6 +50,8 @@ abstract class StandIn implements Server.Player {
     boolean asks;
     /** How many items a page of a list has at most. */
     int pageSize = 1000;
+    /** Each list starts with an empty page, as the services say it may. */
+    boolean emptyFirst;
     String user = "anna@example.com";
 
     StandIn(Server server) throws IOException {

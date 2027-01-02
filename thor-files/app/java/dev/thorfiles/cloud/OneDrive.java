@@ -10,8 +10,8 @@ import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /** OneDrive through Microsoft Graph: https://learn.microsoft.com/en-us/graph/api/resources/onedrive */
 final class OneDrive extends Remote {
@@ -78,10 +78,18 @@ final class OneDrive extends Remote {
 
     @Override
     void list(Node folder, Consumer<Node> out, Stop stop) throws IOException {
-        String next = at(folder) + "/children?$top=500&" + SELECT;
+        children(folder, "$top=500&" + SELECT, i -> {
+            out.accept(node(i));
+            return true;
+        }, stop);
+    }
+
+    /** Goes through a folder until the taker has enough. Even an empty page can have another one after it. */
+    private void children(Node folder, String query, Predicate<Json> taker, Stop stop) throws IOException {
+        String next = at(folder) + "/children?" + query;
         while (!next.isEmpty()) {
             Json page = api.json(Request.get(next).about(folder.name), stop);
-            for (Json i : page.at("value").list()) out.accept(node(i));
+            for (Json i : page.at("value").list()) if (!taker.test(i)) return;
             next = page.text("@odata.nextLink");
             // The token goes along, so it has to be Microsoft who gets it.
             if (!next.isEmpty() && !next.startsWith(API)) throw no(Kind.UNSUPPORTED, folder.name);
@@ -101,7 +109,12 @@ final class OneDrive extends Remote {
 
     @Override
     boolean empty(Node folder, Stop stop) throws IOException {
-        return api.json(Request.get(at(folder) + "/children?$top=1&$select=id").about(folder.name), stop).at("value").list().isEmpty();
+        boolean[] some = {false};
+        children(folder, "$top=1&$select=id", i -> {
+            some[0] = true;
+            return false;
+        }, stop);
+        return !some[0];
     }
 
     @Override
@@ -117,7 +130,7 @@ final class OneDrive extends Remote {
      * are the exception from April 2027 on: they want a token for their own server.
      * https://devblogs.microsoft.com/microsoft365dev/pre-authenticated-tempauth-urls-are-retiring-move-to-microsoft-entra-id-tokens-before-april-1-2027/
      */
-    private Request ready(Request q) throws SourceException {
+    Request ready(Request q) throws SourceException {
         String host = Request.host(q.url);
         if (host.isEmpty()) throw no(Kind.UNSUPPORTED, q.about);
         if (host.endsWith(".sharepoint.com") && !q.url.contains("tempauth=")) q.audience = "https://" + host;

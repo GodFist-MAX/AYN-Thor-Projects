@@ -115,7 +115,7 @@ GET https://graph.microsoft.com/v1.0/drives/{}/items/{item}
   < file.hashes.quickXorHash fileSystemInfo.lastModifiedDateTime folder id lastModifiedDateTime name package.type parentReference.driveId parentReference.id remoteItem.fileSystemInfo.lastModifiedDateTime remoteItem.folder remoteItem.id remoteItem.parentReference.driveId remoteItem.parentReference.id size webUrl
 PATCH https://graph.microsoft.com/v1.0/drives/{}/items/{item}
   : fileSystemInfo.lastModifiedDateTime name parentReference.id
-  < file.hashes.quickXorHash fileSystemInfo.lastModifiedDateTime folder id lastModifiedDateTime name package.type parentReference.driveId parentReference.id size
+  < file.hashes.quickXorHash fileSystemInfo.lastModifiedDateTime folder id lastModifiedDateTime name package.type parentReference.driveId parentReference.id remoteItem.fileSystemInfo.lastModifiedDateTime remoteItem.folder remoteItem.id remoteItem.parentReference.driveId remoteItem.parentReference.id size
 DELETE https://graph.microsoft.com/v1.0/drives/{}/items/{item}
 GET https://graph.microsoft.com/v1.0/drives/{}/items/{item}/children
   ? $select $skiptoken $top
@@ -133,7 +133,7 @@ POST https://graph.microsoft.com/v1.0/drives/{}/items/{item}/createUploadSession
   : item.@microsoft.graph.conflictBehavior item.fileSystemInfo.lastModifiedDateTime item.name
   < expirationDateTime nextExpectedRanges uploadUrl
 POST https://graph.microsoft.com/v1.0/me/drive/items/{item}/restore
-  < file.hashes.quickXorHash fileSystemInfo.lastModifiedDateTime folder id lastModifiedDateTime name parentReference.driveId parentReference.id size
+  < file.hashes.quickXorHash fileSystemInfo.lastModifiedDateTime folder id lastModifiedDateTime name parentReference.driveId parentReference.id remoteItem.fileSystemInfo.lastModifiedDateTime remoteItem.folder remoteItem.id remoteItem.parentReference.driveId remoteItem.parentReference.id size
 
 # pCloud, whose calls may go to api.pcloud.com or to eapi.pcloud.com, in the address or as a form
 GET https://my.pcloud.com/oauth2/authorize

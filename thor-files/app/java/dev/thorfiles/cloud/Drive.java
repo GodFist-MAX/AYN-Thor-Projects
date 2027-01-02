@@ -138,14 +138,20 @@ final class Drive extends Remote {
         return "'" + s.replace("\\", "\\\\").replace("'", "\\'") + "'";
     }
 
+    /** Most: so many items the service may send at once. With 1, the first one is enough. */
     private void search(String query, String about, int most, Consumer<Node> out, Stop stop) throws IOException {
         String next = null;
+        boolean enough = false;
         do {
             Json page = api.json(Request.get(Request.url(API + "files", "q", query, "orderBy", "name", "pageSize", most,
                     "fields", "nextPageToken,files(" + FIELDS + ")", "pageToken", next)).about(about), stop);
-            for (Json f : page.at("files").list()) out.accept(node(f));
+            for (Json f : page.at("files").list()) {
+                out.accept(node(f));
+                enough = most == 1;
+            }
+            // Even an empty page can have another one after it.
             next = page.text("nextPageToken");
-        } while (!next.isEmpty() && most > 1);
+        } while (!next.isEmpty() && !enough);
     }
 
     @Override

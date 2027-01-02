@@ -182,7 +182,8 @@ final class Json {
 
     private static final class Parser {
         private final Reader in;
-        private final String array;
+        /** Null while an element of it is read, because that may have an array of the same name. */
+        private String array;
         private final Consumer<Json> each;
         private final char[] buffer = new char[8192];
         private int at, end;
@@ -270,7 +271,10 @@ final class Json {
             space();
             if (c != ']') {
                 while (true) {
+                    String name = array;
+                    if (out != null) array = null;
                     Json one = value(depth + 1);
+                    array = name;
                     if (out == null) all.add(one);
                     else out.accept(one);
                     space();

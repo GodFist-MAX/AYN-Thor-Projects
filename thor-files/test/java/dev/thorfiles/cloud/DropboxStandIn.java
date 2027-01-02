@@ -154,7 +154,7 @@ final class DropboxStandIn extends StandIn {
         String wrong = wrongCode(f, true);
         if (wrong != null) return StandIn.no("invalid_grant", wrong);
         return json(c, Json.of("access_token", newAccess(""), "expires_in", 14400, "token_type", "bearer", "refresh_token", newLasting(),
-                "scope", scope(f.get("code")), "uid", "12345", "account_id", "dbid:AAH4f99T0taONIb-OurWxbNQ6ywGRopQngc"));
+                "scope", scope(f.get("code")), "uid", "12345", "account_id", "dbid:AAH4f99T0taONIb" + user.hashCode()));
     }
 
     // Files
@@ -165,7 +165,7 @@ final class DropboxStandIn extends StandIn {
                 access.clear();
                 lasting.clear();
                 return new Server.Answer(200);
-            case "users/get_current_account": return json(c, Json.of("account_id", "dbid:AAH4f99T0taONIb-OurWxbNQ6ywGRopQngc", "email", user));
+            case "users/get_current_account": return json(c, Json.of("account_id", "dbid:AAH4f99T0taONIb" + user.hashCode(), "email", user));
             case "users/get_space_usage": {
                 long used = 0;
                 for (Item i : items.values()) if (!i.trashed) used += i.data.length;
@@ -246,11 +246,11 @@ final class DropboxStandIn extends StandIn {
     private Server.Answer list(Server.Call c, String folder, int from, int size) throws IOException {
         List<Item> all = in(folder);
         List<Object> shown = new ArrayList<>();
-        int to = Math.min(all.size(), from + size);
+        int to = emptyFirst && !c.path.endsWith("/continue") ? 0 : Math.min(all.size(), from + size);
         for (Item i : all.subList(Math.min(from, to), to)) shown.add(show(i, true));
         String cursor = "cursor-" + random(20);
         cursors.put(cursor, new String[] {folder, "" + to, "" + size});
-        return json(c, Json.of("entries", shown, "cursor", cursor, "has_more", to < all.size()));
+        return json(c, Json.of("entries", shown, "cursor", cursor, "has_more", to < all.size() || to == 0 && emptyFirst && !c.path.endsWith("/continue")));
     }
 
     private Session append(Json cursor, byte[] data, boolean finish) throws No {
