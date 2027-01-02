@@ -170,7 +170,6 @@ final class Vaults implements Life {
 
     /** Why a vault can't be opened where the app knows it, or null. */
     static String trouble(Known k) {
-        if (VaultList.isInTrash(k.folder)) return "It is in the trash";
         if (Volumes.spot(k.folder) == null) return "Its card isn't in the device";
         return k.gone ? "It isn't in its folder any more" : null;
     }
@@ -178,17 +177,13 @@ final class Vaults implements Life {
     /** Finds out which vault lies in a folder, and adds it if it is a new one. Returns its id. In the background. */
     String find(Spot folder) throws IOException {
         File f = real(folder);
-        if (VaultList.isInTrash(f)) throw inTrash();
+        if (VaultList.isInTrash(f)) throw new SourceException(SourceException.Kind.NOT_FOUND, "This vault is in the trash. Bring it back first.");
         try {
             return list.find(f).id;
         } finally {
             settle();
             tell();
         }
-    }
-
-    private static SourceException inTrash() {
-        return new SourceException(SourceException.Kind.NOT_FOUND, "This vault is in the trash. Bring it back first.");
     }
 
     /** Everything that reads a vault needs plain files that it can read and change in any order. */
@@ -231,6 +226,7 @@ final class Vaults implements Life {
 
     /** In the background, and it takes a few seconds. The vault is unlocked then. */
     VaultSource create(Spot in, String name, char[] password) throws IOException {
+        if (VaultList.isInTrash(new File(real(in), name))) throw new SourceException(SourceException.Kind.DENIED, "This place is in the trash. Choose another one.");
         for (Known k : list.all()) {
             if (!k.gone && VaultList.isIn(k.folder, real(in))) {
                 throw new SourceException(SourceException.Kind.DENIED, "This place is inside of the vault “" + k.folder.getName() + "”. Choose another one.");
@@ -319,7 +315,6 @@ final class Vaults implements Life {
     Known now(VaultSource v) throws IOException {
         Known k = list.get(v.id());
         if (k == null) throw new SourceException(SourceException.Kind.NOT_FOUND, "This vault isn't in the app's list any more.");
-        if (VaultList.isInTrash(k.folder)) throw inTrash();
         k = list.again(k);
         if (k == null) {
             tell();

@@ -246,15 +246,6 @@ public class VaultListTest {
         Check.same(c.folder, later(c).folder);
         Check.that(!list.moved(new File(place, "Things/a/data/x"), new File(place, "x")), "only a file in a vault");
         Check.that(!list.moved(new File(place, "nothing"), new File(place, "x")), "nothing known");
-
-        File trash = renamed(new File(place, "Safe/a"), ".thorfiles/trash/20270102T032455123Z-7/1/a");
-        Check.that(list.moved(new File(place, "Things/a"), trash), "into the trash");
-        Check.that(later(a).gone && VaultList.isInTrash(later(a).folder), "gone");
-        Check.same(null, list.at(trash));
-        Check.that(!list.refresh() || later(a).gone, "still in the trash");
-        Check.that(list.moved(trash, new File(place, "Things/a")), "undo");
-        Check.same(a.folder.getName(), later(a).folder.getName());
-        Check.that(!later(a).gone, "back");
     }
 
     /** What was at this place before doesn't go along with what is there now. */
@@ -348,23 +339,98 @@ public class VaultListTest {
         Check.that(new VaultList(file).hasNews(place), "it came back");
     }
 
+    private int inTrash;
+
+    /** The app only says that the folder above has changed when something goes into the trash. */
+    private File trashed(File folder) throws IOException {
+        File there = renamed(folder, ".thorfiles/trash/20270102T032455123Z-7/" + ++inTrash + "/" + folder.getName());
+        Check.that(list.hasNews(folder.getParentFile()) && list.refresh(), "something new");
+        return there;
+    }
+
+    @Test
+    public void inTheTrashItIsNotThere() throws IOException {
+        Known k = list.find(vault("a"));
+        File trash = trashed(k.folder);
+        Check.that(later(k).gone, "gone");
+        Check.same(k.folder, later(k).folder);
+        Check.same(null, list.at(trash));
+        // Somebody can also bring it there by hand, and then it's an ordinary move.
+        Check.that(!list.moved(k.folder, trash), "nothing goes along");
+        Check.same(k.folder, later(k).folder);
+        Check.same(null, list.again(list.get(k.id)));
+
+        renamed(trash, "a");
+        Check.that(list.hasNews(place) && list.refresh(), "it is back");
+        Check.that(!later(k).gone, "there");
+        Check.that(!list.moved(trash, k.folder), "that was known already");
+        Check.same(k.folder, later(k).folder);
+    }
+
+    @Test
+    public void backFromTheTrashBeforeAnybodyHasLooked() throws IOException {
+        Known k = list.find(vault("a"));
+        File trash = trashed(k.folder);
+        renamed(trash, "a");
+        Check.that(list.moved(trash, k.folder), "it goes along");
+        Check.that(!later(k).gone, "there");
+        Check.that(!list.refresh(), "nothing new");
+    }
+
+    /** That happens when something else has its name now. */
+    @Test
+    public void backFromTheTrashWithAnotherName() throws IOException {
+        Known a = list.find(vault("Safe/a")), b = list.find(vault("Safe/deeper/b")), c = list.find(vault("Other/Safe"));
+        File trash = trashed(new File(place, "Safe"));
+        trashed(c.folder);
+        Check.that(later(a).gone && later(b).gone && later(c).gone, "all of them are gone");
+        Check.that(new File(place, "Safe").mkdir(), "a new folder");
+        File back = renamed(trash, "Safe 2");
+        Check.that(list.moved(trash, back), "two went along");
+        Check.same(new File(back, "a"), later(a).folder);
+        Check.same(new File(back, "deeper/b"), later(b).folder);
+        Check.that(!later(a).gone && !later(b).gone, "there");
+        Check.that(later(c).gone, "only its folder's name is the same");
+        Check.same(c.folder, later(c).folder);
+        Check.that(!list.refresh(), "nothing new");
+    }
+
+    @Test
+    public void backFromTheTrashWhereANewVaultIs() throws IOException {
+        Known old = list.find(vault("a"));
+        File trash = trashed(old.folder);
+        Known young = list.find(vault("a"));
+        Check.that(later(old).gone && !later(young).gone, "the new one");
+        File back = renamed(trash, "a 2");
+        Check.that(list.moved(trash, back), "the old one");
+        Check.same(back, later(old).folder);
+        Check.same(young.folder, later(young).folder);
+        Check.that(!later(old).gone && !later(young).gone, "both are there");
+    }
+
+    @Test
+    public void backFromTheTrashInPlaceOfANewVault() throws IOException {
+        Known old = list.find(vault("a"));
+        File trash = trashed(old.folder);
+        Known young = list.find(vault("a"));
+        list.hasNews(place);
+        renamed(young.folder, ".thorfiles/trash/20270102T032502456Z-8/1/a");
+        renamed(trash, "a");
+        Check.that(!list.hasNews(place), "there was a folder before, and there is one now");
+        Check.that(list.moved(trash, old.folder), "the old one");
+        Check.that(!later(old).gone && later(young).gone, "only the old one is there");
+        Check.same(old.id, list.at(old.folder).id);
+        Check.that(!list.refresh(), "nothing new");
+    }
+
     @Test
     public void theTrashWasEmptied() throws IOException {
-        Known k = list.find(vault("Things/a"));
+        Known k = list.find(vault("a"));
         File backup = new File(place, "Backup of a");
         Copies.copy(k.folder, backup);
-        File trash = renamed(k.folder, ".thorfiles/trash/20270102T032455123Z-7/1/a");
-        Check.that(list.moved(k.folder, trash), "into the trash");
-        Check.that(!list.hasNews(place) || !list.refresh(), "it is in there");
-        Check.that(VaultList.isInTrash(later(k).folder), "in the trash");
-
-        delete(trash);
-        Check.that(list.hasNews(trash.getParentFile().getParentFile()), "it went");
-        Check.that(list.refresh(), "something new");
-        Check.same(new File(place, "a"), later(k).folder);
-        Check.that(later(k).gone, "not in the trash any more, but gone");
-        Check.same(k.key, later(k).key);
+        delete(trashed(k.folder));
         Check.that(!list.refresh(), "nothing new");
+        Check.same(k.key, later(k).key);
         Check.same(backup, list.again(list.get(k.id)).folder);
         Check.that(!later(k).gone, "the copy takes its place");
     }
