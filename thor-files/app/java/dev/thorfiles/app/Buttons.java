@@ -145,7 +145,7 @@ final class Buttons implements Pad.Target {
     private static List<Hints.Hint> now() {
         List<Hints.Hint> all = new ArrayList<>();
         Stage s = Stages.front();
-        if (s == null) return all;
+        if (s == null || s.front() != null && s.front().ownHints()) return all;
         Screen c = current();
         if (!second && s.hint() != null) all.add(new Hints.Hint("A", s.hint()));
         if (c == null) {

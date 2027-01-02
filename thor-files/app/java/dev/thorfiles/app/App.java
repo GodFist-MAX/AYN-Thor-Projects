@@ -5,7 +5,6 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.os.Process;
 
 import dev.thorfiles.fs.Events;
 import dev.thorfiles.ui.Theme;
@@ -16,8 +15,8 @@ public final class App extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
-        // A process without any rights, such as the one that draws PDF files. It needs nothing of this and may do none of it.
-        if (Process.isIsolated()) return;
+        // Android makes one of these for every process. Those that some parts have for a single service need nothing of this.
+        if (!getPackageName().equals(getProcessName())) return;
         Deck.start(this);
         Prefs.start(this);
         Secrets.start(this);

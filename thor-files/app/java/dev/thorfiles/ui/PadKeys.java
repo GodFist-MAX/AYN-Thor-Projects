@@ -121,6 +121,11 @@ final class PadKeys extends Overlay {
     }
 
     @Override
+    public boolean ownHints() {
+        return true;
+    }
+
+    @Override
     protected int side() {
         return Gravity.BOTTOM;
     }
