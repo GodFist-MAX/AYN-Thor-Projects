@@ -5,6 +5,7 @@ import dev.thorfiles.Test;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.Collections;
@@ -155,7 +156,12 @@ public class SourcesTest {
         File top = Check.folder(), vault = new File(top, "a/vault"), other = new File(top, "b");
         Check.that(new File(vault, "in").mkdirs() && other.mkdirs(), "the folders");
         File link = new File(other, "link");
-        Files.createSymbolicLink(link.toPath(), new File(top, "a").toPath());
+        try {
+            Files.createSymbolicLink(link.toPath(), new File(top, "a").toPath());
+        } catch (FileSystemException e) {
+            // Android's shared storage has no links, but two paths: /sdcard and /storage/emulated/0.
+            link = new File(top, "a").getCanonicalFile();
+        }
         FileSource one = Sources.put(keptIn(kind + "-1", vault)), two = Sources.put(keptIn(kind + "-2", new File(link, "vault")));
         FileSource gone = Sources.put(keptIn(kind + "-3", new File(top, "c/vault")));
         List<FileSource> both = Arrays.asList(one, two);
