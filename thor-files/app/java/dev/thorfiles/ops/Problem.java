@@ -52,7 +52,13 @@ public final class Problem {
         /** Only for information: as NOT_WHOLE, but what is missing in the copy was left out by choice. */
         LEFT_OUT,
         /** Only for information: the originals of what is private now are in the trash of the place that they were in. */
-        STILL_IN_TRASH;
+        STILL_IN_TRASH,
+        /** Only for information: it was written to all the time, so the copy can be a mix of several states. */
+        WAS_CHANGING,
+        /** Only for information: this copy may not be the same as its original any more, so it went to the trash and not away for good. */
+        NOT_SAME,
+        /** As NOT_SAME, but only because comparing the two would take long. The title of the undo says where it is. */
+        UNREAD;
 
         /** Nothing is missing and nothing has to be tried again. */
         public boolean note() {
@@ -108,6 +114,16 @@ public final class Problem {
     /** Whether the call may still have done its work: its answer got lost, or a stop came first. */
     static boolean unknown(Throwable x) {
         return x instanceof StoppedException || away(why(x));
+    }
+
+    /** What a card answers while somebody pulls it out, before the place knows that it is gone. A broken one says the same. */
+    static boolean odd(Throwable x) {
+        if (x instanceof Trouble) return false;
+        Why why = why(x);
+        if (why == Why.DAMAGED || why == Why.UNSUPPORTED || why == Why.OTHER) return true;
+        // After the first error, Linux only lets a card be read.
+        for (Throwable t = x; t != null; t = t.getCause()) if (String.valueOf(t.getMessage()).toLowerCase(Locale.ROOT).contains("read-only")) return true;
+        return false;
     }
 
     /** Whether the whole job has to wait for something, and not only this one item. */

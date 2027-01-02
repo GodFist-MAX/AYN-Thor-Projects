@@ -20,7 +20,6 @@ import java.util.concurrent.ConcurrentHashMap;
 /** Brings what was begun and not finished to a state in which nothing is half done: after a failure, a stop or a crash. */
 abstract class Repair extends Desk {
     private static final int BUFFER = 256 << 10;
-    private static final long DAY = 24 * 60 * 60_000L;
 
     final ThreadLocal<byte[]> buffers = ThreadLocal.withInitial(() -> new byte[BUFFER]);
     /** Folders that were looked through for unfinished files. */
@@ -66,6 +65,8 @@ abstract class Repair extends Desk {
         if (o.blank()) return;
         if (o.wrote) {
             if (o.deleting && stat(access.get(o.a), o.original) == null) log(new Record(Record.Type.GONE, o.entry).last());
+            o.broken = true;
+            o.hash = null;
             return;
         }
         FileSource b = access.get(o.b);
@@ -151,6 +152,10 @@ abstract class Repair extends Desk {
         FileItem from = stat(a, o.from), to = stat(b, o.to);
         if (to == null) return false;
         boolean there = from == null;
+        if (there && !to.folder && !to.link && to.size == 0 && o.wanted > 0) {
+            if (!o.refused) delete(b, o.to); // It only kept the name, and somebody else has taken the original away.
+            return false;
+        }
         if (o.from.equalsIgnoreCase(o.to)) {
             there |= Ground.hasExactly(b, o.to, halt) && !Ground.hasExactly(a, o.from, halt);
         } else if (from != null && !o.refused && hollow(b, to) && (!hollow(a, from) || !ground.one(a, FilePath.parent(o.from), b, FilePath.parent(o.to), halt))) {
@@ -208,10 +213,11 @@ abstract class Repair extends Desk {
 
     /** Deletes a copy whose original is there. If somebody has changed it since, it isn't ours any more and stays. */
     void discard(History.Open o) throws IOException {
-        FileSource b = access.get(o.b);
-        if (written(stat(b, o.copy), o)) {
-            FileItem original = stat(access.get(o.a), o.original);
-            if (original != null && unchanged(original, o)) delete(b, o.copy);
+        FileSource a = access.get(o.a), b = access.get(o.b);
+        FileItem made = stat(b, o.copy);
+        if (written(made, o)) {
+            FileItem original = stat(a, o.original);
+            if (original != null && unchanged(original, o) && (!o.broken || equal(a, original, b, made))) delete(b, o.copy);
             else outdated(o.b, o.copy);
         }
         putBack(o);
@@ -382,7 +388,11 @@ abstract class Repair extends Desk {
     }
 
     boolean equal(FileSource a, FileItem x, FileSource b, FileItem y) throws IOException {
+        return equal(a, x, b, y, n -> { });
+    }
+
+    boolean equal(FileSource a, FileItem x, FileSource b, FileItem y, Count count) throws IOException {
         if (x.folder || !x.link && x.size >= 0 && y.size >= 0 && x.size != y.size) return false;
-        return Arrays.equals(sum(a, x.path, n -> { }), sum(b, y.path, n -> { }));
+        return Arrays.equals(sum(a, x.path, count), sum(b, y.path, count));
     }
 }

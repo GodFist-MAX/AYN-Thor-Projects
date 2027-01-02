@@ -40,6 +40,7 @@ final class World {
     boolean all;
     /** With one thread, everything happens in the same order each time. */
     private final int threads;
+    private long compared = 64 << 20;
     private final List<File> own = new ArrayList<>();
     File home = own();
     private File saved;
@@ -76,6 +77,8 @@ final class World {
         ops = new Ops(home);
         ops.started = System.currentTimeMillis();
         ops.options.firstWait = 1;
+        ops.options.watch = 1;
+        ops.options.compared = compared;
         ops.options.threads = threads;
         ops.listen(new Ops.Listener() {
             @Override
@@ -87,6 +90,11 @@ final class World {
             }
         });
         ops.start();
+    }
+
+    /** Up to which size an undo compares a copy before it deletes it, also after the next start. */
+    void compared(long size) {
+        ops.options.compared = compared = size;
     }
 
     /** The app ends at this point. */

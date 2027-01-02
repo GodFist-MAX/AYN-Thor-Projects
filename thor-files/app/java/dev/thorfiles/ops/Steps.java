@@ -224,8 +224,8 @@ class Steps extends Repair {
         if (there == null) return new Target(to);
         if (e.act == Entry.Act.MOVE && e.from.equalsIgnoreCase(to) && !Ground.hasExactly(b, to, halt)) return new Target(to);
         boolean known = name.equals(FilePath.name(e.to)) && e.there && there.folder == e.thereFolder && there.size == e.thereSize
-                && there.modified == e.thereModified;
-        Choice c = known ? history.choice(i, e) : null;
+                && asListed(b, there.modified, e.thereModified);
+        Choice c = job.quiet() ? job.order.fixed : known ? history.choice(i, e) : null;
         if (c != null) c = History.settle(c, from.size, from.modified, there.size, there.modified);
         if (c == Choice.SKIP) return null;
         if (c == Choice.REPLACE) {
@@ -299,6 +299,7 @@ class Steps extends Repair {
         if (!ground.trash(s, FilePath.parent(copy), halt)) return;
         if (Ground.keeps(s)) giveAway(source, copy, false);
         else move(s, copy, bin(s, copy));
+        tell(Problem.Why.NOT_SAME, source, copy, source, null, null);
         ops.changed(s, FilePath.parent(copy));
     }
 
@@ -430,6 +431,7 @@ class Steps extends Repair {
         long time = known ? e.before : from.modified;
         long sent = inside ? inside(a, e.from, into, from.size) : -1;
         byte[] hash = new byte[0];
+        boolean mixed = false;
         if (sent < 0) {
             Sent s = send(history.open(i), from, b, into, size, time, t.forever ? t.old : null, carry, tries);
             if (s == null) {
@@ -438,6 +440,7 @@ class Steps extends Repair {
             }
             sent = s.bytes;
             hash = s.hash;
+            mixed = s.mixed;
         }
         FileItem made = stat(b, into);
         if (made == null || made.folder || made.size >= 0 && made.size != sent) {
@@ -459,6 +462,7 @@ class Steps extends Repair {
         Record r = record(Record.Type.WROTE, i, up).from(e.a, e.from).to(e.b, t.path)
                 .times(sent, made == null ? -1 : made.modified, from.modified).code(e.code);
         history.open(i).hash = hash;
+        if (mixed) note(Problem.Why.WAS_CHANGING, e, t.path);
         log(carry ? r : r.last());
         ops.changed(b, folder);
         return true;
@@ -478,10 +482,13 @@ class Steps extends Repair {
         final long bytes;
         /** What they add up to. Empty if nobody is going to compare them. */
         final byte[] hash;
+        /** It was written to all the time, so this may be a mix of several states. */
+        final boolean mixed;
 
-        Sent(long bytes, byte[] hash) {
+        Sent(long bytes, byte[] hash, boolean mixed) {
             this.bytes = bytes;
             this.hash = hash;
+            this.mixed = mixed;
         }
     }
 
@@ -500,6 +507,7 @@ class Steps extends Repair {
         byte[] buffer = buffers.get();
         ByteBuffer to = ByteBuffer.wrap(buffer);
         long sent = 0;
+        boolean mixed;
         String folder = FilePath.parent(into);
         o.lost = true;
         ops.writing(b, folder, 1);
@@ -521,7 +529,8 @@ class Steps extends Repair {
                 if (size >= 0 && sent > size && !loose) break;
             }
             FileItem now = stat(a, from.path);
-            if (now != null && (now.size != from.size || now.modified != from.modified) && !loose) {
+            mixed = now != null && (now.size != from.size || now.modified != from.modified);
+            if (mixed && !loose) {
                 if (tries >= 3) throw trouble(Problem.Why.CHANGED);
                 return null;
             }
@@ -537,7 +546,7 @@ class Steps extends Repair {
         } finally {
             ops.writing(b, folder, -1);
         }
-        return new Sent(sent, sum == null ? new byte[0] : sum.digest());
+        return new Sent(sent, sum == null ? new byte[0] : sum.digest(), mixed);
     }
 
     private boolean checks(FileSource b) {
@@ -552,10 +561,10 @@ class Steps extends Repair {
         // What goes into a private place may have lost its bytes before it is gone. Then only the copy is whole.
         boolean erasing = o.deleting && vanishes(a, b);
         Problem.Why wrong = null;
-        if (!o.deleting) {
+        if (!erasing && (!o.deleting || o.broken)) {
             if (!unchanged(stat(a, e.from), o)) wrong = Problem.Why.CHANGED;
-            else if (!o.checked && checks(b) && !matches(a, b, o)) wrong = Problem.Why.CHECK_FAILED;
-            else if (!brings) log(new Record(Record.Type.WILL_DELETE, i));
+            else if ((o.broken || !o.checked && checks(b)) && !matches(a, b, o)) wrong = Problem.Why.CHECK_FAILED;
+            else if (!brings && !o.deleting) log(new Record(Record.Type.WILL_DELETE, i));
         }
         // The last look comes right before the deletion, so that there is hardly any time for a change that nobody sees. The
         // copy is looked at as well, because it may have been compared long ago, before a break.
@@ -719,7 +728,7 @@ class Steps extends Repair {
                 return;
             }
             String aside = t.forever ? aside(i, e, up, t.path) : null;
-            log(record(Record.Type.WILL_MOVE, i, up).from(e.a, e.from).to(e.b, t.path));
+            log(record(Record.Type.WILL_MOVE, i, up).from(e.a, e.from).to(e.b, t.path).times(from.link ? -1 : from.size, -1, -1));
             try {
                 move(s, e.from, t.path);
             } catch (IOException x) {
@@ -782,7 +791,7 @@ class Steps extends Repair {
             pass(i);
             return;
         }
-        boolean same = item.folder == e.folder && item.modified == e.modified && (item.link || item.size == e.size);
+        boolean same = item.folder == e.folder && asListed(s, item.modified, e.modified) && (item.link || item.size == e.size);
         if (job.quiet() && !same) throw trouble(Problem.Why.CHANGED);
         throwAway(i, e.a, e.from, item.folder, null);
         ops.gone(s, e.from);
@@ -803,7 +812,8 @@ class Steps extends Repair {
             return;
         }
         String bin = bin(s, path);
-        log(new Record(Record.Type.WILL_MOVE, i).from(source, path).to(source, bin));
+        FileItem item = stat(s, path);
+        log(new Record(Record.Type.WILL_MOVE, i).from(source, path).to(source, bin).times(item == null || item.link ? -1 : item.size, -1, -1));
         try {
             move(s, path, bin);
         } catch (IOException x) {
@@ -853,7 +863,7 @@ class Steps extends Repair {
             pass(i);
             return;
         }
-        if (item.folder || item.size != e.size || item.modified != e.modified) throw trouble(Problem.Why.CHANGED);
+        if (item.folder || item.size != e.size || !asListed(s, item.modified, e.modified)) throw trouble(Problem.Why.CHANGED);
         if (!kept(e)) throw trouble(Problem.Why.LAST_COPY);
         if (e.remove) {
             delete(s, e.from);
@@ -871,7 +881,7 @@ class Steps extends Repair {
         for (Entry.Keeper k : e.keepers) {
             FileSource t = access.get(k.source);
             FileItem item = stat(t, k.path);
-            if (item == null || item.folder || item.size != k.size || item.modified != k.modified) continue;
+            if (item == null || item.folder || item.size != k.size || !asListed(t, item.modified, k.modified)) continue;
             if (!fold(FilePath.name(k.path)).equals(fold(FilePath.name(e.from)))) return true;
             if (!ground.one(s, FilePath.parent(e.from), t, FilePath.parent(k.path), halt)) return true;
         }
@@ -882,7 +892,7 @@ class Steps extends Repair {
         FileSource s = access.get(e.a);
         FileItem item = stat(s, e.from);
         if (item != null) {
-            if (item.folder || !item.link && item.size != e.size || item.modified != e.modified) throw trouble(Problem.Why.CHANGED);
+            if (item.folder || !item.link && item.size != e.size || !asListed(s, item.modified, e.modified)) throw trouble(Problem.Why.CHANGED);
             delete(s, e.from);
         }
         log(record(Record.Type.REMOVED, i, up).from(e.a, e.from).last());
@@ -932,8 +942,8 @@ class Steps extends Repair {
     }
 
     /**
-     * Takes a copy back. What was changed since stays, and where the original isn't the same any more, the copy goes to
-     * the trash instead. If it was a move and the original didn't come back from its trash, the copy moves back.
+     * Takes a copy back. What was changed since stays, and where the original may not be the same any more, the copy goes
+     * to the trash instead. If it was a move and the original didn't come back from its trash, the copy moves back.
      */
     private void uncopy(int i, Entry e) throws IOException {
         if (e.code != Record.ITEM && (history.open(i).wrote || lost(e))) {
@@ -947,12 +957,14 @@ class Steps extends Repair {
             return;
         }
         boolean same = !copy.folder && (copy.size < 0 || copy.size == e.size) && sameTime(copy.modified, e.modified);
-        if (same && (e.from == null ? copy.size == 0 : e.code != Record.ITEM || intact(e))) {
+        Problem.Why needed = same ? needed(e, copy) : null;
+        if (same && needed == null) {
             log(new Record(Record.Type.WILL_DELETE, i).from(e.a, e.from).to(e.b, e.to).code(e.code));
             delete(b, e.to);
             log(new Record(Record.Type.UNCOPIED, i).from(e.a, e.from).to(e.b, e.to).code(e.code).last());
             ops.changed(b, FilePath.parent(e.to));
         } else if (same && ground.trash(b, FilePath.parent(e.to), halt)) {
+            note(needed, e, e.to);
             throwAway(i, e.b, e.to, false, null);
         } else {
             note(Problem.Why.KEPT_CHANGED, e, e.to);
@@ -981,6 +993,25 @@ class Steps extends Repair {
             halt.rest();
             return false;
         }
+    }
+
+    /**
+     * Why something could be lost with the copy, or null. On the device its size and time don't tell: when an app saves into
+     * a second file and gives that one the name of the first, Android puts the old file's time on it. So the two are compared.
+     * Only what takes long isn't, if there is a trash for it, and if it doesn't come out of a private place.
+     */
+    private Problem.Why needed(Entry e, FileItem copy) throws IOException {
+        if (e.from == null ? copy.size != 0 : e.code == Record.ITEM && !intact(e)) return Problem.Why.NOT_SAME;
+        FileSource a = access.get(e.a), b = access.get(e.b);
+        if (e.from == null || b.can().contains(Can.FAR)) return null;
+        boolean big = e.size > ops.options.compared, slow = big || !a.can().contains(Can.MOVE) || a.can().contains(Can.FAR);
+        if (slow && !Ground.secret(a) && ground.trash(b, FilePath.parent(e.to), halt)) return Problem.Why.UNREAD;
+        FileItem original = stat(a, e.from);
+        if (original == null) return Problem.Why.NOT_SAME;
+        if (!big) return equal(a, original, b, copy) ? null : Problem.Why.NOT_SAME;
+        progress.counted(0, 0, 2 * e.size);
+        progress.checking(true);
+        return equal(a, original, b, copy, progress::check) ? null : Problem.Why.NOT_SAME;
     }
 
     private void unmake(int i, Entry e) throws IOException {

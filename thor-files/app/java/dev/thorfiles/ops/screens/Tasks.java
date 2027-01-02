@@ -312,6 +312,7 @@ final class Tasks extends LowScreen {
     // The list.
 
     private static String state(Job j) {
+        if (j.stopping()) return "Stopping";
         Progress.Now p = j.progress();
         String part = p.part < 0 ? "" : Math.round(Math.floor(p.part * 100)) + "%";
         switch (j.state()) {
@@ -525,6 +526,7 @@ final class Tasks extends LowScreen {
         }
 
         private String word(Job.State s, Progress.Now p) {
+            if (job.stopping()) return "stopping";
             switch (s) {
                 case QUEUED: return "waits for an earlier task";
                 case COUNTING: return "counting";

@@ -3,6 +3,7 @@ package dev.thorfiles.ops;
 import dev.thorfiles.fs.Can;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
+import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.Space;
 import dev.thorfiles.fs.StoppedException;
 
@@ -18,12 +19,16 @@ final class Runner extends Steps {
     private static final long SMALL_FAR = 4 << 20, SMALL_HERE = 256 << 10;
     /** After so many failures in a row, something bigger is wrong. */
     private static final int STREAK = 25;
+    /** A place that is broken but stays is watched only this often, in nanoseconds. */
+    private static final long WATCH_EVERY = 60_000_000_000L;
 
     /** One thread at a time deals with what stops them all. The others notice by this number that it is solved. */
     private final Object trouble = new Object();
     private volatile int solved;
     private Choice full, locked;
     private int streak, patience = STREAK;
+    /** Since when a place was watched in vain, or 0. */
+    private long stayed;
     private long small = SMALL_HERE;
 
     Runner(Job job, Access access, Ground ground, History history, Ops ops) {
@@ -151,6 +156,7 @@ final class Runner extends Steps {
             } catch (IOException | RuntimeException x) {
                 if (x instanceof StoppedException || halt.stopped()) throw new StoppedException();
                 IOException y = x instanceof IOException ? (IOException) x : new IOException(x.toString(), x);
+                if (Problem.odd(y) && leaves(seen)) y = new SourceException(SourceException.Kind.OFFLINE, y.getMessage(), y);
                 clean = true;
                 history.open(i).refused = !Problem.unknown(y);
                 if (Problem.blocks(Problem.why(y)) && solve(y, e, seen)) continue;
@@ -230,6 +236,23 @@ final class Runner extends Steps {
         progress.restart();
         job.state(before);
         ops.enter(job);
+    }
+
+    /** Whether one of the places goes away right after it failed. What happened before that says nothing about the file then. */
+    private boolean leaves(int seen) throws IOException {
+        synchronized (trouble) {
+            if (solved != seen) return true;
+            if (stayed != 0 && System.nanoTime() - stayed < WATCH_EVERY) return false;
+            long end = System.nanoTime() + ops.options.watch * 1_000_000;
+            while (there()) {
+                if (System.nanoTime() > end) {
+                    stayed = System.nanoTime();
+                    return false;
+                }
+                halt.sleep(Math.max(1, ops.options.watch / 20));
+            }
+            return true;
+        }
     }
 
     private boolean there() throws IOException {

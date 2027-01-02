@@ -212,6 +212,8 @@ final class Asker {
                         : job.kind == Job.Kind.DELETE ? Question.Why.ASKED : Question.Why.NO_TRASH;
             }
         }
-        if (q.count > 0) job.ask(q);
+        if (q.count == 0) return;
+        job.forGood = q.why != Question.Why.INTO_PRIVATE && q.why != Question.Why.OWN_TRASH;
+        job.ask(q);
     }
 }

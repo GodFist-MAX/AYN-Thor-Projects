@@ -11,14 +11,15 @@ public final class Phrases {
     private Phrases() {
     }
 
-    /** "Copying 3 items to “Movies”", or "3 items copied to “Movies”" once it is over. */
+    /** "Copying 3 items to “Movies”", or "3 items copied to “Movies”" once all of that is done. */
     public static String title(Job j) {
-        return j.state().ended() ? past(j) : now(j, what(j));
+        return j.state() == Job.State.DONE && j.failed() == 0 ? past(j) : now(j, what(j));
     }
 
     /** One line while it isn't over: "Copying 12 of 40 items to “Movies” · 2 minutes left". */
     public static String line(Job j) {
         Progress.Now p = j.progress();
+        if (j.stopping()) return "Stopping: " + title(j);
         switch (j.state()) {
             case QUEUED: return title(j) + " · after an earlier task";
             case COUNTING: return title(j) + " · " + (p.allItems == 0 ? "counting" : Texts.number(p.allItems) + " counted");
@@ -40,7 +41,7 @@ public final class Phrases {
     public static String end(Job j) {
         int failed = j.failed();
         if (j.state() == Job.State.INTERRUPTED) return now(j, what(j)) + " was interrupted. Nothing is lost.";
-        if (j.state() == Job.State.STOPPED) return j.worked ? "Stopped. " + (j.canUndo() ? "What is done can be undone." : "What is done stays done.") : null;
+        if (j.state() == Job.State.STOPPED) return j.worked || j.canUndo() ? "Stopped. " + (j.canUndo() ? "What is done can be undone." : "What is done stays done.") : null;
         if (failed == 0) return past(j) + (j.notes() > 0 ? ". There is something to know about " + (j.notes() == 1 ? "it" : "them") + "." : "");
         Problem first = first(j);
         if (failed == 1 && first != null) return (first.path == null || j.secret() ? "" : name(first.path) + ": ") + why(first);
@@ -111,7 +112,7 @@ public final class Phrases {
             case RENAME: return "Renaming " + what + again;
             case NEW_FOLDER: return "Making a folder" + again;
             case NEW_FILE: return "Making a file" + again;
-            case TRASH: return "Moving " + what + " into the trash" + again;
+            case TRASH: return (j.forGood ? "Deleting " + what : "Moving " + what + " into the trash") + again;
             case DELETE: return "Deleting " + what;
             case RESTORE: return "Bringing back " + what + again;
             default: return "Working on " + what;
@@ -135,8 +136,12 @@ public final class Phrases {
         boolean several = j.count() != 1;
         if (j.kind == Job.Kind.UNDO && !j.redo()) {
             switch (j.of()) {
-                case COPY: return "Undone: the " + (several ? "copies" : "copy") + " of " + what + (several ? " are gone" : " is gone");
-                case MOVE: case TRASH: return "Undone: " + what + (several ? " are back" : " is back");
+                case COPY: {
+                    String where = j.binned > 0 && j.erased == 0 ? " in the trash" : " gone" + left(j);
+                    return "Undone: the " + (several ? "copies of " + what + " are" : "copy of " + what + " is") + where;
+                }
+                case MOVE: return "Undone: " + what + (several ? " are back" : " is back") + left(j);
+                case TRASH: return "Undone: " + what + (several ? " are back" : " is back");
                 case RENAME: return "Undone: " + what + (several ? " have their old names" : " has its old name") + " again";
                 case RESTORE: return "Undone: " + what + (several ? " are" : " is") + " in the trash again";
                 default: return "Undone: " + what + (several ? " are gone" : " is gone");
@@ -154,6 +159,11 @@ public final class Phrases {
             case RESTORE: return what + " brought back" + again;
             default: return what + " done";
         }
+    }
+
+    /** Undo: the copies that are in the trash and not gone. */
+    private static String left(Job j) {
+        return j.binned == 0 ? "" : ". " + Texts.count(j.binned, "copy is", "copies are") + " in the trash";
     }
 
     /** "3 items couldn't be …" */
@@ -275,7 +285,7 @@ public final class Phrases {
             case NO_TRASH: return "There is no trash in this place, so it stays.";
             case NOT_WHOLE: return "Not everything in the folder could be copied, so all of it is still there.";
             case KEPT_BOTH: return "Something else has this name now, so both are there.";
-            case KEPT_CHANGED: return "It was changed since then, so it stays as it is.";
+            case KEPT_CHANGED: return "It was changed since then, or its original was, so it stays as it is.";
             case ALREADY_GONE: return "It wasn't there any more.";
             case NEW_NAME: return to == null ? "The place doesn't take its name, so it got the closest one." : "The place doesn't take its name, so it is now " + name(to) + ".";
             case NOT_EMPTY: return "Something new came into the folder in the meantime, so the folder is still there.";
@@ -283,6 +293,9 @@ public final class Phrases {
             case OWN_TRASH: return "It is in the trash of the place itself. Only the place's own app can bring it back.";
             case LEFT_OUT: return "Some of it was left out, so the folder is still there.";
             case STILL_IN_TRASH: return "The originals are in the trash of the place that they came from. To be rid of them, empty it there.";
+            case WAS_CHANGING: return "Something wrote to it all the time, so the copy may be damaged. Copy it again when it is at rest.";
+            case NOT_SAME: return "The original may not be the same any more, so this copy is in the trash.";
+            case UNREAD: return "This copy is in the trash. Comparing it with the original first would have taken long.";
             default: return detail != null ? detail : "That didn't work.";
         }
     }

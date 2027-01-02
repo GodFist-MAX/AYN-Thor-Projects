@@ -898,7 +898,6 @@ public final class Ops {
             if (!smooth) tidyUp(job, runner, history, end != Job.State.INTERRUPTED);
             runner.vanished();
             effects(job, history, access);
-            job.worked = history.worked();
             return end;
         } catch (IOException e) {
             throw new IllegalStateException(e); // Neither the log nor closing throws.
@@ -1004,7 +1003,6 @@ public final class Ops {
                 tidyUp(job, runner, history, over);
                 runner.vanished();
                 effects(job, history, access);
-                job.worked = history.worked();
                 // Without its plan, the rest can't be done any more. What was done can still be undone.
                 if (!state.ended() && (over || history.started() && !job.plan.ready())) state = Job.State.STOPPED;
                 if (state.ended()) {
@@ -1018,7 +1016,7 @@ public final class Ops {
         leave(job, state);
     }
 
-    /** What went into a private place for good isn't taken out by an undo. Only its own screen does that. */
+    /** What the job has done. What went into a private place for good isn't taken out by an undo. Only its own screen does that. */
     private static void effects(Job job, History history, Access access) {
         boolean undo = history.effects();
         if (undo && job.kind == Job.Kind.MOVE) {
@@ -1029,6 +1027,9 @@ public final class Ops {
             }
         }
         job.effects(undo);
+        job.worked = history.worked();
+        job.binned = history.binned();
+        job.erased = history.erased();
     }
 
     private Job.State work(Job job) {

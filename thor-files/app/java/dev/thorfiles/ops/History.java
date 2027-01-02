@@ -57,6 +57,8 @@ final class History {
         String twin;
         /** The original is being deleted. */
         boolean deleting;
+        /** There was a break since the copy was made. Files can change meanwhile and still have the same size and time. */
+        boolean broken;
         /** What the bytes of the original add up to, and whether the place has compared them itself. Known only until the app ends. */
         byte[] hash;
         boolean checked;
@@ -67,7 +69,7 @@ final class History {
 
         void clear() {
             original = copy = target = part = old = bin = from = to = note = twin = null;
-            wrote = deleting = lost = checked = refused = false;
+            wrote = deleting = broken = lost = checked = refused = false;
             hash = null;
             code = 0;
         }
@@ -109,6 +111,8 @@ final class History {
     /** The folder that was completed last. */
     private Folder closed;
     private boolean worked, started, ended;
+    /** How many things are in a trash now because they were to go, and not to make way for others, and how many copies are gone. */
+    private int binned, erased;
 
     /** Reads it from the log. What the log has to tell the user goes to the job. */
     static History of(Job job) throws IOException {
@@ -174,7 +178,10 @@ final class History {
                     o.old = r.from;
                     o.bin = r.to;
                 } else {
-                    if (r.code == Record.ITEM) o.a = r.a;
+                    if (r.code == Record.ITEM) {
+                        o.a = r.a;
+                        o.wanted = r.size;
+                    }
                     o.b = r.b;
                     o.from = r.from;
                     o.to = r.to;
@@ -198,6 +205,7 @@ final class History {
                 break;
             }
             case TRASHED:
+                if (r.code == Record.ITEM) binned++;
                 if (r.text != null) effects.set(r.entry);
                 if (r.code == Record.OLD) open(r.entry).note = r.text;
                 break;
@@ -244,7 +252,15 @@ final class History {
                 restored.add(r.b + r.to);
                 effects.set(r.entry);
                 break;
-            case MOVED: case GONE: case UNCOPIED: effects.set(r.entry); break;
+            case MOVED:
+                if (r.code == Record.ITEM && Trash.holds(r.to)) binned++;
+                effects.set(r.entry);
+                break;
+            case UNCOPIED:
+                erased++;
+                effects.set(r.entry);
+                break;
+            case GONE: effects.set(r.entry); break;
             case CHECKED: brought.add(r); break;
             case FAILED: failed.set(r.entry); break;
             case PASSED:
@@ -335,6 +351,14 @@ final class History {
     /** Whether anything in the log can be taken back. */
     synchronized boolean effects() {
         return !effects.isEmpty();
+    }
+
+    synchronized int binned() {
+        return binned;
+    }
+
+    synchronized int erased() {
+        return erased;
     }
 
     /** Whether anything was done at all. */
