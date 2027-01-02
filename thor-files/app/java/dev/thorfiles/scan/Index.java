@@ -226,6 +226,17 @@ final class Index implements Events.Listener, Ops.Listener, Closeable {
         return why != null && SourceException.kind(why) == SourceException.Kind.NOT_FOUND;
     }
 
+    /** Why nothing is known of any of the places, in words for the user. Null if something is, or if {@link #lost} says why. */
+    String trouble() {
+        String says = null;
+        for (int top : tops) {
+            boolean gone = isMissing(top) || table.is(top, FileTable.GONE);
+            if (!gone && !bad.containsKey(top) || lost.containsKey(table.source(top).id())) return null;
+            if (says == null || !gone) says = gone ? "This folder isn't there any more." : "This folder can't be read.";
+        }
+        return says;
+    }
+
     /** Reads all folders once more. What is known stays until something else is found. */
     void again() {
         send(() -> {

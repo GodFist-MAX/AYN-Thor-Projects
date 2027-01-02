@@ -340,7 +340,7 @@ public final class Search implements Engine {
         }
         long bytes = 0;
         for (int row : fits) bytes += Math.max(0, table.size(row));
-        String wrong = this.wrong == null && isWhole() ? VAULT : this.wrong;
+        String wrong = this.wrong != null ? this.wrong : isWhole() ? VAULT : index.trouble();
         results = new Results(q, wrong, started && runs && wrong == null, rows - index.tops().size(), toRead, read, bytes, fits,
                 reading == null ? Collections.emptyMap() : reading.finds);
         changed.run();

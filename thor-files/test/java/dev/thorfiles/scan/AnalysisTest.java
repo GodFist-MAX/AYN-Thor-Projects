@@ -134,6 +134,23 @@ public class AnalysisTest {
         a.close();
     }
 
+    @Test
+    public void saysWhyThereIsNothing() throws Exception {
+        Place p = new Place("analysis");
+        p.file("/a/1", 1).folder("/empty");
+        Analysis a = new Analysis(Arrays.asList(p.spot("/a")), null, () -> { }), none = new Analysis(Arrays.asList(p.spot("/none")), null, () -> { });
+        a.start();
+        none.start();
+        ends(none);
+        Check.same("This folder isn't there any more.", none.results().wrong);
+        ends(a);
+        Check.same(null, a.results().wrong);
+        Events.forget(p.id(), "/a");
+        gives("This folder isn't there any more.", () -> "" + a.results().wrong);
+        a.close();
+        none.close();
+    }
+
     private static int[] rows(Search s) {
         Search.Results r = s.results();
         int[] rows = new int[r.size()];

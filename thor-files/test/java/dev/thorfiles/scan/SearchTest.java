@@ -89,6 +89,30 @@ public class SearchTest {
         s.close();
     }
 
+    /** A folder without files and one that nobody can look into are not the same. */
+    @Test
+    public void saysWhyThereIsNothing() throws Exception {
+        Place p = new Place("search", Can.WATCH);
+        p.file("/a/1", 1).folder("/empty").folder("/shut");
+        p.denied.add("/shut");
+        Search empty = search(Query.ALL, p.spot("/empty")), none = search(Query.ALL, p.spot("/none")), shut = search(Query.ALL, p.spot("/shut"));
+        Search both = search(Query.ALL, p.spot("/shut"), p.spot("/none")), some = search(Query.ALL, p.spot("/a"), p.spot("/none"));
+        IndexTest.await("they end", () -> !none.results().runs && !shut.results().runs && !both.results().runs && !empty.results().runs);
+        Check.same("This folder isn't there any more.", none.results().wrong);
+        Check.same("This folder can't be read.", shut.results().wrong);
+        Check.same("This folder can't be read.", both.results().wrong);
+        Check.same(null, empty.results().wrong);
+        finds(some, "/a/1");
+        Check.same(null, some.results().wrong);
+        p.remove("/a");
+        Events.changed(p.id(), "/");
+        IndexTest.await("it sees that", () -> "This folder isn't there any more.".equals(some.results().wrong));
+        p.denied.clear();
+        shut.again();
+        IndexTest.await("it can be read now", () -> shut.results().wrong == null);
+        for (Search s : Arrays.asList(empty, none, shut, both, some)) s.close();
+    }
+
     @Test
     public void growsWhileItLooks() throws Exception {
         Place p = new Place("search");

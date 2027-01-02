@@ -71,6 +71,8 @@ public final class Analysis implements Engine {
 
     /** What is known so far. It never changes. Everything in it is a row of {@link #table}. */
     public static final class Results {
+        /** Why there is nothing to see, in words for the user, or null. */
+        public final String wrong;
         /** Whether there can be more even if nothing changes. */
         public final boolean runs;
         /**
@@ -91,8 +93,9 @@ public final class Analysis implements Engine {
         private final Sum[] groups;
         private final int[] largest, closed;
 
-        private Results(boolean runs, Sum all, Sum trash, Sum unfinished, Sum whole, int folders, Space space, Folder heaviest, Folder open,
-                        Folder wholes, Sum[] groups, int[] largest, int[] closed) {
+        private Results(String wrong, boolean runs, Sum all, Sum trash, Sum unfinished, Sum whole, int folders, Space space, Folder heaviest,
+                        Folder open, Folder wholes, Sum[] groups, int[] largest, int[] closed) {
+            this.wrong = wrong;
             this.runs = runs;
             this.all = all;
             this.trash = trash;
@@ -352,8 +355,8 @@ public final class Analysis implements Engine {
         }
         int at = open;
         while (at != FileTable.NONE && table.is(at, FileTable.GONE)) at = table.parent(at);
-        return new Results(runs, new Sum(allBytes, allFiles), new Sum(trashBytes, trashFiles), new Sum(partBytes, partFiles), new Sum(wholeBytes, wholeFiles),
-                folders, space, heaviest(), in(at), wholes(), groups, largest.rows(), closed.ints());
+        return new Results(index.trouble(), runs, new Sum(allBytes, allFiles), new Sum(trashBytes, trashFiles), new Sum(partBytes, partFiles),
+                new Sum(wholeBytes, wholeFiles), folders, space, heaviest(), in(at), wholes(), groups, largest.rows(), closed.ints());
     }
 
     private Folder in(int folder) {

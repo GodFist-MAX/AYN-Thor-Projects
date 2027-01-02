@@ -4,10 +4,8 @@ import dev.thorfiles.Test;
 import dev.thorfiles.fs.Can;
 import dev.thorfiles.fs.Events;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
-import java.util.List;
 import java.util.Random;
 import java.util.concurrent.Callable;
 
@@ -59,12 +57,10 @@ public final class EngineTest {
     @Test(seconds = 240)
     public void givesItsSourcesBackAtAnyMoment() throws Exception {
         Random random = new Random(11);
-        List<Engine> all = new ArrayList<>();
         for (int i = 0; i < 2400; i++) {
             Place p = place();
             int which = i % 4, how = random.nextInt(4);
             Engine e = begin(p, which);
-            all.add(e);
             for (long until = System.nanoTime() + random.nextInt(1_500_000); System.nanoTime() < until; ) Thread.onSpinWait();
             if (how == 0) Events.locked(p.id());
             else if (how == 1) e.leave(p.id());
