@@ -85,7 +85,7 @@ public class Field extends LinearLayout implements PadView {
     }
 
     private void edge() {
-        boolean wrong = error != null && error.getVisibility() == VISIBLE;
+        boolean wrong = error != null && isWrong();
         GradientDrawable g = new GradientDrawable();
         g.setColor(k.look.field);
         g.setCornerRadius(k.dp(11));
@@ -187,7 +187,7 @@ public class Field extends LinearLayout implements PadView {
 
             @Override
             public void afterTextChanged(Editable s) {
-                if (error.getVisibility() == VISIBLE) error(null);
+                if (isWrong()) error(null);
                 changed.accept(s.toString());
             }
         });
@@ -215,10 +215,19 @@ public class Field extends LinearLayout implements PadView {
     }
 
     private void typeWithPad() {
+        typeAgain();
         edit.setShowSoftInputOnFocus(false);
         edit.requestFocus();
         keys = new PadKeys(this);
         keys.show();
+    }
+
+    /** The controller's keyboard opens, maybe after a mistake. */
+    void typeAgain() {
+    }
+
+    final boolean isWrong() {
+        return error.getVisibility() == VISIBLE;
     }
 
     /** Begins with typing when this is a letter from a keyboard. The letter itself comes after that. */

@@ -58,6 +58,11 @@ public abstract class Overlay {
         return false;
     }
 
+    /** Whether it says itself what the buttons do, so that the line at the bottom has nothing to add. */
+    public boolean ownHints() {
+        return false;
+    }
+
     /** It is gone for good. */
     protected void closed() {
     }
