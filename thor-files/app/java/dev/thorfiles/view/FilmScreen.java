@@ -1,5 +1,6 @@
 package dev.thorfiles.view;
 
+import android.graphics.Rect;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -23,9 +24,11 @@ import dev.thorfiles.ui.Hints;
 import dev.thorfiles.ui.Icons;
 import dev.thorfiles.ui.Kit;
 import dev.thorfiles.ui.Lines;
+import dev.thorfiles.ui.PadView;
 import dev.thorfiles.ui.Press;
 import dev.thorfiles.ui.Row;
 import dev.thorfiles.ui.Say;
+import dev.thorfiles.ui.Stage;
 import dev.thorfiles.ui.Texts;
 import dev.thorfiles.ui.Work;
 
@@ -68,7 +71,7 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
     private Timeline time;
     private Btn toggle, before, after, over;
     private Lines list;
-    private View shade;
+    private Shade shade;
 
     FilmScreen(Opening what) {
         super(what, f -> Kind.of(f) == Kind.VIDEO);
@@ -306,7 +309,7 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
         stage.addView(view);
         desk(low, top, bottom, stage, controls(low, bottom == null));
         if (bottom != null) {
-            shade = new Shade(k);
+            shade = new Shade(low);
             shade.setVisibility(View.GONE);
             bottom.addView(shade, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
@@ -614,15 +617,51 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
         if (shade == null || on == isDark) return;
         isDark = on;
         shade.setVisibility(on ? View.VISIBLE : View.GONE);
-        if (!on) touch();
+        Stage s = Stage.of(shade);
+        if (on) {
+            shade.before = s.focus();
+            s.focus(shade);
+        } else {
+            s.focus(shade.before);
+            touch();
+        }
+        changed();
+    }
+
+    /** In the dark, the line with the buttons has no place where it shows. */
+    @Override
+    protected ViewGroup hintsPlace() {
+        return isDark ? shade.nowhere : null;
     }
 
     /** Black over everything. The first touch only takes it away. */
-    private final class Shade extends View {
+    private final class Shade extends FrameLayout implements PadView {
+        final FrameLayout nowhere;
+        /** What had the focus. */
+        View before;
+
         Shade(Kit k) {
             super(k.context);
             setBackgroundColor(0xFF000000);
             setContentDescription("The controls are dark. Touch them to bring them back.");
+            nowhere = new FrameLayout(k.context);
+            addView(nowhere, new LayoutParams(0, 0));
+        }
+
+        @Override
+        public boolean press(Press p) {
+            return false;
+        }
+
+        @Override
+        public boolean ring(Rect out) {
+            out.set(-1000, -1000, -900, -900);
+            return true;
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent e) {
+            return true;
         }
 
         @Override
