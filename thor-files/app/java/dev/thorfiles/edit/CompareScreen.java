@@ -78,7 +78,7 @@ final class CompareScreen extends DeskScreen {
                 return;
             }
             held = spot.hold();
-            file = EditFile.open(held.source, held.path, Drafts.folder(), Drafts.KEYS, null, Keep.GUESS, null, stop);
+            file = Deck.ask(held.source, () -> EditFile.open(held.source, held.path, Drafts.folder(), Drafts.KEYS, null, Keep.GUESS, null, stop), stop);
             text = file.doc.text();
         }
 

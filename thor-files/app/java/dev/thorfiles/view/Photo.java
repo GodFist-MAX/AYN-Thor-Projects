@@ -17,6 +17,7 @@ import dev.thorfiles.fs.Kind;
 import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.Stop;
+import dev.thorfiles.ui.Say;
 import dev.thorfiles.ui.Texts;
 
 import java.io.IOException;
@@ -64,6 +65,8 @@ final class Photo {
     Bitmap bitmap;
     AnimatedImageDrawable film;
     String problem;
+    /** The problem is that it needs a password. */
+    boolean locked;
     /** Something of it is missing. */
     boolean broken;
     /** How often the user turned it to the right. It is only turned for the eyes, the file stays as it is. */
@@ -85,9 +88,10 @@ final class Photo {
     }
 
     /** For a file that can't be shown. */
-    static Photo failed(FileItem file, String problem) {
+    static Photo failed(FileItem file, Throwable why) {
         Photo p = new Photo(file);
-        p.problem = problem;
+        p.problem = Say.why(why);
+        p.locked = SourceException.kind(why) == SourceException.Kind.LOCKED;
         return p;
     }
 

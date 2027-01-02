@@ -92,6 +92,7 @@ final class PdfScreen extends FileScreen {
             Found f = new Found();
             f.held = s.hold();
             try {
+                unlock(f.held, stop);
                 FileItem i = f.held.source.stat(s.path, stop);
                 f.size = i == null ? -1 : i.size;
                 f.pdf = new Pdf(f.held, f.size, password, stop);
@@ -121,7 +122,7 @@ final class PdfScreen extends FileScreen {
         build();
     }
 
-    private void unlock() {
+    private void password() {
         Password[] field = new Password[1];
         new Ask("Password of the file").icon(Icons.LOCK).view(k -> field[0] = k.password("Password")).main("Open", () -> {
             char[] c = field[0].chars();
@@ -241,7 +242,7 @@ final class PdfScreen extends FileScreen {
             boolean can = locked && PdfService.passwords();
             Kit.fill(stage, k.empty(locked ? Icons.LOCK : Icons.PDF, locked ? "It needs a password" : "This file can't be shown",
                     locked && !can ? "This version of Android can't open PDF files with a password. Another app may do it." : problem,
-                    can ? k.mainButton(Icons.LOCK, "Enter the password", this::unlock) : k.mainButton(Icons.OPEN_WITH, "Open with another app", this::elsewhere)));
+                    can ? k.mainButton(Icons.LOCK, "Enter the password", this::password) : k.mainButton(Icons.OPEN_WITH, "Open with another app", this::elsewhere)));
         } else {
             Kit.fill(stage, k.empty(Icons.PDF, "Opening…", null, null));
         }

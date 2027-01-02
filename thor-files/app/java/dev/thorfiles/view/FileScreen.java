@@ -11,6 +11,7 @@ import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.FileSink;
 import dev.thorfiles.fs.FileSource;
 import dev.thorfiles.fs.Spot;
+import dev.thorfiles.fs.Stop;
 import dev.thorfiles.fs.StopSwitch;
 import dev.thorfiles.nav.Order;
 import dev.thorfiles.ui.Icons;
@@ -113,6 +114,18 @@ abstract class FileScreen extends DeskScreen {
         if (!to.path.equals(shown.path) || to.size != shown.size || to.modified != shown.modified) opened();
         around();
         changed();
+    }
+
+    /**
+     * In the background: asks for the password of this file if an archive has another one for it than for the file that
+     * was opened from there.
+     */
+    static void unlock(Spot held, Stop stop) throws IOException {
+        if (held.source.inside() == null) return;
+        Deck.ask(held.source, () -> {
+            held.source.open(held.path, stop).close();
+            return null;
+        }, stop);
     }
 
     final List<FileItem> files() {

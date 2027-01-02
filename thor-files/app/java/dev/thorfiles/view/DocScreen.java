@@ -123,6 +123,7 @@ final class DocScreen extends FileScreen {
             Found f = new Found();
             f.held = s.hold();
             try {
+                unlock(f.held, stop);
                 FileItem i = f.held.source.stat(s.path, stop);
                 f.size = i == null ? -1 : i.size;
                 f.all = read(f.held, locale, stop);

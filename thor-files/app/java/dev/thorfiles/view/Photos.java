@@ -4,7 +4,6 @@ import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FileSource;
 import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.StopSwitch;
-import dev.thorfiles.ui.Say;
 import dev.thorfiles.ui.Work;
 
 import java.util.Collections;
@@ -23,7 +22,8 @@ final class Photos {
     private List<FileItem> wanted = Collections.emptyList();
     private int w, h;
     private StopSwitch reading;
-    private String now;
+    /** The one that is being read, and the one that shows. */
+    private String now, shown;
 
     /** there: one more was read, or can't be. */
     Photos(FileSource source, Consumer<Photo> there) {
@@ -47,12 +47,16 @@ final class Photos {
         this.h = h;
         Set<String> keys = new HashSet<>();
         for (FileItem f : files) keys.add(key(f));
+        String front = files.isEmpty() ? null : key(files.get(0));
+        // Nobody was asked for its password while it was only the next one.
+        if (front != null && !front.equals(shown) && ready.containsKey(front) && ready.get(front).locked) ready.remove(front);
+        shown = front;
         ready.entrySet().removeIf(e -> {
             if (keys.contains(e.getKey())) return false;
             e.getValue().close();
             return true;
         });
-        boolean first = !files.isEmpty() && !ready.containsKey(key(files.get(0))) && !key(files.get(0)).equals(now);
+        boolean first = front != null && !ready.containsKey(front) && !front.equals(now);
         if (reading != null && (first || !keys.contains(now))) stop();
         next();
     }
@@ -75,14 +79,16 @@ final class Photos {
     private void read(FileItem f) {
         now = key(f);
         int w = this.w, h = this.h;
+        boolean ask = now.equals(shown);
         reading = Work.run(stop -> {
             Spot held = new Spot(source, f.path).hold();
             try {
+                if (ask) FileScreen.unlock(held, stop);
                 return Photo.read(held, f, w, h, stop);
             } finally {
                 held.release();
             }
-        }, this::done, e -> done(Photo.failed(f, Say.why(e))));
+        }, this::done, e -> done(Photo.failed(f, e)));
     }
 
     private void done(Photo p) {

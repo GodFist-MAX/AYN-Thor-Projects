@@ -13,6 +13,7 @@ import android.view.Surface;
 
 import dev.thorfiles.app.Deck;
 import dev.thorfiles.fs.Spot;
+import dev.thorfiles.fs.StopSwitch;
 import dev.thorfiles.fs.StoppedException;
 
 import java.io.IOException;
@@ -70,6 +71,7 @@ final class Player {
     private final HandlerThread thread = new HandlerThread("player", Process.THREAD_PRIORITY_AUDIO);
     private final Handler work;
     private boolean told;
+    private final StopSwitch shut = new StopSwitch();
     private volatile boolean closed;
 
     // What the main thread sees.
@@ -112,6 +114,8 @@ final class Player {
     private void open() {
         try {
             held = spot.hold();
+            // The next song comes by itself, and maybe nobody is looking then.
+            if (film) FileScreen.unlock(held, shut);
             Feed f = feed = new Feed(held);
             if (closed) f.close();
             // Waiting for it here gives the real reason if the file can't be read.
@@ -469,6 +473,7 @@ final class Player {
     void close() {
         if (closed) return;
         closed = true;
+        shut.stop();
         clock = new Clock(clock.now(), 0, 0);
         playing = false;
         Feed f = feed;
