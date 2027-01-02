@@ -100,7 +100,8 @@ final class Buttons implements Pad.Target {
     @Override
     public void stick(float dx, float dy) {
         Stage s = Stages.front();
-        if (s != null) s.stick(dx, dy);
+        Screen c = current();
+        if (s != null && (c == null || !c.stick(dx, dy))) s.stick(dx, dy);
     }
 
     @Override

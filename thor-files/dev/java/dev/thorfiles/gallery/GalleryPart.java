@@ -39,6 +39,15 @@ public final class GalleryPart implements Part {
         return Prefs.of("gallery");
     }
 
+    private static boolean withOperations() {
+        try {
+            Class.forName("dev.thorfiles.ops.OpsPart");
+            return true;
+        } catch (ClassNotFoundException e) {
+            return false;
+        }
+    }
+
     @Override
     public void register(Registry r) {
         r.tool(new Tool("gallery", "Gallery", "Everything of the kit", Icons.PALETTE, state -> new GalleryScreen()));
@@ -50,6 +59,7 @@ public final class GalleryPart implements Part {
         r.settings(new Page());
         r.gate(new Door());
         r.thumbs(new Pictures());
+        if (!withOperations()) r.jobs(new TryJobs());
         Remote.start(Deck.context());
     }
 

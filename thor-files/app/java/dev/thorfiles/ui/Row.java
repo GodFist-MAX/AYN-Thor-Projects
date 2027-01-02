@@ -238,6 +238,7 @@ public class Row extends Drawn {
         boolean usable = isEnabled();
         if (isPressed()) box(c, side, k.dp(1), w - side, getHeight() - k.dp(1), radius(), look.press);
         else if (marked) box(c, side, k.dp(1), w - side, getHeight() - k.dp(1), radius(), k.mark());
+        else drawGlow(c, side, k.dp(1), w - side, getHeight() - k.dp(1));
 
         int left = textLeft(), right = textRight(w), ib = iconBox();
         if (ib > 0) drawIcon(c, k.dp(12), (h - ib) / 2, ib);

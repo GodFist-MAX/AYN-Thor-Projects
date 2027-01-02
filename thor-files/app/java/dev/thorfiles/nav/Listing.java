@@ -1,5 +1,7 @@
 package dev.thorfiles.nav;
 
+import android.os.SystemClock;
+
 import dev.thorfiles.app.Deck;
 import dev.thorfiles.fs.Events;
 import dev.thorfiles.fs.FileItem;
@@ -19,9 +21,12 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.function.Predicate;
 
@@ -32,6 +37,8 @@ import java.util.function.Predicate;
 final class Listing {
     /** How often new files show up while a folder is read, and the least time between two looks at a folder that changes. */
     private static final long STEP = 150, QUIET = 400;
+    /** How long something counts as new. */
+    private static final long NEW = 2500;
 
     final Spot folder;
     private final Runnable changed;
@@ -50,6 +57,8 @@ final class Listing {
     private boolean loading, loaded, open, waiting;
     private int version;
     private Exception problem;
+    /** What came in while the folder was open, and when. */
+    private final Map<String, Long> arrived = new HashMap<>();
     private StopSwitch reading, sorting;
     private Closeable watch, heard, notes;
     private long lastRead;
@@ -124,6 +133,7 @@ final class Listing {
         boolean first = !loaded, look = watch == null && notes == null;
         Order by = order;
         Predicate<FileItem> keep = filter;
+        Collection<FileItem> before = all;
         reading = Work.run(stop -> {
             FileSource s = source;
             if (s == null) {
@@ -160,13 +170,18 @@ final class Listing {
                 if (e.kind != SourceException.Kind.DAMAGED || found.isEmpty()) throw e;
             }
             List<FileItem> end = new ArrayList<>(found.values());
-            return new Object[] {end, sorted(end, by, keep), by, keep};
+            Set<String> fresh = first ? Collections.emptySet() : new HashSet<>(found.keySet());
+            if (!first) for (FileItem i : before) fresh.remove(i.path);
+            return new Object[] {end, sorted(end, by, keep), by, keep, fresh};
         }, result -> {
             loading = false;
             loaded = true;
             problem = null;
             @SuppressWarnings("unchecked")
             List<FileItem> end = (List<FileItem>) result[0], sorted = (List<FileItem>) result[1];
+            @SuppressWarnings("unchecked")
+            Set<String> fresh = (Set<String>) result[4];
+            arrived(fresh);
             show(end, sorted);
             if (result[2] != order || result[3] != filter) sort();
             if (waiting) soon();
@@ -216,6 +231,18 @@ final class Listing {
             version++;
         }
         changed.run();
+    }
+
+    private void arrived(Set<String> fresh) {
+        long now = SystemClock.uptimeMillis();
+        arrived.values().removeIf(t -> now - t > NEW);
+        for (String path : fresh) arrived.put(path, now);
+    }
+
+    /** When this one came in, if that was just now, in the time of {@link SystemClock#uptimeMillis}. Otherwise 0. */
+    long arrived(String path) {
+        Long t = arrived.isEmpty() ? null : arrived.get(path);
+        return t == null || SystemClock.uptimeMillis() - t > NEW ? 0 : t;
     }
 
     // Sorting.

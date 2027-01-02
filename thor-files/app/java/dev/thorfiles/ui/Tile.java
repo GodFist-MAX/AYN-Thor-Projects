@@ -127,6 +127,7 @@ public final class Tile extends Drawn {
         int w = getWidth(), h = getHeight(), out = k.dp(2), in = k.dp(6);
         if (isPressed()) box(c, out, out, w - out, h - out, radius(), look.press);
         else if (marked) box(c, out, out, w - out, h - out, radius(), k.mark());
+        else drawGlow(c, out, out, w - out, h - out);
 
         int room = Math.max(1, w - 2 * in - k.dp(4));
         title.fit(room);

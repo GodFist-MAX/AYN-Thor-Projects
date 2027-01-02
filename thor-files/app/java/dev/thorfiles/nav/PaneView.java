@@ -1,12 +1,17 @@
 package dev.thorfiles.nav;
 
+import android.graphics.PointF;
+import android.graphics.Rect;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import dev.thorfiles.app.Access;
 import dev.thorfiles.app.Deck;
+import dev.thorfiles.app.Pick;
 import dev.thorfiles.app.Place;
 import dev.thorfiles.app.Registry;
 import dev.thorfiles.app.Sizes;
@@ -37,6 +42,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Predicate;
 
 /** One pane on the display: its tabs, where it is, and what is there. */
@@ -67,6 +73,10 @@ final class PaneView extends LinearLayout implements FileRows.Taps, Crumbs.Taps,
     private String stateNow = "";
     private Spot counted;
     private Closeable sizes;
+    /** The row that was held was marked already, so its menu opens once the finger is up. */
+    private boolean menuNext;
+    /** From which side the next files come in: 1 from the right, -1 from the left, 0 from nowhere. */
+    private int entering;
 
     PaneView(Kit kit, PaneModel pane) {
         super(kit.context);
@@ -118,6 +128,13 @@ final class PaneView extends LinearLayout implements FileRows.Taps, Crumbs.Taps,
         pane.view(this);
         active();
         update();
+    }
+
+    /** Any touch makes this the pane in use, also one where nothing is. */
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent e) {
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) pane.home.use(pane);
+        return super.dispatchTouchEvent(e);
     }
 
     private static LayoutParams wide() {
@@ -185,6 +202,8 @@ final class PaneView extends LinearLayout implements FileRows.Taps, Crumbs.Taps,
         Tab t = pane.tab();
         Spot spot = t.spot();
         boolean other = t != shownTab || spot != shownSpot;
+        if (other && t == shownTab) entering = way(shownSpot, spot);
+        else if (other) entering = 0;
         shownTab = t;
         shownSpot = spot;
         tabs();
@@ -203,6 +222,7 @@ final class PaneView extends LinearLayout implements FileRows.Taps, Crumbs.Taps,
             reading(false);
             if (other) fillPlaces();
             list.cells(k.dp(270));
+            enter();
             return;
         }
         Listing l = t.listing();
@@ -234,6 +254,7 @@ final class PaneView extends LinearLayout implements FileRows.Taps, Crumbs.Taps,
                 t.wanted = null;
             }
         }
+        arrivals(l);
         if (pane.current != null && rows.find(pane.current.path) < 0) pane.current = null;
         if (pane.current == null) pane.current = rows.item(list.row());
         counted(t, l);
@@ -241,6 +262,63 @@ final class PaneView extends LinearLayout implements FileRows.Taps, Crumbs.Taps,
         note(l.note());
         states(t, l, spot);
         reading(l.loading() && !l.loaded());
+        if (rows.count() > 0 || l.loaded() || l.problem() != null) enter();
+    }
+
+    /** Deeper in comes from the right, and back up from the left. */
+    private static int way(Spot from, Spot to) {
+        if (to == null) return -1;
+        if (from == null) return 1;
+        for (Spot s = to.up(); s != null; s = s.up()) if (s.equals(from)) return 1;
+        for (Spot s = from.up(); s != null; s = s.up()) if (s.equals(to)) return -1;
+        return 0;
+    }
+
+    /** A short slide that says whether it went down or up. The list can be used all the time. */
+    private void enter() {
+        if (entering == 0) return;
+        middle.setTranslationX(entering * k.dp(22));
+        middle.setAlpha(0.25f);
+        middle.animate().translationX(0).alpha(1).setDuration(130).start();
+        entering = 0;
+    }
+
+    /** All of it comes in from there, for a swap of the panes. In parts of its own size. */
+    void arrive(float x, float y) {
+        setTranslationX(x * getWidth());
+        setTranslationY(y * getHeight());
+        setAlpha(0.2f);
+        animate().translationX(0).translationY(0).alpha(1).setDuration(190).setInterpolator(new DecelerateInterpolator(1.6f)).start();
+    }
+
+    /** Where the first of these can be seen, in the coordinates of the stage, or the middle of the list. */
+    PointF place(Stage s, Set<String> paths) {
+        for (int i = Math.max(0, list.firstShown()); list.adapter() == rows && i <= list.lastShown(); i++) {
+            FileItem f = rows.item(i);
+            View v = f == null || !paths.contains(f.path) ? null : list.view(i);
+            if (v == null) continue;
+            Rect r = Drag.on(s, v);
+            return new PointF(Math.min(r.centerX(), r.left + k.dp(140)), r.centerY());
+        }
+        return landing(s);
+    }
+
+    /** Where files that come in land. */
+    PointF landing(Stage s) {
+        Rect r = Drag.on(s, list);
+        return new PointF(r.centerX(), r.top + r.height() / 3f);
+    }
+
+    /** Files that the user has sent here have come in: the first one gets into view. */
+    private void arrivals(Listing l) {
+        if (!pane.expects) return;
+        int first = -1;
+        for (int i = 0; i < rows.count(); i++) {
+            if (l.arrived(rows.item(i).path) == 0) continue;
+            if (i >= list.firstShown() && i <= list.lastShown()) return;
+            if (first < 0) first = i;
+        }
+        if (first >= 0) list.row(first);
     }
 
     private void tabs() {
@@ -407,8 +485,67 @@ final class PaneView extends LinearLayout implements FileRows.Taps, Crumbs.Taps,
     @Override
     public void held(FileItem i) {
         pane.current = i;
-        if (pane.tab().marked.contains(i.path)) pane.home.menu(pane.pick(i));
-        else mark(i);
+        // The menu waits until the finger is up, because it may be about to drag what is marked.
+        menuNext = pane.tab().marked.contains(i.path);
+        if (!menuNext) mark(i);
+    }
+
+    @Override
+    public void letGo(FileItem i) {
+        if (menuNext) pane.home.menu(pane.pick(i));
+        menuNext = false;
+    }
+
+    @Override
+    public boolean pulled(FileItem i) {
+        menuNext = false;
+        Stage s = Stage.of(this);
+        Pick what = pane.pick(i);
+        View row = list.view(rows.find(i.path));
+        if (s == null || what == null || row == null) return false;
+        s.grab(new Drag(pane.home, pane, what, s, Drag.on(s, row)));
+        return true;
+    }
+
+    @Override
+    public void heldEmpty() {
+        if (pane.spot() != null) pane.home.menu(pane.pickFolder());
+    }
+
+    /** What files would go to if they were let go at this place of the stage, or null. */
+    Drag.Target target(Stage s, float x, float y, Pick what) {
+        Rect r = Drag.on(s, path), box = new Rect();
+        if (r.contains((int) x, (int) y)) {
+            Spot to = path.spotAt(x - r.left, box);
+            box.offset(r.left, r.top);
+            return to == null ? null : target(to, to.name(), box, null, what);
+        }
+        r = Drag.on(s, list);
+        if (!r.contains((int) x, (int) y)) return null;
+        int i = list.rowAt(x - r.left, y - r.top);
+        View row = i < 0 ? null : list.view(i);
+        if (row != null) box = Drag.on(s, row);
+        if (!box.intersect(r)) box = r;
+        if (list.adapter() == placeRows) {
+            Place p = placeRows.place(i);
+            return p == null || p.run() != null || p.saved() == null ? null : new Drag.Target(p.name, p.saved(), box, null);
+        }
+        FileItem f = rows.item(i);
+        if (f != null && f.folder && pane.tab().listing() != null) {
+            Spot in = new Spot(pane.tab().listing().source(), f.path);
+            Drag.Target t = target(in, f.name, box, () -> pane.go(in), what);
+            if (t != null) return t;
+        }
+        return pane.spot() == null ? null : target(pane.spot(), pane.spot().name(), r, null, what);
+    }
+
+    private static Drag.Target target(Spot to, String name, Rect box, Runnable enter, Pick what) {
+        if (!to.source.can().contains(Can.WRITE) || to.equals(what.spot())) return null;
+        if (to.source.id().equals(what.source.id())) {
+            // Nothing can go into itself.
+            for (FileItem i : what.items) if (i.folder && (to.path.equals(i.path) || to.path.startsWith(i.path + "/"))) return null;
+        }
+        return new Drag.Target(name, to.save(), box, enter);
     }
 
     @Override

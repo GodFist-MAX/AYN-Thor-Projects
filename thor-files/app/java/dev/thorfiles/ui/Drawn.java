@@ -4,11 +4,13 @@ import android.graphics.Canvas;
 import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewOutlineProvider;
 
 /** A view that draws itself, so that the ink fits what is behind it in every state. */
 public abstract class Drawn extends View {
+    private static final long GLOW = 1800;
     private static final Paint FILL = new Paint(Paint.ANTI_ALIAS_FLAG), LINE = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final RectF BOX = new RectF();
 
@@ -19,6 +21,7 @@ public abstract class Drawn extends View {
     protected final Kit k;
     protected final Look look;
     private final float radius;
+    private long glowFrom;
 
     /** The radius in dp is that of the view's corners, for the ring around it. */
     protected Drawn(Kit k, double radius) {
@@ -53,6 +56,24 @@ public abstract class Drawn extends View {
         LINE.setStrokeWidth(width);
         BOX.set(l + width / 2, t + width / 2, r - width / 2, b - width / 2);
         c.drawRoundRect(BOX, radius - width / 2, radius - width / 2, LINE);
+    }
+
+    /** Lights up for a moment from this time on, in the time of {@link SystemClock#uptimeMillis}, because it has just arrived. 0 for not. */
+    public final void glow(long since) {
+        if (glowFrom == since) return;
+        glowFrom = since;
+        invalidate();
+    }
+
+    /** Draws that light, behind everything else. */
+    protected final void drawGlow(Canvas c, float l, float t, float r, float b) {
+        if (glowFrom == 0) return;
+        float left = 1 - (SystemClock.uptimeMillis() - glowFrom) / (float) GLOW;
+        if (left <= 0) return;
+        // Between two fills that each text can be read on, all in between can be too.
+        int full = k.mark();
+        box(c, l, t, r, b, radius, full & 0xffffff | Math.round(Math.min(1, left * 1.6f) * (full >>> 24)) << 24);
+        postInvalidateOnAnimation();
     }
 
     protected static void dot(Canvas c, float x, float y, float radius, int color) {

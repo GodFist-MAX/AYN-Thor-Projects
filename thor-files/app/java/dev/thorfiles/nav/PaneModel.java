@@ -17,6 +17,8 @@ final class PaneModel implements Pane, Tab.Owner {
     private int at;
     private PaneView view;
     FileItem current;
+    /** Files were sent to the folder that it shows, and the first of them should be seen when they arrive. */
+    boolean expects;
 
     PaneModel(Home home, boolean first) {
         this.home = home;
@@ -60,6 +62,7 @@ final class PaneModel implements Pane, Tab.Owner {
     void front(int i) {
         if (i < 0 || i >= tabs.size()) return;
         keepPlace();
+        expects = false;
         at = i;
         current = null;
         tab().wake();
@@ -222,6 +225,7 @@ final class PaneModel implements Pane, Tab.Owner {
     @Override
     public void go(Spot folder, String item) {
         keepPlace();
+        expects = false;
         current = null;
         tab().go(folder, item);
     }

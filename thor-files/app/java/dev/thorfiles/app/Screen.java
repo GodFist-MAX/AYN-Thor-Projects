@@ -60,6 +60,11 @@ public abstract class Screen {
         return false;
     }
 
+    /** The right stick, in pixels. True if the screen scrolled something itself. Without that, what has the focus scrolls. */
+    protected boolean stick(float dx, float dy) {
+        return false;
+    }
+
     /**
      * B, or Android's back. True closes the screen. To ask first, for example about a text that isn't saved, return false
      * and call {@link #close} after the answer.

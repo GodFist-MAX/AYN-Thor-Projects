@@ -132,8 +132,13 @@ final class PlaceRows extends Lines.Adapter {
         menu(i);
     }
 
+    /** The place in this row, or null. */
+    Place place(int i) {
+        return i < 0 || i >= entries.size() ? null : entries.get(i).place;
+    }
+
     boolean menu(int i) {
-        Place p = i < 0 || i >= entries.size() ? null : entries.get(i).place;
+        Place p = place(i);
         if (p == null || !p.hasMenu()) return false;
         Menu m = new Menu(p.name).note(p.note()).icon(p.icon, 0);
         p.fill(m);

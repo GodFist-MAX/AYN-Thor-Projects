@@ -1,5 +1,6 @@
 package dev.thorfiles.nav;
 
+import android.graphics.Rect;
 import android.view.View;
 import android.widget.TextView;
 
@@ -7,6 +8,7 @@ import dev.thorfiles.app.Deck;
 import dev.thorfiles.app.Place;
 import dev.thorfiles.app.PlaceGroup;
 import dev.thorfiles.app.Tool;
+import dev.thorfiles.fs.Can;
 import dev.thorfiles.fs.Events;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FileSink;
@@ -380,6 +382,15 @@ final class Tree extends Lines.Adapter {
         for (Node h = here; h != null; h = h.in) if (h == n) return;
         for (Node c : n.inside) if (c.open) return;
         n.open = n.byItself = false;
+    }
+
+    /** What files would go to if they were let go on this row, or null. */
+    Drag.Target target(int i, Rect box) {
+        Node n = i < 0 || i >= shown.size() ? null : shown.get(i);
+        if (n == null || n.saved == null || n.spot != null && !n.spot.source.can().contains(Can.WRITE)) return null;
+        return new Drag.Target(n.name, n.saved, box, n.open ? null : () -> {
+            if (!n.open) toggle(n);
+        });
     }
 
     // As a list.

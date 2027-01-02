@@ -153,6 +153,17 @@ final class Crumbs extends Drawn implements PadView {
         }
     }
 
+    /** The folder at this place, other than the one that is open, and its rectangle. Null if there is none. */
+    Spot spotAt(float x, Rect box) {
+        fit();
+        for (Part p : shown) {
+            if (x < p.left || x >= p.arrowEnd || p.spot == null || p == all.get(all.size() - 1)) continue;
+            box.set(Math.round(p.left), k.dp(4), Math.round(p.right), getHeight() - k.dp(4));
+            return p.spot;
+        }
+        return null;
+    }
+
     private void tap(Part p) {
         if (p.hidden != null) taps.above(p.hidden, p.left);
         else if (p == all.get(all.size() - 1)) taps.here();

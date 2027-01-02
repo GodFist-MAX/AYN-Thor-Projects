@@ -48,6 +48,10 @@ public final class PanesPage implements SettingsPage {
         return prefs().text(DROP, "ask");
     }
 
+    static void drop(String how) {
+        prefs().put(DROP, how);
+    }
+
     @Override
     public String id() {
         return "panes";

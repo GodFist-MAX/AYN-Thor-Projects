@@ -33,6 +33,14 @@ final class FileRows extends Lines.Adapter {
         void held(FileItem i);
 
         void heldIcon(FileItem i);
+
+        /** The finger is up after a long press, or it moves on. */
+        void letGo(FileItem i);
+
+        boolean pulled(FileItem i);
+
+        /** A long press where no file is. */
+        void heldEmpty();
     }
 
     private static final int ROW = 0, TILE = 1;
@@ -121,6 +129,7 @@ final class FileRows extends Lines.Adapter {
             picture(f, list.getWidth() / Math.max(1, list.columns()), b -> t.picture(b).whole(b.hasAlpha()));
             // A video looks like a picture otherwise.
             t.title(f.name).badge(kind == Kind.VIDEO ? kind(f) : null).marked(marked).marking(marking).onMark(() -> taps.mark(f));
+            t.glow(arrived(f));
             return;
         }
         FileRow r = (FileRow) v;
@@ -129,6 +138,11 @@ final class FileRows extends Lines.Adapter {
         picture(f, k.dp(34), r::picture);
         r.title(f.name).note(dress == null ? null : dress.note(f)).marked(marked);
         r.set(columns, kind(f), Texts.when(f.modified), size(f));
+        r.glow(arrived(f));
+    }
+
+    private long arrived(FileItem f) {
+        return tab.listing() == null ? 0 : tab.listing().arrived(f.path);
     }
 
     private interface Show {
@@ -186,6 +200,21 @@ final class FileRows extends Lines.Adapter {
     @Override
     public void holdIcon(int i) {
         taps.heldIcon(items.get(i));
+    }
+
+    @Override
+    public void letGo(int i) {
+        if (i < items.size()) taps.letGo(items.get(i));
+    }
+
+    @Override
+    public boolean pull(int i) {
+        return i < items.size() && taps.pulled(items.get(i));
+    }
+
+    @Override
+    public void holdEmpty() {
+        taps.heldEmpty();
     }
 
     /** What the list is sorted by: the first letter, the month, the size or the type. */

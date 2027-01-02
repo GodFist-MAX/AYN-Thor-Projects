@@ -17,6 +17,8 @@ import java.util.List;
 
 /** What the panes themselves add to the menus: where to go, how to look at a folder, and what is known about files. */
 public final class PaneActions {
+    static final String LOOK = "core.look";
+
     private PaneActions() {
     }
 
@@ -25,6 +27,8 @@ public final class PaneActions {
                 .when(p -> inPane(p) && p.one() != null && p.one().folder).run(p -> pane(p).home.opposite(pane(p)).go(p.spot(p.one()))));
         r.action(Action.onItems("core.new-tab", "Open in a new tab", Icons.PLUS).group(Action.Group.OPEN).brief("New tab")
                 .when(p -> inPane(p) && p.one() != null && p.one().folder).run(p -> p.pane.newTab(p.spot(p.one()))));
+        r.action(Action.onItems(LOOK, "Quick look", Icons.EYE).group(Action.Group.OPEN).brief("Look").button(Press.of(Press.Key.R3))
+                .when(PaneActions::inPane).run(p -> pane(p).home.look(pane(p))));
         r.action(Action.onItems("core.star", "Add to favorites", Icons.STAR).brief("Favorite").when(p -> p.one() != null && !p.spot().isPrivate())
                 .label(p -> starLabel(p.spot(p.one()))).run(p -> Favorites.turn(p.spot(p.one()), p.one().folder)));
         r.action(Action.onItems("core.copy-path", "Copy the path", Icons.LINK).brief("Copy path").when(p -> !p.spot().isPrivate())
