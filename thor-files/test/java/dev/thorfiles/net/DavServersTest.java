@@ -7,10 +7,12 @@ import static dev.thorfiles.Check.that;
 import dev.thorfiles.Test;
 import dev.thorfiles.fs.Can;
 import dev.thorfiles.fs.FileItem;
+import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.SourceContract;
 import dev.thorfiles.fs.SourceException.Kind;
 import dev.thorfiles.fs.Stop;
 import java.util.Map;
+import java.util.Set;
 
 /** WebDAV against Apache, nginx and rclone. */
 public final class DavServersTest {
@@ -94,6 +96,32 @@ public final class DavServersTest {
             s.setTime("/time.txt", 1_400_000_000_000L, Stop.NEVER);
             same(1_400_000_000_000L, s.stat("/time.txt", Stop.NEVER).modified, "the time");
             s.delete("/time.txt", Stop.NEVER);
+        }
+    }
+
+    @Test(seconds = 60)
+    public void copiesWithoutTheWayThroughTheDevice() throws Exception {
+        for (Server server : new Server[] {server(8081, Server.Safety.NONE, "/dav"), server(8082, Server.Safety.NONE, "/"),
+                server(8083, Server.Safety.NONE, "/"), server(8085, Server.Safety.NONE, "/remote.php/dav/files/tester")}) {
+            if (!Servers.there(server.port)) continue;
+            String top = "/copies " + System.nanoTime(), from = top + "/100% Ärger & 😀 #1.bin", to = top + "/in/the cöpy + 1.bin";
+            byte[] data = SourceContract.bytes(3_000_000, 11);
+            try (DavSource s = source(server)) {
+                that(s.can().contains(Can.COPY_INSIDE), "port " + server.port);
+                s.makeFolder(top, Stop.NEVER);
+                s.makeFolder(top + "/in", Stop.NEVER);
+                NetContract.write(s, from, data, false);
+                that(s.copyInside(from, to, Stop.NEVER), "port " + server.port);
+                same(data, SourceContract.read(s, to), "the copy, port " + server.port);
+                same(data, SourceContract.read(s, from), "the file itself, port " + server.port);
+                fails(Kind.EXISTS, () -> s.copyInside(from, to, Stop.NEVER));
+                fails(Kind.NOT_FOUND, () -> s.copyInside(top + "/nothing", top + "/x", Stop.NEVER));
+                fails(Kind.NOT_FOUND, () -> s.copyInside(from, top + "/nothing/x", Stop.NEVER));
+                same(false, s.copyInside(top + "/in", top + "/out", Stop.NEVER), "a folder");
+                same(Set.of("in", FilePath.name(from)), SourceContract.list(s, top).keySet());
+                same(Set.of(FilePath.name(to)), SourceContract.list(s, top + "/in").keySet());
+                NetContract.clear(s, top);
+            }
         }
     }
 
