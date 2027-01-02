@@ -14,7 +14,8 @@ import java.security.GeneralSecurityException;
 
 /**
  * What is in the files: Tink's streaming encryption in pieces of 64 KB, between the two labels. The header that Tink
- * starts with lies in the labels. Without it nothing can be read, and there it is safe from a bad spot.
+ * starts with lies in the labels. Without it nothing can be read, and there it is safe from a bad spot. Zeros fill up
+ * the rest, so that no sector has both contents and a label: a card can lose all of a sector that it is writing.
  */
 final class Contents {
     static final int PIECE = 65536, START = Label.SIZE, HEADER = 40;
@@ -31,23 +32,28 @@ final class Contents {
         }
     }
 
-    /** How long a file with contents of this size is on the storage, with both labels. */
-    static long sealedSize(long plain) {
+    /** Where contents of this size end in the file on the storage. Zeros follow, up to the second label. */
+    static long end(long plain) {
         long pieces = plain <= FIRST ? 1 : 1 + (plain - FIRST + PIECE - Crypto.TAG - 1) / (PIECE - Crypto.TAG);
-        return START + plain + pieces * Crypto.TAG + Label.SIZE;
+        return START + plain + pieces * Crypto.TAG;
     }
 
-    /** How much fits into a file that is this long on the storage. The other way round of {@link #sealedSize}. */
+    /** How long a file with contents of this size is on the storage, with both labels. */
+    static long sealedSize(long plain) {
+        return (end(plain) + Label.SIZE - 1) / Label.SIZE * Label.SIZE + Label.SIZE;
+    }
+
+    /** How much fits into a file that is this long on the storage at most. The other way round of {@link #sealedSize}. */
     static long plainSize(long sealed) {
-        long body = sealed - START - Label.SIZE;
+        long body = sealed / Label.SIZE * Label.SIZE - START - Label.SIZE;
         if (body <= FIRST + Crypto.TAG) return Math.max(0, body - Crypto.TAG);
         long rest = body - FIRST - Crypto.TAG;
         return FIRST + rest / PIECE * (PIECE - Crypto.TAG) + Math.max(0, rest % PIECE - Crypto.TAG);
     }
 
     /**
-     * Takes what belongs into the file. Closing it writes the last piece, and leaves the file itself open. The header
-     * for the label is there at once.
+     * Takes what belongs into the file. Closing it writes the last piece and the zeros behind it, and leaves the file
+     * itself open. The header for the label is there at once.
      */
     OutputStream writer(Disk.Handle file, Id item, byte[] header) throws IOException {
         try {
@@ -160,7 +166,7 @@ final class Contents {
         In(Disk.Handle file, Label label) {
             this.file = file;
             this.header = label.header;
-            this.size = sealedSize(label.size) - Label.SIZE;
+            this.size = end(label.size);
         }
 
         @Override
@@ -243,6 +249,12 @@ final class Contents {
             header.put(b, from, first);
             if (rest > 0) file.write(ByteBuffer.wrap(b, from + first, rest), at);
             at += rest;
+        }
+
+        @Override
+        public void close() throws IOException {
+            int over = (int) (at % Label.SIZE);
+            if (over > 0) write(new byte[Label.SIZE - over]);
         }
     }
 }

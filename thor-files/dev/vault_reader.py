@@ -63,14 +63,15 @@ def read(f, at, length):
 
 
 def read_key_file(path):
-    """Its bytes, or None if it is damaged."""
+    """Its bytes, or None if it is damaged. What is in one of a later version, only that version knows."""
     try:
         with open(path, "rb") as f:
             raw = f.read(KEY_FILE + 1)
     except OSError:
         return None
-    whole = len(raw) == KEY_FILE and raw[:7] == b"TFVAULT" and hashlib.sha256(raw[:136]).digest() == raw[136:]
-    return raw if whole else None
+    if len(raw) != KEY_FILE or raw[:7] != b"TFVAULT":
+        return None
+    return raw if raw[7] > 1 or hashlib.sha256(raw[:136]).digest() == raw[136:] else None
 
 
 def key_files(folder):
@@ -152,7 +153,7 @@ class Vault:
         return base32(hmac.new(self.names, folder_id + name, hashlib.sha256).digest()[:20])
 
     def label(self, raw):
-        """What is in it, or None if it is damaged."""
+        """What is in it, or None if it is damaged or not of this vault and version."""
         if raw[:8] != b"TFLABEL\x01":
             return None
         try:
@@ -170,23 +171,32 @@ class Vault:
             last = read(f, self.second(first) if first else os.fstat(f.fileno()).st_size - LABEL, LABEL)
         good = [label for label in (first, self.label(last)) if label]
         fits = [x for x in good if x.folder == folder_id and self.file_name(folder_id, x.name) == file_name]
-        if not good and raw[:8] == last[:8] == b"TFLABEL\x01":
-            raise Damaged("belongs to another vault")
         if not good:
-            raise Damaged("has lost its name")
+            versions = [x[7] for x in (raw, last) if x[:7] == b"TFLABEL"]
+            if versions and max(versions) > 1:
+                raise Damaged("was made by a newer version of the app")
+            raise Damaged("belongs to another vault" if versions else "has lost its name")
         if not fits:
             raise Damaged("is in a wrong place")
-        return max(fits)
+        label = max(fits)
+        if label.kind not in (FILE, FOLDER):
+            raise Damaged("is something that only a newer version of the app knows")
+        return label
+
+    @staticmethod
+    def end(label):
+        """Where the contents of a file end."""
+        return LABEL + label.size + TAG * pieces(label.size)
 
     @staticmethod
     def second(label):
         """Where the second label of a file starts."""
-        return LABEL if label.kind == FOLDER else LABEL + label.size + TAG * pieces(label.size)
+        return LABEL if label.kind == FOLDER else (Vault.end(label) + LABEL - 1) // LABEL * LABEL
 
     def read(self, folder_id, file_name, label):
         """What is in the file, piece by piece: how long each one is, and its contents, or None if they are damaged."""
         key = AESGCM(hkdf(self.contents, label.header[1:33], label.item, 32))
-        end, number = self.second(label), pieces(label.size)
+        end, number = self.end(label), pieces(label.size)
         with open(os.path.join(self.place(folder_id), file_name), "rb") as f:
             for n in range(number):
                 at, to = max(LABEL, PIECE * n), min(PIECE * (n + 1), end)

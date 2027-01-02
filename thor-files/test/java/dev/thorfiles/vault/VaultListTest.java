@@ -224,6 +224,30 @@ public class VaultListTest {
     }
 
     /** A card doesn't tell "A" from "a". Elsewhere, both can be there, and then the key file says which one it is. */
+    /** This version can't open those key files, but it can see whose they are. */
+    @Test
+    public void keyFilesOfALaterVersion() throws IOException {
+        File v = vault("v");
+        Known k = list.find(v);
+        for (File f : v.listFiles()) {
+            if (!Vault.isKey(f.getName())) continue;
+            byte[] b = Files.readAllBytes(f.toPath());
+            b[7] = 2;
+            b[150] ^= 1;
+            Files.write(f.toPath(), b);
+        }
+        Check.same(k.id, list.find(v).id);
+        list.refresh();
+        Check.that(!list.get(k.id).gone && list.again(list.get(k.id)) != null, "it is in its folder");
+        File w = renamed(v, "w");
+        Check.same(w, list.again(list.get(k.id)).folder, "found by its key files");
+        Known theirs = list.find(vault("v"));
+        Check.that(!theirs.id.equals(k.id), "another vault in the old place is no reason to take it for this one");
+        list.remove(k.id);
+        Check.that(Check.fails(Kind.UNSUPPORTED, () -> list.find(w)).getMessage().contains("newer version"), "it says why");
+        Check.same(1, list.all().size());
+    }
+
     @Test
     public void onlyTheLettersHaveChanged() throws IOException {
         File a = vault("vault");

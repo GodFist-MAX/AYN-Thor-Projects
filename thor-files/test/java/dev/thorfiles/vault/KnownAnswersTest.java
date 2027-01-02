@@ -134,7 +134,13 @@ public class KnownAnswersTest {
         return c.doFinal(in, at, length);
     }
 
-    private static final int[] SIZES = {0, 1, 15, 16, 17, 61423, 61424, 61425, 61424 + 65519, 61424 + 65520, 61424 + 65521, 300_000};
+    /** With the borders of the pieces, and with ends that lie on a multiple of 4,096 or right beside one. */
+    private static final int[] SIZES = {0, 1, 15, 16, 17, 4079, 4080, 4081, 61423, 61424, 61425, 65488, 65489, 61424 + 65519, 61424 + 65520, 61424 + 65521, 300_000};
+
+    /** Where the contents of a file end on the storage: every piece has 16 bytes more than what is in it. */
+    private static int end(int size) {
+        return 4096 + size + 16 * (size <= 61424 ? 1 : 1 + (size - 61424 + 65519) / 65520);
+    }
 
     @Test
     public void contentsReadByHand() throws Exception {
@@ -151,14 +157,17 @@ public class KnownAnswersTest {
                 out.close();
             }
             byte[] file = d.get("f");
-            // The second label comes after that.
-            Check.same(Contents.sealedSize(size), file.length + 4096L, "length of a file with " + size + " bytes");
+            int end = end(size), pieces = (end + 65535) / 65536;
+            // The second label comes after that, at a multiple of 4,096.
+            Check.same((end + 4095) / 4096 * 4096, file.length, "length of a file with " + size + " bytes");
+            Check.same(Contents.sealedSize(size), file.length + 4096L);
+            Check.same((long) end, Contents.end(size));
+            Check.same(new byte[file.length - end], Arrays.copyOfRange(file, end, file.length), "only zeros in between");
             Check.same(new byte[4096], Arrays.copyOf(file, 4096), "the place of the first label");
             byte[] key = fileKey(contentKey, header, id);
             ByteArrayOutputStream got = new ByteArrayOutputStream();
-            int pieces = (file.length + 65535) / 65536;
             for (int i = 0; i < pieces; i++) {
-                int from = i == 0 ? 4096 : i * 65536, to = Math.min(file.length, (i + 1) * 65536);
+                int from = i == 0 ? 4096 : i * 65536, to = Math.min(end, (i + 1) * 65536);
                 byte[] one = piece(Cipher.DECRYPT_MODE, key, header, i, i == pieces - 1, file, from, to - from);
                 got.write(one);
                 Check.same((long) got.size(), Math.min(size, Contents.pieceEnd(got.size() - 1)), "the end of piece " + i);
@@ -181,7 +190,8 @@ public class KnownAnswersTest {
                 file.put(piece(Cipher.ENCRYPT_MODE, key, header, i, at + n == size, plain, at, n));
                 at += n;
             }
-            Check.same(4096, file.remaining());
+            Check.same(end(size), file.position());
+            Check.that(file.remaining() >= 4096 && file.remaining() < 8192, "zeros and the second label come after that");
             FakeDisk d = new FakeDisk();
             d.set("f", file.array());
             Label label = Label.file(0, id, id, "f", size, header);
@@ -221,7 +231,8 @@ public class KnownAnswersTest {
         Set<String> after = d.files();
         after.removeAll(before);
         file = d.get(after.iterator().next());
-        Check.same(4096 + 70_000 + 2 * 16 + 4096, file.length);
+        Check.same(81_920, file.length);
+        Check.same(new byte[77_824 - 74_128], Arrays.copyOfRange(file, 4096 + 70_000 + 2 * 16, 77_824), "zeros up to the next multiple of 4,096");
         Check.same(Arrays.copyOf(file, 4096), Arrays.copyOfRange(file, file.length - 4096, file.length), "its second label is at its end");
         byte[] header = new byte[40], in = id;
         id = label(key, file, 0, 1, in, "a", 70_000, header);
@@ -249,10 +260,12 @@ public class KnownAnswersTest {
         Check.same(size, label.getLong());
         label.get(header);
         Check.same((byte) (kind == 1 ? 40 : 0), header[0]);
-        byte[] text = new byte[label.getShort()];
-        label.get(text);
+        byte[] text = new byte[label.getShort()], left = new byte[1024 - text.length], later = new byte[2937];
+        label.get(text).get(left).get(later);
         Check.same(name, new String(text, StandardCharsets.UTF_8));
-        while (label.hasRemaining()) Check.same((byte) 0, label.get());
+        Check.same(new byte[left.length], left, "the name has 1,024 bytes");
+        Check.same(new byte[2937], later, "room for later versions");
+        Check.same(0, label.remaining());
         return id;
     }
 }

@@ -15,6 +15,7 @@ Version 1, January 2027.
 - [What is checked, and when](#what-is-checked-and-when)
 - [Bad spots on a card](#bad-spots-on-a-card)
 - [Why a crash can't break it](#why-a-crash-cant-break-it)
+- [Later versions](#later-versions)
 - [When the folder itself goes somewhere else](#when-the-folder-itself-goes-somewhere-else)
 - [Backups, and two vaults in one folder](#backups-and-two-vaults-in-one-folder)
 - [The fingerprint](#the-fingerprint)
@@ -51,7 +52,7 @@ Changing the password doesn't encrypt the files again. Somebody who has an old c
 
 - that it is a vault, how slow the password function was set, and how often the password was changed
 - how many files and folders it has, and how many entries each folder has, but not which folder is inside which
-- the size of each file, to the byte
+- the size of each file, to the byte: its contents end where the zeros behind them begin
 - when each file was last written here, but not the date that the file itself carries
 - with two copies from different days: which entries are new, gone or changed, which file only got another name or folder (because its contents stayed the same), and that an item with the same name came back to the same folder
 
@@ -144,6 +145,8 @@ My vault/
 
 The SHA-256 tells a damaged file from a wrong password before anybody types one. It is no protection, because everybody can calculate it. The tag is.
 
+A key file with a higher version, or with a password function that isn't in this table, is a later version's. See [Later versions](#later-versions).
+
 **Which one counts.** Every file in the folder whose name starts with `vault` and ends with `.key` counts as a key file, in capitals or not, up to 16 of them. Programs that copy folders make names such as `vault (2).key`. A reader tries the password on each one that is whole, `vault.key` first, and the first one that opens counts. Then the app writes it to both places and deletes the same vault's other key files. Those of another vault stay as they are.
 
 **The app has a third copy** in its own storage, as it was when the password opened the vault last. It is as useless without the password as the other two, and it isn't in backups. It only goes when the user takes the vault off the list. The app tries it after those in the folder, and then there are three cases:
@@ -154,16 +157,18 @@ The SHA-256 tells a damaged file from a wrong password before anybody types one.
 
 ## An item
 
-A folder is one file with two labels, 8,192 bytes. A file has its contents between them, so the shortest one has 8,208:
+A folder is one file with two labels, 8,192 bytes. A file has its contents between them, and after those it has zeros up to the next multiple of 4,096. So the shortest one has 12,288 bytes:
 
 ```
-0         4,096                 65,536            131,072                            end
-┌─────────┬─────────────────────┬─────────────────┬── ─ ─ ──┬────────────┬─────────┐
-│ label 1 │       piece 0       │     piece 1     │    …    │ last piece │ label 2 │
-└─────────┴─────────────────────┴─────────────────┴── ─ ─ ──┴────────────┴─────────┘
+0         4,096                 65,536            131,072                                    end
+┌─────────┬─────────────────────┬─────────────────┬── ─ ─ ──┬────────────┬───────┬─────────┐
+│ label 1 │       piece 0       │     piece 1     │    …    │ last piece │ zeros │ label 2 │
+└─────────┴─────────────────────┴─────────────────┴── ─ ─ ──┴────────────┴───────┴─────────┘
 ```
 
 Label 2 is always the last 4,096 bytes. Where that is also follows from label 1.
+
+Storage writes whole blocks. If the power goes away in the middle of one, all of it can be gone, also bytes in it that didn't change. That is why label 2 starts at a multiple of 4,096: another name writes the labels again, and no block of theirs has a part of the contents in it. Nobody checks the zeros.
 
 ### Labels
 
@@ -187,11 +192,15 @@ The record has 4,060 bytes:
 | 49 | 8 | the size of the contents. Zero for a folder. |
 | 57 | 40 | the header of the contents, see below. Zeros for a folder. |
 | 97 | 2 | length of the name |
-| 99 | | the name in UTF-8, then zeros |
+| 99 | 1,024 | the name in UTF-8, then zeros |
+| 1,123 | 2,937 | zeros. A later version may have something here. Readers ignore it, and whoever writes the label again keeps it as it is. |
 
 Every label has the same length, so it doesn't show how long the name is.
 
-**Which label counts.** A label is good if its tag is right. It fits if the file's place on the storage is the one that follows from the label: the folder's id and the 32 letters. Of the good labels that fit, the one with the higher count is used. If one is good but none fits, the file is in a wrong place and isn't opened. If none is good, it is damaged. But if both places of a file start with `TFLABEL` and the version, and the label key opens neither, the file belongs to another vault. The app never offers to delete such a file.
+**Which label counts.** A label is good if its tag is right. It fits if the file's place on the storage is the one that follows from the label: the folder's id and the 32 letters. Of the good labels that fit, the one with the higher count is used. Normally both say the same. If one is good but none fits, the file is in a wrong place and isn't opened. If none is good, there are two cases:
+
+- One of the two places starts with `TFLABEL`, also with another version behind it. Then the file can be another vault's, or a later version's. The app says so, leaves it as it is and never offers to delete it.
+- None does. Then it is so damaged that nobody can read again what it was.
 
 A random nonce under one key is safe for 2^32 labels. A vault with a million items, each renamed a hundred times, uses 2% of that.
 
@@ -213,6 +222,7 @@ Written out, so that it can be read without Tink:
 - The header has 40 bytes: the byte `0x28`, a random salt of 32 bytes, and a random nonce start of 7 bytes.
 - The file's own key is HKDF-SHA-256 of the content key, with this salt and with the item's id as info. So every file has its own key, and gets a new one whenever it is written.
 - Piece 0 starts at 4,096, every other one at 65,536 × i. Piece `i` ends at 65,536 × (i + 1), or where the contents end. So piece 0 has up to 61,424 bytes of the file, and every other one up to 65,520.
+- The contents end at 4,096 + the size + 16 for each piece. The size in the label says how many pieces there are.
 - Each piece is encrypted with AES-256-GCM under the file's key. The nonce is the nonce start, `i` in 4 bytes, and one byte that is `0x01` for the last piece and `0x00` for all others.
 - There is always a last piece. In an empty file it is only a tag.
 
@@ -221,7 +231,7 @@ The number in the nonce fixes the order of the pieces, the last byte fixes the e
 ## What is checked, and when
 
 - **In a list,** the label of each item is checked, and with it the name, the date, the size and the place. The contents aren't.
-- **When a file is opened,** the label says how long the file on the storage has to be. If contents were cut off, it isn't opened. Anything that somebody has put behind the end is never read.
+- **When a file is opened,** the label says where its contents end. If the file on the storage is shorter than that, it isn't opened. The zeros are never read, nor is anything that somebody has put behind the end.
 - **While it is read,** each piece is checked before a single byte of it is handed out.
 
 So a change in the middle of a long video shows when playback gets there. What came before is genuine, and nothing wrong is ever shown. "Check the vault" on the vault's page reads and checks everything at once.
@@ -235,7 +245,7 @@ Cards get old, and then some places can't be read any more. What that costs here
 - **In one of the two key files,** nothing. The next opening writes it again.
 - **In the list of files that the card keeps,** whole files can be missing. Folders that nothing leads to any more come back with "Check the vault", as "Recovered folder".
 
-The app only offers to delete an item when both of its labels are damaged for good and it isn't another vault's. Something that the card can't read at the moment isn't offered.
+The app only offers to delete an item when both of its labels are damaged for good, down to the letters that they start with. Otherwise it could be another vault's. Something that the card can't read at the moment isn't offered either.
 
 ## Why a crash can't break it
 
@@ -246,11 +256,13 @@ Each step is done so that it can end at any point, also when the battery falls o
 | A new vault | 1. Make `new/`, `data/` and the place of the first folder, and wait until the storage has them. 2. Write `.nomedia`, `READ ME.txt` and the second key file. 3. Write `vault.key`. If this ends earlier, nothing was in the vault yet. |
 | A new file, or a new version | 1. Write it to `new/` under a random name, encrypted from the first byte, with both labels, and wait until the storage has all of it. 2. If it replaces something, also wait until the storage has the list of names in `new/`. 3. Give it its place in one step, which also replaces an old version. 4. Wait until the storage has the folder. Only then does the app count it as saved. |
 | A new folder | 1. Make its place in `data/`, and wait. 2. Then the same steps as for a file. |
-| Another name or another folder | 1. Write the new label into the one of the two places that isn't in use, and wait. Until now the old one fits. 2. Move the file on the storage in one step. From now on the new one fits. 3. Wait until the storage has both folders. |
-| Another date | 1. Write the label that isn't in use, with a higher count, and wait. 2. Write the other one. |
+| Another name or another folder | 1. Write the new label into one of the two places, and wait. Until now the old one in the other place fits. 2. Move the file on the storage in one step. From now on the new one fits. 3. Wait until the storage has both folders. 4. Write the new label into the other place too, and wait. |
+| Another date | 1. Write one label with a higher count, and wait. 2. Write the other one. |
 | Deleting a file | One step. Nobody waits for it, so a battery that falls out right after it can bring the file back. |
 | Deleting a folder | 1. Delete its item, and wait. 2. Delete its empty place. |
 | Another password | 1. Write the new key file to `new/`, and wait. 2. Put it in the place of the second one. 3. The same for `vault.key`. In between, both passwords work, and the next opening makes both files the same. |
+
+If only one of the two labels is good and fits, the other one is written first, so there always is one that fits. If both say the same, it is label 1, because a list only reads that one as long as it fits. If a change ends before its last label, a check writes that one.
 
 When a vault is opened after a crash, `new/` can hold files that were never finished. One that isn't complete is deleted. One that is complete and checks out was lost in the very last step, so it gets its place. If something else has that place, it goes next to it as `name (recovered)`, and if its folder is gone, to the first folder. One that can't be read at the moment stays for another time. Nothing complete is thrown away.
 
@@ -258,6 +270,19 @@ FAT and exFAT, which SD cards and USB drives have, keep no record of half-done c
 
 - The place that an older label names counts as empty if the newer label of the same file names another one and the same folder is there.
 - After each opening, and before anything is deleted, the app looks for folders that more than one item leads to. The item with the higher count stays, unless some folder could only be reached through an older one.
+
+## Later versions
+
+A version of the app stays on somebody's device as it is, while another device already has a newer one. So some things are the same in every version, and each later one has to keep to them:
+
+- Key files have names that start with `vault` and end with `.key`. They have 168 bytes, and the first 24 are as in [the table](#the-key-files): `TFVAULT`, the version, and the vault's id.
+- Each item is one file that starts and ends with a label of 4,096 bytes, and each label starts with `TFLABEL` and its version.
+- Whoever changes anything else, or adds a new kind of item, first gives the key files a higher version. Only after that may something be in the vault that version 1 doesn't know.
+- What only adds something to an item can go into the room behind the name in its labels, and needs no higher version.
+
+**What version 1 does with a vault of a later one:** it only reads. While there is a key file of this vault with a higher version in the folder, it opens the vault with a key file that it knows, if one is left, and says why nothing can be changed. It doesn't change, move or delete anything then, and a check repairs nothing. Key files and items of a later version always stay as they are, also in `new/`, and also if they belong to another vault in the same folder.
+
+A damaged byte in the place of the version looks like a later version too. The app doesn't try to tell them apart, because being wrong about that could destroy something. If a vault can only be read although nobody ever used a later version with it, take that `vault….key` out of the folder. The next opening writes it again.
 
 ## When the folder itself goes somewhere else
 
@@ -325,8 +350,13 @@ Its password goes through the same slow function, and is checked with a key file
 
 ## Limits
 
-- Each item takes at least 8 KB on the storage.
-- On a card with FAT32, a file can have up to 4 GB, and the app says so before it starts to copy a larger one. A folder can have about 16,000 items there, because such a card has room for 65,536 lines in a folder and each name of 32 letters takes four. Cards with more than 32 GB usually have exFAT, which has neither limit.
+- On the storage, a file takes at least 12 KB and a folder 8 KB.
+- A card with FAT32 has three limits. Cards with more than 32 GB usually have exFAT, which has none of them.
+  - A file can have up to 4 GB. The app says so before it starts to copy a larger one.
+  - A folder can have up to 16,383 items. FAT32 has room for 65,536 lines in a folder, and a name of 32 letters takes four of them.
+  - A vault can have up to 21,844 folders, its first one included. They all lie next to each other in `data/`, and a name of 26 letters takes three lines.
+
+  At the last two, such a card says that it is full, however much room there is. The app looks at the room that is left and says what it really is.
 - A vault has to lie on the device, on a card or on a USB drive. To open one that lies on a server, copy its folder here first.
 
 ## Opening a vault elsewhere
@@ -348,9 +378,10 @@ It needs version 44 or newer of that library. It changes nothing in the vault. A
 
 - **Known answers.** Argon2id against RFC 9106 and the original implementation, HKDF against RFC 5869, HMAC against RFC 4231, AES-256-GCM against its specification, and base32 against RFC 4648. Keys, names and contents against numbers that were calculated by hand from this page.
 - **A vault from the past.** A small vault made with version 1 is part of the tests (`test/files/vault/version1.zip`). Each later version has to open it. Where Python and its library are at hand, `dev/vault_reader.py` has to read it too, and some whole and damaged vaults that the tests make for it.
+- **A vault from the future.** Key files and labels with a higher version, with a password function and a kind of item that don't exist yet, in this vault and in another one in the same folder. Whatever the app is asked to do, not a byte of them may change.
 - **Changes.** Every single byte of a small vault is changed, one after the other. The app has to refuse what it belongs to, or show the right contents. Pieces, labels, whole files and folders are swapped, cut, doubled and lengthened.
 - **Passwords.** Wrong ones, ones that differ only in a space or an accent, empty ones, very long ones.
-- **Crashes.** Each kind of change is stopped after every single access to the storage, and so is the repair that follows. Then the vault has to open, and everything that was saved has to be there. The same with a storage that loses or mixes up everything that it wasn't asked to wait for, and with a card that forgets half of a move. Hundreds of random rounds do this with changes in any order, and pull the card out in between. With `JAVA_TOOL_OPTIONS=-Dvault.runs=10000` there are more of them.
+- **Crashes.** Each kind of change is stopped after every single access to the storage, and so is the repair that follows. Then the vault has to open, and everything that was saved has to be there. The same with a storage that loses or mixes up everything that it wasn't asked to wait for, and destroys a whole block that it was writing, and with a card that forgets half of a move. Hundreds of random rounds do this with changes in any order, and pull the card out in between. With `JAVA_TOOL_OPTIONS=-Dvault.runs=10000` there are more of them.
 - **Bad spots.** In each label, in each piece and in the key files, for a moment and for good.
 - **Folders that move.** The folder of an open vault is renamed, moved, replaced, deleted and brought back, by this app and by others. Nothing may get lost, and nothing may be written to the old place.
 - **Merged folders.** Two states of one vault, and two different vaults, copied over each other in both directions.

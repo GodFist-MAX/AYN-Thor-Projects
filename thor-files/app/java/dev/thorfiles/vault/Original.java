@@ -182,7 +182,7 @@ final class Original implements Remover {
             try (SeekableByteChannel in = from.open(k, stop)) {
                 ByteBuffer b = ByteBuffer.allocate(KeyFile.SIZE);
                 while (b.hasRemaining() && in.read(b) >= 0) stop.check();
-                vaults.add(KeyFile.read(b.array()).vault);
+                vaults.add(KeyFile.vaultOf(b.array()));
             } catch (SourceException e) {
                 if (e.kind != Kind.NOT_FOUND && e.kind != Kind.DAMAGED && e.kind != Kind.UNSUPPORTED) throw e;
             }

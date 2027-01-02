@@ -29,7 +29,7 @@ final class FakeDisk implements Disk {
     static final class Dead extends RuntimeException {
     }
 
-    private static final int SECTOR = 512;
+    private static final int SECTOR = 512, BLOCK = 4096;
 
     private static final class Node {
         final boolean folder;
@@ -91,6 +91,8 @@ final class FakeDisk implements Disk {
     /** Runs once, in the middle of the next read. */
     Runnable duringRead;
     long free = Long.MAX_VALUE / 4, biggestFile = -1;
+    /** So many names fit into a folder. After that it says that it is full, as FAT32 does. */
+    int most = Integer.MAX_VALUE;
 
     FakeDisk() {
         this(false);
@@ -161,6 +163,12 @@ final class FakeDisk implements Disk {
                 int end = (int) Math.min(Math.min(w[1], (at / SECTOR + 1) * SECTOR), size);
                 if (r.nextDouble() < kept && at < end) System.arraycopy(n.now, (int) at, b, (int) at, end - (int) at);
             }
+        }
+        // What was being written in that moment can be gone for good, and everything else in the same block with it.
+        long[] w = n.unsafe.get(r.nextInt(n.unsafe.size()));
+        if (r.nextInt(3) == 0 && w[0] < w[1]) {
+            int at = (int) (w[0] + (long) (r.nextDouble() * (w[1] - w[0]))) / BLOCK * BLOCK;
+            if (at < size) Arrays.fill(b, at, Math.min(size, at + BLOCK), (byte) 0xff);
         }
         return b;
     }
@@ -234,6 +242,10 @@ final class FakeDisk implements Disk {
         writing();
         if (to != null && !parent(to).isEmpty() && !now.containsKey(parent(to))) {
             throw new SourceException(Kind.NOT_FOUND, "no folder for " + to);
+        }
+        if (to != null && most < Integer.MAX_VALUE && !now.containsKey(to)) {
+            long there = now.keySet().stream().filter(o -> parent(o).equals(parent(to))).count();
+            if (there >= most) throw new SourceException(Kind.NO_SPACE, "no room for the name " + to);
         }
         if (card && from != null && to != null) {
             Step there = new Step(null, to, n, null);

@@ -183,21 +183,6 @@ public class KeyFilesTest {
         healed(d, first);
     }
 
-    /** Nobody can tell a newer version of the app from somebody who only writes another number into the file. */
-    @Test
-    public void keyFilesOfANewerVersion() throws Exception {
-        byte[] b = first.bytes();
-        b[7]++;
-        FakeDisk d = disk.afterKill();
-        for (String n : new String[] {Vault.KEY, own}) d.set(n, b);
-        Check.fails(Kind.UNSUPPORTED, () -> Vault.look(d));
-        Check.fails(Kind.UNSUPPORTED, () -> Vault.open(d, PASSWORD, null));
-        Check.same(null, Vault.open(d, master, first), "the fingerprint asks for the password");
-        Check.same(null, Vault.open(d, OTHER, first), "a wrong password");
-        opensAfterAQuestion(d, PASSWORD, first);
-        healed(d, first);
-    }
-
     /** All key files of this vault were replaced by those of another one, and its files are still there. */
     @Test
     public void theAppTriesWhatItKnowsAboutTheFolder() throws IOException {

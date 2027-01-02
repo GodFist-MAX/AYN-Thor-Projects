@@ -87,8 +87,8 @@ final class Vaults implements Life {
     }
 
     private static boolean isOnTheWay(Known k) {
-        for (VaultSource v : sources()) if (v.id().equals(k.id)) return v.isHeld();
-        return false;
+        VaultSource v = source(k.id);
+        return v != null && v.isHeld();
     }
 
     /** Another app can have moved or deleted their folders in the meantime. */
@@ -149,15 +149,21 @@ final class Vaults implements Life {
     }
 
     boolean isUnlocked(String id) {
-        for (VaultSource v : sources()) if (v.id().equals(id)) return v.isUnlocked();
-        return false;
+        VaultSource v = source(id);
+        return v != null && v.isUnlocked();
+    }
+
+    private static VaultSource source(String id) {
+        for (VaultSource v : sources()) if (v.id().equals(id)) return v;
+        return null;
     }
 
     /** What is with a vault, in a few words for the second line under its name. */
     String says(Known k) {
         String trouble = trouble(k);
         if (trouble != null) return trouble;
-        String s = isUnlocked(k.id) ? "Unlocked" : "Locked";
+        VaultSource v = source(k.id);
+        String s = v == null || !v.isUnlocked() ? "Locked" : v.onlyReading() == null ? "Unlocked" : "Unlocked, only for reading";
         Spot at = Volumes.spot(k.folder);
         if (at != null && !at.source.id().equals(Volumes.INTERNAL)) s += ", " + at.source.name();
         // Both have the same name and the same place then, but not the same key file.
@@ -309,6 +315,12 @@ final class Vaults implements Life {
         if (!v.unlock(master, now(v).key)) return false;
         opened(v);
         return true;
+    }
+
+    /** Why it was the wrong password, in words for the user. */
+    String wrong(VaultSource v) throws IOException {
+        Known k = now(v);
+        return VaultSource.wrong(k.folder, k.key);
     }
 
     /** The entry of a vault, also if its folder has got another name. Throws if it isn't there, and says what helps. */

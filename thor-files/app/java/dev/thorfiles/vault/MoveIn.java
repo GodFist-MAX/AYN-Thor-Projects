@@ -66,6 +66,10 @@ final class MoveIn {
 
     /** Into the folder that the other pane shows, if that is one of this vault. */
     private static void move(Pick p, VaultSource v) {
+        if (v.onlyReading() != null) {
+            Say.it(v.onlyReading());
+            return;
+        }
         String folder = p.other != null && p.other.source == v ? p.other.path : "/";
         if (p.pane != null) p.pane.unmark();
         Registry.get().jobs().move(p.source, p.paths(), v, folder);

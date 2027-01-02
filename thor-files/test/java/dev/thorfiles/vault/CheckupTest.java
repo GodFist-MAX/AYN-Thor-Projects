@@ -143,7 +143,7 @@ public class CheckupTest {
     @Test
     public void whatIsNotWholeGoes() throws Exception {
         byte[] good = take(place(() -> TamperTest.write(vault, "/a", SourceContract.bytes(100_000, 1))));
-        for (int n : new int[] {0, 1, 4095, 4096, 4097, 65536, good.length - 4097}) disk.set(newName(), Arrays.copyOf(good, n));
+        for (int n : new int[] {0, 1, 4095, 4096, 4097, 65536, (int) Contents.end(100_000) - 1}) disk.set(newName(), Arrays.copyOf(good, n));
         byte[] noLabels = good.clone();
         Arrays.fill(noLabels, 0, 4096, (byte) 0);
         Arrays.fill(noLabels, noLabels.length - 4096, noLabels.length, (byte) 0);
@@ -164,9 +164,9 @@ public class CheckupTest {
         byte[] data = SourceContract.bytes(100_000, 1);
         String place = place(() -> TamperTest.write(vault, "/a", data));
         byte[] good = take(place);
-        for (int cut : new int[] {1, 4000, 4096}) disk.set(newName(), Arrays.copyOf(good, good.length - cut));
+        for (int cut : new int[] {1, 4000, 4096, 5000, good.length - (int) Contents.end(data.length)}) disk.set(newName(), Arrays.copyOf(good, good.length - cut));
         again();
-        Check.same(1, Checkup.tidy(vault, Stop.NEVER), "the other two are the same file");
+        Check.same(1, Checkup.tidy(vault, Stop.NEVER), "the others are the same file");
         Check.same(data, TamperTest.read(vault, "/a"));
         Check.same(Arrays.asList("a"), TamperTest.names(vault, "/"));
         nothingUnfinished();
@@ -194,8 +194,13 @@ public class CheckupTest {
         vault.makeFolder("/b", Stop.NEVER);
         String old = place(() -> vault.makeFolder("/a/x", Stop.NEVER));
         TamperTest.write(vault, "/a/x/file", new byte[] {1});
+        byte[] before = disk.get(old);
         String now = place(() -> vault.move("/a/x", "/b/x", Stop.NEVER));
-        disk.set(old, disk.get(now));
+        // The second label only gets the new name when the card has taken the old one away.
+        byte[] half = disk.get(now);
+        System.arraycopy(before, 4096, half, 4096, 4096);
+        disk.set(old, half);
+        disk.set(now, half);
         again();
         return old;
     }
@@ -230,7 +235,8 @@ public class CheckupTest {
                 },
                 () -> {
                     Checkup.Result r = check();
-                    Check.same(1, r.repaired.size());
+                    Check.same(Arrays.asList("The folder /a/x was in two places. Now it is where it was last.",
+                            "One of the two labels of /b/x was written again."), r.repaired);
                     Check.that(r.whole(), "nothing is lost");
                     Check.same(new byte[] {1}, TamperTest.read(vault, "/b/x/file"));
                 })) {
@@ -272,20 +278,51 @@ public class CheckupTest {
     public void damagedLabelsAreWrittenAgain() throws Exception {
         String a = place(() -> TamperTest.write(vault, "/a", new byte[] {1})), f = place(() -> vault.makeFolder("/f", Stop.NEVER));
         for (String p : new String[] {a, f}) {
-            for (int at : new int[] {100, 5000}) {
+            int second = disk.get(p).length - 4096;
+            for (int at : new int[] {0, second}) {
                 byte[] b = disk.get(p);
-                b[at] ^= 1;
+                b[at + 100] ^= 1;
                 disk.set(p, b);
                 Checkup.Result r = check();
                 Check.same(1, r.repaired.size());
                 Check.that(r.whole(), "nothing is lost");
                 b = disk.get(p);
-                b[at < 4096 ? 5000 : 100] ^= 1;
+                b[second - at + 100] ^= 1;
                 disk.set(p, b);
                 Check.same(1, check().repaired.size(), "so the other one can break now");
             }
         }
         Check.same(Arrays.asList("a", "f"), TamperTest.names(vault, "/"));
+    }
+
+    /** The app was ended after something had got its new name, and before its second label said so too. */
+    @Test
+    public void aNewNameThatOnlyOneLabelHas() throws Exception {
+        vault.makeFolder("/b", Stop.NEVER);
+        for (boolean folder : new boolean[] {true, false}) {
+            for (int old : new int[] {0, 1}) {
+                String from = place(() -> {
+                    if (folder) vault.makeFolder("/a", Stop.NEVER);
+                    else TamperTest.write(vault, "/a", SourceContract.bytes(5000, 1));
+                });
+                byte[] before = disk.get(from);
+                String to = place(() -> vault.move("/a", "/b/c", Stop.NEVER));
+                byte[] half = disk.get(to);
+                int at = old * (half.length - 4096);
+                System.arraycopy(before, at, half, at, 4096);
+                disk.set(to, half);
+                again();
+                Checkup.tidy(vault, Stop.NEVER);
+                Check.same(Arrays.asList("b"), TamperTest.names(vault, "/"));
+                Check.same(Arrays.asList("One of the two labels of /b/c was written again."), check().repaired);
+                byte[] now = disk.get(to);
+                Check.same(half.length, now.length);
+                Arrays.fill(now, half.length - 4096 - at, half.length - at, (byte) 0);
+                disk.set(to, now);
+                Check.that(vault.stat("/b/c", Stop.NEVER) != null, "so the other one can break now");
+                vault.delete("/b/c", Stop.NEVER);
+            }
+        }
     }
 
     @Test
@@ -315,7 +352,7 @@ public class CheckupTest {
     public void unreadableItems() throws Exception {
         String p = place(() -> TamperTest.write(vault, "/a", new byte[5])), q = place(() -> TamperTest.write(vault, "/b", new byte[5]));
         byte[] good = disk.get(p), bad = good.clone();
-        Arrays.fill(bad, 0, 8192, (byte) 9);
+        Arrays.fill(bad, (byte) 9);
         disk.set(p, bad);
         Checkup.Result r = check();
         Check.same(Arrays.asList(p), r.unreadable);

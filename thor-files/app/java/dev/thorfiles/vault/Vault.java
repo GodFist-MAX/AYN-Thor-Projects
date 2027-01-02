@@ -49,6 +49,8 @@ final class Vault implements Closeable {
     /** How many labels a helper reads in a row. */
     private static final int HANDFUL = 32;
     private static final long MOMENT = 5_000_000_000L;
+    /** Storage with this much left isn't full. No folder grows by more at once. */
+    private static final long ROOM = 1 << 20;
     private static final ExecutorService HELPERS = helpers(4);
 
     interface Work<T> {
@@ -81,8 +83,8 @@ final class Vault implements Closeable {
         private final Map<String, Object> marks = new LinkedHashMap<>();
         /** By name, the main one first. Those that nobody can use are missing. */
         final Map<String, KeyFile> good = new LinkedHashMap<>();
-        /** Whether one of them is from a newer version of the app, or says so. */
-        private boolean newer;
+        /** The ids of the vaults whose key files a later version of the app has made, by name. Nothing here may touch those. */
+        final Map<String, byte[]> newer = new LinkedHashMap<>();
         /** Why one that is there can't be used, or null. */
         private SourceException why;
 
@@ -99,10 +101,12 @@ final class Vault implements Closeable {
                 marks.put(n, mark);
                 try {
                     good.put(n, read(disk, n));
+                } catch (KeyFile.Newer e) {
+                    newer.put(n, e.vault);
+                    why = e;
                 } catch (SourceException e) {
                     if (e.kind != Kind.NOT_FOUND && e.kind != Kind.DAMAGED && e.kind != Kind.UNSUPPORTED) throw e;
-                    newer |= e.kind == Kind.UNSUPPORTED;
-                    if (why == null || e.kind != Kind.NOT_FOUND) why = e;
+                    if (newer.isEmpty() && (why == null || e.kind != Kind.NOT_FOUND)) why = e;
                 }
             }
         }
@@ -115,9 +119,25 @@ final class Vault implements Closeable {
             }
         }
 
+        /** The vaults that have a key file here. */
+        List<byte[]> vaults() {
+            List<byte[]> all = new ArrayList<>(newer.values());
+            for (KeyFile k : good.values()) all.add(k.vault);
+            return all;
+        }
+
         /** Whether the folder has lost the key files of this vault. A damaged one can have been one of them. */
         boolean lost(byte[] vault) {
-            return good.size() == marks.size() && good.values().stream().noneMatch(k -> Arrays.equals(k.vault, vault));
+            return good.size() + newer.size() == marks.size() && !isIn(vaults(), vault);
+        }
+
+        /** Whether a later version of the app has changed this vault. */
+        boolean isNewer(byte[] vault) {
+            return isIn(newer.values(), vault);
+        }
+
+        private static boolean isIn(Collection<byte[]> vaults, byte[] vault) {
+            return vaults.stream().anyMatch(v -> Arrays.equals(v, vault));
         }
 
         /** Trying a password takes a while. What came into the folder since then may be another vault's. */
@@ -170,6 +190,8 @@ final class Vault implements Closeable {
     private final AtomicInteger state = new AtomicInteger();
     /** Whether there are folders that no item leads to, so that nobody sees what is in them. A check brings them back. */
     volatile boolean hasLost;
+    /** Why nothing in here can be changed, in words for the user. Null if it can. */
+    private String onlyReading;
     /** In which state each folder had only one way to it, and until when that counts. */
     private volatile int ordered = -1;
     private volatile long orderedUntil;
@@ -270,12 +292,12 @@ final class Vault implements Closeable {
             if (!anyway && keys.lost(k.vault)) throw Unsure.missing("The key files of this vault are missing in its folder.");
             // Whoever can write to the storage can also put key files there that no password opens.
             if (!anyway && !keys.good.containsValue(k)) {
-                String other = "If you didn't, somebody else has changed them, and the app's own copy of the key file still opens the vault. Only this password counts then.";
-                if (keys.newer) {
-                    throw new Unsure("The key files in the vault's folder are from a newer version of the app. If you used one on another device, install it here too. " + other);
+                String other = "If you didn't, somebody else has changed them, and the app's own copy of the key file still opens the vault";
+                if (keys.isNewer(k.vault)) {
+                    throw new Unsure("The key files in the vault's folder are from a newer version of this app. If you used one on another device, install it here too. " + other + ", for reading only.");
                 }
                 if (keys.good.values().stream().anyMatch(o -> Arrays.equals(o.vault, k.vault) && o.changes >= k.changes)) {
-                    throw new Unsure("This was the password before the key files in the vault's folder changed. If you changed it on another device, type the new one. " + other);
+                    throw new Unsure("This was the password before the key files in the vault's folder changed. If you changed it on another device, type the new one. " + other + ". Only this password counts then.");
                 }
             }
             return v.start(keys);
@@ -297,7 +319,7 @@ final class Vault implements Closeable {
         }
         boolean mine = ownsAny(others), lost = keys.lost(keyFile.vault);
         // With only the app's own copy of the key file, any folder with "data" in it could be meant.
-        if (lost && !mine) throw keys.none();
+        if (!mine && (lost || !others.isEmpty() && keys.isNewer(keyFile.vault))) throw keys.none();
         if (!others.isEmpty() && !mine) throw new SourceException(Kind.DAMAGED, "The key file in this folder belongs to another vault.");
         if (anyway) return;
         throw Unsure.missing(others.isEmpty() ? "There are no files in the folder of this vault. That is right if the vault was empty." : "A part of this vault is missing in its folder.");
@@ -322,7 +344,7 @@ final class Vault implements Closeable {
      */
     static Vault open(Disk disk, byte[] master, KeyFile known) throws IOException {
         Keys keys = keys(disk, true);
-        if (keys.newer || keys.lost(known.vault)) return null;
+        if (keys.isNewer(known.vault) || keys.lost(known.vault)) return null;
         for (KeyFile k : keys.good.values()) {
             if (Arrays.equals(k.vault, known.vault) && !k.equals(known)) return null;
         }
@@ -335,6 +357,19 @@ final class Vault implements Closeable {
         return new ArrayList<>(keys(disk, false).good.values());
     }
 
+    /** The ids of the vaults in a folder, also of those that only a later version of the app can open. Throws NOT_FOUND if there is none. */
+    static List<byte[]> ids(Disk disk) throws IOException {
+        Keys keys = new Keys(disk);
+        List<byte[]> ids = keys.vaults();
+        if (ids.isEmpty()) throw keys.none();
+        return ids;
+    }
+
+    /** Whether a later version of the app has changed this vault. Only that one knows all passwords that open it. */
+    static boolean isNewer(Disk disk, byte[] vault) throws IOException {
+        return new Keys(disk).isNewer(vault);
+    }
+
     /** Throws if nothing is left to open a vault with. */
     private static Keys keys(Disk disk, boolean spare) throws IOException {
         Keys keys = new Keys(disk);
@@ -345,6 +380,10 @@ final class Vault implements Closeable {
     private Vault start(Keys keys) throws IOException {
         keys.same();
         marks = keyMarks();
+        if (keys.isNewer(keyFile.vault)) {
+            onlyReading = "A newer version of this app was used with this vault, so this one only reads it. To change something in there, update the app.";
+            return this;
+        }
         try {
             if (!disk.has(NEW)) disk.makeFolder(NEW);
             if (!disk.has(DATA)) disk.makeFolder(DATA);
@@ -362,7 +401,7 @@ final class Vault implements Closeable {
     private void onlyThis(KeyFile k) throws IOException {
         Keys there = new Keys(disk);
         for (String name : new String[] {ownKey(), KEY}) {
-            if (!k.equals(there.good.get(name)) && !isOthers(there.good.get(name))) putKey(name, k);
+            if (!k.equals(there.good.get(name)) && !isOthers(there.good.get(name)) && !there.newer.containsKey(name)) putKey(name, k);
         }
         for (Map.Entry<String, KeyFile> e : there.good.entrySet()) {
             if (!e.getKey().equals(KEY) && !e.getKey().equalsIgnoreCase(ownKey()) && !isOthers(e.getValue())) disk.delete(e.getKey());
@@ -370,11 +409,24 @@ final class Vault implements Closeable {
     }
 
     private boolean isOthers(KeyFile k) {
-        return k != null && !Arrays.equals(k.vault, keyFile.vault);
+        return k != null && isOthers(k.vault);
+    }
+
+    private boolean isOthers(byte[] vault) {
+        return vault != null && !Arrays.equals(vault, keyFile.vault);
     }
 
     KeyFile keyFile() {
         return keyFile;
+    }
+
+    /** Why nothing in here can be changed, in words for the user. Null if it can. */
+    String onlyReading() {
+        return onlyReading;
+    }
+
+    private void checkWriting() throws SourceException {
+        if (onlyReading != null) throw new SourceException(Kind.DENIED, onlyReading);
     }
 
     /** Whether this is the vault's password. Takes about a second. */
@@ -386,6 +438,7 @@ final class Vault implements Closeable {
 
     /** From now on, the vault opens with this password only. */
     void changePassword(char[] password, SlowKey.Cost cost) throws IOException {
+        checkWriting();
         KeyFile now = keyFile;
         KeyFile next = with(looking, () -> KeyFile.make(now.vault, now.changes + 1, master, password, cost));
         with(changing, () -> {
@@ -400,7 +453,7 @@ final class Vault implements Closeable {
         Keys there = new Keys(disk);
         boolean any = false;
         for (String name : new String[] {ownKey(), KEY}) {
-            if (there.good.get(name) != null) continue;
+            if (there.good.containsKey(name) || there.newer.containsKey(name)) continue;
             putKey(name, keyFile);
             any = true;
         }
@@ -434,7 +487,10 @@ final class Vault implements Closeable {
         lock.lock();
         try {
             if (locked) throw locked();
-            if (lock == changing) own();
+            if (lock == changing) {
+                own();
+                checkWriting();
+            }
             return work.run();
         } catch (SourceException e) {
             // Maybe it isn't only this one file that is gone.
@@ -452,12 +508,12 @@ final class Vault implements Closeable {
      */
     void own() throws IOException {
         List<Object> before = marks, now;
-        KeyFile own, main;
+        byte[] own, main;
         try {
             now = keyMarks();
             if (now.equals(before)) return;
-            own = keyFile(ownKey());
-            main = keyFile(KEY);
+            own = owner(ownKey());
+            main = owner(KEY);
         } catch (SourceException e) {
             if (e.kind == Kind.OFFLINE || e.kind == Kind.UNSUPPORTED) throw away();
             throw e;
@@ -490,13 +546,16 @@ final class Vault implements Closeable {
 
     /** Whether the key file of another vault lies here too. */
     boolean isShared() throws IOException {
-        return new Keys(disk).good.values().stream().anyMatch(this::isOthers);
+        return new Keys(disk).vaults().stream().anyMatch(this::isOthers);
     }
 
-    /** Null if it isn't there or if nobody can use it. */
-    private KeyFile keyFile(String name) throws IOException {
+    /** The id of the vault that a key file is for. Null if it isn't there or if nobody can use it. */
+    private byte[] owner(String name) throws IOException {
         try {
-            return Keys.read(disk, name);
+            return Keys.read(disk, name).vault;
+        } catch (KeyFile.Newer e) {
+            if (onlyReading == null && !isOthers(e.vault)) throw new Lost("A newer version of this app has just changed this vault.");
+            return e.vault;
         } catch (SourceException e) {
             if (e.kind == Kind.NOT_FOUND || e.kind == Kind.DAMAGED) return null;
             throw e;
@@ -635,7 +694,7 @@ final class Vault implements Closeable {
         Held h = new Held(disk.open(place, Disk.Mode.READ), stop);
         boolean good = false;
         try {
-            if (whole && h.size() < second(label)) throw new Contents.Changed(null);
+            if (whole && h.size() < Contents.end(label.size)) throw new Contents.Changed(null);
             SeekableByteChannel c = contents.reader(h, label);
             good = true;
             return c;
@@ -781,6 +840,8 @@ final class Vault implements Closeable {
                 throw new SourceException(Kind.DAMAGED, quoted(path) + " didn't arrive whole: " + written + " of "
                         + (size < 0 ? "?" : size) + " bytes.");
             }
+            // In a second try, the last piece would get the number of the one after it.
+            broken = true;
             sealed.close();
             Label l = Label.file(modified, id, folder, name, written, header);
             byte[] label = with(looking, () -> l.seal(labelKey));
@@ -797,7 +858,7 @@ final class Vault implements Closeable {
                     settle();
                     dropCopies(place);
                 }
-                disk.move(temp, place);
+                moveIn(temp, place, name);
                 done = unsettled = true;
                 disk.sync(folder(folder));
                 return null;
@@ -820,7 +881,7 @@ final class Vault implements Closeable {
             if (look(place(in, FilePath.name(path))) != null) throw exists(path);
             needPlace(in);
             Id id = Id.random();
-            disk.makeFolder(folder(id));
+            newPlace(id);
             boolean done = false;
             try {
                 disk.sync(DATA);
@@ -845,7 +906,7 @@ final class Vault implements Closeable {
                 h.write(ByteBuffer.wrap(label), second(l));
                 h.sync();
             }
-            disk.move(temp, place(in, name));
+            moveIn(temp, place(in, name), name);
             done = unsettled = true;
             disk.sync(folder(in));
         } finally {
@@ -877,17 +938,53 @@ final class Vault implements Closeable {
         });
     }
 
-    /** Writes the label that isn't in use for the new place, then moves the file there. Until then the old one counts. */
+    /**
+     * Writes one label for the new place and then moves the file there. Until then the other one counts. Once the storage
+     * has the move for good, that one gets the new name as well, or a bad spot in the first would bring the old one back.
+     */
     void rename(String from, Labels l, Label label, Id folder, String name) throws IOException {
         String to = place(folder, name);
         settle();
-        label(from, label.next(l.newest().count + 1, label.modified, folder, name), l.unused(label));
-        disk.move(from, to);
+        byte[] next = label.next(l.newest().count + 1, label.modified, folder, name).seal(labelKey);
+        long first = l.free(label);
+        label(from, next, first);
+        moveIn(from, to, name);
         folders.remove(from);
         List<String> second = copies.remove(from);
         if (second != null) copies.put(to, second);
         disk.sync(parent(to));
         if (!parent(from).equals(parent(to))) disk.sync(parent(from));
+        try {
+            label(to, next, second(label) - first);
+        } catch (IOException e) {
+            // It has its new name all the same. A check finds the label that is missing.
+        }
+    }
+
+    /** Gives the file of an item its place in a folder of the vault. */
+    void moveIn(String from, String place, String name) throws IOException {
+        try {
+            disk.move(from, place);
+        } catch (SourceException e) {
+            throw full(e, "The folder for “" + name + "” can't take more items on this card or drive, although there is room. Put it into another one.");
+        }
+    }
+
+    private void newPlace(Id folder) throws IOException {
+        try {
+            disk.makeFolder(folder(folder));
+        } catch (SourceException e) {
+            throw full(e, "This vault can't take more folders on this card or drive, although there is room.");
+        }
+    }
+
+    /**
+     * FAT32 has 65,536 lines for each folder, and every name in a vault takes a few. After that it says that it is full.
+     * This isn't NO_SPACE, because everybody would ask for more room then.
+     */
+    private SourceException full(SourceException e, String why) throws IOException {
+        Space s = e.kind == Kind.NO_SPACE ? disk.space() : null;
+        return s == null || s.free < ROOM ? e : new SourceException(Kind.DENIED, why, e);
     }
 
     void delete(String path, Stop stop) throws IOException {
@@ -932,15 +1029,19 @@ final class Vault implements Closeable {
             if (l == null) throw missing(path);
             Label old = here(l, path);
             clearOld(l);
-            long first = l.unused(old);
-            label(place, old.next(l.newest().count + 1, modified, old.folder, old.name), first, second(old) - first);
+            long first = l.free(old);
+            label(place, old.next(l.newest().count + 1, modified, old.folder, old.name).seal(labelKey), first, second(old) - first);
             return null;
         });
     }
 
+    /** Writes the label that counts over the other one. */
+    void labelAgain(String place, Labels l) throws IOException {
+        label(place, l.here.seal(labelKey), l.free(l.here));
+    }
+
     /** Writes a label to one or both of its two places, one after the other, so that one is always whole. */
-    void label(String place, Label label, long... starts) throws IOException {
-        byte[] sealed = label.seal(labelKey);
+    private void label(String place, byte[] sealed, long... starts) throws IOException {
         try (Disk.Handle h = disk.open(place, Disk.Mode.CHANGE)) {
             for (long at : starts) {
                 h.write(ByteBuffer.wrap(sealed), at);
@@ -981,7 +1082,7 @@ final class Vault implements Closeable {
 
     void makePlace(Id folder) throws IOException {
         if (!disk.has(folder(folder))) {
-            disk.makeFolder(folder(folder));
+            newPlace(folder);
             disk.sync(DATA);
         }
         seen.add(folder);
@@ -1082,8 +1183,9 @@ final class Vault implements Closeable {
         final Label here;
         /** Why the storage couldn't read a part of them, now at least. Or null. */
         final SourceException trouble;
-        /** Both look whole, and yet this vault's key opens none of them. So they are another vault's. */
+        /** One of them is there, and yet none opens here. So another vault has made it, or a later version of the app. */
         final boolean foreign;
+        private final byte[] bytes;
 
         /** Quick is for looking only. A file whose first label belongs to this place has all that it takes. */
         Labels(String place, Disk.Handle h, boolean quick) throws IOException {
@@ -1094,13 +1196,15 @@ final class Vault implements Closeable {
                 here = second = first;
                 trouble = null;
                 foreign = false;
+                bytes = null;
                 return;
             }
             long end = first != null ? second(first) : h.size() - Label.SIZE;
             if (end >= Label.SIZE) atEnd = fill(b, Label.SIZE, h, end);
             trouble = atStart != null ? atStart : atEnd;
             second = Arrays.equals(b, 0, Label.SIZE, b, Label.SIZE, b.length) ? first : Label.open(labelKey, b, Label.SIZE);
-            foreign = newest() == null && Label.starts(b, 0) && Label.starts(b, Label.SIZE);
+            foreign = newest() == null && (Label.starts(b, 0) || Label.starts(b, Label.SIZE));
+            bytes = foreign ? b : null;
             Label newer = newest(), older = newer == first ? second : first;
             here = fits(newer, place) ? newer : fits(older, place) ? older : null;
         }
@@ -1124,9 +1228,22 @@ final class Vault implements Closeable {
             return first == null || second != null && second.count > first.count ? second : first;
         }
 
-        /** Where the label has its place that isn't this one. */
-        long unused(Label used) {
-            return used == first ? second(used) : 0;
+        /**
+         * Where a label goes that is to take the place of this one: where this one isn't, so that it stays whole until the
+         * new one is there. If it is in both places, then to the start, because that is all that a quick look reads.
+         */
+        long free(Label used) throws SourceException {
+            return used == first && !isSettled() ? second(used) : 0;
+        }
+
+        /** Whether both are whole and say the same, so that the last change came to its end. */
+        boolean isSettled() throws SourceException {
+            return first != null && second != null && (first == second || first.isSame(second));
+        }
+
+        /** Whether it is a later version of the app for sure, and not another vault. */
+        boolean isLater() {
+            return foreign && (Label.isLater(labelKey, bytes, 0) || Label.isLater(labelKey, bytes, Label.SIZE));
         }
     }
 

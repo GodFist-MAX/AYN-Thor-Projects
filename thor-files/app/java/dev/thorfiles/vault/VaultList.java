@@ -136,16 +136,15 @@ final class VaultList {
             } catch (SourceException e) {
                 if (e.kind == Kind.OFFLINE || e.kind == Kind.DENIED) throw e;
                 // Without its key files, a vault still opens with the app's copy of them.
-                if (new File(folder, Vault.DATA).isDirectory()) {
-                    for (Known k : known()) if (here == null && isPath(k.folder, folder)) here = k;
-                    if (here != null) return place(here, folder);
-                }
-                if (here == null) throw e;
-                place(here, here.folder, true);
+                Known mine = null;
+                for (Known k : known()) if (isPath(k.folder, folder) && (mine == null || k == here) && isHere(folder, k.key)) mine = k;
+                if (here != null && here != mine) place(here, here.folder, true);
+                if (mine != null) return place(mine, folder);
+                if (here == null || e instanceof KeyFile.Newer) throw e;
                 throw new SourceException(Kind.NOT_FOUND, "There is no vault in this folder any more. From now on it opens like any other.", e);
             }
             if (here != null) {
-                if (holds(keys, here.key)) return place(here, folder);
+                if (isHere(folder, here.key)) return place(here, folder);
                 place(here, here.folder, true);
             }
             List<Known> all = all();
@@ -220,7 +219,7 @@ final class VaultList {
             File f = new File(folder, name);
             if (f.length() != KeyFile.SIZE) continue;
             try {
-                if (same(KeyFile.read(Files.readAllBytes(f.toPath())), key)) return true;
+                if (Arrays.equals(KeyFile.vaultOf(Files.readAllBytes(f.toPath())), key.vault)) return true;
             } catch (IOException e) {
                 // Then it isn't this one.
             }
@@ -403,7 +402,7 @@ final class VaultList {
     private static boolean isHere(File folder, KeyFile key) throws IOException {
         if (!folder.isDirectory()) return false;
         try {
-            return holds(VaultSource.lookAll(folder), key);
+            return holds(folder, key);
         } catch (SourceException e) {
             if (e.kind == Kind.OFFLINE || e.kind == Kind.DENIED) throw e;
             return new File(folder, Vault.DATA).isDirectory();
@@ -412,14 +411,14 @@ final class VaultList {
 
     private static boolean isHereNow(File folder, KeyFile key) {
         try {
-            return holds(VaultSource.lookAll(folder), key);
+            return holds(folder, key);
         } catch (IOException e) {
             return false;
         }
     }
 
-    private static boolean holds(List<KeyFile> keys, KeyFile key) {
-        return keys.stream().anyMatch(k -> same(k, key));
+    private static boolean holds(File folder, KeyFile key) throws IOException {
+        return VaultSource.ids(folder).stream().anyMatch(id -> Arrays.equals(id, key.vault));
     }
 
     private static boolean same(KeyFile a, KeyFile b) {

@@ -15,6 +15,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 
 /**
  * A card that is wearing out loses a part of a file. Then it gives zeros there, or an error. Everything else of the file
@@ -115,7 +116,7 @@ public class BadSpotTest {
     @Test
     public void whatIsLeftOfACutFile() throws IOException {
         byte[] whole = disk.get(place);
-        for (int length : new int[] {4096, 4097, 20_000, PIECE - 1, PIECE, PIECE + 1, 3 * PIECE + 20, whole.length - 4097}) {
+        for (int length : new int[] {4096, 4097, 20_000, PIECE - 1, PIECE, PIECE + 1, 3 * PIECE + 20, (int) Contents.end(film.length) - 1}) {
             disk.set(place, Arrays.copyOf(whole, length));
             again();
             Check.fails(Kind.DAMAGED, () -> TamperTest.read(vault, "/film.mp4"));
@@ -123,6 +124,46 @@ public class BadSpotTest {
             Checkup.Result r = check();
             Check.same(Arrays.asList("/film.mp4"), r.damaged);
             Check.same(0, r.unreadable.size());
+        }
+    }
+
+    /** Both labels get the new name, so either one is enough to find the item where the user has put it. */
+    @Test
+    public void afterAnotherNameOneLabelIsEnough() throws IOException {
+        vault.makeFolder("/a", Stop.NEVER);
+        vault.makeFolder("/b", Stop.NEVER);
+        TamperTest.write(vault, "/b/x", film);
+        for (String from : new String[] {"/film.mp4", "/a"}) {
+            for (String to : new String[] {"/other", "/b/other"}) {
+                FakeDisk before = disk.afterKill();
+                Vault v = Vault.open(before, vault.master(), vault.keyFile());
+                Set<String> old = before.files();
+                v.move(from, to, Stop.NEVER);
+                String now = before.files().stream().filter(f -> !old.contains(f)).findFirst().get();
+                byte[] whole = before.get(now);
+                Check.same(Arrays.copyOf(whole, 4096), Arrays.copyOfRange(whole, whole.length - 4096, whole.length), "both labels");
+                for (int at : new int[] {0, whole.length - 4096}) {
+                    for (boolean zeros : new boolean[] {true, false}) {
+                        String what = from + " to " + to + ", " + (zeros ? "zeros" : "errors") + " at " + at;
+                        FakeDisk d = before.afterKill();
+                        if (zeros) {
+                            byte[] b = whole.clone();
+                            Arrays.fill(b, at, at + 4096, (byte) 0);
+                            d.set(now, b);
+                        } else {
+                            d.spoil(now, at, at + 1);
+                        }
+                        Vault again = Vault.open(d, vault.master(), vault.keyFile());
+                        Checkup.tidy(again, Stop.NEVER);
+                        for (int i = 0; i < 2; i++) {
+                            Check.that(again.stat(to, Stop.NEVER) != null && again.stat(from, Stop.NEVER) == null, what);
+                            Checkup.Result r = Checkup.run(again, (p, n, of) -> { }, Stop.NEVER);
+                            Check.same(i == 0 && zeros ? Arrays.asList("One of the two labels of " + to + " was written again.") : Collections.emptyList(), r.repaired, what);
+                            Check.same(zeros ? 0 : 1, r.badSpots, what);
+                        }
+                    }
+                }
+            }
         }
     }
 

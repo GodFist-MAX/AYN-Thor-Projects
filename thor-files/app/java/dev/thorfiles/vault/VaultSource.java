@@ -39,6 +39,7 @@ public final class VaultSource implements FileSource, Notes {
     public static final String PREFIX = "vault";
     private static final Set<Can> CAN = Collections.unmodifiableSet(
             EnumSet.of(Can.WRITE, Can.MOVE, Can.SET_TIME, Can.SPACE, Can.WATCH, Can.PRIVATE));
+    private static final Set<Can> CAN_READ = Collections.unmodifiableSet(EnumSet.of(Can.SPACE, Can.WATCH, Can.PRIVATE));
 
     private interface Use<T> {
         T of(Vault v) throws IOException;
@@ -107,6 +108,22 @@ public final class VaultSource implements FileSource, Notes {
     /** The same for all of them. Two vaults share a folder after somebody has copied the one over the other. */
     static List<KeyFile> lookAll(File folder) throws IOException {
         return Vault.look(new FolderDisk(folder));
+    }
+
+    /** The ids of all vaults in a folder, also of those that only a later version of the app can open. */
+    static List<byte[]> ids(File folder) throws IOException {
+        return Vault.ids(new FolderDisk(folder));
+    }
+
+    /** Why a password didn't open the vault with this key file, in words for the user. */
+    static String wrong(File folder, KeyFile key) {
+        boolean newer = false;
+        try {
+            newer = Vault.isNewer(new FolderDisk(folder), key.vault);
+        } catch (IOException e) {
+            // Then the plain answer has to do.
+        }
+        return "This is not the password of this vault." + (newer ? " But a newer version of this app was used with it. If the password was changed there, only that version knows the new one." : "");
     }
 
     /** False if it is the wrong password. Takes about a second. The spare is the app's own copy of the key file, or null. */
@@ -195,6 +212,12 @@ public final class VaultSource implements FileSource, Notes {
 
     public boolean isUnlocked() {
         return vault != null;
+    }
+
+    /** Why nothing in the open vault can be changed, in words for the user. Null if it can, or while it is locked. */
+    String onlyReading() {
+        Vault v = vault;
+        return v == null ? null : v.onlyReading();
     }
 
     /** Whether long work, such as a copy, holds {@link #busy}. */
@@ -396,7 +419,7 @@ public final class VaultSource implements FileSource, Notes {
 
     @Override
     public Set<Can> can() {
-        return CAN;
+        return onlyReading() == null ? CAN : CAN_READ;
     }
 
     @Override
@@ -513,16 +536,16 @@ public final class VaultSource implements FileSource, Notes {
     public Note note(String in) {
         Integer lost = unreadable.get(in);
         Vault v = vault;
-        String text;
+        String reading = in.equals("/") ? onlyReading() : null, text;
         if (lost != null) {
-            text = lost == 1 ? "One item in this folder was damaged or changed from outside and can't be read."
-                    : lost + " items in this folder were damaged or changed from outside and can't be read.";
+            text = lost == 1 ? "One item in this folder can't be read. It was damaged or changed from outside, or a newer version of this app made it."
+                    : lost + " items in this folder can't be read. They were damaged or changed from outside, or a newer version of this app made them.";
         } else if (in.equals("/") && v != null && v.hasLost) {
-            text = "Some folders of this vault have lost their place, so they aren't shown. A check brings them back.";
+            text = "Some folders of this vault have lost their place, so they aren't shown." + (reading == null ? " A check brings them back." : "");
         } else {
-            return null;
+            return reading == null ? null : Note.warning(reading);
         }
-        Note n = Note.warning(text);
+        Note n = Note.warning(reading == null ? text : reading + "\n" + text);
         return check == null ? n : n.button("Check the vault", () -> check.accept(this));
     }
 

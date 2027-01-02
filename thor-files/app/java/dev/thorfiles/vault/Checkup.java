@@ -38,7 +38,7 @@ final class Checkup {
         long bytes;
         /** Items that are on a part of the storage that can't be read, now at least. */
         int badSpots;
-        /** Items of another vault whose folder was copied over this one. */
+        /** Items of another vault whose folder was copied over this one, or of a later version of the app. */
         int foreign;
         /** What was put right, one sentence each. */
         final List<String> repaired = new ArrayList<>();
@@ -85,6 +85,8 @@ final class Checkup {
     private int back;
     /** Items with a label that was written again. Where that didn't help, the storage has a bad spot for good. */
     private final Set<String> written = new HashSet<>();
+    /** Items whose last change didn't come to its end: their two labels are whole, but one of them is older. */
+    private final List<Found> unsettled = new ArrayList<>();
 
     private Checkup(Vault vault, boolean all, Stop stop) {
         this.vault = vault;
@@ -99,13 +101,17 @@ final class Checkup {
      */
     static int tidy(Vault vault, Stop stop) throws IOException {
         Checkup c = new Checkup(vault, false, stop);
+        if (vault.onlyReading() != null) {
+            c.order();
+            return 0;
+        }
         boolean shared = !vault.unfinished.isEmpty() && vault.isShared();
         for (String left : vault.unfinished) {
             stop.check();
             String from = Vault.NEW + "/" + left;
             Vault.Labels l = vault.with(vault.looking, () -> vault.labels(from));
             // With only one vault in the folder, it is a label that the app was still writing when the battery fell out.
-            if (l == null || l.foreign && shared) continue;
+            if (l == null || l.foreign && (shared || l.isLater())) continue;
             Boolean whole = l.newest() != null ? c.whole(from, l.newest()) : l.trouble == null ? false : null;
             // It is on a bad spot. Maybe the storage can read it another time.
             if (whole == null) continue;
@@ -140,13 +146,17 @@ final class Checkup {
     /** Checks everything in the vault and reads every file. */
     static Result run(Vault vault, Progress progress, Stop stop) throws IOException {
         Checkup c = new Checkup(vault, true, stop);
-        vault.with(vault.changing, () -> {
-            c.keyFiles();
+        if (vault.onlyReading() != null) {
             c.structure();
-            return null;
-        });
-        c.copies();
-        vault.hasLost = false;
+        } else {
+            vault.with(vault.changing, () -> {
+                c.keyFiles();
+                c.structure();
+                return null;
+            });
+            c.copies();
+            vault.hasLost = false;
+        }
         long all = c.result.bytes, done = 0;
         for (Found f : c.files) {
             stop.check();
@@ -168,6 +178,7 @@ final class Checkup {
 
     /** Deletes items that {@link Result#unreadable} named, if that is still what they are. */
     static void deleteUnreadable(Vault vault, List<String> places) throws IOException {
+        if (places.isEmpty()) return;
         vault.with(vault.changing, () -> {
             for (String p : places) {
                 Vault.Labels l = vault.labels(p);
@@ -216,8 +227,8 @@ final class Checkup {
             // While something of this vault moves, a walk could miss it in its old and in its new place.
             List<Fix> fixes = vault.with(vault.looking, this::walk);
             if (fixes.isEmpty()) return;
-            if (round == 20) {
-                result.stuck = "Some things in this vault can't be put in order.";
+            if (round == 20 || vault.onlyReading() != null) {
+                result.stuck = round == 20 ? "Some things in this vault can't be put in order." : vault.onlyReading();
                 return;
             }
             try {
@@ -255,6 +266,7 @@ final class Checkup {
         result.bytes = 0;
         result.unreadable.clear();
         ways.clear();
+        unsettled.clear();
         Deque<Found> next = new ArrayDeque<>();
         Found first = new Found("/", null, Label.folder(Long.MAX_VALUE, 0, vault.top, vault.top, "/"));
         ways.put(vault.top, Collections.singletonList(first));
@@ -270,6 +282,8 @@ final class Checkup {
         twice(fixes);
         // Items in a wrong place go first, because one of them can be the way to a folder that seems to be lost.
         if (all && fixes.isEmpty()) lost(fixes);
+        // The older label of a folder says where a card may still have it as well, so that is of use until here.
+        if (fixes.isEmpty()) for (Found f : unsettled) fixes.add(() -> labelAgain(f));
         return fixes;
     }
 
@@ -318,9 +332,10 @@ final class Checkup {
                 continue;
             }
             Found f = new Found(FilePath.join(in.path, label.name), place, label);
-            if (all && (l.first == null || l.second == null)) {
+            if (all && !l.isSettled()) {
                 if (written.contains(place)) result.badSpots++;
-                else fixes.add(() -> labelAgain(f));
+                else if (l.first == null || l.second == null) fixes.add(() -> labelAgain(f));
+                else unsettled.add(f);
             }
             if (label.isFolder) {
                 below.add(f);
@@ -344,9 +359,9 @@ final class Checkup {
         if (l == null) return;
         written.add(f.place);
         try {
-            vault.label(f.place, l.here, l.unused(l.here));
+            vault.labelAgain(f.place, l);
             l = now(f);
-            if (l != null && l.first != null && l.second != null) result.repaired.add("One of the two labels of " + f.path + " was written again.");
+            if (l != null && l.isSettled()) result.repaired.add("One of the two labels of " + f.path + " was written again.");
         } catch (SourceException e) {
             if (e.kind != Kind.DAMAGED) throw e;
         }
@@ -436,7 +451,7 @@ final class Checkup {
         // An item in another one of these can still lead to it.
         empty.removeAll(below);
         // The others are left over from a folder that was being made or deleted. Or they are another vault's.
-        if (!empty.isEmpty() && result.foreign == 0 && !vault.isShared()) for (Id id : empty) vault.remove(Vault.folder(id));
+        if (!empty.isEmpty() && result.foreign == 0 && vault.onlyReading() == null && !vault.isShared()) for (Id id : empty) vault.remove(Vault.folder(id));
         lost.removeAll(empty);
         if (lost.isEmpty()) return;
         Set<Id> tops = new LinkedHashSet<>(lost);
@@ -472,7 +487,7 @@ final class Checkup {
             return;
         }
         if (there && other == null) {
-            vault.disk.move(from, home);
+            vault.moveIn(from, home, name);
             vault.disk.sync(Vault.parent(home));
         } else {
             Id folder = there ? label.folder : vault.top;

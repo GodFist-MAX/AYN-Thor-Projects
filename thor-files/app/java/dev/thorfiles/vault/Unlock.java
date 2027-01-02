@@ -74,7 +74,7 @@ final class Unlock implements Solver {
         boolean[] anyway = new boolean[1];
         f.now("Password").show((now, next, stop) -> {
             try {
-                if (!vaults.unlock(v, now, anyway[0])) return "This is not the password of this vault.";
+                if (!vaults.unlock(v, now, anyway[0])) return vaults.wrong(v);
             } catch (Vault.Unsure e) {
                 anyway[0] = true;
                 f.keep();

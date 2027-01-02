@@ -15,9 +15,13 @@ import java.util.Arrays;
  */
 final class Label {
     static final int SIZE = 4096, LONGEST_NAME = 1024;
-    private static final int SEALED = 8 + Crypto.NONCE, RECORD = SIZE - SEALED - Crypto.TAG, NAME = 99;
-    private static final byte[] MAGIC = "TFLABEL\1".getBytes(StandardCharsets.US_ASCII);
-    private static final byte FILE = 1, FOLDER = 2;
+    private static final byte VERSION = 1, FILE = 1, FOLDER = 2;
+    /** It starts with this and the version. */
+    private static final byte[] MARK = "TFLABEL".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] HEAD = ByteBuffer.allocate(8).put(MARK).put(VERSION).array();
+    private static final int SEALED = HEAD.length + Crypto.NONCE, RECORD = SIZE - SEALED - Crypto.TAG;
+    /** Where the name has its place in the record, and where the room begins that is left for later versions of the app. */
+    private static final int NAME = 99, MORE = NAME + LONGEST_NAME;
 
     final boolean isFolder;
     final long count, modified;
@@ -26,8 +30,10 @@ final class Label {
     /** How long a file's contents are, and the start of their encryption. A folder has nothing there. */
     final long size;
     final byte[] header;
+    /** What a later version has put behind the name. It stays as it is. Null if there is nothing. */
+    private final byte[] more;
 
-    private Label(boolean isFolder, long count, long modified, Id id, Id folder, String name, long size, byte[] header) {
+    private Label(boolean isFolder, long count, long modified, Id id, Id folder, String name, long size, byte[] header, byte[] more) {
         this.isFolder = isFolder;
         this.count = count;
         this.modified = modified;
@@ -36,40 +42,60 @@ final class Label {
         this.name = name;
         this.size = size;
         this.header = header;
+        this.more = more;
     }
 
     static Label folder(long count, long modified, Id id, Id in, String name) {
-        return new Label(true, count, modified, id, in, name, 0, new byte[Contents.HEADER]);
+        return new Label(true, count, modified, id, in, name, 0, new byte[Contents.HEADER], null);
     }
 
     static Label file(long modified, Id id, Id in, String name, long size, byte[] header) {
-        return new Label(false, 1, modified, id, in, name, size, header);
+        return new Label(false, 1, modified, id, in, name, size, header, null);
     }
 
     /** One for the same item that counts more. */
     Label next(long count, long modified, Id in, String name) {
-        return new Label(isFolder, count, modified, id, in, name, size, header);
+        return new Label(isFolder, count, modified, id, in, name, size, header, more);
+    }
+
+    private byte[] record() throws SourceException {
+        byte[] text = nameBytes(name);
+        ByteBuffer r = ByteBuffer.allocate(RECORD);
+        r.put(isFolder ? FOLDER : FILE).putLong(count).putLong(modified).put(id.bytes).put(folder.bytes);
+        r.putLong(size).put(header).putShort((short) text.length).put(text);
+        if (more != null) r.position(MORE).put(more);
+        return r.array();
+    }
+
+    boolean isSame(Label o) throws SourceException {
+        return Arrays.equals(record(), o.record());
     }
 
     byte[] seal(byte[] key) throws SourceException {
-        byte[] text = nameBytes(name);
-        ByteBuffer record = ByteBuffer.allocate(RECORD);
-        record.put(isFolder ? FOLDER : FILE).putLong(count).putLong(modified).put(id.bytes).put(folder.bytes);
-        record.putLong(size).put(header).putShort((short) text.length).put(text);
         byte[] nonce = Crypto.random(Crypto.NONCE);
-        return ByteBuffer.allocate(SIZE).put(MAGIC).put(nonce).put(Crypto.seal(key, nonce, MAGIC, record.array())).array();
+        return ByteBuffer.allocate(SIZE).put(HEAD).put(nonce).put(Crypto.seal(key, nonce, HEAD, record())).array();
     }
 
-    /** Whether this looks like a label, of whatever vault. */
+    /** Whether this looks like a label, of whatever vault and version. */
     static boolean starts(byte[] from, int at) {
-        return Arrays.equals(Arrays.copyOfRange(from, at, at + MAGIC.length), MAGIC);
+        return Arrays.equals(from, at, at + MARK.length, MARK, 0, MARK.length);
     }
 
-    /** Null if this isn't a label of this vault, or if a single bit of it was changed. */
+    /** Whether a later version of the app has made this label for sure: it says so, or it opens and makes no sense here. */
+    static boolean isLater(byte[] key, byte[] from, int at) {
+        if (!starts(from, at)) return false;
+        return Byte.toUnsignedInt(from[at + MARK.length]) > VERSION || unseal(key, from, at) != null && open(key, from, at) == null;
+    }
+
+    /** What this vault's key opens. Null if it opens nothing. */
+    private static byte[] unseal(byte[] key, byte[] from, int at) {
+        if (!starts(from, at) || from[at + MARK.length] != VERSION) return null;
+        return Crypto.unseal(key, Arrays.copyOfRange(from, at + HEAD.length, at + SEALED), HEAD, from, at + SEALED, SIZE - SEALED);
+    }
+
+    /** Null if this isn't a label of this vault and version, or if a single bit of it was changed. */
     static Label open(byte[] key, byte[] from, int at) {
-        if (!starts(from, at)) return null;
-        byte[] nonce = Arrays.copyOfRange(from, at + MAGIC.length, at + SEALED);
-        byte[] plain = Crypto.unseal(key, nonce, MAGIC, from, at + SEALED, SIZE - SEALED);
+        byte[] plain = unseal(key, from, at);
         if (plain == null) return null;
         ByteBuffer r = ByteBuffer.wrap(plain);
         byte kind = r.get();
@@ -82,7 +108,10 @@ final class Label {
         try {
             String name = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(plain, NAME, length)).toString();
             nameBytes(name);
-            return new Label(kind == FOLDER, count, modified, new Id(id), new Id(folder), name, size, header);
+            byte[] more = Arrays.copyOfRange(plain, MORE, RECORD);
+            // A check keeps the labels of all files, and this is most of each.
+            if (Arrays.equals(more, new byte[more.length])) more = null;
+            return new Label(kind == FOLDER, count, modified, new Id(id), new Id(folder), name, size, header, more);
         } catch (CharacterCodingException | SourceException e) {
             return null;
         }

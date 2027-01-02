@@ -37,7 +37,6 @@ import java.util.function.Function;
 /** One vault: its lock, its password, its fingerprint, and a check of everything in it. */
 final class VaultPage extends Screen {
     private static final int MOST = 200;
-    private static final String WRONG = "This is not the password of this vault.";
 
     private final Vaults vaults;
     private final VaultSource vault;
@@ -95,18 +94,20 @@ final class VaultPage extends Screen {
         Known known = vaults.get(vault.id());
         if (known == null) return;
         boolean open = vault.isUnlocked();
-        String trouble = Vaults.trouble(known);
+        String trouble = Vaults.trouble(known), reading = vault.onlyReading();
         LinearLayout l = k.column();
         l.addView(k.pad(k.column(k.text(Type.TITLE, vault.name()), k.gap(2), k.text(Type.BODY, vaults.says(known), trouble == null ? k.look.dim : k.look.warn), k.gap(10),
                 open ? k.flow(k.mainButton(Icons.FOLDER_LINES, "Open", this::show), k.button(Icons.LOCK, "Lock", () -> Vaults.lock(vault)))
                         : k.flow(k.mainButton(Icons.UNLOCK, "Unlock", () -> unlocked(this::show)))), 14, 6));
+        if (reading != null) note(k, l, reading, k.look.warn);
         Checkup.Result r = vaults.checked(vault.id());
         if (r != null) result(k, l, r);
 
         l.addView(k.head("This vault"));
         finger(k, l);
-        l.addView(k.link(Icons.KEY, "Change the password", null, this::changePassword));
-        l.addView(k.link(Icons.SHIELD, "Check the vault", "Reads every file, finds damage, and puts right what a crash has left behind", this::check));
+        if (reading == null) l.addView(k.link(Icons.KEY, "Change the password", null, this::changePassword));
+        l.addView(k.link(Icons.SHIELD, "Check the vault",
+                reading == null ? "Reads every file, finds damage, and puts right what a crash has left behind" : "Reads every file and finds damage", this::check));
         Spot at = Volumes.spot(known.folder);
         if (trouble != null || at == null) l.addView(k.row(Icons.WARNING, "Where it was last", at == null ? known.folder.getPath() : where(at)));
         else l.addView(k.link(Icons.FOLDER, "Show the encrypted folder", where(at), () -> Deck.show(at)));
@@ -151,14 +152,14 @@ final class VaultPage extends Screen {
 
     private void useFinger() {
         new PasswordForm("Unlock with the fingerprint", Icons.FINGERPRINT, "Go on").text("First the password of this vault. Otherwise anybody who holds the device while the vault is open could add a finger.")
-                .now("Password").show((now, next, stop) -> vaults.isPassword(vault, now) ? null : WRONG, () -> vaults.useFinger(vault, this::again), this::again);
+                .now("Password").show((now, next, stop) -> vaults.isPassword(vault, now) ? null : vaults.wrong(vault), () -> vaults.useFinger(vault, this::again), this::again);
     }
 
     private void changePassword() {
         new PasswordForm("Change the password", Icons.KEY, "Change it")
                 .text("The old password doesn't open the vault any more then. A copy of the vault that you made before keeps the old one.")
                 .now("Present password").next(NewVault.LEAST)
-                .show((now, next, stop) -> vaults.changePassword(vault, now, next) ? null : WRONG,
+                .show((now, next, stop) -> vaults.changePassword(vault, now, next) ? null : vaults.wrong(vault),
                         () -> Say.it("“" + vault.name() + "” has its new password."), null);
     }
 
@@ -185,7 +186,7 @@ final class VaultPage extends Screen {
             note(k, l, "The storage can't read parts of " + Texts.count(r.badSpots, "item", "items") + " right now. If that stays so, the card is wearing out: bring everything to another one.", k.look.bad);
         }
         if (r.foreign > 0) {
-            note(k, l, Texts.count(r.foreign, "item belongs", "items belong") + " to another vault that was copied into the same folder. " + (r.foreign == 1 ? "It stays as it is." : "They stay as they are."), k.look.text);
+            note(k, l, Texts.count(r.foreign, "item belongs", "items belong") + " to another vault that was copied into the same folder, or to a newer version of this app. " + (r.foreign == 1 ? "It stays as it is." : "They stay as they are."), k.look.text);
         }
         list(k, l, "Damaged files", "Something has changed them from outside, or the storage has lost a part. If you have a backup, replace them from there. If not, what is left of them can still be copied.",
                 Icons.FILE, r.damaged, p -> () -> damaged(p));
@@ -194,7 +195,7 @@ final class VaultPage extends Screen {
         if (r.unreadable.isEmpty()) return;
         l.addView(k.head("Without a name"));
         note(k, l, Texts.count(r.unreadable.size(), "item is", "items are") + " so damaged that nobody can read what it was, not even the name. If you have a backup of the whole vault, it is in there.", k.look.text);
-        l.addView(k.pad(k.flow(k.dangerButton(Icons.TRASH, "Delete", () -> deleteUnreadable(r))), 14, 4));
+        if (vault.onlyReading() == null) l.addView(k.pad(k.flow(k.dangerButton(Icons.TRASH, "Delete", () -> deleteUnreadable(r))), 14, 4));
     }
 
     private static void note(Kit k, LinearLayout l, String s, int ink) {

@@ -82,23 +82,24 @@ public class TamperTest {
         vault.makeFolder("/folder", Stop.NEVER);
         String place = place(() -> write(vault, "/folder/file", data));
         byte[] good = disk.get(place);
-        Check.same(4096 + 2000 + 16 + 4096, good.length);
+        int end = 4096 + 2000 + 16;
+        Check.same(4096 + 4096 + 4096, good.length);
         int fine = 0;
         for (int i = 0; i < good.length; i++) {
             byte[] b = good.clone();
             b[i] ^= 1 << i % 8;
             disk.set(place, b);
-            if (i >= 4096 && i < good.length - 4096) {
+            if (i >= 4096 && i < end) {
                 refused("/folder/file", "byte " + i);
                 continue;
             }
-            // One of the two labels. The other one still tells everything.
+            // One of the two labels, and the other one still tells everything. Or the zeros before the second one.
             Check.same(data, read(vault, "/folder/file"), "byte " + i);
             FileItem item = vault.stat("/folder/file", Stop.NEVER);
             Check.same("file 2000", item.name + " " + item.size);
             fine++;
         }
-        Check.same(8192, fine);
+        Check.same(good.length - 2016, fine);
         for (int i = 0; i < 4096; i++) {
             byte[] b = good.clone();
             b[i] ^= 1;
@@ -138,16 +139,17 @@ public class TamperTest {
         for (int p = PIECE; p < good.length; p += PIECE) {
             for (int d : new int[] {-17, -16, -15, -1, 0, 1, 15, 16, 17, 18}) cuts.add(p + d);
         }
-        int end = good.length - 4096;
+        int end = 4096 + data.length + 4 * 16;
+        Check.same(end / 4096 * 4096 + 2 * 4096, good.length);
         for (int d = 1; d < 40; d++) cuts.add(end - d);
         for (int c : cuts) {
             disk.set(place, Arrays.copyOf(good, c));
             refused("/file", "cut at " + c);
         }
-        // Behind the contents there is only the second label, and the first one is enough.
-        for (int d = 0; d <= 4096; d += d < 30 || d > 4060 ? 1 : 31) {
-            disk.set(place, Arrays.copyOf(good, end + d));
-            Check.same(data, read(vault, "/file"), "only the label was cut, after " + d);
+        // Behind the contents there are only zeros and the second label, and the first one is enough.
+        for (int cut = end; cut <= good.length; cut += cut < end + 30 || cut > good.length - 30 ? 1 : 31) {
+            disk.set(place, Arrays.copyOf(good, cut));
+            Check.same(data, read(vault, "/file"), "only the label was cut, at " + cut);
         }
         for (int more : new int[] {1, 15, 16, 17, 100, PIECE, good.length}) {
             byte[] twice = Arrays.copyOf(good, good.length + more);
@@ -292,6 +294,24 @@ public class TamperTest {
         Check.that(!theirs.equals(ours), "the same name has other letters");
         disk.set(ours, d.get(theirs));
         refused("/file", "another vault's file");
+        Check.same(1, check().foreign);
+
+        // One of the two marks is enough to see that it can be somebody else's. Without any, nobody can read it again.
+        byte[] good = d.get(theirs);
+        for (int[] marks : new int[][] {{0}, {good.length - 4096}, {0, good.length - 4096}}) {
+            byte[] b = good.clone();
+            for (int at : marks) b[at + 3] ^= 1;
+            disk.set(ours, b);
+            Checkup.Result r = check();
+            Check.same(marks.length == 2 ? 0 : 1, r.foreign);
+            Check.same(marks.length == 2 ? Arrays.asList(ours) : new ArrayList<>(), r.unreadable);
+            Checkup.deleteUnreadable(vault, Arrays.asList(ours));
+            Check.same(marks.length < 2, disk.files().contains(ours), "it is still there");
+        }
+    }
+
+    private Checkup.Result check() throws IOException {
+        return Checkup.run(vault, (p, n, of) -> { }, Stop.NEVER);
     }
 
     /** Folders that are inside each other can only come from old copies. Whoever walks through them must get to an end. */
@@ -324,11 +344,10 @@ public class TamperTest {
         disk.set(place, old);
         Check.same(new byte[] {1}, read(vault, "/file"));
         vault.move("/file", "/new name", Stop.NEVER);
-        String now = disk.files().stream().filter(f -> f.startsWith("data/")).findFirst().get();
-        byte[] moved = disk.get(now);
-        disk.remove(now);
-        disk.set(place, moved);
-        Check.same(Arrays.asList("file"), names(vault, "/"));
+        disk.remove(disk.files().stream().filter(f -> f.startsWith("data/")).findFirst().get());
+        disk.set(place, old);
+        Check.same(Arrays.asList("file"), names(vault, "/"), "a move was taken back");
+        Check.same(new byte[] {1}, read(vault, "/file"));
     }
 
     @Test
@@ -384,21 +403,63 @@ public class TamperTest {
         Check.that(disk.files().stream().noneMatch(f -> f.startsWith("new/")), "unfinished files");
     }
 
+    /** FAT32 says that it is full when a folder has no line left for another name, however much room there is. */
+    @Test
+    public void aFolderThatTakesNoMoreNames() throws Exception {
+        vault.makeFolder("/a", Stop.NEVER);
+        for (int i = 0; i < 5; i++) write(vault, "/" + i, new byte[] {1});
+        disk.most = 6;
+        for (Check.Body b : Arrays.<Check.Body>asList(
+                () -> write(vault, "/more", new byte[] {1}),
+                () -> vault.makeFolder("/more", Stop.NEVER),
+                () -> {
+                    write(vault, "/a/x", new byte[] {1});
+                    vault.move("/a/x", "/more", Stop.NEVER);
+                })) {
+            SourceException e = Check.fails(Kind.DENIED, b);
+            Check.same("The folder for “more” can't take more items on this card or drive, although there is room. Put it into another one.", e.getMessage());
+        }
+        Check.same(new byte[] {1}, read(vault, "/a/x"), "it is where it was");
+        write(vault, "/1", new byte[] {2});
+        vault.move("/2", "/a/2", Stop.NEVER);
+        write(vault, "/more", new byte[] {3});
+        Check.same(Arrays.asList("0", "1", "3", "4", "a", "more"), names(vault, "/"), "one left, so one fits");
+
+        // The same for the folders of the vault, which all lie side by side.
+        for (int i = 0; i < 4; i++) vault.makeFolder("/a/f" + i, Stop.NEVER);
+        SourceException e = Check.fails(Kind.DENIED, () -> vault.makeFolder("/a/f0/more", Stop.NEVER));
+        Check.same("This vault can't take more folders on this card or drive, although there is room.", e.getMessage());
+        disk.free = 5000;
+        Check.fails(Kind.NO_SPACE, () -> vault.makeFolder("/a/f0/more", Stop.NEVER));
+        disk.free = Long.MAX_VALUE / 4;
+        Check.that(disk.files().stream().noneMatch(f -> f.startsWith("new/")), "unfinished files");
+        Check.same(6L, disk.folders().stream().filter(f -> f.startsWith("data/")).count());
+        Check.that(check().whole(), "nothing is damaged");
+    }
+
     /** FAT32 holds files of up to 4 GB. That has to be known before the first byte, and not after 4 GB of them. */
     @Test
     public void storageThatHoldsNoBigFiles() throws Exception {
         Check.same(-1L, vault.space().biggestFile);
         disk.biggestFile = 0xffffffffL;
         long most = vault.space().biggestFile;
-        Check.same(0xffffffffL, Contents.sealedSize(most));
+        Check.same(4_293_906_432L, most);
+        // The whole file with both of its labels has to fit, and its length is a multiple of 4,096.
+        Check.same(0xfffff000L, Contents.sealedSize(most));
+        Check.same(0xfffff000L + 4096, Contents.sealedSize(most + 1));
         vault.write("/film", most, false, Stop.NEVER).close();
         Check.fails(Kind.TOO_BIG, () -> vault.write("/film", most + 1, false, Stop.NEVER));
-        for (long plain = 0, last = -1; plain < 400_000; plain += plain % 61424 < 40 || plain % 65520 > 65500 ? 1 : 13) {
-            long sealed = Contents.sealedSize(plain);
-            Check.same(plain, Contents.plainSize(sealed));
-            Check.that(Contents.plainSize(sealed - 1) < Math.max(plain, 1) && sealed > last, "one byte less is too short for " + plain);
+        long last = 0;
+        for (long plain = 0; plain < 400_000; plain++) {
+            long sealed = Contents.sealedSize(plain), fits = Contents.plainSize(sealed);
+            Check.that(sealed % 4096 == 0 && sealed >= last && sealed - 4096 >= Contents.end(plain), "the length for " + plain);
+            Check.that(fits >= plain && (fits == plain || Contents.sealedSize(plain + 1) == sealed), "no more fits than " + fits);
+            Check.that(Contents.plainSize(sealed - 1) < Math.max(plain, 1), "one byte less is too short for " + plain);
             last = sealed;
         }
-        for (long sealed = 8208; sealed < 300_000; sealed++) Check.that(Contents.sealedSize(Contents.plainSize(sealed)) <= sealed, "fits into " + sealed);
+        for (long sealed = 12_288; sealed < 300_000; sealed++) {
+            long plain = Contents.plainSize(sealed);
+            Check.that(Contents.sealedSize(plain) <= sealed && Contents.sealedSize(plain + 1) > sealed, "the most for " + sealed);
+        }
     }
 }
