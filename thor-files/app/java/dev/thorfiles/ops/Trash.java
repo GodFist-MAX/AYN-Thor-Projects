@@ -92,12 +92,12 @@ public final class Trash {
         try (Halt.Call call = halt.call()) {
             String home = home(volume);
             if (s.stat(home, call) == null) return all;
-            for (FileItem bundle : Ground.children(s, home, halt)) {
+            for (FileItem bundle : Reach.children(s, home, halt)) {
                 halt.rest();
                 if (!bundle.folder) continue;
                 long deleted = time(bundle.name);
                 Map<String, String> was = new HashMap<>();
-                List<FileItem> parts = Ground.children(s, bundle.path, halt);
+                List<FileItem> parts = Reach.children(s, bundle.path, halt);
                 for (FileItem p : parts) {
                     if (!p.folder && p.name.endsWith(FROM)) {
                         was.put(p.name.substring(0, p.name.length() - FROM.length()), origin(s, p, volume, halt));
@@ -106,7 +106,7 @@ public final class Trash {
                 for (FileItem p : parts) {
                     if (!p.folder) continue;
                     String folder = was.get(p.name);
-                    for (FileItem i : Ground.children(s, p.path, halt)) {
+                    for (FileItem i : Reach.children(s, p.path, halt)) {
                         all.add(new Item(s.id(), i, folder == null ? null : FilePath.join(folder, i.name), deleted));
                     }
                 }
@@ -144,32 +144,27 @@ public final class Trash {
     /** After items left the trash: removes what was only there to hold them. "folder" is where such an item lay. */
     static void tidy(FileSource s, String folder, Halt halt) throws IOException {
         if (!holds(folder) || !empty(s, folder, halt)) return;
-        s.delete(folder);
-        try (Halt.Call call = halt.call()) {
-            if (s.stat(folder + FROM, call) != null) s.delete(folder + FROM);
-        }
+        Reach.delete(s, folder, halt);
+        if (Reach.stat(s, folder + FROM, halt) != null) Reach.delete(s, folder + FROM, halt);
         String bundle = FilePath.parent(folder);
-        if (holds(bundle) && empty(s, bundle, halt)) s.delete(bundle);
+        if (holds(bundle) && empty(s, bundle, halt)) Reach.delete(s, bundle, halt);
     }
 
     /** Removes what a job prepared for items that it then didn't bring: empty folders, and notes that belong to none. */
     static void sweep(FileSource s, String volume, long job, Halt halt) throws IOException {
         String home = home(volume);
-        if (Ground.stat(s, home, halt) == null) return;
-        for (FileItem bundle : Ground.children(s, home, halt)) {
+        if (Reach.stat(s, home, halt) == null) return;
+        for (FileItem bundle : Reach.children(s, home, halt)) {
             if (!bundle.folder || !bundle.name.endsWith("-" + job)) continue;
-            List<FileItem> files = new ArrayList<>();
+            List<FileItem> files = Reach.all(s, bundle.path, halt);
             Set<String> used = new HashSet<>();
-            try (Halt.Call call = halt.call()) {
-                s.list(bundle.path, files::add, call);
-            }
             for (FileItem i : files) {
                 if (!i.folder) continue;
-                if (empty(s, i.path, halt)) s.delete(i.path);
+                if (empty(s, i.path, halt)) Reach.delete(s, i.path, halt);
                 else used.add(i.name + FROM);
             }
-            for (FileItem i : files) if (!i.folder && !used.contains(i.name)) s.delete(i.path);
-            if (used.isEmpty()) s.delete(bundle.path);
+            for (FileItem i : files) if (!i.folder && !used.contains(i.name)) Reach.delete(s, i.path, halt);
+            if (used.isEmpty()) Reach.delete(s, bundle.path, halt);
         }
     }
 
@@ -185,10 +180,7 @@ public final class Trash {
     }
 
     static void ensure(FileSource s, String folder, Halt halt) throws IOException {
-        FileItem there;
-        try (Halt.Call call = halt.call()) {
-            there = s.stat(folder, call);
-        }
+        FileItem there = Reach.stat(s, folder, halt);
         if (there != null) {
             if (there.folder) return;
             throw new SourceException(SourceException.Kind.EXISTS, "A file called " + there.name + " is in the way of the trash.");
@@ -196,7 +188,7 @@ public final class Trash {
         String parent = FilePath.parent(folder);
         if (parent != null) ensure(s, parent, halt);
         try {
-            s.makeFolder(folder);
+            Reach.makeFolder(s, folder, halt);
         } catch (SourceException e) {
             if (e.kind != SourceException.Kind.EXISTS) throw e;
         }
@@ -227,9 +219,7 @@ public final class Trash {
                     folders.put(from, folder);
                 }
                 String to = FilePath.join(folder, name);
-                try (Halt.Call call = halt.call()) {
-                    if (s.stat(to, call) == null) return to;
-                }
+                if (Reach.stat(s, to, halt) == null) return to;
                 folder = null;
             }
         }
@@ -249,7 +239,7 @@ public final class Trash {
                 note.writeTo(out);
                 out.commit();
             }
-            s.makeFolder(folder);
+            Reach.makeFolder(s, folder, halt);
             return folder;
         }
     }

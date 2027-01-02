@@ -24,7 +24,7 @@ import java.util.ArrayDeque;
 final class Plan {
     private static final int SHORT = 1, FOLDER = 2, REMOVE = 4, ROOT = 8, THERE = 16, THERE_FOLDER = 32, KEEPERS = 64, NO_TO = 128;
     /** In the byte of the act. */
-    private static final int BEFORE = 128;
+    private static final int BEFORE = 128, NOTE = 64;
 
     private final File file;
     private byte[] memory;
@@ -78,7 +78,7 @@ final class Plan {
 
         void add(Entry e) throws IOException {
             boolean shorter = e.act != Entry.Act.END && !open.isEmpty() && open.peek().holds(e);
-            out.writeByte(e.act.ordinal() + 1 | (e.before != -1 ? BEFORE : 0));
+            out.writeByte(e.act.ordinal() + 1 | (e.before != -1 ? BEFORE : 0) | (e.note != null ? NOTE : 0));
             out.writeByte((shorter ? SHORT : 0) | (e.folder ? FOLDER : 0) | (e.remove ? REMOVE : 0) | (e.root ? ROOT : 0)
                     | (e.there ? THERE : 0) | (e.thereFolder ? THERE_FOLDER : 0) | (e.keepers != null ? KEEPERS : 0)
                     | (e.to == null ? NO_TO : 0));
@@ -95,6 +95,7 @@ final class Plan {
             out.writeLong(e.size);
             out.writeLong(e.modified);
             if (e.before != -1) out.writeLong(e.before);
+            if (e.note != null) out.writeUTF(e.note);
             if (e.there) {
                 out.writeLong(e.thereSize);
                 out.writeLong(e.thereModified);
@@ -155,7 +156,7 @@ final class Plan {
         Entry next() throws IOException {
             int act = in.readUnsignedByte();
             if (act == 0) return null;
-            Entry e = new Entry(Entry.Act.values()[(act & ~BEFORE) - 1]);
+            Entry e = new Entry(Entry.Act.values()[(act & ~(BEFORE | NOTE)) - 1]);
             int has = in.readUnsignedByte();
             e.folder = (has & FOLDER) != 0;
             e.remove = (has & REMOVE) != 0;
@@ -179,6 +180,7 @@ final class Plan {
             e.size = in.readLong();
             e.modified = in.readLong();
             if ((act & BEFORE) != 0) e.before = in.readLong();
+            if ((act & NOTE) != 0) e.note = in.readUTF();
             if (e.there) {
                 e.thereSize = in.readLong();
                 e.thereModified = in.readLong();

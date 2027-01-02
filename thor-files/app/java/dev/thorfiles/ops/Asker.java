@@ -105,7 +105,9 @@ final class Asker {
         q.coming = new Question.Side(job.order.sources.get(e.a), new FileItem(e.from, e.folder, false, e.size, e.modified));
         q.there = new Question.Side(job.order.sources.get(e.b), new FileItem(e.to, e.thereFolder, false, e.thereSize, e.thereModified));
         q.more = more;
-        q.forever = !trash;
+        boolean theirs = trash && ground.theirs(access.get(e.b));
+        q.forever = !trash || theirs;
+        q.why = theirs ? Question.Why.OWN_TRASH : trash ? null : Question.Why.NO_TRASH;
         q.source = job.order.sources.get(e.b);
         q.folder = FilePath.parent(e.to);
         return q;
@@ -142,7 +144,7 @@ final class Asker {
                     l = new Load();
                     l.source = e.b;
                     l.folder = volume;
-                    l.space = b.space(volume);
+                    l.space = Reach.space(b, volume, job.halt);
                     loads.put(e.b + volume, l);
                 }
                 if (l.space != null && l.space.biggestFile >= 0 && e.size > l.space.biggestFile) {
@@ -183,7 +185,7 @@ final class Asker {
     private boolean sameDisk(FileSource a, String path, Space there) throws IOException {
         if (there == null) return false;
         String key = a.id() + "\n" + a.volume(path);
-        if (!spaces.containsKey(key)) spaces.put(key, a.space(a.volume(path)));
+        if (!spaces.containsKey(key)) spaces.put(key, Reach.space(a, a.volume(path), job.halt));
         Space here = spaces.get(key);
         return here != null && here.total == there.total && Math.abs(here.free - there.free) < 64 << 20;
     }
@@ -197,13 +199,14 @@ final class Asker {
                 boolean final_ = e.root && job.kind == Job.Kind.MOVE && e.a != e.b
                         && Ground.secret(access.get(e.b)) && !Ground.secret(access.get(e.a));
                 boolean gone = e.root && (e.act == Entry.Act.DELETE || e.act == Entry.Act.FOLDER && e.to == null || e.act == Entry.Act.DROP && e.remove);
-                if (!final_ && !gone) continue;
+                boolean theirs = e.root && (e.act == Entry.Act.TRASH || e.act == Entry.Act.DROP && !e.remove) && ground.theirs(access.get(e.a));
+                if (!final_ && !gone && !theirs) continue;
                 q.count++;
                 if (q.first != null) continue;
                 q.first = e.from;
                 q.source = job.order.sources.get(e.a);
                 q.folder = FilePath.parent(e.from);
-                q.why = final_ ? Question.Why.INTO_PRIVATE : Trash.holds(e.from) ? Question.Why.IN_TRASH
+                q.why = final_ ? Question.Why.INTO_PRIVATE : theirs ? Question.Why.OWN_TRASH : Trash.holds(e.from) ? Question.Why.IN_TRASH
                         : job.kind == Job.Kind.DELETE ? Question.Why.ASKED : Question.Why.NO_TRASH;
             }
         }

@@ -1,6 +1,7 @@
 package dev.thorfiles.ops;
 
 import dev.thorfiles.fs.SourceException;
+import dev.thorfiles.fs.StoppedException;
 
 import java.io.IOException;
 import java.util.Locale;
@@ -38,7 +39,9 @@ public final class Problem {
         /** Only for information: something new came into the folder during the move, so the folder is still there. */
         NOT_EMPTY,
         /** Only for information: both paths lead to the same file, so there was nothing to do. */
-        SAME_FILE;
+        SAME_FILE,
+        /** Only for information: what was deleted or replaced is in the trash of the place itself, and only its own app can bring it back. */
+        OWN_TRASH;
 
         /** Nothing is missing and nothing has to be tried again. */
         public boolean note() {
@@ -89,6 +92,11 @@ public final class Problem {
     /** Whether the place doesn't answer at all, so that nobody knows whether the last thing still happened. */
     static boolean away(Why why) {
         return why == Why.OFFLINE || why == Why.LOCKED || why == Why.SIGN_IN;
+    }
+
+    /** Whether the call may still have done its work: its answer got lost, or a stop came first. */
+    static boolean unknown(Throwable x) {
+        return x instanceof StoppedException || away(why(x));
     }
 
     /** Whether the whole job has to wait for something, and not only this one item. */

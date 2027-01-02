@@ -226,7 +226,7 @@ final class Log implements Closeable {
             // writeUTF keeps every Java string as it is, also the broken ones that damaged file names turn into.
             if (r.from != null) out.writeUTF(from ? FilePath.name(r.from) : r.from);
             if (r.to != null) out.writeUTF(to ? FilePath.name(r.to) : r.to);
-            if (r.text != null) out.writeUTF(r.text.length() > 2000 ? r.text.substring(0, 2000) : r.text);
+            if (r.text != null) out.writeUTF(r.text);
             if (times) {
                 out.writeLong(r.size);
                 out.writeLong(r.modified);

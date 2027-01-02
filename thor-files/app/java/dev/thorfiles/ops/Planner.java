@@ -119,8 +119,8 @@ final class Planner {
             if (names < LIST_FROM) return;
             exact = new HashMap<>();
             folded = new HashSet<>();
-            if (Ground.stat(s, path, halt) == null) return;
-            for (FileItem i : Ground.children(s, path, halt)) {
+            if (Reach.stat(s, path, halt) == null) return;
+            for (FileItem i : Reach.children(s, path, halt)) {
                 exact.put(FilePath.name(i.path), i);
                 folded.add(FilePath.name(i.path).toLowerCase(Locale.ROOT));
             }
@@ -131,13 +131,13 @@ final class Planner {
                 FileItem i = exact.get(name);
                 if (i != null || !folded.contains(name.toLowerCase(Locale.ROOT))) return i;
             }
-            return Ground.stat(s, FilePath.join(path, name), halt);
+            return Reach.stat(s, FilePath.join(path, name), halt);
         }
     }
 
     private FileItem look(int source, String path) throws IOException {
         String parent = FilePath.parent(path);
-        if (parent == null) return Ground.stat(access.get(source), path, halt);
+        if (parent == null) return Reach.stat(access.get(source), path, halt);
         String key = source + parent;
         Folder f = looked.get(key);
         if (f == null) {
@@ -220,6 +220,7 @@ final class Planner {
             add(with(new Entry(Entry.Act.MOVE).from(a, item.path).to(a, to), item, there, root));
             return;
         }
+        boolean whole = true;
         FileSource s = access.get(a);
         List<FileItem> kids = kids(s, item.path);
         Entry e = with(new Entry(Entry.Act.MERGE).from(a, item.path).to(a, to), item, there, root);
@@ -228,8 +229,15 @@ final class Planner {
         Folder target = new Folder(s, to, kids.size());
         for (FileItem k : kids) {
             if (named(a, k, a, to)) inside(a, k, FilePath.join(to, k.name), target.get(k.name), false);
+            else whole = false;
         }
-        add(new Entry(Entry.Act.END));
+        end(whole);
+    }
+
+    private void end(boolean whole) throws IOException {
+        Entry e = new Entry(Entry.Act.END);
+        e.remove = whole;
+        add(e);
     }
 
     /** Something from outside can call a file "..", which must not lead out of the target. */
@@ -239,17 +247,17 @@ final class Planner {
         return false;
     }
 
-    /** To another place, or as a copy: every file by itself. */
-    private void tree(int a, FileItem item, int b, String to, FileItem there, boolean root, boolean move, int depth) throws IOException {
+    /** To another place, or as a copy: every file by itself. Returns false if something is left out, which the user is told. */
+    private boolean tree(int a, FileItem item, int b, String to, FileItem there, boolean root, boolean move, int depth) throws IOException {
         FileSource s = access.get(a);
         Entry e = with(new Entry(move ? Entry.Act.CARRY : Entry.Act.COPY).from(a, item.path).to(b, to), item, there, root);
         if (item.link && !behind(s, item, e)) {
             job.problem(Problem.Why.LINK, a, item.path, b, to, null);
-            return;
+            return false;
         }
         if (!item.folder) {
             add(e);
-            return;
+            return true;
         }
         List<FileItem> kids;
         try {
@@ -260,16 +268,19 @@ final class Planner {
             Problem.Why why = Problem.why(x);
             if (root || Problem.blocks(why)) throw x;
             job.problem(why, a, item.path, b, to, Problem.detail(x));
-            return;
+            return false;
         }
+        boolean whole = true;
         e.act = Entry.Act.FOLDER;
         e.remove = move;
         add(e);
         Folder target = there != null && there.folder ? new Folder(access.get(b), to, kids.size()) : null;
         for (FileItem k : kids) {
-            if (named(a, k, b, to)) tree(a, k, b, FilePath.join(to, k.name), target == null ? null : target.get(k.name), false, move, depth + 1);
+            whole &= named(a, k, b, to)
+                    && tree(a, k, b, FilePath.join(to, k.name), target == null ? null : target.get(k.name), false, move, depth + 1);
         }
-        add(new Entry(Entry.Act.END));
+        end(whole);
+        return whole;
     }
 
     /** Whether a link can be copied as the file that it leads to. Moving it away would leave a copy and lose the link. */
@@ -291,7 +302,7 @@ final class Planner {
      * reading them in any other one can mean to unpack everything before each file.
      */
     private List<FileItem> kids(FileSource s, String folder) throws IOException {
-        List<FileItem> all = Ground.children(s, folder, halt);
+        List<FileItem> all = Reach.children(s, folder, halt);
         if (Ground.writable(s)) all.sort(Comparator.comparing((FileItem i) -> i.folder).thenComparing(i -> i.name));
         return all;
     }
@@ -313,7 +324,7 @@ final class Planner {
         String parent = FilePath.parent(i.from), volume = s.volume(i.from);
         if (!Ground.writable(s) || parent == null || i.from.equals(volume)) throw trouble(Problem.Why.DENIED);
         boolean trash = job.kind == Job.Kind.TRASH && !Trash.holds(i.from);
-        if (trash && item.folder && Trash.around(i.from, volume)) throw trouble(Problem.Why.HOLDS_TRASH);
+        if (trash && !Ground.keeps(s) && item.folder && Trash.around(i.from, volume)) throw trouble(Problem.Why.HOLDS_TRASH);
         trash = trash && ground.trash(s, parent, halt);
         if (trash || i.keepers != null) {
             Entry e = with(new Entry(i.keepers == null ? Entry.Act.TRASH : Entry.Act.DROP).from(i.a, i.from), item, null, true);
@@ -336,16 +347,12 @@ final class Planner {
             add(with(new Entry(Entry.Act.DELETE).from(a, item.path), item, null, root));
             return;
         }
-        List<FileItem> kids = new ArrayList<>();
-        try (Halt.Call call = halt.call()) {
-            access.get(a).list(item.path, kids::add, call);
-        }
-        halt.rest();
+        List<FileItem> kids = Reach.all(access.get(a), item.path, halt);
         Entry e = with(new Entry(Entry.Act.FOLDER).from(a, item.path), item, null, root);
         e.remove = true;
         add(e);
         for (FileItem k : kids) gone(a, k, false);
-        add(new Entry(Entry.Act.END));
+        end(true);
     }
 
     // New things
@@ -399,7 +406,7 @@ final class Planner {
     private String free(FileSource s, String path) throws IOException {
         for (int n = 1; ; n++) {
             String p = FilePath.join(FilePath.parent(path), Names.numbered(FilePath.name(path), n, false));
-            if (Ground.stat(s, p, halt) == null) return p;
+            if (Reach.stat(s, p, halt) == null) return p;
         }
     }
 

@@ -48,6 +48,14 @@ class Repair extends Desk {
                 if (first == null) first = new IOException(e.toString(), e);
             }
         }
+        for (History.Folder f : history.folders()) {
+            // It is in the log before it is made, and a stop can come between the two.
+            if (f.created && stat(access.get(f.source), f.path) == null) log(new Record(Record.Type.VOID, f.entry));
+        }
+        for (Record r : history.tries()) {
+            FileSource s = access.get(r.b);
+            if (stat(s, r.to) != null) delete(s, r.to);
+        }
         if (first != null) throw first;
     }
 
@@ -69,13 +77,29 @@ class Repair extends Desk {
         if (o.copy != null) {
             String folder = FilePath.parent(o.copy);
             boolean there = copied(o, b);
+            if (o.part != null && stat(b, o.part) != null) delete(b, o.part);
             if (swept.add(o.b + folder) || o.lost) sweep(b, folder, o.lost ? o.began : Long.MAX_VALUE);
             if (there) return;
-        } else if (o.from != null && moved(o, b)) {
+        } else if (o.from != null ? o.to == null ? given(o, b) : moved(o, b) : o.to != null && restored(o, b)) {
             return;
         }
         putBack(o);
         log(new Record(Record.Type.VOID, o.entry));
+    }
+
+    /** Whether the item is in the trash of the place itself. */
+    private boolean given(History.Open o, FileSource s) throws IOException {
+        if (stat(s, o.from) != null) return false;
+        lostNote(o.a, o.from);
+        log(new Record(Record.Type.TRASHED, o.entry).from(o.a, o.from).last());
+        return true;
+    }
+
+    /** Whether it is back from there. */
+    private boolean restored(History.Open o, FileSource s) throws IOException {
+        if (stat(s, o.to) == null) return false;
+        log(new Record(Record.Type.RESTORED, o.entry).to(o.b, o.to).text(o.note).last());
+        return true;
     }
 
     /** Returns whether the copy is complete and has its name. Otherwise nothing of it is left. */
@@ -85,15 +109,15 @@ class Repair extends Desk {
         if (o.target == null) return made != null && named(o, a, original, b, made);
         FileItem there = o.from == null ? null : stat(b, o.target);
         if (made == null) return there != null && named(o, a, original, b, there);
-        if (there != null && !there.folder && there.size == 0) b.delete(there.path); // It only kept the name.
+        if (there != null && !there.folder && there.size == 0) delete(b, there.path); // It only kept the name.
         if (original != null || o.wanted < 0 || made.size != o.wanted) {
-            b.delete(o.copy);
+            delete(b, o.copy);
             return false;
         }
         // The original went away by itself, and this is a complete copy of it.
         String to = o.target;
         for (int n = 1; stat(b, to) != null; n++) to = FilePath.join(FilePath.parent(to), Names.numbered(FilePath.name(o.target), n, false));
-        b.move(o.copy, to);
+        move(b, o.copy, to);
         wrote(o, to, null);
         return true;
     }
@@ -106,7 +130,7 @@ class Repair extends Desk {
             return true;
         }
         // When a file gets its name, an empty one takes its place for a moment.
-        if (there.size == 0 && (original == null || original.size != 0)) b.delete(there.path);
+        if (there.size == 0 && (original == null || original.size != 0)) delete(b, there.path);
         return false;
     }
 
@@ -128,7 +152,7 @@ class Repair extends Desk {
         if (o.from.equalsIgnoreCase(o.to)) {
             there |= Ground.hasExactly(b, o.to, halt) && !Ground.hasExactly(a, o.from, halt);
         } else if (from != null && hollow(b, to) && (!hollow(a, from) || !ground.one(a, FilePath.parent(o.from), b, FilePath.parent(o.to), halt))) {
-            b.delete(o.to); // It only kept the name.
+            delete(b, o.to); // It only kept the name.
         }
         if (there) log(new Record(Record.Type.MOVED, o.entry).from(o.a, o.from).to(o.b, o.to).last());
         return there;
@@ -143,16 +167,22 @@ class Repair extends Desk {
     void putBack(History.Open o) throws IOException {
         if (o.old == null) return;
         FileSource b = access.get(o.b);
+        if (o.bin == null) {
+            if (stat(b, o.old) != null) return;
+            if (o.note == null) lostNote(o.b, o.old);
+            else Reach.restore(b, o.note, halt);
+            return;
+        }
         FileItem old = stat(b, o.bin), there = stat(b, o.old);
         if (old == null) return;
         if (there != null && hollow(b, old)) {
-            b.delete(o.bin); // It never left.
+            delete(b, o.bin); // It never left.
         } else {
             if (there != null && hollow(b, there)) {
-                b.delete(o.old);
+                delete(b, o.old);
                 there = null;
             }
-            if (there == null) b.move(o.bin, o.old);
+            if (there == null) move(b, o.bin, o.old);
         }
         tidy(b, o.bin);
     }
@@ -178,7 +208,7 @@ class Repair extends Desk {
     void discard(History.Open o) throws IOException {
         FileSource b = access.get(o.b);
         FileItem made = stat(b, o.copy);
-        if (made != null && !made.folder && (made.size < 0 || made.size == o.size) && made.modified == o.modified) b.delete(o.copy);
+        if (made != null && !made.folder && (made.size < 0 || made.size == o.size) && made.modified == o.modified) delete(b, o.copy);
         putBack(o);
         log(new Record(Record.Type.VOID, o.entry));
     }
@@ -190,10 +220,14 @@ class Repair extends Desk {
 
     /** Deletes the original of a copy that was checked. */
     void remove(FileSource a, FileItem original, FileSource b) throws IOException {
-        try (Halt.Call call = halt.call()) {
-            if (vanishes(a, b)) ops.remover().remove(a, original, call);
-            else a.delete(original.path);
+        if (!vanishes(a, b)) {
+            delete(a, original.path);
+            return;
         }
+        try (Halt.Call call = halt.call()) {
+            ops.remover().remove(a, original, call);
+        }
+        ops.vanished(a, original.path);
     }
 
     /** After something left a trash: the folder that only held it goes as well. Nothing depends on that. */
@@ -217,6 +251,7 @@ class Repair extends Desk {
 
     private void unused(int source, String path, Set<String> seen) throws IOException {
         FileSource s = access.get(source);
+        if (Ground.keeps(s)) return;
         String volume = s.volume(path);
         for (long maker : new long[] {job.id, job.order.undoes, Trash.maker(path)}) {
             if (maker > 0 && seen.add(source + volume + "\n" + maker)) Trash.sweep(s, volume, maker, halt);
@@ -227,7 +262,7 @@ class Repair extends Desk {
     void keepTime(FileSource s, String path, long modified) throws IOException {
         if (modified < 0 || !s.can().contains(Can.SET_TIME)) return;
         try {
-            s.setTime(path, modified);
+            Reach.setTime(s, path, modified, halt);
         } catch (IOException e) {
             halt.rest();
             if (Problem.blocks(Problem.why(e))) throw e;
@@ -239,9 +274,9 @@ class Repair extends Desk {
     }
 
     /**
-     * Deletes unfinished files that nobody writes to any more. On the device, those are the ones from before the app's
-     * start, and from "since" on if no job writes into this folder. Another device may be writing to a server at this
-     * moment, so there they have to be a day old.
+     * Deletes unfinished files that nobody writes to any more and that the log doesn't know. On the device, those are the
+     * ones from before the app's start. Another device may be writing to a server at this moment, so there they have to be
+     * a day old. From "since" on, when a place went away while a file was made, it is an empty one that no job writes to.
      */
     private void sweep(FileSource s, String folder, long since) throws IOException {
         boolean far = s.can().contains(Can.FAR);
@@ -251,10 +286,11 @@ class Repair extends Desk {
         try (Halt.Call call = halt.call()) {
             if (s.stat(folder, call) == null) return;
             s.list(folder, i -> {
-                if (!i.folder && FileSink.isPart(i.name) && i.modified >= 0 && (i.modified < old || i.modified >= ours)) dead.add(i);
+                if (!FileSink.isPart(i.name) || i.modified < 0) return;
+                if (i.modified < old || i.modified >= ours && i.size == 0) dead.add(i);
             }, call);
         }
-        for (FileItem i : dead) s.delete(i.path);
+        for (FileItem i : dead) if (!i.folder || Trash.empty(s, i.path, halt)) delete(s, i.path);
     }
 
     static MessageDigest sha() {

@@ -23,6 +23,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 /** A place in memory that works in the same small steps as a real one, and in which things go wrong when a test says so. */
@@ -63,12 +65,24 @@ final class MemorySource implements FileSource {
     final Set<String> disks = new HashSet<>();
     /** Whether volume() knows about them. A server doesn't. */
     boolean tellsDisks = true;
+    /**
+     * Whether a file that is being written can be seen and says where it is, or comes all at once. Whether it takes its time
+     * before the first byte, and whether the place compares it itself.
+     */
+    boolean tellsPart = true, timesFirst, compares;
+    /** Whether its own trash says how to bring something back. */
+    boolean tellsNotes = true;
+    /** How many jobs keep it from locking itself, and how often a file was opened to read it. */
+    final AtomicInteger busy = new AtomicInteger(), opened = new AtomicInteger();
+    private final Map<String, Binned> trash;
+    private int notes;
     private long used;
 
     MemorySource(String id, Script script) {
         this.id = id;
         this.script = script;
         root = new Node("", true);
+        trash = new TreeMap<>();
     }
 
     /** The same storage under another name. */
@@ -76,6 +90,18 @@ final class MemorySource implements FileSource {
         this.id = id;
         script = other.script;
         root = other.root;
+        trash = other.trash;
+    }
+
+    /** What lies in the trash of the place itself. */
+    private static final class Binned {
+        final String path;
+        final Node node;
+
+        Binned(String path, Node node) {
+            this.path = path;
+            this.node = node;
+        }
     }
 
     MemorySource can(Can... more) {
@@ -148,6 +174,7 @@ final class MemorySource implements FileSource {
 
     synchronized void each(Visitor v) {
         each("", root, v);
+        trash.forEach((note, b) -> each("/.thorfiles/trash/" + note + "/" + b.node.name, b.node, v));
     }
 
     private static void each(String path, Node n, Visitor v) {
@@ -186,6 +213,12 @@ final class MemorySource implements FileSource {
         script.pass();
         if (offline) throw bad(SourceException.Kind.OFFLINE, id);
         if (closed != null) throw bad(closed, id);
+    }
+
+    /** A call that is stopped doesn't say whether it still did its work. */
+    private void pass(Stop stop) throws IOException {
+        pass();
+        stop.check();
     }
 
     @Override
@@ -248,6 +281,7 @@ final class MemorySource implements FileSource {
             if (n == null) throw bad(SourceException.Kind.NOT_FOUND, path);
             if (n.kids != null) throw bad(SourceException.Kind.UNSUPPORTED, path);
             if (unreadable.contains(path)) throw bad(SourceException.Kind.DENIED, path);
+            opened.incrementAndGet();
             return new Channel(n, stop);
         }
     }
@@ -346,7 +380,7 @@ final class MemorySource implements FileSource {
             if (size > free()) throw bad(SourceException.Kind.NO_SPACE, path);
             String part = FilePath.join(FilePath.parent(path), FileSink.partName());
             out = new Sink(path, part, size, replace, stop);
-            put(part, out.node);
+            if (tellsPart) put(part, out.node);
         }
         pass();
         return out;
@@ -359,6 +393,7 @@ final class MemorySource implements FileSource {
         private final boolean replace;
         private final Stop stop;
         private boolean done;
+        private long time = -1;
 
         Sink(String path, String part, long size, boolean replace, Stop stop) {
             this.path = path;
@@ -367,6 +402,23 @@ final class MemorySource implements FileSource {
             this.replace = replace;
             this.stop = stop;
             node = new Node(FilePath.name(part), false);
+        }
+
+        @Override
+        public String part() {
+            return tellsPart ? part : null;
+        }
+
+        @Override
+        public void setTime(long modified) {
+            if (node.data.length > 0) throw new IllegalStateException("the time comes before the first byte");
+            if (timesFirst) time = modified;
+        }
+
+        @Override
+        public boolean checked() {
+            if (!done) throw new IllegalStateException("nothing was compared yet");
+            return compares;
         }
 
         @Override
@@ -398,7 +450,7 @@ final class MemorySource implements FileSource {
                 Node there = find(path);
                 if (!replace) {
                     if (there != null) throw bad(SourceException.Kind.EXISTS, path);
-                    put(path, empty = new Node(FilePath.name(path), false));
+                    if (tellsPart) put(path, empty = new Node(FilePath.name(path), false));
                 } else if (there != null) {
                     used -= there.data.length;
                 }
@@ -408,9 +460,10 @@ final class MemorySource implements FileSource {
                 take(part, node);
                 put(path, node);
                 if (broken.contains(node.name)) node.data[node.data.length / 2] ^= 1;
+                if (time >= 0) node.modified = coarse ? time / 2000 * 2000 : time;
                 done = true;
             }
-            pass();
+            pass(stop);
         }
 
         @Override
@@ -426,20 +479,20 @@ final class MemorySource implements FileSource {
     }
 
     @Override
-    public void makeFolder(String path) throws IOException {
-        pass();
+    public void makeFolder(String path, Stop stop) throws IOException {
+        pass(stop);
         synchronized (this) {
             above(path);
             if (find(path) != null) throw bad(SourceException.Kind.EXISTS, path);
             if (free() <= 0) throw bad(SourceException.Kind.NO_SPACE, path);
             put(path, new Node(FilePath.name(path), true));
         }
-        pass();
+        pass(stop);
     }
 
     @Override
-    public void move(String from, String to) throws IOException {
-        pass();
+    public void move(String from, String to, Stop stop) throws IOException {
+        pass(stop);
         Node what, empty = null;
         synchronized (this) {
             what = find(from);
@@ -457,7 +510,7 @@ final class MemorySource implements FileSource {
             take(from, what);
             put(to, what);
         }
-        pass();
+        pass(stop);
     }
 
     @Override
@@ -480,13 +533,13 @@ final class MemorySource implements FileSource {
             used += all.data.length - n.data.length;
             n.data = all.data.clone();
         }
-        pass();
+        pass(stop);
         return true;
     }
 
     @Override
-    public void delete(String path) throws IOException {
-        pass();
+    public void delete(String path, Stop stop) throws IOException {
+        pass(stop);
         synchronized (this) {
             Node n = find(path);
             if (n == null) throw bad(SourceException.Kind.NOT_FOUND, path);
@@ -495,12 +548,53 @@ final class MemorySource implements FileSource {
             take(path, n);
             if (n.kids == null) used -= n.data.length;
         }
-        pass();
+        pass(stop);
     }
 
     @Override
-    public void setTime(String path, long modified) throws IOException {
-        pass();
+    public String trash(String path, Stop stop) throws IOException {
+        if (!can.contains(Can.TRASH)) return FileSource.super.trash(path, stop);
+        pass(stop);
+        String note;
+        synchronized (this) {
+            Node n = find(path);
+            if (n == null) throw bad(SourceException.Kind.NOT_FOUND, path);
+            if (stuck.contains(path)) throw bad(SourceException.Kind.DENIED, path);
+            take(path, n);
+            note = "own-" + ++notes;
+            trash.put(note, new Binned(path, n));
+        }
+        pass(stop);
+        return tellsNotes ? note : null;
+    }
+
+    @Override
+    public void restore(String note, Stop stop) throws IOException {
+        if (!can.contains(Can.TRASH)) FileSource.super.restore(note, stop);
+        pass(stop);
+        synchronized (this) {
+            Binned b = trash.get(note);
+            if (b == null) throw bad(SourceException.Kind.NOT_FOUND, note);
+            above(b.path);
+            if (find(b.path) != null) throw bad(SourceException.Kind.EXISTS, b.path);
+            trash.remove(note);
+            put(b.path, b.node);
+        }
+        pass(stop);
+    }
+
+    @Override
+    public Closeable busy() {
+        busy.incrementAndGet();
+        AtomicBoolean over = new AtomicBoolean();
+        return () -> {
+            if (!over.getAndSet(true)) busy.decrementAndGet();
+        };
+    }
+
+    @Override
+    public void setTime(String path, long modified, Stop stop) throws IOException {
+        pass(stop);
         synchronized (this) {
             Node n = find(path);
             if (n == null) throw bad(SourceException.Kind.NOT_FOUND, path);
@@ -509,8 +603,8 @@ final class MemorySource implements FileSource {
     }
 
     @Override
-    public Space space(String path) throws IOException {
-        pass();
+    public Space space(String path, Stop stop) throws IOException {
+        pass(stop);
         return can.contains(Can.SPACE) ? new Space(room, Math.max(0, free()), biggest) : null;
     }
 

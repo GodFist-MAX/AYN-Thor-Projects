@@ -50,6 +50,7 @@ final class Runner extends Steps {
                 if (e.act == Entry.Act.END) {
                     OpenFolder f = open.pop();
                     f.end = i;
+                    if (!e.remove) f.keep();
                     done(f);
                 } else if (history.done(i)) {
                     count(e);
@@ -60,6 +61,7 @@ final class Runner extends Steps {
                     else open.push(f);
                 } else {
                     if (up != null) up.begin();
+                    else if (!e.copies()) crew.finish(); // An undo has no folders around its steps, only their order.
                     Entry item = e;
                     crew.take(e.copies() && e.size <= SMALL, () -> {
                         if (!attempt(i, item, up, () -> step(i, item, up)) && up != null) up.keep();
@@ -204,13 +206,18 @@ final class Runner extends Steps {
         Job.State before = job.plainState();
         ops.exit(job);
         job.state(Job.State.OFFLINE);
-        do {
-            if (job.quiet() || System.currentTimeMillis() - since > ops.options.patience) throw new GaveUp(x);
-            halt.sleep(wait);
-            halt.rest();
-            wait = Math.min(wait * 2, 60_000);
-            access.close();
-        } while (!there());
+        access.idle(true);
+        try {
+            do {
+                if (job.quiet() || System.currentTimeMillis() - since > ops.options.patience) throw new GaveUp(x);
+                halt.sleep(wait);
+                halt.rest();
+                wait = Math.min(wait * 2, 60_000);
+                access.close();
+            } while (!there());
+        } finally {
+            access.idle(false);
+        }
         progress.restart();
         job.state(before);
         ops.enter(job);
@@ -254,7 +261,7 @@ final class Runner extends Steps {
         q.folder = FilePath.parent(e.to == null ? e.from : e.to);
         q.first = e.from == null ? e.to : e.from;
         q.need = e.copies() ? e.size : 0;
-        Space space = access.get(at).space(access.get(at).volume(q.folder));
+        Space space = Reach.space(access.get(at), access.get(at).volume(q.folder), halt);
         q.free = space == null ? -1 : space.free;
         Job.Answer a = ask(q);
         if (a.choice == Choice.SKIP && a.all) full = Choice.SKIP;

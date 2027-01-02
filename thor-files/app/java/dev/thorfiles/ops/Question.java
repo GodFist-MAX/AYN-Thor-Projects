@@ -32,6 +32,8 @@ public final class Question {
         NO_TRASH,
         /** It already lies in the trash. */
         IN_TRASH,
+        /** It goes into the trash of the place itself, and only its own app can bring it back from there. */
+        OWN_TRASH,
         /** The originals of a move into a private place don't stay behind in a trash. */
         INTO_PRIVATE,
         /** The user wants to delete it for good. */
@@ -55,7 +57,7 @@ public final class Question {
     public Side coming, there;
     /** EXISTS: how many more conflicts of this sort follow, for "do this for all the others". */
     public int more;
-    /** EXISTS: a replaced file can't be brought back, because this place has no trash. */
+    /** EXISTS: this app can't bring a replaced file back. "why" is NO_TRASH or OWN_TRASH. */
     public boolean forever;
     public Why why;
     /** FOREVER and TOO_BIG: how many items, and the first one. */

@@ -32,41 +32,51 @@ final class History {
         String target;
         long wanted = -1;
         long size = -1, modified = -1, before = -1;
-        /** What was at the target before, and where in the trash it goes. */
-        String old, bin;
-        /** A new name for the item itself, or for its finished copy. */
-        String from, to;
-        /** The original is being deleted. */
-        boolean deleting;
-        /** When writing began, and whether the place may have kept an unfinished file because nobody could delete it. */
+        /** The path of the unfinished file, when writing began, and whether there may be one although nobody knows its name. */
+        String part;
         long began;
         boolean lost;
-        /** What the bytes of the original add up to. Known only until the app ends. */
+        /** What was at the target before, and where in our trash it goes. Without a "bin", it goes into the trash of the place itself. */
+        String old, bin;
+        /**
+         * A new name for the item itself, or for its finished copy. Without a "to", it goes into the trash of the place
+         * itself, and without a "from" it comes back from there.
+         */
+        String from, to;
+        /** What the place calls it in its trash. */
+        String note;
+        /** The original is being deleted. */
+        boolean deleting;
+        /** What the bytes of the original add up to, and whether the place has compared them itself. Known only until the app ends. */
         byte[] hash;
+        boolean checked;
 
         Open(int entry) {
             this.entry = entry;
         }
 
         void clear() {
-            original = copy = target = old = bin = from = to = null;
-            wrote = deleting = lost = false;
+            original = copy = target = part = old = bin = from = to = note = null;
+            wrote = deleting = lost = checked = false;
             hash = null;
         }
 
         boolean blank() {
-            return copy == null && old == null && from == null && !deleting;
+            return copy == null && old == null && from == null && to == null && !deleting;
         }
     }
 
     /** A folder that is being filled. */
     static final class Folder {
+        final int entry, source;
         final String path;
         final boolean created;
 
-        Folder(String path, boolean created) {
-            this.path = path;
-            this.created = created;
+        Folder(Record r) {
+            entry = r.entry;
+            source = r.b;
+            path = r.to;
+            created = r.code == 1;
         }
     }
 
@@ -75,14 +85,17 @@ final class History {
     private final BitSet done = new BitSet();
     private final Map<Integer, Folder> folders = new HashMap<>();
     private final Map<Integer, Open> open = new HashMap<>();
-    private boolean effects, worked, started, ended;
+    private final List<Record> tries = new ArrayList<>();
+    /** Entries that have something to take back. */
+    private final BitSet effects = new BitSet();
+    private boolean worked, started, ended;
 
     /** Reads it from the log. What the log has to tell the user goes to the job. */
     static History of(Job job) throws IOException {
         History h = new History();
         job.clearProblems();
         job.log.read(h::add);
-        for (Open o : h.open.values()) o.lost = o.copy != null && !o.wrote;
+        for (Open o : h.open.values()) o.lost = o.copy != null && !o.wrote && o.part == null;
         told(job, job::problem);
         return h;
     }
@@ -114,9 +127,15 @@ final class History {
                 o.carry = r.code == 1;
                 o.target = r.text;
                 o.wanted = r.size;
+                o.part = null;
                 o.began = r.modified;
+                o.lost = o.checked = false;
                 break;
             }
+            case PART:
+                if (r.entry < 0) tries.add(r);
+                else open(r.entry).part = r.to;
+                break;
             case WILL_MOVE: {
                 Open o = open(r.entry);
                 if (r.code == Record.OLD) {
@@ -131,6 +150,31 @@ final class History {
                 }
                 break;
             }
+            case WILL_TRASH: {
+                Open o = open(r.entry);
+                if (r.code == Record.OLD) {
+                    o.b = r.a;
+                    o.old = r.from;
+                    o.bin = o.note = null;
+                } else {
+                    o.a = o.b = r.a;
+                    o.from = r.from;
+                    o.to = null;
+                }
+                break;
+            }
+            case TRASHED:
+                if (r.text != null) effects.set(r.entry);
+                if (r.code == Record.OLD) open(r.entry).note = r.text;
+                break;
+            case WILL_RESTORE: {
+                Open o = open(r.entry);
+                o.b = r.b;
+                o.from = null;
+                o.to = r.to;
+                o.note = r.text;
+                break;
+            }
             case WILL_DELETE: {
                 Open o = open(r.entry);
                 o.deleting = true;
@@ -142,10 +186,10 @@ final class History {
                 break;
             }
             case MADE:
-                folders.put(r.entry, new Folder(r.to, r.code == 1));
+                folders.put(r.entry, new Folder(r));
                 // What was in the way is in the trash, and the folder is there. Both stay, whatever happens to its contents.
                 open.remove(r.entry);
-                effects |= r.code == 1;
+                if (r.code == 1) effects.set(r.entry);
                 break;
             case WROTE: {
                 Open o = open(r.entry);
@@ -154,14 +198,17 @@ final class History {
                 o.size = r.size;
                 o.modified = r.modified;
                 o.before = r.before;
-                effects = true;
+                effects.set(r.entry);
                 break;
             }
-            case MOVED: case GONE: case UNCOPIED: effects = true; break;
-            case REMOVED: effects |= r.code == 1; break;
+            case MOVED: case GONE: case UNCOPIED: case RESTORED: effects.set(r.entry); break;
+            case REMOVED:
+                if (r.code == 1) effects.set(r.entry);
+                break;
             case VOID:
                 open(r.entry).clear();
                 folders.remove(r.entry);
+                effects.clear(r.entry);
                 break;
             case CLOSED:
                 folders.remove(r.code);
@@ -192,6 +239,11 @@ final class History {
         return all;
     }
 
+    /** Folders that were only made to try something out. Most of them are gone. */
+    synchronized List<Record> tries() {
+        return new ArrayList<>(tries);
+    }
+
     synchronized boolean done(int entry) {
         return done.get(entry);
     }
@@ -200,9 +252,14 @@ final class History {
         return folders.get(entry);
     }
 
+    /** Folders that aren't complete yet. */
+    synchronized List<Folder> folders() {
+        return new ArrayList<>(folders.values());
+    }
+
     /** Whether anything in the log can be taken back. */
     synchronized boolean effects() {
-        return effects;
+        return !effects.isEmpty();
     }
 
     /** Whether anything was done at all. */

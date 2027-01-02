@@ -10,6 +10,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 
@@ -65,6 +66,13 @@ final class Cases {
             Check.that(missing.isEmpty(), when + ": lost " + missing + World.story(w));
         }
 
+        /** What a lost connection has left in the trash of the place itself can't come back, and the user was told. */
+        private Map<String, String> without(TreeSet<String> lost) {
+            Map<String, String> rest = new TreeMap<>(before);
+            rest.keySet().removeIf(p -> lost.stream().anyMatch(l -> p.equals(l) || p.startsWith(l + "/")));
+            return rest;
+        }
+
         void as(Map<String, String> wanted, World w, String when) {
             if (!wanted.equals(w.tree())) Check.same(wanted, w.tree(), when + World.story(w));
         }
@@ -75,8 +83,9 @@ final class Cases {
                 Job undo = w.finish(w.ops.undo(j));
                 Check.same(Job.State.DONE, undo.state(), when + World.story(w));
             }
-            as(before, w, when);
-            Check.that(w.trash().isEmpty(), when + ": something stays in the trash: " + w.trash() + World.story(w));
+            TreeSet<String> lost = w.lost();
+            as(without(lost), w, when);
+            Check.that(w.trash().isEmpty() || !lost.isEmpty(), when + ": something stays in the trash: " + w.trash() + World.story(w));
         }
 
         private Case run() throws InterruptedException {
@@ -201,6 +210,35 @@ final class Cases {
         return new Case("trash", true, Cases::tree, w -> w.ops.trash(w.a.id(), BOTH)).run();
     }
 
+    private static void theirTrash(World w, MemorySource target) {
+        full(w, target);
+        target.can(Can.TRASH);
+    }
+
+    static Case trashOfThePlaceItself() throws InterruptedException {
+        return new Case("trash of the place itself", true, w -> theirTrash(w, w.a), w -> w.ops.trash(w.a.id(), BOTH)).run();
+    }
+
+    static Case copyOverOldFilesIntoTheirTrash() throws InterruptedException {
+        return new Case("copy to another place over old files into its trash", true, w -> theirTrash(w, w.b),
+                w -> w.ops.copy(w.a.id(), BOTH, w.b.id(), "/out")).run();
+    }
+
+    static Case moveOverOldFilesIntoTheirTrash() throws InterruptedException {
+        return new Case("move on one disk over old files into its trash", true, w -> theirTrash(w, w.a),
+                w -> w.ops.move(w.a.id(), BOTH, w.a.id(), "/out")).run();
+    }
+
+    /** Like a cloud: nobody sees unfinished files, each one takes its time along, and the place compares what arrives. */
+    static Case moveToAPlaceThatChecks() throws InterruptedException {
+        return new Case("move to another place that checks", true, w -> {
+            full(w, w.b);
+            w.b.cannot(Can.SET_TIME);
+            w.b.tellsPart = false;
+            w.b.timesFirst = w.b.compares = true;
+        }, w -> w.ops.move(w.a.id(), BOTH, w.b.id(), "/out")).run();
+    }
+
     static Case deleteForGood() throws InterruptedException {
         return new Case("delete for good", false, Cases::tree, w -> w.ops.delete(w.a.id(), list("/in"), true)).run();
     }
@@ -215,7 +253,8 @@ final class Cases {
 
     static List<Case> all() throws InterruptedException {
         return Arrays.asList(copy(), copyOverOldFiles(), copyBesideOldFiles(), copyByThePlaceItself(), moveOnOneDisk(), moveOnOneDiskOverOldFiles(),
-                moveToAnotherPlace(), moveToAnotherPlaceOverOldFiles(), renameInACircle(), trash(), deleteForGood(), newFolder(), newFile());
+                moveToAnotherPlace(), moveToAnotherPlaceOverOldFiles(), moveToAPlaceThatChecks(), renameInACircle(), trash(),
+                trashOfThePlaceItself(), copyOverOldFilesIntoTheirTrash(), moveOverOldFilesIntoTheirTrash(), deleteForGood(), newFolder(), newFile());
     }
 
     /** Those that send bytes. */

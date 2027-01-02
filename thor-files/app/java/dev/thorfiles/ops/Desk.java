@@ -42,14 +42,17 @@ abstract class Desk {
 
     /** Something for the user to read at the end. It is in the log as well, so that it outlives a crash. */
     void tell(Problem.Why why, Entry e, String to, String detail) throws IOException {
-        int a = e.from == null ? e.b : e.a;
-        String path = e.from == null ? e.to : e.from;
-        job.problem(why, a, path, e.b, to, detail);
-        log(told(why, detail).from(a, path).to(e.b, to));
+        tell(why, e.from == null ? e.b : e.a, e.from == null ? e.to : e.from, e.b, to, detail);
+    }
+
+    void tell(Problem.Why why, int a, String path, int b, String to, String detail) throws IOException {
+        job.problem(why, a, path, b, to, detail);
+        log(told(why, detail).from(a, path).to(b, to));
     }
 
     private static Record told(Problem.Why why, String detail) {
-        return new Record(Record.Type.TOLD, -1).text(why.name() + (detail == null ? "" : "\n" + detail));
+        String rest = detail == null ? "" : "\n" + detail;
+        return new Record(Record.Type.TOLD, -1).text(why.name() + (rest.length() > 2000 ? rest.substring(0, 2000) : rest));
     }
 
     /** What the plan has already found out. */
@@ -67,7 +70,42 @@ abstract class Desk {
     }
 
     FileItem stat(FileSource s, String path) throws IOException {
-        return Ground.stat(s, path, halt);
+        return Reach.stat(s, path, halt);
+    }
+
+    void makeFolder(FileSource s, String path) throws IOException {
+        Reach.makeFolder(s, path, halt);
+    }
+
+    void move(FileSource s, String from, String to) throws IOException {
+        Reach.move(s, from, to, halt);
+    }
+
+    void delete(FileSource s, String path) throws IOException {
+        Reach.delete(s, path, halt);
+    }
+
+    /**
+     * Puts something into the trash of the place itself. Returns what it is called there, or null if this app can't bring
+     * it back. The user hears about that once for each place, unless a question has said it before.
+     */
+    String giveAway(int source, String path) throws IOException {
+        FileSource s = access.get(source);
+        try {
+            String note = Reach.trash(s, path, halt);
+            if (note == null && ground.silent(s)) tell(Problem.Why.OWN_TRASH, source, null, source, null, null);
+            return note;
+        } catch (IOException x) {
+            halt.rest();
+            if (stat(s, path) != null) throw x;
+            lostNote(source, path);
+            return null;
+        }
+    }
+
+    /** The answer of the place got lost, so this app doesn't know what the thing is called in its trash. */
+    void lostNote(int source, String path) throws IOException {
+        tell(Problem.Why.OWN_TRASH, source, path, source, null, null);
     }
 
     static String fold(String path) {

@@ -64,6 +64,13 @@ final class Undo {
                 if (r.code == Record.ITEM && Trash.holds(r.from)) add(new Entry(Entry.Act.TRASH).from(r.b, r.to));
                 else add(new Entry(Entry.Act.MOVE).from(r.b, r.to).to(r.code == Record.ITEM ? r.a : r.b, r.from));
                 break;
+            case TRASHED:
+                if (r.text == null) break;
+                Entry back = new Entry(Entry.Act.RESTORE).to(r.a, r.from);
+                back.note = r.text;
+                add(back);
+                break;
+            case RESTORED: add(new Entry(Entry.Act.TRASH).from(r.b, r.to)); break;
             case MADE:
                 if (r.code == 1) add(new Entry(Entry.Act.UNMAKE).from(r.b, r.to));
                 break;
@@ -86,13 +93,18 @@ final class Undo {
         job.progress.phase(Progress.Phase.COUNTING);
         job.progress.total(0, 0, 0);
         job.clearProblems();
-        BitSet done = new BitSet();
+        BitSet done = new BitSet(), removed = new BitSet();
         old.log.read(r -> {
             if (r.last && r.type != Record.Type.FAILED) done.set(r.entry);
+            if (r.type == Record.Type.REMOVED) removed.set(r.entry);
         });
         try (Plan.Writer w = job.plan.new Writer(); Plan.Reader in = old.plan.new Reader()) {
             Undo u = new Undo(job, w, new ArrayList<>());
-            for (Entry e; (e = in.next()) != null; ) if (!done.get(in.index())) u.add(e);
+            for (Entry e; (e = in.next()) != null; ) {
+                // Folders that still had something in them become empty now, and those that get something lose their time.
+                boolean again = e.act == Entry.Act.UNMAKE ? !removed.get(in.index()) : e.act == Entry.Act.TIME;
+                if (again || !done.get(in.index())) u.add(e);
+            }
             w.finish();
         }
     }

@@ -219,6 +219,17 @@ final class World {
         return all;
     }
 
+    /** What only the place's own app can bring back from its trash, as far as the jobs have said so. */
+    TreeSet<String> lost() {
+        TreeSet<String> all = new TreeSet<>();
+        for (Job j : ops.jobs()) {
+            for (Problem p : j.problems()) {
+                if (p.why == Problem.Why.OWN_TRASH && p.path != null) all.add((p.source.equals(a.id()) ? "a" : "b") + p.path);
+            }
+        }
+        return all;
+    }
+
     /** Files that nobody finished. */
     List<String> parts() {
         List<String> all = new ArrayList<>();

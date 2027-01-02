@@ -75,7 +75,10 @@ public final class TroubleTest {
         w.script.at(point, () -> s.offline = true);
         Job job = c.start(w);
         w.until(() -> job.state() == Job.State.OFFLINE || !job.alive);
-        boolean gone = job.state() != Job.State.DONE;
+        boolean gone;
+        synchronized (w.ops) {
+            gone = job.state() != Job.State.DONE;
+        }
         if (way == 3) job.stop();
         if (way == 4) {
             w.kill();
@@ -118,16 +121,36 @@ public final class TroubleTest {
     public void pulledCardWhileCopying() throws Exception {
         away(Cases.copy());
         away(Cases.copyOverOldFiles());
+    }
+
+    @Test(seconds = 300)
+    public void pulledCardWhileCopyingInItself() throws Exception {
         away(Cases.copyBesideOldFiles());
         away(Cases.copyByThePlaceItself());
     }
 
     @Test(seconds = 300)
-    public void pulledCardWhileMoving() throws Exception {
+    public void pulledCardWhileMovingToAnother() throws Exception {
         away(Cases.moveToAnotherPlace());
         away(Cases.moveToAnotherPlaceOverOldFiles());
+    }
+
+    @Test(seconds = 300)
+    public void pulledCardWhileMovingInItself() throws Exception {
         away(Cases.moveOnOneDisk());
         away(Cases.moveOnOneDiskOverOldFiles());
+    }
+
+    @Test(seconds = 300)
+    public void lostCloudWhileMoving() throws Exception {
+        away(Cases.moveToAPlaceThatChecks());
+    }
+
+    @Test(seconds = 300)
+    public void pulledCardWithATrashOfItsOwn() throws Exception {
+        away(Cases.trashOfThePlaceItself());
+        away(Cases.copyOverOldFilesIntoTheirTrash());
+        away(Cases.moveOverOldFilesIntoTheirTrash());
     }
 
     @Test(seconds = 300)

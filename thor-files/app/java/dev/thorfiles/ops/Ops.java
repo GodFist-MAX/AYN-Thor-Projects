@@ -51,6 +51,10 @@ public final class Ops {
         /** A file or a folder was deleted. */
         default void gone(String source, String path) {
         }
+
+        /** A file went into a private place. What is still known about it outside has to go as well. */
+        default void vanished(String source, String path) {
+        }
     }
 
     /** Deletes the original of a file that now lies in a private place. */
@@ -75,7 +79,7 @@ public final class Ops {
     private final Map<String, Integer> writing = new HashMap<>();
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
     private final News news = new News((source, folder) -> tell(l -> l.changed(source, folder)));
-    private volatile Remover remover = (from, item, stop) -> from.delete(item.path);
+    private volatile Remover remover = (from, item, stop) -> from.delete(item.path, stop);
     boolean loaded;
     private long lastId, turns, pokes;
 
@@ -410,7 +414,7 @@ public final class Ops {
             of.detail = p.detail;
         });
         for (Problem p : job.problems()) {
-            if (p.path != null) continue;
+            if (p.path != null || p.why.note()) continue;
             for (Result r : all) {
                 if (r.to != null || r.why != null) continue;
                 r.why = p.why;
@@ -498,6 +502,10 @@ public final class Ops {
 
     void gone(FileSource s, String path) {
         tell(l -> l.gone(s.id(), path));
+    }
+
+    void vanished(FileSource s, String path) {
+        tell(l -> l.vanished(s.id(), path));
     }
 
     /** Counts the unfinished files that jobs have in a folder at this moment. */
@@ -647,12 +655,12 @@ public final class Ops {
         news.flush();
         Job old = job(job.order.again != 0 ? job.order.again : job.order.undoes);
         // An undo that could not do anything leaves the job as it was, and the user can try again.
-        if (old != null && job.order.again == 0 && end.ended() && !job.effects()) old.undoneBy(0);
+        if (old != null && job.order.again == 0 && end.ended() && !job.effects() && !complete(end, job)) old.undoneBy(0);
         if (old != null && job.order.again != 0 && nothing(job, end)) old.retriedBy(0);
         if (end.ended() && !nothing(job, end)) {
             try {
                 job.writeSummary(end);
-                if (job.kind != Job.Kind.UNDO || end == Job.State.DONE && job.failed() == 0) job.plan.drop();
+                if (job.kind != Job.Kind.UNDO || complete(end, job)) job.plan.drop();
             } catch (IOException e) {
                 // At the next start, the log says the same.
             }
@@ -662,9 +670,13 @@ public final class Ops {
         trim();
     }
 
-    /** Stopped before it did anything. Nobody needs to see that in the list. */
+    /** Stopped before it did anything, and with nothing to say. Nobody needs to see that in the list. */
     private static boolean nothing(Job job, Job.State end) {
-        return end == Job.State.STOPPED && !job.worked && !job.effects() && job.failed() == 0 && !job.untidy;
+        return end == Job.State.STOPPED && !job.worked && !job.effects() && job.failed() == 0 && job.notes() == 0 && !job.untidy;
+    }
+
+    private static boolean complete(Job.State end, Job job) {
+        return end == Job.State.DONE && job.failed() == 0;
     }
 
     /** Forgets the oldest jobs. The trash keeps their files. */
@@ -687,6 +699,7 @@ public final class Ops {
     private Job.State files(Job job) {
         keep(job);
         try (Access access = new Access(job.order.sources)) {
+            job.access(access);
             History history;
             try {
                 history = History.of(job);
@@ -694,7 +707,7 @@ public final class Ops {
                 job.problem(Problem.Why.OTHER, 0, null, 0, null, null);
                 return Job.State.FAILED;
             }
-            Ground ground = new Ground();
+            Ground ground = new Ground(job, history);
             Runner runner = new Runner(job, access, ground, history, this);
             boolean again = history.started();
             Job.State end;
@@ -720,6 +733,8 @@ public final class Ops {
             return end;
         } catch (IOException e) {
             throw new IllegalStateException(e); // Neither the log nor closing throws.
+        } finally {
+            job.access(null);
         }
     }
 
@@ -810,7 +825,7 @@ public final class Ops {
             }
             try (Access access = new Access(job.order.sources)) {
                 History history = History.of(job);
-                Runner runner = new Runner(job, access, new Ground(), history, this);
+                Runner runner = new Runner(job, access, new Ground(job, history), history, this);
                 boolean over = end || job.quiet() || state.ended() || history.ended();
                 tidyUp(job, runner, history, over);
                 effects(job, history, access);
@@ -843,7 +858,9 @@ public final class Ops {
 
     private Job.State work(Job job) {
         job.lane = job.worked = true;
-        try (Halt.Call stop = job.halt.call()) {
+        try (Halt.Call stop = job.halt.call(); Access access = new Access(job.order.sources)) {
+            for (int i = 0; i < access.count(); i++) access.get(i);
+            job.access(access);
             keep(job);
             enter(job);
             job.progress.phase(Progress.Phase.WORKING);
@@ -853,6 +870,8 @@ public final class Ops {
             if (e instanceof StoppedException || job.halt.stopped()) return Job.State.STOPPED;
             job.problem(new Problem(Problem.why(e), null, null, null, null, Problem.detail(e)));
             return Job.State.FAILED;
+        } finally {
+            job.access(null);
         }
     }
 
@@ -956,9 +975,11 @@ public final class Ops {
         }
         for (Job j : open) j.plainState(Job.State.INTERRUPTED);
         for (Job j : old) {
+            Job.State state = j.plainState();
+            boolean counts = j.effects() || !state.ended() || complete(state, j);
             for (Job k : old) {
                 if (k.id == j.order.again) k.retriedBy(j.id);
-                else if (k.id == j.order.undoes && j.order.again == 0 && (j.effects() || !j.plainState().ended())) k.undoneBy(j.id);
+                else if (k.id == j.order.undoes && j.order.again == 0 && counts) k.undoneBy(j.id);
             }
         }
         for (Job j : old) if (j.untidy) open.add(j);

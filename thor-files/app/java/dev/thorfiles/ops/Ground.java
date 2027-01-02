@@ -7,9 +7,7 @@ import dev.thorfiles.fs.FileSink;
 import dev.thorfiles.fs.FileSource;
 
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -19,7 +17,19 @@ final class Ground {
     /** Folders of one volume between which a move turned out to be impossible. A retry copies instead. */
     private static final Set<String> APART = ConcurrentHashMap.newKeySet();
 
+    /** Places whose own trash doesn't say how to bring something back. That shows with the first thing that goes there. */
+    private static final Set<String> SILENT = ConcurrentHashMap.newKeySet();
+
+    private final Job job;
+    private final History history;
     private final Map<String, Boolean> tried = new HashMap<>();
+    /** Places of which the user knows that only their own app can bring something back. */
+    private final Set<String> told = ConcurrentHashMap.newKeySet();
+
+    Ground(Job job, History history) {
+        this.job = job;
+        this.history = history;
+    }
 
     static boolean writable(FileSource s) {
         return s.can().contains(Can.WRITE);
@@ -31,6 +41,24 @@ final class Ground {
 
     static boolean secret(FileSource s) {
         return s.can().contains(Can.PRIVATE);
+    }
+
+    /** Whether the place itself keeps what is deleted. Then it goes there, and not into a trash of ours. */
+    static boolean keeps(FileSource s) {
+        return s.can().contains(Can.TRASH);
+    }
+
+    /** Whether only the place's own app can bring back what is deleted there. Whoever asks says so to the user. */
+    boolean theirs(FileSource s) {
+        if (!keeps(s) || !SILENT.contains(s.id())) return false;
+        told.add(s.id());
+        return true;
+    }
+
+    /** Its trash took something and didn't say how to bring it back. Returns whether the user has to be told. */
+    boolean silent(FileSource s) {
+        SILENT.add(s.id());
+        return told.add(s.id());
     }
 
     /** Whether move() works from one folder into another one of the same source. */
@@ -56,16 +84,17 @@ final class Ground {
         String a = FilePath.join(from, name), b = FilePath.join(to, name);
         boolean works = true;
         try {
-            touch(s, a, halt);
+            make(s, a, halt);
+            log(s, b);
             try {
-                s.move(a, b);
+                Reach.move(s, a, b, halt);
             } catch (IOException e) {
                 works = Problem.why(e) != Problem.Why.UNSUPPORTED;
-                s.delete(a);
+                Reach.delete(s, a, halt);
                 if (Problem.blocks(Problem.why(e))) throw e;
                 return tried(key, works);
             }
-            s.delete(b);
+            Reach.delete(s, b, halt);
         } catch (IOException e) {
             halt.rest();
             if (Problem.blocks(Problem.why(e))) throw e;
@@ -79,6 +108,7 @@ final class Ground {
      * shows now and not halfway.
      */
     boolean trash(FileSource s, String folder, Halt halt) throws IOException {
+        if (keeps(s)) return writable(s);
         if (!moves(s) || Trash.holds(folder + "/")) return false;
         String home = Trash.home(s.volume(folder));
         try {
@@ -94,8 +124,8 @@ final class Ground {
     }
 
     /**
-     * Whether two folders are the same one under two names, such as a place that root shows a second time. A file in the
-     * one then shows in the other.
+     * Whether two folders are the same one under two names, such as a place that root shows a second time. What is made in
+     * the one then shows in the other.
      */
     boolean one(FileSource a, String folderA, FileSource b, String folderB, Halt halt) throws IOException {
         if (a == b && folderA.equals(folderB)) return true;
@@ -104,20 +134,30 @@ final class Ground {
         Boolean known = tried(key);
         if (known != null) return known;
         String name = FileSink.partName();
-        touch(b, FilePath.join(folderB, name), halt);
+        make(b, FilePath.join(folderB, name), halt);
         boolean same;
         try {
-            same = stat(a, FilePath.join(folderA, name), halt) != null;
+            same = Reach.stat(a, FilePath.join(folderA, name), halt) != null;
         } finally {
-            b.delete(FilePath.join(folderB, name));
+            Reach.delete(b, FilePath.join(folderB, name), halt);
         }
         return tried(key, same);
     }
 
-    private static void touch(FileSource s, String path, Halt halt) throws IOException {
-        try (Halt.Call call = halt.call(); FileSink out = s.write(path, 0, false, call)) {
-            out.commit();
-        }
+    /**
+     * An empty folder to try something out with. Unlike a file, it has this name from its first moment on, and some
+     * servers that can't move a folder to another disk copy a file there and say nothing.
+     */
+    private void make(FileSource s, String path, Halt halt) throws IOException {
+        log(s, path);
+        Reach.makeFolder(s, path, halt);
+    }
+
+    /** If the place goes away in the middle of it, this is how the folder is found again. */
+    private void log(FileSource s, String path) throws IOException {
+        Record r = new Record(Record.Type.PART, -1).to(job.order.sources.indexOf(s.id()), path);
+        job.log.add(r);
+        history.add(r);
     }
 
     private synchronized Boolean tried(String key) {
@@ -129,28 +169,10 @@ final class Ground {
         return answer;
     }
 
-    /** Everything in a folder except for unfinished files. */
-    static List<FileItem> children(FileSource s, String folder, Halt halt) throws IOException {
-        List<FileItem> all = new ArrayList<>();
-        try (Halt.Call call = halt.call()) {
-            s.list(folder, i -> {
-                if (!FileSink.isPart(i.name)) all.add(i);
-            }, call);
-        }
-        halt.rest();
-        return all;
-    }
-
-    static FileItem stat(FileSource s, String path, Halt halt) throws IOException {
-        try (Halt.Call call = halt.call()) {
-            return s.stat(path, call);
-        }
-    }
-
     /** The name as its folder has it. Storage that doesn't tell "a" from "A" finds both, but has only one of them. */
     static boolean hasExactly(FileSource s, String path, Halt halt) throws IOException {
         String name = FilePath.name(path);
-        for (FileItem i : children(s, FilePath.parent(path), halt)) if (i.name.equals(name)) return true;
+        for (FileItem i : Reach.children(s, FilePath.parent(path), halt)) if (i.name.equals(name)) return true;
         return false;
     }
 }

@@ -24,6 +24,8 @@ final class Entry {
         DELETE,
         /** Takes the copy at "to" back. */
         UNCOPY,
+        /** Back to "to" from the trash of the place itself. */
+        RESTORE,
         /** Makes the folder "to", without anything in it. */
         MAKE,
         /** Makes the empty file "to". */
@@ -59,7 +61,7 @@ final class Entry {
     long size = -1, modified = -1, before = -1;
     /** Whether "from" is a folder. */
     boolean folder;
-    /** FOLDER: delete "from" afterwards. DROP: there is no trash, so it goes for good. */
+    /** FOLDER: delete "from" afterwards. END: nothing in it was left out. DROP: there is no trash, so it goes for good. */
     boolean remove;
     /** The user picked this item itself and not a folder around it. */
     boolean root;
@@ -67,6 +69,8 @@ final class Entry {
     boolean there, thereFolder;
     long thereSize = -1, thereModified = -1;
     List<Keeper> keepers;
+    /** RESTORE: what the place calls it. */
+    String note;
 
     Entry() {
     }

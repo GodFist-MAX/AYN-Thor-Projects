@@ -13,6 +13,10 @@ final class Record {
          * the copy that goes.
          */
         WILL_COPY, WILL_MOVE, WILL_DELETE,
+        /** An unfinished file is at "to". With the entry -1, it is an empty folder that was made to try something out. */
+        PART,
+        /** Goes into the trash of the place itself, or comes back from there. The text is what the place calls it. */
+        WILL_TRASH, TRASHED, WILL_RESTORE, RESTORED,
         /** A folder, made or already there (code 1 or 0). */
         MADE,
         /** A finished copy at "to". */
@@ -38,7 +42,7 @@ final class Record {
         ENDED
     }
 
-    /** What WILL_MOVE and MOVED are about: the item itself, what was at its target before, or a finished copy that gets its name. */
+    /** What WILL_MOVE, MOVED and TRASHED are about: the item itself, what was at its target before, or a finished copy that gets its name. */
     static final int ITEM = 0, OLD = 1, NEW = 2;
 
     Type type;

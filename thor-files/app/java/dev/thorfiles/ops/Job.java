@@ -69,6 +69,8 @@ public final class Job {
     Log log = new Log(null);
 
     private final Ops ops;
+    /** The places that it works with at the moment, or null. */
+    private Access access;
     private State state = State.QUEUED;
     private Question question;
     private Answer answer;
@@ -249,15 +251,22 @@ public final class Job {
     // What the user does.
 
     public void pause() {
-        if (!plainState().active()) return;
-        halt.pause(true);
+        synchronized (this) {
+            if (!state.active() || halt.paused()) return;
+            halt.pause(true);
+            if (access != null) access.idle(true);
+        }
         ops.wake();
         ops.tell(this);
     }
 
     public void resume() {
-        progress.restart();
-        halt.pause(false);
+        synchronized (this) {
+            if (!halt.paused()) return;
+            progress.restart();
+            if (access != null) access.idle(false);
+            halt.pause(false);
+        }
         ops.wake();
         ops.tell(this);
     }
@@ -296,6 +305,11 @@ public final class Job {
 
     // What the engine does.
 
+    synchronized void access(Access now) {
+        access = now;
+        if (now != null && halt.paused()) now.idle(true);
+    }
+
     /** What it is doing, also while it is paused. */
     synchronized State plainState() {
         return state;
@@ -317,12 +331,15 @@ public final class Job {
     Answer ask(Question q) throws IOException {
         if (quiet()) return answerAlone(q);
         State before;
+        Access held;
         synchronized (this) {
             before = state;
             question = q;
             answer = null;
             state = State.ASKING;
+            held = access;
         }
+        if (held != null) held.idle(true);
         ops.tell(this);
         try {
             synchronized (this) {
@@ -341,6 +358,7 @@ public final class Job {
                 return answer;
             }
         } finally {
+            if (held != null) held.idle(false);
             progress.restart();
             state(before);
         }
