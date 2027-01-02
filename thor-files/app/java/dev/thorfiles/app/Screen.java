@@ -55,6 +55,11 @@ public abstract class Screen {
         return false;
     }
 
+    /** Whether this button comes again and again while it is held, see {@link Press#again}. The directions always do. */
+    protected boolean repeats(Press.Key k) {
+        return false;
+    }
+
     /**
      * B, or Android's back. True closes the screen. To ask first, for example about a text that isn't saved, return false
      * and call {@link #close} after the answer.
@@ -66,6 +71,11 @@ public abstract class Screen {
     /** What its buttons do, the most important first, without A. With second: while L2 is held. See {@link Hints#of}. */
     protected List<Hints.Hint> hints(boolean second) {
         return Collections.emptyList();
+    }
+
+    /** A container for the line with these hints, if the screen has a better place for it than the lower edge. */
+    protected ViewGroup hintsPlace() {
+        return null;
     }
 
     /**

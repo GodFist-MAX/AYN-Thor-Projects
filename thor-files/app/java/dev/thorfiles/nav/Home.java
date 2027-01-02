@@ -1,8 +1,12 @@
 package dev.thorfiles.nav;
 
+import android.content.res.Configuration;
+import android.os.SystemClock;
+import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 
 import dev.thorfiles.app.Action;
@@ -11,6 +15,7 @@ import dev.thorfiles.app.FolderFile;
 import dev.thorfiles.app.Pane;
 import dev.thorfiles.app.Pick;
 import dev.thorfiles.app.PlaceGroup;
+import dev.thorfiles.app.Prefs;
 import dev.thorfiles.app.Registry;
 import dev.thorfiles.app.Screen;
 import dev.thorfiles.app.Tool;
@@ -18,31 +23,50 @@ import dev.thorfiles.app.Volumes;
 import dev.thorfiles.fs.Events;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.Spot;
+import dev.thorfiles.ui.Btn;
 import dev.thorfiles.ui.Field;
 import dev.thorfiles.ui.Hints;
+import dev.thorfiles.ui.Icons;
 import dev.thorfiles.ui.Kit;
 import dev.thorfiles.ui.Press;
+import dev.thorfiles.ui.Say;
 import dev.thorfiles.ui.Stage;
 import dev.thorfiles.ui.Stages;
 import dev.thorfiles.ui.Work;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /** The two panes. This screen lies below all others and never closes. */
-public final class Home extends Screen {
+public final class Home extends Screen implements Tree.Taps {
+    private static final String TABS = "tabs ", AT = "at ";
+    /** From these widths on, in dp, there is room for both panes, for the tree beside one, and for the hints beside the tools. */
+    private static final int BOTH = 560, TREE = 800, HINTS = 720;
+    private static final long LEAVE = 3000, TYPING = 1000;
+
     private final PaneModel first = new PaneModel(this, true), second = new PaneModel(this, false);
+    private final Runnable keep = this::keep;
     private PaneModel front = first;
     private ToolBar tools;
+    private Tree tree;
+    private ViewGroup hintsPlace;
+    /** With one pane at a time, the two buttons that switch between them. */
+    private Btn[] switches;
     private boolean started;
+    private long leaving, typedAt;
+    private String typed = "";
 
     private void start() {
         if (started) return;
         started = true;
-        first.add();
-        second.add();
-        first.go(new Spot(Volumes.all().get(0), "/"));
+        load(first);
+        load(second);
         for (PlaceGroup g : groups()) g.listen(this::placesChanged);
         Events.listen(new Events.Listener() {
             @Override
@@ -52,9 +76,49 @@ public final class Home extends Screen {
         });
     }
 
+    // The tabs of the last time.
+
+    private static Prefs prefs() {
+        return Prefs.of("deck");
+    }
+
+    private void load(PaneModel p) {
+        String s = prefs().text(TABS + p.first, null);
+        try {
+            JSONArray all = s == null || !PanesPage.goesOn() ? new JSONArray() : new JSONArray(s);
+            for (int i = 0; i + 1 < all.length(); i += 2) p.add().restore(all.getString(i), all.getString(i + 1));
+        } catch (JSONException e) {
+            // Then it starts like the first time.
+        }
+        if (p.tabs.isEmpty()) {
+            p.add();
+            if (p.first && s == null) p.tab().restore(new Spot(Volumes.all().get(0), "/").save(), Volumes.all().get(0).name());
+        }
+        p.front((int) Math.max(0, Math.min(p.tabs.size() - 1, prefs().number(AT + p.first, 0))));
+    }
+
+    private void keep() {
+        for (PaneModel p : panes()) {
+            JSONArray all = new JSONArray();
+            for (Tab t : p.tabs) all.put(t.save()).put(t.save().isEmpty() ? "" : t.title());
+            prefs().put(TABS + p.first, all.toString()).put(AT + p.first, p.at());
+        }
+    }
+
+    private PaneModel[] panes() {
+        return new PaneModel[] {first, second};
+    }
+
+    // Views.
+
     @Override
     protected String title() {
         return "Folders";
+    }
+
+    /** Builds the views again. */
+    public void rebuild() {
+        again();
     }
 
     @Override
@@ -63,37 +127,123 @@ public final class Home extends Screen {
         Kit k = Kit.of(top);
         PaneView a = new PaneView(k, first), b = new PaneView(k, second);
         tools = new ToolBar(k, this);
+        int width = width(top);
         if (bottom != null) {
-            Kit.fill(top, a);
+            Kit.fill(top, width >= TREE && PanesPage.tree() ? withTree(k, a) : a);
             LinearLayout l = k.column();
             l.addView(k.growDown(b));
             l.addView(tools);
             Kit.fill(bottom, l);
         } else {
-            LinearLayout both = new LinearLayout(k.context);
-            both.addView(a, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
-            View line = new View(k.context);
-            line.setBackgroundColor(k.look.line);
-            both.addView(line, new LinearLayout.LayoutParams(k.dp(1), ViewGroup.LayoutParams.MATCH_PARENT));
-            both.addView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
             LinearLayout l = k.column();
-            l.addView(k.growDown(both));
-            l.addView(tools);
+            if (width < BOTH) l.addView(switches(k));
+            l.addView(k.growDown(width < BOTH ? oneOf(k, a, b) : beside(k, a, b)));
+            l.addView(width < HINTS ? tools : toolsAndHints(k));
             Kit.fill(top, l);
         }
-        tools.update();
+        show();
+    }
+
+    private static int width(View v) {
+        Configuration c = v.getResources().getConfiguration();
+        return c.screenWidthDp;
+    }
+
+    private static View upright(Kit k) {
+        View line = new View(k.context);
+        line.setBackgroundColor(k.look.line);
+        line.setLayoutParams(new LinearLayout.LayoutParams(k.dp(1), ViewGroup.LayoutParams.MATCH_PARENT));
+        return line;
+    }
+
+    private static LinearLayout.LayoutParams part(float weight) {
+        return new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight);
+    }
+
+    private View withTree(Kit k, PaneView a) {
+        tree = new Tree(k.pane(false), first, this);
+        tree.list().setBackgroundColor(k.look.bar);
+        LinearLayout l = new LinearLayout(k.context);
+        l.addView(tree.list(), new LinearLayout.LayoutParams(k.dp(244), ViewGroup.LayoutParams.MATCH_PARENT));
+        l.addView(upright(k));
+        l.addView(a, part(1));
+        return l;
+    }
+
+    private View beside(Kit k, PaneView a, PaneView b) {
+        LinearLayout l = new LinearLayout(k.context);
+        l.addView(a, part(1));
+        l.addView(upright(k));
+        l.addView(b, part(1));
+        return l;
+    }
+
+    private View oneOf(Kit k, PaneView a, PaneView b) {
+        FrameLayout f = new FrameLayout(k.context);
+        f.addView(a);
+        f.addView(b);
+        return f;
+    }
+
+    private View switches(Kit k) {
+        switches = new Btn[2];
+        LinearLayout l = k.line();
+        l.setBackgroundColor(k.look.ground);
+        for (PaneModel p : panes()) {
+            Btn b = k.pane(!p.first).flatButton(Icons.FOLDER, "", () -> focusList(p));
+            switches[p.first ? 0 : 1] = b;
+            l.addView(k.grow(b));
+        }
+        return l;
+    }
+
+    private View toolsAndHints(Kit k) {
+        hintsPlace = new FrameLayout(k.context);
+        LinearLayout l = new LinearLayout(k.context);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        l.setBackgroundColor(k.look.bar);
+        l.addView(tools, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 56));
+        l.addView(hintsPlace, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 44));
+        return l;
+    }
+
+    @Override
+    protected ViewGroup hintsPlace() {
+        return hintsPlace;
     }
 
     @Override
     protected void detach() {
-        first.keepPlace();
-        second.keepPlace();
-        first.view(null);
-        second.view(null);
+        for (PaneModel p : panes()) {
+            p.keepPlace();
+            if (p.view() != null) p.view().end();
+            p.view(null);
+        }
+        if (tree != null) tree.close();
+        tree = null;
         tools = null;
+        hintsPlace = null;
+        switches = null;
+    }
+
+    /** Brings everything around the panes in line with them. */
+    private void show() {
+        if (tools == null) return;
+        for (PaneModel p : panes()) {
+            p.view().active();
+            if (switches == null) continue;
+            p.view().setVisibility(p == front ? View.VISIBLE : View.GONE);
+            switches[p.first ? 0 : 1].label(p.tab().title()).on(p == front);
+        }
+        tools.update();
     }
 
     // Panes.
+
+    PaneModel pane() {
+        start();
+        return front;
+    }
 
     public Pane first() {
         start();
@@ -106,8 +256,7 @@ public final class Home extends Screen {
     }
 
     public Pane front() {
-        start();
-        return front;
+        return pane();
     }
 
     public Pane other() {
@@ -126,8 +275,23 @@ public final class Home extends Screen {
 
     /** What a pane shows has changed. */
     void changed(PaneModel p) {
-        if (tools != null) tools.update();
+        Work.never(keep);
+        Work.later(700, keep);
+        if (p == first && tree != null) tree.follow();
+        if (p == front || switches != null) show();
         changed();
+    }
+
+    /** Shows a folder differently, from now on. */
+    void view(Spot folder, ViewMode m) {
+        Views.folder(folder, m);
+        viewsChanged();
+    }
+
+    void viewsChanged() {
+        for (PaneModel p : panes()) {
+            for (Tab t : p.tabs) if (t.lookAgain() && t == p.tab()) p.changed();
+        }
     }
 
     /** Android's permission for the files came or went. */
@@ -139,13 +303,12 @@ public final class Home extends Screen {
     }
 
     private void placesChanged() {
-        for (PaneModel p : new PaneModel[] {first, second}) {
-            if (p.view() != null) p.view().fillPlaces();
-        }
+        for (PaneModel p : panes()) if (p.view() != null) p.view().fillPlaces();
+        if (tree != null) tree.fill();
     }
 
     private void lock(String source) {
-        for (PaneModel p : new PaneModel[] {first, second}) {
+        for (PaneModel p : panes()) {
             for (Tab t : p.tabs) {
                 if (t.spot() != null && t.spot().source.id().equals(source)) t.forget();
             }
@@ -160,27 +323,56 @@ public final class Home extends Screen {
         return Registry.get().tools();
     }
 
-    // The controller.
+    // The tree.
+
+    /** The tree of this pane: beside it if it stands there, or else over it. */
+    void side(PaneModel p) {
+        if (tree != null && p == first) {
+            Stages.use(Stage.of(tree.list()));
+            Stage.of(tree.list()).focus(tree.list());
+        } else {
+            new Side(p).show();
+        }
+    }
+
+    /** The button above the files puts the tree away and brings it back. */
+    void sideButton(PaneModel p) {
+        if (p != first || !Deck.onBoth() || width(p.view()) < TREE) {
+            new Side(p).show();
+            return;
+        }
+        PanesPage.tree(tree == null);
+        rebuild();
+    }
+
+    @Override
+    public void open(Spot folder) {
+        first.go(folder);
+    }
+
+    @Override
+    public void left() {
+    }
+
+    // The focus.
 
     @Override
     protected View first(boolean second) {
         PaneModel p = !Deck.onBoth() ? front : second ? this.second : first;
-        return p.view() == null ? null : p.view().list();
+        return p.view() == null ? null : p.view().target();
     }
 
     @Override
     protected void focusMoved() {
         Stage s = Stages.front();
         View f = s == null ? null : s.focus();
-        PaneModel now = front;
-        if (f != null) {
-            if (within(f, first.view())) now = first;
-            else if (within(f, second.view())) now = second;
-        }
+        PaneModel now = within(f, first.view()) || tree != null && f == tree.list() ? first : within(f, second.view()) ? second : front;
         if (now != front) {
             front = now;
+            show();
+        } else if (tools != null) {
+            tools.update();
         }
-        if (tools != null) tools.update();
     }
 
     private static boolean within(View v, View in) {
@@ -190,41 +382,128 @@ public final class Home extends Screen {
 
     private boolean inList() {
         Stage s = Stages.front();
-        return s != null && front.view() != null && s.focus() == front.view().list();
+        return s != null && front.view() != null && (s.focus() == null || s.focus() == front.view().target());
+    }
+
+    void focusList(PaneModel p) {
+        if (p.view() == null) return;
+        if (switches != null && p != front) {
+            // What can't be seen can't have the focus.
+            front = p;
+            show();
+        }
+        focus(p.view().target());
+    }
+
+    private static void focus(View v) {
+        Stage s = Stage.of(v);
+        if (s == null) return;
+        Stages.use(s);
+        s.focus(v);
+    }
+
+    // The controller.
+
+    @Override
+    protected boolean repeats(Press.Key k) {
+        return k == Press.Key.X;
     }
 
     @Override
     protected boolean press(Press p) {
-        if (front.view() == null) return false;
-        Pick pick = front.pick();
+        PaneView v = front.view();
+        if (v == null) return false;
+        boolean inList = inList();
+        if (p.is(Press.Key.X) && inList) {
+            if (front.spot() != null) v.markCurrent(p.again);
+            return true;
+        }
+        if (p.again) return false;
         for (Action a : Registry.get().actions()) {
-            if (!p.same(a.button()) || p.again) continue;
-            Pick what = a.items ? pick : front.pickFolder();
+            if (!p.same(a.button())) continue;
+            Pick what = a.items ? front.pick() : front.pickFolder();
             if (what == null || !a.fits(what)) continue;
             a.start(what);
             return true;
         }
-        if (p.again || p.second) return false;
-        switch (p.key) {
-            case B:
-                if (!inList()) focusList(front);
-                else if (!front.marked().isEmpty()) front.unmark();
-                else front.up();
+        return p.second ? second(p.key) : plain(p.key, v, inList);
+    }
+
+    private boolean plain(Press.Key k, PaneView v, boolean inList) {
+        switch (k) {
+            case UP:
+            case DOWN:
+                // Straight from list to list, past the bars between them. Start and L3 lead to those.
+                if (!inList || !Deck.onBoth() || k != (front.first ? Press.Key.DOWN : Press.Key.UP) || !v.list().atEnd(k)) return false;
+                focusList(opposite(front));
                 return true;
-            case X:
-                if (front.spot() != null && inList()) front.view().markCurrent();
+            case B:
+                if (!inList) focusList(front);
+                else if (!front.marked().isEmpty()) front.unmark();
+                else if (!front.up()) leave();
                 return true;
             case Y:
-                if (front.spot() == null) front.view().placeMenu();
-                else if (pick != null) menu(pick);
+                if (!inList) return false;
+                if (front.spot() == null) v.placeMenu();
+                else menuHere();
+                return true;
+            case L1:
+            case R1:
+                front.turn(k == Press.Key.L1 ? -1 : 1);
                 return true;
             case R2:
-                if (Deck.onBoth()) return false;
                 focusList(opposite(front));
+                return true;
+            case L3:
+                if (inList) focus(v.path());
+                else if (within(Stages.front().focus(), v)) focus(tools.first());
+                else focusList(front);
+                return true;
+            case START:
+                side(front);
                 return true;
             default:
                 return false;
         }
+    }
+
+    private boolean second(Press.Key k) {
+        switch (k) {
+            case LEFT:
+                front.back();
+                return true;
+            case RIGHT:
+                front.forward();
+                return true;
+            case L1:
+                front.close(front.at());
+                return true;
+            case R1:
+                front.newTab(null, true);
+                return true;
+            case R2:
+                swap();
+                return true;
+            case START:
+                Deck.settings(null);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void leave() {
+        long now = SystemClock.uptimeMillis();
+        if (now - leaving < LEAVE) {
+            Deck.leave();
+            return;
+        }
+        leaving = now;
+        Say.it("Once more to leave FileDeck");
+    }
+
+    void swap() {
+        first.swap(second);
     }
 
     @Override
@@ -237,34 +516,72 @@ public final class Home extends Screen {
             a.start(what);
             return true;
         }
-        return false;
+        if (e.isCtrlPressed()) {
+            switch (e.getKeyCode()) {
+                case KeyEvent.KEYCODE_T:
+                    front.newTab(null, true);
+                    return true;
+                case KeyEvent.KEYCODE_W:
+                    front.close(front.at());
+                    return true;
+                default:
+                    return false;
+            }
+        }
+        return letter(e);
     }
 
-    private void focusList(PaneModel p) {
-        if (p.view() == null) return;
-        for (Stage s : Stages.all()) {
-            if (!within(p.view(), s)) continue;
-            Stages.use(s);
-            s.focus(p.view().list());
-        }
+    /** Typing the start of a name leads to it. */
+    private boolean letter(KeyEvent e) {
+        int c = e.getUnicodeChar();
+        if (c <= ' ' || e.isAltPressed() || e.isMetaPressed() || front.spot() == null || !inList()) return false;
+        long now = SystemClock.uptimeMillis();
+        typed = (now - typedAt < TYPING ? typed : "") + new String(Character.toChars(c));
+        typedAt = now;
+        front.view().find(typed);
+        return true;
     }
 
     @Override
     protected List<Hints.Hint> hints(boolean second) {
         List<Hints.Hint> all = new ArrayList<>();
-        if (!second) {
-            all.addAll(Hints.of("B", front.marked().isEmpty() ? "Up" : "Unmark", "X", "Mark", "Y", "Menu", "R2", "Other pane"));
-            return all;
-        }
         Pick pick = front.pick(), folder = front.pickFolder();
         for (Action a : Registry.get().actions()) {
             Pick what = a.items ? pick : folder;
-            if (a.button() != null && a.button().second && what != null && a.fits(what)) all.add(new Hints.Hint(a.button(), a.name));
+            if (a.button() != null && a.button().second == second && what != null && a.fits(what)) all.add(new Hints.Hint(Press.of(a.button().key), a.brief()));
         }
-        return all;
+        if (second) {
+            all.addAll(Hints.of("R1", "New tab", "L1", "Close tab", "R2", "Swap", "Select", Deck.onBoth() ? "One screen" : "Both screens", "Start", "Settings"));
+            return all;
+        }
+        List<Hints.Hint> own = new ArrayList<>();
+        if (!inList()) own.addAll(Hints.of("B", "To the files"));
+        else if (front.spot() == null) own.addAll(Hints.of("B", "Leave", "R2", "Other pane"));
+        else own.addAll(Hints.of("B", front.marked().isEmpty() ? "Up" : "Unmark", "X", "Mark", "Y", "Menu", "R2", "Other pane"));
+        own.addAll(Hints.of("L2", "More"));
+        own.addAll(all);
+        return own;
     }
 
     // Doing things.
+
+    /** Everything that can stand in the tool bar. */
+    Map<String, Command> commands() {
+        Map<String, Command> all = new LinkedHashMap<>();
+        List<Command> own = new ArrayList<>();
+        own.add(new Command("core.places", "Places and folders", () -> "Places", Icons.TREE, () -> true, () -> side(front)));
+        own.add(new Command("core.up", "One folder up", () -> "Up", Icons.UP, () -> front.spot() != null, () -> front.up()));
+        own.add(new Command("core.back", "Back to the last folder", () -> "Back", Icons.BACK, () -> front.tab().canGoBack(), () -> front.back()));
+        own.add(new Command("core.forward", "Forward again", () -> "Forward", Icons.FORWARD, () -> front.tab().canGoForward(), () -> front.forward()));
+        own.add(new Command("core.swap", "Swap the panes", () -> "Swap", Icons.SWAP, () -> true, this::swap));
+        own.add(new Command("core.tab", "New tab", () -> "New tab", Icons.PLUS, () -> true, () -> front.newTab(null, true)));
+        own.add(new Command("core.screens", "One screen or both", () -> Deck.onBoth() ? "One screen" : "Both", Deck.onBoth() ? Icons.DECK_ONE : Icons.DECK, () -> true,
+                () -> Deck.screens(!Deck.onBoth())));
+        own.add(new Command("core.settings", "Settings", () -> "Settings", Icons.SETTINGS, () -> true, () -> Deck.settings(null)));
+        for (Command c : own) all.put(c.id, c);
+        for (Action a : Registry.get().actions()) all.put(a.id, Command.of(a, this));
+        return all;
+    }
 
     void open(PaneModel p, FileItem i) {
         Spot at = new Spot(p.tab().listing().source(), i.path);
@@ -277,6 +594,13 @@ public final class Home extends Screen {
         List<FileItem> around = new ArrayList<>();
         for (FileItem f : p.items()) if (!f.folder) around.add(f);
         Deck.openFile(at, i, around);
+    }
+
+    /** The menu of what is marked or has the focus, or of the folder. */
+    void menuHere() {
+        Pick p = front.pick();
+        if (p != null) menu(p);
+        else if (!front.view().placeMenu()) Deck.settings(null);
     }
 
     public void menu(Pick p) {

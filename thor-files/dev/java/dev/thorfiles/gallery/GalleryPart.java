@@ -49,6 +49,8 @@ public final class GalleryPart implements Part {
         r.places(new Samples());
         r.settings(new Page());
         r.gate(new Door());
+        r.thumbs(new Pictures());
+        Remote.start(Deck.context());
     }
 
     /** Opens everything, as what is left when nobody else can. */

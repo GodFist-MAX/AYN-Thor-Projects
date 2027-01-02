@@ -28,6 +28,10 @@ public interface Jobs {
 
         /** What it is working on, such as a file's name. */
         void now(String what);
+
+        /** This one is left out, and the rest goes on. Why is one sentence for the user. The queue shows them all at the end. */
+        default void problem(Spot file, String why) {
+        }
     }
 
     /** Copies files and folders into a folder of any source, in the order of the list. */

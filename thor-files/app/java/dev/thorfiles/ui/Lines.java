@@ -69,6 +69,11 @@ public final class Lines extends ViewGroup implements PadView {
             click(i);
         }
 
+        /** A long press on the icon of a {@link Row}, or on the mark of a {@link Tile}. */
+        public void holdIcon(int i) {
+            hold(i);
+        }
+
         /** A press on the controller while this row has the focus, before the list sees it. */
         public boolean press(Press p, int i) {
             return false;
@@ -451,7 +456,8 @@ public final class Lines extends ViewGroup implements PadView {
             Slot s = new Slot(kind);
             v.setOnClickListener(x -> adapter.click(s.index));
             v.setOnLongClickListener(x -> {
-                adapter.hold(s.index);
+                if (x instanceof Row && ((Row) x).downOnIcon() || x instanceof Tile && ((Tile) x).downOnMark()) adapter.holdIcon(s.index);
+                else adapter.hold(s.index);
                 return true;
             });
             if (v instanceof Row) ((Row) v).onIcon(() -> adapter.icon(s.index));
@@ -733,6 +739,14 @@ public final class Lines extends ViewGroup implements PadView {
         return row;
     }
 
+    /** Whether the focus can't go any further up or down. */
+    public boolean atEnd(Press.Key way) {
+        settle();
+        if (row < 0 || stale) return true;
+        int to = upright(way == Press.Key.UP);
+        return to < 0 || to >= count || to == row;
+    }
+
     /** Puts the focus on a row and shows it. */
     public void row(int i) {
         settle();
@@ -752,10 +766,7 @@ public final class Lines extends ViewGroup implements PadView {
     }
 
     private Stage stage() {
-        for (View v = this; v != null; v = v.getParent() instanceof View ? (View) v.getParent() : null) {
-            if (v instanceof Stage) return (Stage) v;
-        }
-        return null;
+        return Stage.of(this);
     }
 
     private void go(int to, boolean fast) {

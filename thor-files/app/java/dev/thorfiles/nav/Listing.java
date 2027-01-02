@@ -7,6 +7,7 @@ import dev.thorfiles.fs.FileSink;
 import dev.thorfiles.fs.FileSource;
 import dev.thorfiles.fs.Note;
 import dev.thorfiles.fs.Notes;
+import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.Sources;
 import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.Stop;
@@ -21,6 +22,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.function.Predicate;
 
 /**
@@ -136,7 +138,7 @@ final class Listing {
             if (look) start(from, stop);
             Map<String, FileItem> found = new LinkedHashMap<>();
             long[] next = {System.currentTimeMillis() + STEP};
-            Deck.ask(from, () -> {
+            Callable<Void> list = () -> {
                 found.clear();
                 from.list(folder.path, i -> {
                     if (FileSink.isPart(i.name)) return;
@@ -150,7 +152,13 @@ final class Listing {
                     });
                 }, stop);
                 return null;
-            }, stop);
+            };
+            try {
+                Deck.ask(from, list, stop);
+            } catch (SourceException e) {
+                // A damaged archive ends in the middle of its list. What came before is worth having, and its note says what is wrong.
+                if (e.kind != SourceException.Kind.DAMAGED || found.isEmpty()) throw e;
+            }
             List<FileItem> end = new ArrayList<>(found.values());
             return new Object[] {end, sorted(end, by, keep), by, keep};
         }, result -> {

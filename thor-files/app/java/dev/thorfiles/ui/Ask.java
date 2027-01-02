@@ -25,7 +25,7 @@ public final class Ask extends Overlay {
     private final List<Function<Kit, View>> content = new ArrayList<>();
     private final CountDownLatch answered = new CountDownLatch(1);
     private Icon icon;
-    private Runnable cancelled;
+    private Runnable cancelled, closed;
     private Answer safe;
     private boolean preferred, onLock;
     private View focus;
@@ -113,6 +113,12 @@ public final class Ask extends Overlay {
         return this;
     }
 
+    /** Runs when it is gone, whatever the answer was. */
+    public Ask onClose(Runnable r) {
+        closed = r;
+        return this;
+    }
+
     /** Makes the button that was added last the one that has the focus at first. */
     public Ask preferred() {
         safe = answers.get(answers.size() - 1);
@@ -184,6 +190,7 @@ public final class Ask extends Overlay {
     @Override
     protected void closed() {
         answered.countDown();
+        if (closed != null) closed.run();
     }
 
     @Override
@@ -244,8 +251,11 @@ public final class Ask extends Overlay {
         List<Field> fields = new ArrayList<>();
         fields(inner, fields);
         if (main != null && !dangerous && !preferred) focus = fields.isEmpty() ? main : fields.get(0);
-        // With one field, typing is all that is left to do.
-        if (fields.size() == 1 && focus == fields.get(0)) l.post(fields.get(0)::type);
+        // With one field, typing is all that is left to do, and after that comes the answer.
+        if (fields.size() == 1 && focus == fields.get(0)) {
+            l.post(fields.get(0)::type);
+            if (main != null) fields.get(0).onDone(main::performClick);
+        }
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         p.topMargin = k.dp(18);
         l.addView(buttons, p);

@@ -34,7 +34,13 @@ import java.util.function.Supplier;
  * Every view that can be clicked can have it, and every {@link PadView}.
  */
 public final class Stage extends FrameLayout {
+    /** Which of Android's own bars stay beside the app. A swipe from the edge shows the others for a moment. */
+    public enum Bars {
+        BOTH, TOP, NONE
+    }
+
     private static final long GLIDE = 110;
+    private static Bars wanted = Bars.TOP;
 
     /** Whether this is the top display. */
     public final boolean top;
@@ -143,6 +149,11 @@ public final class Stage extends FrameLayout {
         invalidate();
     }
 
+    /** For all displays. They take it over with the next {@link #look}. */
+    public static void bars(Bars b) {
+        wanted = b;
+    }
+
     /** Over the whole display, without Android's bars, for pictures and video. */
     public void fullScreen(boolean on) {
         fullScreen = on;
@@ -156,8 +167,11 @@ public final class Stage extends FrameLayout {
         int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
         bars.setSystemBarsAppearance(Look.now().night || fullScreen ? 0 : light, light);
         bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-        if (fullScreen) bars.hide(WindowInsets.Type.systemBars());
-        else bars.show(WindowInsets.Type.systemBars());
+        boolean status = !fullScreen && wanted != Bars.NONE, navigation = !fullScreen && wanted == Bars.BOTH;
+        if (status) bars.show(WindowInsets.Type.statusBars());
+        else bars.hide(WindowInsets.Type.statusBars());
+        if (navigation) bars.show(WindowInsets.Type.navigationBars());
+        else bars.hide(WindowInsets.Type.navigationBars());
     }
 
     @Override
@@ -292,6 +306,18 @@ public final class Stage extends FrameLayout {
         if (ringOn && had && v != null) glide(from);
         invalidate();
         if (onFocus != null) onFocus.run();
+    }
+
+    /** The stage that a view is on, or null. */
+    public static Stage of(View v) {
+        for (Object at = v; at instanceof View; at = ((View) at).getParent()) if (at instanceof Stage) return (Stage) at;
+        return null;
+    }
+
+    /** The same as {@link #ringMoves} for a view that doesn't know its stage. Before can be null. */
+    public static void ringMoved(View v, Rect before) {
+        Stage s = of(v);
+        if (s != null) s.ringMoves(before, v);
     }
 
     /** A {@link PadView} calls this when the ring moves inside of it. */

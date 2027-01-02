@@ -100,6 +100,10 @@ public final class Tile extends Drawn {
         return this;
     }
 
+    boolean downOnMark() {
+        return downOnMark;
+    }
+
     private Tile changed() {
         if (!(getLayoutParams() instanceof Lines.Slot)) requestLayout();
         invalidate();
@@ -184,8 +188,8 @@ public final class Tile extends Drawn {
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
-        if (onMark != null && (marked || marking)) {
-            boolean on = e.getX() < k.dp(44) && e.getY() < k.dp(44);
+        if (onMark != null) {
+            boolean on = (marked || marking) && e.getX() < k.dp(44) && e.getY() < k.dp(44);
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN) downOnMark = on;
             if (e.getActionMasked() == MotionEvent.ACTION_UP && downOnMark && on && isPressed()) {
                 setPressed(false);

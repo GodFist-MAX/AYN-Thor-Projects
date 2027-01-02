@@ -1,6 +1,7 @@
 package dev.thorfiles.nav;
 
 import android.view.View;
+import android.widget.TextView;
 
 import dev.thorfiles.app.Place;
 import dev.thorfiles.app.PlaceGroup;
@@ -11,8 +12,6 @@ import dev.thorfiles.ui.Kit;
 import dev.thorfiles.ui.Lines;
 import dev.thorfiles.ui.Menu;
 import dev.thorfiles.ui.Row;
-
-import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.List;
