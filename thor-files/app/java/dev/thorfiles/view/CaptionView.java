@@ -14,6 +14,8 @@ import android.text.style.StyleSpan;
 import android.text.style.UnderlineSpan;
 import android.view.View;
 
+import dev.thorfiles.ui.Colors;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -21,7 +23,7 @@ import java.util.List;
 /** The subtitles over a film. Each has a dark plate, so that it can be read over any picture. */
 final class CaptionView extends View {
     /** The plate over a white picture is as dark as {@link #WORST}, over any other one it is darker. */
-    static final int PLATE = 0xCC000000, WORST = Ink.over(PLATE, 0xFFFFFFFF);
+    static final int PLATE = 0xCC000000, WORST = Colors.over(PLATE, 0xFFFFFFFF);
 
     private final Paint plate = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
@@ -70,7 +72,7 @@ final class CaptionView extends View {
                 int face = ((look & Subtitles.BOLD) != 0 ? Typeface.BOLD : 0) | ((look & Subtitles.ITALIC) != 0 ? Typeface.ITALIC : 0);
                 if (face != 0) s.setSpan(new StyleSpan(face), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 if ((look & Subtitles.UNDERLINE) != 0) s.setSpan(new UnderlineSpan(), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                if (color != 0) s.setSpan(new ForegroundColorSpan(Ink.readable(color, Ink.LEAST, WORST, 0xFF000000)), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                if (color != 0) s.setSpan(new ForegroundColorSpan(Colors.readable(color, Colors.TEXT, WORST, 0xFF000000)), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
             int wide = (int) Math.ceil(Math.min(room, Layout.getDesiredWidth(s, text)));
             layouts.add(StaticLayout.Builder.obtain(s, 0, s.length(), text, Math.max(1, wide)).setAlignment(Layout.Alignment.ALIGN_CENTER)

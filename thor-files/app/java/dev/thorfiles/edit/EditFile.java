@@ -10,7 +10,6 @@ import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -31,8 +30,6 @@ public final class EditFile {
     static final int SMALL = 4 << 20;
     public static final long LARGEST = 512L << 20;
     private static final long SPARE = 64L << 20;
-    /** The drafts that are open now. They aren't offered as left over. */
-    private static final Set<File> OPEN = Collections.synchronizedSet(new HashSet<>());
 
     public static final class NotText extends IOException {
         NotText() {
@@ -68,7 +65,6 @@ public final class EditFile {
         this.draft = draft;
         this.restored = restored;
         about = draft.about();
-        OPEN.add(draft.folder);
     }
 
     public FileSource source() {
@@ -174,12 +170,14 @@ public final class EditFile {
     /** Unsaved text that an earlier run of the app left. */
     public static final class Left {
         final File folder;
+        private final Draft.Keys keys;
         public final String source, path, name;
         /** When the last change was written. */
         public final long changed;
 
-        private Left(File folder, Draft.Look look) {
+        private Left(File folder, Draft.Keys keys, Draft.Look look) {
             this.folder = folder;
+            this.keys = keys;
             source = look.about.source;
             path = look.about.path;
             name = look.about.name;
@@ -187,21 +185,23 @@ public final class EditFile {
         }
 
         public void discard() {
-            Draft.remove(folder);
+            Draft.remove(folder, keys);
         }
     }
 
     /** Finds the drafts with unsaved text, newest first, and clears away those that have none. */
     public static List<Left> left(File drafts, Draft.Keys keys) {
         List<Left> out = new ArrayList<>();
-        File[] all = drafts.listFiles(File::isDirectory);
-        if (all == null) return out;
+        Set<File> all = new HashSet<>();
+        for (String name : keys.drafts()) all.add(new File(drafts, name));
+        File[] folders = drafts.listFiles(File::isDirectory);
+        if (folders != null) for (File f : folders) if (!all.contains(f) && !Draft.isOpen(f)) Draft.remove(f, keys);
         for (File f : all) {
-            if (OPEN.contains(f)) continue;
+            if (Draft.isOpen(f)) continue;
             try {
                 Draft.Look look = Draft.peek(f, keys);
-                if (look != null && look.unsaved) out.add(new Left(f, look));
-                else Draft.remove(f);
+                if (look != null && look.unsaved) out.add(new Left(f, keys, look));
+                else Draft.remove(f, keys);
             } catch (IOException e) {
                 // It can't be read now, which may be different next time. So it stays.
             }
@@ -211,8 +211,8 @@ public final class EditFile {
     }
 
     /** Brings the unsaved text back, with the steps to undo. */
-    public static EditFile restore(FileSource source, Left left, Draft.Keys keys, Stop stop) throws IOException {
-        Draft draft = Draft.reopen(left.folder, keys);
+    public static EditFile restore(FileSource source, Left left, Stop stop) throws IOException {
+        Draft draft = Draft.reopen(left.folder, left.keys);
         boolean fine = false;
         try {
             TextDoc doc = draft.restore(stop);
@@ -244,7 +244,6 @@ public final class EditFile {
     public void close(boolean keep) {
         if (keep && doc.unsaved()) draft.close();
         else draft.delete();
-        OPEN.remove(draft.folder);
     }
 
     // ---------- saving ----------

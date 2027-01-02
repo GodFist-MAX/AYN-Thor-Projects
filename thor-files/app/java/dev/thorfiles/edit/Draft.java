@@ -16,6 +16,10 @@ import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -36,11 +40,18 @@ import javax.crypto.spec.SecretKeySpec;
  * <p>A change is in the log {@link #WAIT_MS} after it was made at the latest, and at once after {@link #flush()}.
  */
 public final class Draft implements TextDoc.Log {
-    /** Locks a draft's key with one that never leaves the device's key store. */
+    /** Where the keys of the drafts are kept, so that nobody else can read them. Without its key a draft is only noise. */
     public interface Keys {
-        byte[] lock(byte[] key) throws IOException;
+        /** Returns once it is stored for good. */
+        void put(String draft, byte[] key) throws IOException;
 
-        byte[] unlock(byte[] locked) throws IOException;
+        /** Null if there is none. */
+        byte[] get(String draft) throws IOException;
+
+        void remove(String draft);
+
+        /** All drafts that have one. */
+        List<String> drafts();
     }
 
     /** What the draft is of. */
@@ -68,6 +79,9 @@ public final class Draft implements TextDoc.Log {
         return t;
     });
 
+    /** The ones that are in use now. Nobody may take them for left over, not even while a large file is still being read. */
+    private static final Set<File> OPEN = Collections.synchronizedSet(new HashSet<>());
+
     final File folder;
     private final Keys keys;
     private SecretKey key;
@@ -91,6 +105,11 @@ public final class Draft implements TextDoc.Log {
     private Draft(File folder, Keys keys) {
         this.folder = folder;
         this.keys = keys;
+        OPEN.add(folder);
+    }
+
+    static boolean isOpen(File folder) {
+        return OPEN.contains(folder);
     }
 
     // ---------- a new one ----------
@@ -124,7 +143,7 @@ public final class Draft implements TextDoc.Log {
         byte[] k = new byte[32];
         RANDOM.nextBytes(k);
         key = new SecretKeySpec(k, "AES");
-        Files.write(new File(folder, "key").toPath(), keys.lock(k));
+        keys.put(folder.getName(), k);
     }
 
     Bytes base() {
@@ -425,21 +444,24 @@ public final class Draft implements TextDoc.Log {
 
     /** Opens a draft that an earlier run of the app left. Throws if it can't be read or isn't whole. */
     static Draft reopen(File folder, Keys keys) throws IOException {
+        byte[] k = keys.get(folder.getName());
+        if (k == null) throw new IOException("the draft has no key");
+        FileChannel log = FileChannel.open(new File(folder, "log").toPath(), StandardOpenOption.READ, StandardOpenOption.WRITE);
         Draft d = new Draft(folder, keys);
-        byte[] k = keys.unlock(Files.readAllBytes(new File(folder, "key").toPath()));
         d.key = new SecretKeySpec(k, "AES");
-        d.log = FileChannel.open(new File(folder, "log").toPath(), StandardOpenOption.READ, StandardOpenOption.WRITE);
+        d.log = log;
         return d;
     }
 
     /** Null for one that was cut off before it held anything. */
     static Look peek(File folder, Keys keys) throws IOException {
-        if (!new File(folder, "key").exists() || !new File(folder, "log").exists()) return null;
+        if (!new File(folder, "log").exists()) return null;
         Draft d = reopen(folder, keys);
         try {
             return d.look();
         } finally {
             d.log.close();
+            OPEN.remove(folder);
         }
     }
 
@@ -675,13 +697,15 @@ public final class Draft implements TextDoc.Log {
             } catch (IOException ignored) {
                 // It is deleted or read again from the start anyway.
             }
-            if (delete) remove(folder);
+            if (delete) remove(folder, keys);
+            OPEN.remove(folder);
         });
     }
 
-    static void remove(File folder) {
+    static void remove(File folder, Keys keys) {
         // Without the key the rest can't be read any more, so it goes first.
-        for (String n : new String[]{"key", "log", "base"}) new File(folder, n).delete();
+        keys.remove(folder.getName());
+        for (String n : new String[]{"log", "base"}) new File(folder, n).delete();
         folder.delete();
     }
 

@@ -157,11 +157,11 @@ public final class MemorySource implements FileSource {
     }
 
     @Override
-    public void makeFolder(String path) {
+    public void makeFolder(String path, Stop stop) {
     }
 
     @Override
-    public void move(String from, String to) {
+    public void move(String from, String to, Stop stop) {
         throw new UnsupportedOperationException();
     }
 
@@ -171,18 +171,18 @@ public final class MemorySource implements FileSource {
     }
 
     @Override
-    public void delete(String path) {
+    public void delete(String path, Stop stop) {
         files.remove(path);
         times.remove(path);
     }
 
     @Override
-    public void setTime(String path, long modified) {
+    public void setTime(String path, long modified, Stop stop) {
         times.put(path, modified);
     }
 
     @Override
-    public Space space(String path) {
+    public Space space(String path, Stop stop) {
         return null;
     }
 

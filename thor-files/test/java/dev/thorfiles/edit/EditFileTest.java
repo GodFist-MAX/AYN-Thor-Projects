@@ -11,9 +11,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
+import java.util.concurrent.ConcurrentHashMap;
 
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
@@ -21,21 +24,36 @@ import javax.crypto.spec.SecretKeySpec;
 import dev.thorfiles.fs.Stop;
 
 public final class EditFileTest {
-    /** Stands in for the key store: changes the key's bytes and back. */
+    /** Stands in for the app's store of secrets. */
     static final class TestKeys implements Draft.Keys {
+        final Map<String, byte[]> all = new ConcurrentHashMap<>();
         boolean gone;
 
-        @Override
-        public byte[] lock(byte[] key) {
-            byte[] b = key.clone();
-            for (int i = 0; i < b.length; i++) b[i] ^= 0x5A;
-            return b;
+        TestKeys copy() {
+            TestKeys k = new TestKeys();
+            k.all.putAll(all);
+            return k;
         }
 
         @Override
-        public byte[] unlock(byte[] locked) throws IOException {
+        public void put(String draft, byte[] key) {
+            all.put(draft, key.clone());
+        }
+
+        @Override
+        public byte[] get(String draft) throws IOException {
             if (gone) throw new IOException("locked");
-            return lock(locked);
+            return all.get(draft);
+        }
+
+        @Override
+        public void remove(String draft) {
+            all.remove(draft);
+        }
+
+        @Override
+        public List<String> drafts() {
+            return new ArrayList<>(all.keySet());
         }
     }
 
@@ -131,11 +149,11 @@ public final class EditFileTest {
             // The app is ended here. Nobody closes anything.
             File copy = new File(root.toFile(), "after" + size);
             copy(drafts, copy);
-            List<EditFile.Left> left = EditFile.left(copy, keys);
+            List<EditFile.Left> left = EditFile.left(copy, keys.copy());
             Check.same(1, left.size());
             Check.same("/b.txt", left.get(0).path);
             Check.same("test", left.get(0).source);
-            EditFile g = EditFile.restore(source, left.get(0), keys, Stop.NEVER);
+            EditFile g = EditFile.restore(source, left.get(0), Stop.NEVER);
             Check.that(g.restored, "restored");
             Check.same(want, g.doc.text().toString());
             Check.same(f.doc.anchor(), g.doc.anchor());
@@ -191,7 +209,7 @@ public final class EditFileTest {
             byte[] b = Arrays.copyOf(log, r.nextInt(log.length));
             if (i % 3 == 0 && b.length > 20) b[b.length - 1 - r.nextInt(15)] ^= 1;
             Files.write(new File(copy.listFiles()[0], "log").toPath(), b);
-            List<EditFile.Left> left = EditFile.left(copy, keys);
+            List<EditFile.Left> left = EditFile.left(copy, keys.copy());
             if (left.isEmpty()) {
                 // Cut off inside the first record or right behind it: nothing was unsaved, so it was cleared away.
                 Check.that(b.length < 200, "nothing was there");
@@ -199,7 +217,7 @@ public final class EditFileTest {
                 empty++;
                 continue;
             }
-            EditFile g = EditFile.restore(source, left.get(0), keys, Stop.NEVER);
+            EditFile g = EditFile.restore(source, left.get(0), Stop.NEVER);
             String s = g.doc.text().toString();
             StringBuilder want = new StringBuilder("start");
             for (int k = 0; want.length() < s.length(); k++) want.append(" ").append(k);
@@ -208,7 +226,7 @@ public final class EditFileTest {
             g.doc.replace(0, 0, "go on ", TextDoc.Kind.OTHER);
             g.close(true);
             Draft.settle();
-            g = EditFile.restore(source, EditFile.left(copy, keys).get(0), keys, Stop.NEVER);
+            g = EditFile.restore(source, EditFile.left(copy, keys.copy()).get(0), Stop.NEVER);
             Check.same("go on " + want, g.doc.text().toString());
             g.close(true);
         }
@@ -234,7 +252,7 @@ public final class EditFileTest {
         Draft.settle();
         List<EditFile.Left> left = left();
         Check.same(1, left.size());
-        EditFile g = EditFile.restore(source, left.get(0), keys, Stop.NEVER);
+        EditFile g = EditFile.restore(source, left.get(0), Stop.NEVER);
         Check.same("abcde", g.doc.text().toString());
         Check.same("abcd", g.doc.saved().toString());
         g.close(false);
@@ -247,7 +265,7 @@ public final class EditFileTest {
         Check.same(EditFile.Now.SAME, f.now(Stop.NEVER));
         put("/e.txt", "other");
         Check.same(EditFile.Now.CHANGED, f.now(Stop.NEVER));
-        source.delete("/e.txt");
+        source.delete("/e.txt", Stop.NEVER);
         Check.same(EditFile.Now.GONE, f.now(Stop.NEVER));
         f.doc.replace(0, 1, "x", TextDoc.Kind.OTHER);
         save(f);
@@ -304,6 +322,25 @@ public final class EditFileTest {
         Check.same(0, left().size());
         keys.gone = false;
         Check.same(1, left().size());
+    }
+
+    @Test
+    public void aLargeFileThatIsStillLoadingIsNotLeftOver() throws Exception {
+        put("/large.txt", "0123456789abcde\n".repeat(EditFile.SMALL / 16 + 20_000));
+        int[] asked = {0};
+        EditFile f = EditFile.open(source, "/large.txt", drafts, keys, null, null, (done, of, first) -> {
+            if (asked[0]++ == 0) Check.same(0, left().size());
+        }, Stop.NEVER);
+        Check.that(asked[0] > 0, "asked while it was loading");
+        f.doc.replace(0, 0, "x", TextDoc.Kind.OTHER);
+        f.keep();
+        Check.same(null, f.problem());
+        Check.same(0, left().size());
+        f.close(true);
+        Draft.settle();
+        EditFile g = EditFile.restore(source, left().get(0), Stop.NEVER);
+        Check.same('x', g.doc.text().charAt(0));
+        g.close(false);
     }
 
     @Test
