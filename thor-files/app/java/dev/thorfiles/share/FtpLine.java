@@ -343,7 +343,7 @@ final class FtpLine implements Runnable {
 
     private void list(String what, String rest) throws IOException {
         // Many programs add options for "ls".
-        String name = rest.replaceAll("^(-[A-Za-z]+ ?)+", "").trim();
+        String name = rest.replaceAll("^(?:-[A-Za-z]+ ?)++", "").trim();
         if (what.equals("MLSD")) name = rest;
         FileItem i = folder.find(path(name), line.from, line.stop);
         if (!i.folder && what.equals("MLSD")) throw new No("501 This isn't a folder.");

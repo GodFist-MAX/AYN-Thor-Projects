@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
 
 /** The parts of a form with files in it, one after the other as they arrive. */
 final class Multipart {
-    private static final Pattern FIELD = Pattern.compile("(?i);\\s*(filename|name)=(?:\"((?:[^\"\\\\]|\\\\.)*)\"|([^;\\s]+))");
+    private static final Pattern FIELD = Pattern.compile("(?i);\\s*(filename|name)=(?:\"((?:[^\"\\\\]|\\\\.)*+)\"|([^;\\s]+))");
     private static final int LONGEST_HEAD = 16 * 1024;
 
     private final InputStream in;

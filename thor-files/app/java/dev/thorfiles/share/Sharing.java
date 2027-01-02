@@ -190,6 +190,8 @@ public final class Sharing {
                 threads.execute(() -> {
                     try {
                         work.accept(l);
+                    } catch (StackOverflowError | OutOfMemoryError e) {
+                        // Only this guest loses the connection. The app goes on.
                     } finally {
                         l.finish();
                         lines.remove(l);

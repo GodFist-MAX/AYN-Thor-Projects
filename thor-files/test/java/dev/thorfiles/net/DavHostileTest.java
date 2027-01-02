@@ -115,6 +115,20 @@ public final class DavHostileTest {
     }
 
     /** rclone ends a list like this when a file vanished while it was listing, and leaves out all that would follow. */
+    @Test(seconds = 20)
+    public void questionsForAPasswordThatNeverEnd() throws Exception {
+        for (int length : new int[] {7_000, 200_000}) {
+            for (String asked : new String[] {"Digest " + "a".repeat(length), "Basic realm=\"" + "\\x".repeat(length / 2) + "\"", " ,".repeat(length / 2),
+                "Digest realm=\"x\", nonce=\"y\", qop=\"" + " ".repeat(length - 50) + "x\""}) {
+                try (Script script = new Script((head, body) -> Script.status("401 Unauthorized", "", "WWW-Authenticate: " + asked));
+                        DavSource s = source(script, "/")) {
+                    SourceException e = fails(SourceException.class, () -> SourceContract.list(s, "/"));
+                    that(e.kind == Kind.UNSUPPORTED || e.kind == Kind.SIGN_IN, "the kind: " + e.kind);
+                }
+            }
+        }
+    }
+
     @Test
     public void aListThatBrokeOffIsAskedForAgain() throws Exception {
         int[] n = {0};

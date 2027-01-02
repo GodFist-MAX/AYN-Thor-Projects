@@ -27,11 +27,11 @@ final class FtpList {
 
     private static final String MONTHS = "janfebmaraprmayjunjulaugsepoctnovdec";
     private static final Pattern UNIX = Pattern.compile(
-        "([-bcdlps])[-rwxsStTlL]{9}[.+@]?\\s+(?:\\S+\\s+)*?(\\d+)\\s+"
+        "([-bcdlps])[-rwxsStTlL]{9}[.+@]?\\s+(?:\\S+\\s+){0,12}?(\\d+)\\s+"
         + "(?:([A-Za-z]{3})\\s+(\\d{1,2})\\s+(?:(\\d{1,2}):(\\d{2})|(\\d{4}))"
         + "|(\\d{4})-(\\d{2})-(\\d{2})\\s+(\\d{1,2}):(\\d{2})(?::\\d{2}(?:\\.\\d+)?(?: [-+]\\d{4})?)?) (.+)");
     private static final Pattern DOS = Pattern.compile(
-        "(\\d{2})-(\\d{2})-(\\d{2}|\\d{4})\\s+(\\d{1,2}):(\\d{2})\\s*([AaPp][Mm])?\\s+(<[A-Za-z]+>|[\\d,.]+)\\s(.+)");
+        "(\\d{2})-(\\d{2})-(\\d{2}|\\d{4})\\s+(\\d{1,2}):(\\d{2})(?:\\s*([AaPp][Mm]))?\\s+(<[A-Za-z]+>|[\\d,.]+)\\s(.+)");
 
     private FtpList() {}
 

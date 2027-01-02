@@ -6,6 +6,7 @@ import static dev.thorfiles.Check.that;
 import dev.thorfiles.Check;
 import dev.thorfiles.Test;
 import java.io.BufferedOutputStream;
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -68,6 +69,18 @@ public final class PiecesTest {
         that(longest.endsWith("ä.jpeg") && longest.getBytes(StandardCharsets.UTF_8).length <= 240, longest);
         that(SharedFolder.plain("😀".repeat(100)).codePoints().allMatch(c -> c == 0x1f600), "Whole signs only");
         same("_.txt", SharedFolder.plain("\udc80.txt"));
+    }
+
+    @Test
+    public void forms() throws Exception {
+        String name = "\\\\".repeat(8_000);
+        String form = "--b\r\nContent-Disposition: form-data; name=\"f\"; filename=\"" + name + "\"\r\n\r\nx\r\n--b--\r\n";
+        Multipart m = new Multipart(new ByteArrayInputStream(form.getBytes(StandardCharsets.UTF_8)), "multipart/form-data; boundary=b");
+        Multipart.Part p = m.next();
+        same("f", p.name);
+        same(name, p.file);
+        same("x", p.text(5));
+        that(m.next() == null, "the end");
     }
 
     @Test

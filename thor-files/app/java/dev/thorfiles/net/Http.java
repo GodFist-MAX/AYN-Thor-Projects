@@ -221,8 +221,10 @@ final class Http implements Pool.Maker<Http.Line>, Closeable {
     }
 
     private static final int HEAD = 256 * 1024;
+    /** What a server writes to ask for a password is short. Taking a long one apart could take minutes. */
+    private static final int LONGEST_CHALLENGE = 8 * 1024;
     private static final Pattern STATUS = Pattern.compile("HTTP/1\\.([01]) ([1-5]\\d\\d)(?: .*)?");
-    private static final Pattern FIELD = Pattern.compile("([A-Za-z0-9-]+)\\s*=\\s*(?:\"((?:[^\"\\\\]|\\\\.)*)\"|([^\\s,]+))");
+    private static final Pattern FIELD = Pattern.compile("([A-Za-z0-9-]+)\\s*=\\s*(?:\"((?:[^\"\\\\]|\\\\.)*+)\"|([^\\s,]+))");
 
     private final Server server;
     private final Logins logins;
@@ -464,6 +466,7 @@ final class Http implements Pool.Maker<Http.Line>, Closeable {
     /** Reads what the server asks for. Returns whether only the number that it gave before had expired. */
     private boolean learn(Answer a, boolean sent) throws IOException {
         String asked = a.headers.getOrDefault("WWW-Authenticate", "");
+        if (asked.length() > LONGEST_CHALLENGE) asked = "";
         Map<String, String> best = null;
         Matcher start = Pattern.compile("(?i)(?:^|,)\\s*(basic|digest)\\s+").matcher(asked);
         int from = -1;

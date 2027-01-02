@@ -233,6 +233,7 @@ public final class FtpTest {
                 String a = c.ask(x);
                 that(a.startsWith("5") || a.startsWith("4") || x.startsWith("EPSV") && a.startsWith("229 "), x + " " + a);
             }
+            that(c.get("LIST " + "-a ".repeat(2_600)).isEmpty(), "The list of an empty folder");
             that(c.ask("NOOP").startsWith("200 "), "It is still there");
             c.raw.send("X".repeat(20_000) + "\r\n");
             that(c.raw.line() == null, "It hangs up");
