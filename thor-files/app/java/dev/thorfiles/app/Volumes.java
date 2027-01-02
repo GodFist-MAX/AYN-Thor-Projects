@@ -10,6 +10,7 @@ import android.os.storage.StorageManager;
 import android.os.storage.StorageVolume;
 
 import dev.thorfiles.fs.DeviceSource;
+import dev.thorfiles.fs.LocalTimes;
 import dev.thorfiles.fs.Sources;
 import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.Watches;
@@ -56,6 +57,13 @@ public final class Volumes {
             }
         }, f);
         look();
+        LocalTimes.start(new File(app.getFilesDir(), "offsets"));
+        app.registerReceiver(new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                LocalTimes.note();
+            }
+        }, new IntentFilter(Intent.ACTION_TIMEZONE_CHANGED));
     }
 
     /** The volumes that are there now. The internal storage comes first. */
