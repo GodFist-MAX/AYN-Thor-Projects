@@ -8,13 +8,17 @@ import dev.thorfiles.fs.FileSink;
 import dev.thorfiles.fs.FileSource;
 import dev.thorfiles.fs.Note;
 import dev.thorfiles.fs.Notes;
+import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.Space;
 import dev.thorfiles.fs.Stop;
 
 import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
+import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
@@ -51,6 +55,8 @@ public final class VaultSource implements FileSource, Notes {
     private final Map<String, Integer> unreadable = new ConcurrentHashMap<>();
     private volatile File folder;
     private volatile Vault vault;
+    /** The key file as it was when the vault was open last. */
+    private volatile KeyFile last;
     private int busy;
     private boolean lockSoon;
 
@@ -79,6 +85,7 @@ public final class VaultSource implements FileSource, Notes {
             if (vault != null) return true;
             vault = Vault.open(new FolderDisk(folder), password, spare);
             if (vault == null) return false;
+            last = vault.keyFile();
         }
         unlocked();
         return true;
@@ -93,6 +100,7 @@ public final class VaultSource implements FileSource, Notes {
             if (vault != null) return true;
             vault = Vault.open(new FolderDisk(folder), master, known);
             if (vault == null) return false;
+            last = vault.keyFile();
         }
         unlocked();
         return true;
@@ -156,6 +164,38 @@ public final class VaultSource implements FileSource, Notes {
 
     public KeyFile keyFile() throws IOException {
         return vault().keyFile();
+    }
+
+    /**
+     * Whether a file in another source is a piece of this vault, so that the vault would lose something without it. Only
+     * while the vault is open or in use: a locked one can go wherever the user wants.
+     */
+    boolean needs(FileSource from, String path, Stop stop) throws IOException {
+        KeyFile key = last;
+        String home = key == null || !isUnlocked() && !isUsed() ? null : Vault.home(path);
+        if (home == null) return false;
+        File f = from.file(home);
+        if (f != null) return isSame(f, folder);
+        if (from.can().contains(Can.FAR) || from.inside() != null) return false;
+        // With root, the same folder can be reached by another path. Its key files say which vault it is.
+        for (String name : new String[] {Vault.KEY, Vault.COPY}) {
+            try (SeekableByteChannel in = from.open(FilePath.join(home, name), stop)) {
+                ByteBuffer b = ByteBuffer.allocate(KeyFile.SIZE);
+                while (b.hasRemaining() && in.read(b) >= 0) stop.check();
+                if (Arrays.equals(KeyFile.read(b.array()).vault, key.vault)) return true;
+            } catch (SourceException e) {
+                if (e.kind != SourceException.Kind.NOT_FOUND && e.kind != SourceException.Kind.DAMAGED) throw e;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isSame(File a, File b) {
+        try {
+            return a.equals(b) || Files.isSameFile(a.toPath(), b.toPath());
+        } catch (IOException e) {
+            return false; // One of them isn't there.
+        }
     }
 
     /** Whether this is the password. Takes about a second. */

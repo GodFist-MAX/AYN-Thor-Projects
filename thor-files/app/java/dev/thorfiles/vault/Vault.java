@@ -17,6 +17,7 @@ import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -39,6 +40,8 @@ import java.util.function.Consumer;
 final class Vault implements Closeable {
     static final String KEY = "vault.key", COPY = "vault-copy.key", README = "READ ME.txt", HIDE = ".nomedia";
     static final String DATA = "data", NEW = "new";
+    /** What lies directly in the vault's folder. */
+    private static final Set<String> PIECES = new HashSet<>(Arrays.asList(KEY, COPY, README, HIDE, DATA, NEW));
     private static final int NAME_BYTES = 20;
     /** How many labels a helper reads in a row. */
     private static final int HANDFUL = 32;
@@ -646,6 +649,17 @@ final class Vault implements Closeable {
     }
 
     // Places and labels
+
+    /**
+     * The folder of the vault that a file would be a piece of, by its name and place alone. Null for every other file, so
+     * that hardly any file needs a closer look.
+     */
+    static String home(String path) {
+        String in = FilePath.parent(path), above = in == null ? null : FilePath.parent(in), top = above == null ? null : FilePath.parent(above);
+        if (in != null && PIECES.contains(FilePath.name(path))) return in;
+        if (above != null && (FilePath.name(in).equals(DATA) || FilePath.name(in).equals(NEW))) return above;
+        return top != null && FilePath.name(above).equals(DATA) ? top : null;
+    }
 
     static String newName() {
         return NEW + "/" + Id.random();

@@ -1,8 +1,12 @@
 package dev.thorfiles.vault;
 
+import android.os.Environment;
+
 import dev.thorfiles.app.Deck;
 import dev.thorfiles.app.Part;
 import dev.thorfiles.app.Registry;
+
+import java.io.File;
 
 /** Encrypted folders, and the lock in front of the whole app. */
 public final class VaultPart implements Part {
@@ -18,12 +22,20 @@ public final class VaultPart implements Part {
         r.places(new VaultPlaces(vaults));
         r.folderFile(new VaultFolder(vaults));
         r.action(new MoveIn(vaults).action());
-        r.remover(new Original());
+        r.remover(new Original(VaultPart::isOnCard));
         r.gate(lock);
         r.life(lock);
         r.life(away);
         r.settings(new VaultSettings(vaults, away));
         r.settings(new LockSettings(lock));
         if (VaultSettings.screenshots()) Deck.allowScreenshots(true);
+    }
+
+    private static boolean isOnCard(File f) {
+        try {
+            return Environment.isExternalStorageRemovable(f);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 }

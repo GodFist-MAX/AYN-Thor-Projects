@@ -23,7 +23,8 @@ public class WipedTest {
             byte[] old = SourceContract.bytes(size, size);
             Files.write(f.toPath(), old);
             // What was opened before still shows what is in the same place on the storage.
-            try (FileChannel c = FileChannel.open(f.toPath())) {
+            FileChannel c = FileChannel.open(f.toPath());
+            try {
                 Wiped.delete(f, Stop.NEVER);
                 Check.same(0, in.list().length, "files that are left");
                 byte[] now = all(c, size);
@@ -31,7 +32,17 @@ public class WipedTest {
                 for (int i = 0; i < size; i++) if (now[i] == old[i]) same++;
                 // By chance, one of 256.
                 Check.that(same < 12 + size / 128, same + " of " + size + " bytes are still there");
+            } finally {
+                close(c);
             }
+        }
+    }
+
+    /** Android's shared storage answers with an error, because the file is deleted. */
+    private static void close(FileChannel c) {
+        try {
+            c.close();
+        } catch (IOException ignored) {
         }
     }
 
