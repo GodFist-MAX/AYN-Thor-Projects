@@ -102,6 +102,13 @@ abstract class Walker<T> implements Closeable {
         return t;
     }
 
+    /** For work that nobody waits for. On Android, this priority is the one of the background. */
+    static Thread quiet(String name, Runnable work) {
+        Thread t = thread(name, work);
+        t.setPriority(Thread.NORM_PRIORITY - 1);
+        return t;
+    }
+
     final void go(T folder) {
         go(Collections.singletonList(folder));
     }

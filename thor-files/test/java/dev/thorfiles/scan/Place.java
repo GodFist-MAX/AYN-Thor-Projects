@@ -62,6 +62,10 @@ final class Place implements FileSource {
     final Set<String> denied = ConcurrentHashMap.newKeySet(), hangs = ConcurrentHashMap.newKeySet();
     /** Whether each item comes twice, first with a wrong size. */
     volatile boolean twice;
+    /** Items after which each list rests for a millisecond, or 0. */
+    volatile int restAfter;
+    /** With more than 0: folders with so many folders each, down to this depth, and files everywhere. They take no memory. */
+    int madeDeep, madeFolders, madeFiles;
     /** How often each folder was looked at, and each file opened. */
     final Map<String, Integer> looks = new ConcurrentHashMap<>(), opened = new ConcurrentHashMap<>();
     final AtomicInteger busy = new AtomicInteger(), atOnce = new AtomicInteger(), most = new AtomicInteger(), bytesRead = new AtomicInteger();
@@ -165,6 +169,40 @@ final class Place implements FileSource {
         return looks.values().stream().mapToInt(i -> i).sum();
     }
 
+    /** Bytes and files in there, links and all, but without what can't be read or isn't finished. */
+    synchronized long[] sum(String folder) {
+        long[] sum = {0, 0};
+        Node n = find(folder);
+        if (n != null && n.kids != null) sum(folder, n, sum);
+        return sum;
+    }
+
+    private void sum(String path, Node n, long[] sum) {
+        if (denied.contains(path)) return;
+        n.kids.forEach((name, k) -> {
+            if (FileSink.isPart(name)) return;
+            if (k.kids != null) {
+                sum(FilePath.join(path, name), k, sum);
+                return;
+            }
+            sum[0] += k.link != null ? 0 : k.size;
+            sum[1]++;
+        });
+    }
+
+    /** All folders in there, itself included. */
+    synchronized List<String> folders(String folder) {
+        List<String> all = new ArrayList<>();
+        all.add(folder);
+        for (int i = 0; i < all.size(); i++) {
+            String at = all.get(i);
+            find(at).kids.forEach((name, k) -> {
+                if (k.kids != null) all.add(FilePath.join(at, name));
+            });
+        }
+        return all;
+    }
+
     Spot spot(String path) {
         return new Spot(this, path);
     }
@@ -247,6 +285,10 @@ final class Place implements FileSource {
             if (delay > 0) rest(delay, stop);
             if (hangs.contains(folder)) rest(1_000_000, stop);
             pass(folder, stop);
+            if (madeDeep > 0) {
+                make(folder, out);
+                return;
+            }
             List<FileItem> all = new ArrayList<>();
             synchronized (this) {
                 Node n = find(folder);
@@ -256,10 +298,20 @@ final class Place implements FileSource {
                 n.kids.forEach((name, k) -> all.add(item(FilePath.join(folder, name), k)));
             }
             if (twice) for (FileItem i : all) out.accept(i.folder ? i : FileItem.file(i.path, 1, 1));
-            for (FileItem i : all) out.accept(i);
+            int n = 0;
+            for (FileItem i : all) {
+                out.accept(i);
+                if (restAfter > 0 && ++n % restAfter == 0) rest(1, stop);
+            }
         } finally {
             atOnce.decrementAndGet();
         }
+    }
+
+    private void make(String folder, Consumer<FileItem> out) {
+        int deep = folder.equals("/") ? 0 : folder.length() - folder.replace("/", "").length();
+        if (deep < madeDeep) for (int i = 0; i < madeFolders; i++) out.accept(FileItem.folder(FilePath.join(folder, "folder " + i), 1_000_000));
+        for (int i = 0; i < madeFiles; i++) out.accept(FileItem.file(FilePath.join(folder, "file " + i + ".dat"), 100 + i, 1_000_000));
     }
 
     @Override
