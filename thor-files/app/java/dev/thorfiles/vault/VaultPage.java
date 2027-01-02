@@ -188,7 +188,8 @@ final class VaultPage extends Screen {
 
     private void forget() {
         new Ask("Take “" + vault.name() + "” off the list?").icon(Icons.MINUS)
-                .text("Nothing is deleted. The vault stays in its folder, and it is in the list again when you open its file vault.key. Its fingerprint has to be set up again then.")
+                .text("Nothing is deleted. The vault stays in its folder, and it is in the list again when you open its file vault.key."
+                        + (vaults.hasFinger(vault.id()) ? " Its fingerprint has to be set up again then." : ""))
                 .main("Take it off", () -> Work.run(stop -> {
                     vaults.forget(vault.id());
                     return null;

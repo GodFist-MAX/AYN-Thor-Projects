@@ -89,8 +89,9 @@ final class PasswordForm {
 
     private void start() {
         if (work != null) return;
+        if (now != null) now.error(null);
         if (now != null && now.isEmpty()) {
-            now.error("Type the password.");
+            NewPassword.wrong(now, "Type the password.");
             return;
         }
         char[] b = next == null ? null : next.take();
@@ -116,7 +117,7 @@ final class PasswordForm {
             ask.close();
             done.run();
         } else if (now != null) {
-            now.error(wrong);
+            NewPassword.wrong(now, wrong);
         } else {
             next.error(wrong);
         }

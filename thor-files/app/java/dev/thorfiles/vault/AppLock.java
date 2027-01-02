@@ -19,6 +19,8 @@ import dev.thorfiles.ui.Icons;
 import dev.thorfiles.ui.Kit;
 import dev.thorfiles.ui.Password;
 import dev.thorfiles.ui.Say;
+import dev.thorfiles.ui.Stage;
+import dev.thorfiles.ui.Stages;
 import dev.thorfiles.ui.Texts;
 import dev.thorfiles.ui.Type;
 import dev.thorfiles.ui.Work;
@@ -53,7 +55,8 @@ final class AppLock implements Gate, Life {
     private StopSwitch work;
     private boolean asking;
 
-    boolean isOn() {
+    /** Whether the user wants this lock at all, also while it is open. */
+    public boolean isOn() {
         return on;
     }
 
@@ -87,8 +90,15 @@ final class AppLock implements Gate, Life {
     @Override
     public void front() {
         away.front();
-        // Android refuses the question while the app is still on its way to the front.
-        if (closed() && hasFinger()) Work.later(400, this::ask);
+        // Android refuses its question and its keyboard while the app is still on its way to the front.
+        Work.later(400, this::begin);
+    }
+
+    /** There is nothing else to do than to open it, so that begins by itself. */
+    private void begin() {
+        if (field == null) return;
+        if (hasFinger()) ask();
+        else if (!count()) NewPassword.type(field);
     }
 
     @Override
@@ -116,8 +126,21 @@ final class AppLock implements Gate, Life {
             Kit.fill(main, sign);
             Kit.fill(second, b.scroll(form(b)));
             second.setBackgroundColor(b.look.ground);
+            sign.setOnTouchListener((v, e) -> {
+                here();
+                return false;
+            });
         }
+        field.post(this::here);
         count();
+    }
+
+    /** Buttons and keys go to the display that was used last, but only the one with the field has something for them. */
+    private void here() {
+        Stage s = field == null ? null : Stage.of(field);
+        if (s == null) return;
+        Stages.use(s);
+        s.focus(field);
     }
 
     private View form(Kit k) {
@@ -161,7 +184,7 @@ final class AppLock implements Gate, Life {
                 withoutFinger();
                 why = "The fingerprints on this device have changed, so it takes the password.";
             }
-            if (why != null && field != null) field.error(why);
+            if (why != null && field != null) NewPassword.wrong(field, why);
         });
     }
 
@@ -184,7 +207,7 @@ final class AppLock implements Gate, Life {
     private void check() {
         if (work != null || field == null || count()) return;
         if (field.isEmpty()) {
-            field.error("Type the password.");
+            NewPassword.wrong(field, "Type the password.");
             return;
         }
         // Counted before, so that it doesn't help to end the app while it checks.
@@ -207,7 +230,7 @@ final class AppLock implements Gate, Life {
             open();
         } else if (field != null) {
             bar.setVisibility(View.INVISIBLE);
-            field.error("This is not the password.");
+            NewPassword.wrong(field, "This is not the password.");
             count();
         }
     }

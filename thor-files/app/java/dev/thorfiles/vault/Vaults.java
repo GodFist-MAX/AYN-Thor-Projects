@@ -316,10 +316,14 @@ final class Vaults {
         return checked.get(id);
     }
 
+    /** Deletes what the check couldn't read. In the background. What else it found can still be seen after that. */
     void deleteUnreadable(VaultSource v, Checkup.Result r) throws IOException {
         v.deleteUnreadable(r.unreadable);
-        checked.remove(v.id());
-        tell();
+        Work.main(() -> {
+            r.unreadable.clear();
+            if (r.whole()) checked.remove(v.id());
+            tell();
+        });
     }
 
     // Locking

@@ -17,7 +17,10 @@ import dev.thorfiles.ui.Field;
 import dev.thorfiles.ui.Hints;
 import dev.thorfiles.ui.Icons;
 import dev.thorfiles.ui.Kit;
+import dev.thorfiles.ui.Row;
 import dev.thorfiles.ui.Say;
+import dev.thorfiles.ui.Stage;
+import dev.thorfiles.ui.Stages;
 import dev.thorfiles.ui.Type;
 import dev.thorfiles.ui.Work;
 
@@ -34,8 +37,9 @@ final class NewVault extends Screen {
     private final NewPassword password = new NewPassword(LEAST);
     private Spot place = new Spot(Volumes.all().get(0), "/");
     private String name = "Vault";
-    private boolean knows, working;
+    private boolean knows, working, started;
     private Field field;
+    private Row where;
     private Btn make;
     private Bar bar;
 
@@ -65,6 +69,8 @@ final class NewVault extends Screen {
             Kit.fill(top, k.scroll(k.pad(words(k), 6, 12)));
             Kit.fill(bottom, b.scroll(b.pad(form(b), 4, 10)));
             bottom.setBackgroundColor(b.look.ground);
+            // The form is down there, so the buttons start there too.
+            if (!started) bottom.post(() -> Stages.use(Stage.of(bottom)));
         } else if (top.getResources().getConfiguration().screenWidthDp >= 720) {
             LinearLayout l = new LinearLayout(k.context);
             for (LinearLayout half : new LinearLayout[] {words(k), form(k)}) {
@@ -74,6 +80,7 @@ final class NewVault extends Screen {
         } else {
             Kit.fill(top, k.scroll(k.pad(k.column(form(k), k.gap(10), words(k)), 4, 10)));
         }
+        started = true;
     }
 
     private static LinearLayout words(Kit k) {
@@ -100,10 +107,11 @@ final class NewVault extends Screen {
         field = k.field("Name of the vault", name).onChange(s -> name = s);
         make = k.mainButton(Icons.SAFE, "", this::make);
         bar = k.bar(-1);
+        where = k.link(Icons.FOLDER, "Where", where(), this::choose);
         LinearLayout l = k.column(
                 k.pad(k.text(Type.TITLE, "New vault"), 14, 4),
                 k.pad(k.column(field), 14, 4),
-                k.link(Icons.FOLDER, "Where", place.source.name() + (place.path.equals("/") ? "" : place.path.replace("/", "  ›  ")), this::choose),
+                where,
                 k.pad(password.make(k, () -> { }), 14, 4),
                 k.pad(k.text(Type.NOTE, "What counts is the length. Four or five words that don't belong together are easy to remember and hard to guess.", k.look.dim), 14, 4),
                 k.toggle("I know that nobody can recover a forgotten password", null, knows, b -> {
@@ -113,6 +121,10 @@ final class NewVault extends Screen {
                 k.pad(k.column(k.flow(make), k.gap(12), bar), 14, 8));
         show();
         return l;
+    }
+
+    private String where() {
+        return place.source.name() + (place.path.equals("/") ? "" : place.path.replace("/", "  ›  "));
     }
 
     private void show() {
@@ -130,15 +142,16 @@ final class NewVault extends Screen {
                 return;
             }
             place = s;
-            again();
+            where.note(where());
         });
     }
 
     private void make() {
         if (working) return;
         String called = name.trim();
+        field.error(null);
         if (!FilePath.isName(called)) {
-            field.error("Please type a name without /.");
+            NewPassword.wrong(field, "Please type a name without /.");
             return;
         }
         char[] typed = password.take();
@@ -156,7 +169,7 @@ final class NewVault extends Screen {
             working = false;
             show();
             SourceException.Kind kind = SourceException.kind(e);
-            if (kind == SourceException.Kind.EXISTS || kind == SourceException.Kind.BAD_NAME) field.error(Say.why(e));
+            if (kind == SourceException.Kind.EXISTS || kind == SourceException.Kind.BAD_NAME) NewPassword.wrong(field, Say.why(e));
             else Say.failed(e);
         });
     }
