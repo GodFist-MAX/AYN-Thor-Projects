@@ -157,7 +157,10 @@ abstract class Repair extends Desk {
             return false;
         }
         if (o.from.equalsIgnoreCase(o.to)) {
-            there |= Ground.hasExactly(b, o.to, halt) && !Ground.hasExactly(a, o.from, halt);
+            boolean has = Ground.hasExactly(b, o.to, halt), had = Ground.hasExactly(a, o.from, halt);
+            there |= has && !had;
+            // Two names here are two files, so the new one only kept the name.
+            if (has && had && !o.refused && hollow(b, to)) delete(b, o.to);
         } else if (from != null && !o.refused && hollow(b, to) && (!hollow(a, from) || !ground.one(a, FilePath.parent(o.from), b, FilePath.parent(o.to), halt))) {
             delete(b, o.to); // It only kept the name.
         }

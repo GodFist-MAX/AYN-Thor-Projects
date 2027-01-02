@@ -962,6 +962,11 @@ class Steps extends Repair {
         boolean same = !copy.folder && (copy.size < 0 || copy.size == e.size) && sameTime(copy.modified, e.modified);
         Problem.Why needed = same ? needed(e, copy) : null;
         if (same && needed == null) {
+            // Comparing takes its time, and an app can have saved into the copy meanwhile.
+            FileItem now = stat(b, e.to);
+            same = now != null && now.size == copy.size && now.modified == copy.modified;
+        }
+        if (same && needed == null) {
             log(new Record(Record.Type.WILL_DELETE, i).from(e.a, e.from).to(e.b, e.to).code(e.code));
             delete(b, e.to);
             log(new Record(Record.Type.UNCOPIED, i).from(e.a, e.from).to(e.b, e.to).code(e.code).last());
@@ -1011,10 +1016,13 @@ class Steps extends Repair {
         if (slow && !Ground.secret(a) && ground.trash(b, FilePath.parent(e.to), halt)) return Problem.Why.UNREAD;
         FileItem original = stat(a, e.from);
         if (original == null) return Problem.Why.NOT_SAME;
-        if (!big) return equal(a, original, b, copy) ? null : Problem.Why.NOT_SAME;
-        progress.counted(0, 0, 2 * e.size);
-        progress.checking(true);
-        return equal(a, original, b, copy, progress::check) ? null : Problem.Why.NOT_SAME;
+        if (big) {
+            progress.counted(0, 0, 2 * e.size);
+            progress.checking(true);
+        }
+        if (!(big ? equal(a, original, b, copy, progress::check) : equal(a, original, b, copy))) return Problem.Why.NOT_SAME;
+        FileItem still = stat(a, e.from);
+        return still != null && still.size == original.size && still.modified == original.modified ? null : Problem.Why.NOT_SAME;
     }
 
     private void unmake(int i, Entry e) throws IOException {

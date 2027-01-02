@@ -1,5 +1,7 @@
 package dev.thorfiles.ops.screens;
 
+import android.provider.Settings;
+
 import dev.thorfiles.app.Deck;
 import dev.thorfiles.app.Prefs;
 import dev.thorfiles.app.Registry;
@@ -117,11 +119,13 @@ public final class Hub {
         long days = Long.parseLong(prefs().text(DAYS, "0")), now = System.currentTimeMillis();
         if (days <= 0) return;
         Work.later(DAY, EXPIRE);
+        // Somebody has set the clock by hand, such as ahead for a game. Then it can't tell how long something has been there.
+        if (Settings.Global.getInt(Deck.context().getContentResolver(), Settings.Global.AUTO_TIME, 0) == 0) return;
         List<FileSource> volumes = new ArrayList<>(Volumes.all());
         Work.run(stop -> {
             List<Trash.Item> old = new ArrayList<>();
             for (FileSource s : volumes) {
-                for (Trash.Item i : Trash.list(s, "/", stop)) if (i.deleted > NO_CLOCK && i.deleted < now - days * DAY) old.add(i);
+                for (Trash.Item i : Trash.list(s, "/", stop)) if (i.since() > NO_CLOCK && i.since() < now - days * DAY) old.add(i);
             }
             return old;
         }, old -> {
