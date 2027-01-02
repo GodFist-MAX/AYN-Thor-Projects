@@ -362,7 +362,11 @@ public final class DeviceSource implements FileSource {
      * name that the user can see in case the second one never comes.
      */
     private static void changeLetters(Path from, Path to, boolean folder) throws IOException {
-        Files.move(from, to, StandardCopyOption.ATOMIC_MOVE);
+        try {
+            Files.move(from, to, StandardCopyOption.ATOMIC_MOVE);
+        } catch (FileAlreadyExistsException e) {
+            // FAT32 says so for some short names, such as ÄPFEL.TXT, and does nothing.
+        }
         if (isListed(to)) return;
         Path between = to.resolveSibling(to.getFileName() + "~");
         while (attributes(between) != null) between = between.resolveSibling(between.getFileName() + "~");
@@ -389,12 +393,17 @@ public final class DeviceSource implements FileSource {
         return found;
     }
 
-    /** Writes the folder's list of names to the disk. Without it, a rename can be undone by a dead battery. */
-    private static void settle(Path folder) {
+    /**
+     * Writes the folder's list of names to the disk. Without it, a rename can be undone by a dead battery. When a card is
+     * pulled at this moment, Linux goes on showing the new name from its memory, and no other call fails.
+     */
+    private void settle(Path folder) throws IOException {
         try (FileChannel ch = FileChannel.open(folder, StandardOpenOption.READ)) {
             ch.force(true);
-        } catch (IOException ignored) {
-            // Some file systems can't do that for a folder; then there is nothing more to do.
+        } catch (IOException e) {
+            online();
+            if (isLost(e)) throw e;
+            // Some file systems can't do that for a folder, each with an answer of its own. Then there is nothing more to do.
         }
     }
 
@@ -531,6 +540,24 @@ public final class DeviceSource implements FileSource {
         return m != null && m.toLowerCase(Locale.ROOT).contains(what);
     }
 
+    /** Whether the error says that nothing more gets onto this storage. */
+    static boolean isLost(IOException e) {
+        return isReadOnly(e) || isGone(e) || isFaulty(e);
+    }
+
+    private static boolean isReadOnly(IOException e) {
+        return says(e, "read-only");
+    }
+
+    private static boolean isGone(IOException e) {
+        return says(e, "not connected") || says(e, "connection abort") || says(e, "no such device");
+    }
+
+    private static boolean isFaulty(IOException e) {
+        // The first one is what Android says, the second one Linux.
+        return says(e, "i/o error") || says(e, "input/output error") || says(e, "structure needs cleaning");
+    }
+
     private IOException explain(IOException e, String path, String what) {
         if (e instanceof SourceException || e instanceof StoppedException) return e;
         try {
@@ -550,14 +577,13 @@ public final class DeviceSource implements FileSource {
         if (says(e, "invalid argument") || says(e, "name too long") || says(e, "illegal byte sequence") || says(e, "invalid or incomplete")) {
             return badName(quoted(path) + " isn't a name that " + name + " can hold.", e);
         }
-        if (says(e, "read-only")) {
+        if (isReadOnly(e)) {
             return new SourceException(SourceException.Kind.DENIED, name + " can only be read.", e);
         }
-        if (says(e, "not connected") || says(e, "connection abort") || says(e, "no such device")) {
+        if (isGone(e)) {
             return new SourceException(SourceException.Kind.OFFLINE, name + " isn't connected any more.", e);
         }
-        // The first one is what Android says, the second one Linux.
-        if (says(e, "i/o error") || says(e, "input/output error") || says(e, "structure needs cleaning")) {
+        if (isFaulty(e)) {
             return new SourceException(SourceException.Kind.DAMAGED, name + " has a fault at " + quoted(path) + ".", e);
         }
         if (e instanceof AccessDeniedException || says(e, "permitted") || says(e, "denied")) {

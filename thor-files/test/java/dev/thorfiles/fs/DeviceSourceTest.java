@@ -107,6 +107,39 @@ public class DeviceSourceTest {
         Check.same(data, SourceContract.read(s, "/Album/photo.jpg"));
     }
 
+    /** FAT32 refuses such a rename for some of these, so this needs a card, see {@code TEST_AT} in {@code test.sh}. */
+    @Test
+    public void onlyTheCaseOfAShortNameChanges() throws IOException {
+        byte[] data = SourceContract.bytes(500, 4);
+        for (String[] way : new String[][] {{"/IMG_0001.JPG", "/img_0001.jpg"}, {"/ÄPFEL.TXT", "/äpfel.txt"}, {"/éTÉ.TXT", "/Été.txt"}}) {
+            SourceContract.write(s, way[0], data, false);
+            s.move(way[0], way[1], Stop.NEVER);
+            Check.same(new String[] {way[1].substring(1)}, root.list());
+            s.move(way[1], way[0], Stop.NEVER);
+            Check.same(new String[] {way[0].substring(1)}, root.list());
+            Check.same(data, SourceContract.read(s, way[0]));
+            s.delete(way[0], Stop.NEVER);
+        }
+        s.makeFolder("/ÄPFEL", Stop.NEVER);
+        SourceContract.write(s, "/ÄPFEL/IMG_0001.JPG", data, false);
+        s.move("/ÄPFEL", "/äpfel", Stop.NEVER);
+        Check.same(new String[] {"äpfel"}, root.list());
+        Check.same(data, SourceContract.read(s, "/äpfel/IMG_0001.JPG"));
+    }
+
+    /** What a place answers when it can't write the list of a folder's names to the disk, and whether files are in danger then. */
+    @Test
+    public void onlyLostStorageMakesASaveFail() {
+        for (String s : new String[] {"I/O error", "Input/output error", "Structure needs cleaning", "No such device", "No such device or address",
+                "Transport endpoint is not connected", "Software caused connection abort", "Read-only file system"}) {
+            Check.that(DeviceSource.isLost(new IOException(s)), s);
+        }
+        for (String s : new String[] {"Invalid argument", "Operation not supported on transport endpoint", "Function not implemented", "Permission denied",
+                "Operation not permitted", "Bad file descriptor", "Is a directory", "Inappropriate ioctl for device", "Force failed", null}) {
+            Check.that(!DeviceSource.isLost(new IOException(s)), String.valueOf(s));
+        }
+    }
+
     /** Only FAT32 has such a limit, so this needs a card, see {@code TEST_AT} in {@code test.sh}. */
     @Test
     public void whatIsTooBigForTheFileSystemIsToldBeforeTheWork() throws IOException {
