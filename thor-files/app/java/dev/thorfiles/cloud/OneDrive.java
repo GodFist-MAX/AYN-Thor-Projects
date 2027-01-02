@@ -24,6 +24,8 @@ final class OneDrive extends Remote {
     private static final String NOT_IN_NAMES = "\"*:<>?/\\|";
 
     private Node root;
+    /** Null: nobody has asked yet. */
+    private Boolean personal;
 
     OneDrive(Api api) {
         super(api);
@@ -184,7 +186,7 @@ final class OneDrive extends Remote {
     @Override
     Node move(Node item, Node folder, String name, Stop stop) throws IOException {
         Node own = item.own();
-        if (!own.drive.equals(folder.drive)) throw new SourceException(Kind.UNSUPPORTED, "“" + item.name + "” is in somebody else's OneDrive.");
+        if (!sameDrive(own, folder)) throw new SourceException(Kind.UNSUPPORTED, "“" + item.name + "” is in somebody else's OneDrive.");
         return change(own, Json.of("name", name.equals(own.name) ? null : name,
                 "parentReference", own.parent.equals(folder.id) ? null : Json.of("id", folder.id)), stop);
     }
@@ -192,7 +194,7 @@ final class OneDrive extends Remote {
     /** Only files, because a copied folder would give all that is in it the time of the copy. */
     @Override
     Node copy(Node item, Node folder, String name, Stop stop) throws IOException {
-        if (item.folder || !item.drive.equals(folder.drive)) return null;
+        if (item.folder || !sameDrive(item, folder)) return null;
         String watch;
         try (Reply r = api.call(Request.post(at(item) + "/copy").about(item.name)
                 .json(Json.of("parentReference", Json.of("driveId", folder.drive, "id", folder.id), "name", name)), stop)) {
@@ -226,6 +228,23 @@ final class OneDrive extends Remote {
     @Override
     void restore(Node item, Stop stop) throws IOException {
         api.json(Request.post(API + "me/drive/items/" + Request.encode(item.own().id) + "/restore").json(Json.of()).about(item.name), stop);
+    }
+
+    /** Microsoft has no call for the accounts of companies and schools, nor for what was in somebody else's OneDrive. */
+    @Override
+    synchronized boolean restores(Node item, Stop stop) throws IOException {
+        if (personal == null) personal = api.json(Request.get(API + "me/drive?$select=driveType"), stop).text("driveType").equals("personal");
+        return personal && sameDrive(item, root(stop));
+    }
+
+    /** Graph isn't always of one mind about the case of these IDs. */
+    private static boolean sameDrive(Node a, Node b) {
+        return a.drive.equalsIgnoreCase(b.drive);
+    }
+
+    @Override
+    boolean same(Node a, Node b) {
+        return a.id.equals(b.id) && sameDrive(a, b);
     }
 
     @Override

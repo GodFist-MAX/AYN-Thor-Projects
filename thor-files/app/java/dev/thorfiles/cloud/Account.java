@@ -1,5 +1,7 @@
 package dev.thorfiles.cloud;
 
+import dev.thorfiles.fs.SourceException;
+
 import java.io.File;
 import java.io.IOException;
 
@@ -54,5 +56,10 @@ public final class Account implements Token.Keeper {
     public void ended() {
         lasting = "";
         all.ended(this);
+    }
+
+    @Override
+    public SourceException who(SourceException why) {
+        return new SignInException(this, why);
     }
 }

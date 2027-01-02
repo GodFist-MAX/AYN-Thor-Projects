@@ -256,6 +256,11 @@ final class PCloud extends Remote {
             this.size = size;
         }
 
+        @Override
+        String part() {
+            return part;
+        }
+
         private Request put() {
             started = true;
             return new Request("PUT", Request.url(server + "uploadfile", "folderid", number(folder), "filename", part, "nopartial", 1,

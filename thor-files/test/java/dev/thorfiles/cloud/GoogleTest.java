@@ -75,8 +75,8 @@ public class GoogleTest {
             Check.that(p.branch.stat("/box/report.pdf", Stop.NEVER) != null, "something is there");
             for (SourceException e : Arrays.asList(
                     Check.fails(Kind.UNSUPPORTED, () -> read(p.branch, "/box/report.pdf")),
-                    Check.fails(Kind.UNSUPPORTED, () -> p.branch.delete("/box/report.pdf")),
-                    Check.fails(Kind.UNSUPPORTED, () -> p.branch.move("/box/report.pdf", "/box/x.pdf")),
+                    Check.fails(Kind.UNSUPPORTED, () -> p.branch.delete("/box/report.pdf", Stop.NEVER)),
+                    Check.fails(Kind.UNSUPPORTED, () -> p.branch.move("/box/report.pdf", "/box/x.pdf", Stop.NEVER)),
                     Check.fails(Kind.UNSUPPORTED, () -> SourceContract.write(p.branch, "/box/report.pdf", b("x"), true)))) {
                 Check.same("Several items are called “report.pdf”. Refresh the folder to see them one by one.", e.getMessage());
             }
@@ -86,11 +86,11 @@ public class GoogleTest {
             SourceContract.write(p.branch, "/box/" + r1, b("one, changed"), true);
             Check.same("one, changed", new String(one.data, StandardCharsets.UTF_8));
             Check.same("two", new String(two.data, StandardCharsets.UTF_8));
-            p.branch.delete("/box/" + r2);
+            p.branch.delete("/box/" + r2, Stop.NEVER);
             Check.same(set("report.pdf", fa, fc, "single.txt"), names(p.branch, "/box"));
             Check.same("one, changed", read(p.branch, "/box/report.pdf"));
             Check.same("one, changed", read(p.branch, "/box/" + r1));
-            p.branch.move("/box/" + fa, "/box/Photos 2026");
+            p.branch.move("/box/" + fa, "/box/Photos 2026", Stop.NEVER);
             Check.same("Photos 2026", a.name);
             Check.same(set("report.pdf", "Photos 2026", "Photos", "single.txt"), names(p.branch, "/box"));
         });
@@ -103,17 +103,17 @@ public class GoogleTest {
             StandIn.Item one = g.file(box, "report.pdf", b("one")), two = g.file(box, "report.pdf", b("two"));
             String m = " [" + mark(one) + "]";
             names(p.branch, "/box");
-            p.branch.move("/box/report" + m + ".pdf", "/box/invoice" + m + ".pdf");
+            p.branch.move("/box/report" + m + ".pdf", "/box/invoice" + m + ".pdf", Stop.NEVER);
             Check.same("invoice.pdf", one.name);
             Check.same("one", read(p.branch, "/box/invoice.pdf"));
-            p.branch.makeFolder("/box/sub");
-            p.branch.move("/box/report [" + mark(two) + "].pdf", "/box/sub/report [" + mark(two) + "].pdf");
+            p.branch.makeFolder("/box/sub", Stop.NEVER);
+            p.branch.move("/box/report [" + mark(two) + "].pdf", "/box/sub/report [" + mark(two) + "].pdf", Stop.NEVER);
             Check.same("report.pdf", two.name);
 
             // A file can really be called like that. Then it isn't a mark.
             StandIn.Item real = g.file(box, "notes" + m + ".txt", b("real"));
             Check.same("real", read(p.branch, "/box/notes" + m + ".txt"));
-            p.branch.move("/box/notes" + m + ".txt", "/box/words" + m + ".txt");
+            p.branch.move("/box/notes" + m + ".txt", "/box/words" + m + ".txt", Stop.NEVER);
             Check.same("words" + m + ".txt", real.name);
         });
     }
@@ -151,9 +151,9 @@ public class GoogleTest {
             Check.same("“Survey” only exists on Google's own pages. Show it on the web.", e.getMessage());
 
             // Renaming keeps the ending out of the document's own name, with and without it.
-            p.branch.move("/box/Costs 1.5.xlsx", "/box/Costs 2.xlsx");
+            p.branch.move("/box/Costs 1.5.xlsx", "/box/Costs 2.xlsx", Stop.NEVER);
             Check.same("Costs 2", costs.name);
-            p.branch.move("/box/Costs 2.xlsx", "/box/Costs 3");
+            p.branch.move("/box/Costs 2.xlsx", "/box/Costs 3", Stop.NEVER);
             Check.same("Costs 3", costs.name);
             Check.same("exported Costs 1.5", read(p.branch, "/box/Costs 3.xlsx"));
 
@@ -194,9 +194,9 @@ public class GoogleTest {
             Check.fails(Kind.NOT_FOUND, () -> read(p.branch, "/box/dead"));
             Check.fails(Kind.UNSUPPORTED, () -> read(p.branch, "/box/to folder"));
 
-            p.branch.move("/box/to folder", "/box/renamed");
+            p.branch.move("/box/to folder", "/box/renamed", Stop.NEVER);
             Check.same("Deep", deep.name, "the folder behind it keeps its name");
-            p.branch.delete("/box/renamed");
+            p.branch.delete("/box/renamed", Stop.NEVER);
             Check.that(!deep.trashed && !file.trashed, "only the link went into the trash");
 
             // Replacing a link puts a file in its place and leaves alone what it leads to.
@@ -218,13 +218,13 @@ public class GoogleTest {
             Check.same(set("Trip"), names(p.branch, "/Shared with me"));
             Check.same("photo", read(p.branch, "/Shared with me/Trip/photo.jpg"));
             Check.same("/Shared with me/Trip", p.branch.follow("/box/to Trip", Stop.NEVER));
-            Check.same("Only its owner can delete “photo.jpg”.", Check.fails(Kind.DENIED, () -> p.branch.delete("/Shared with me/Trip/photo.jpg")).getMessage());
+            Check.same("Only its owner can delete “photo.jpg”.", Check.fails(Kind.DENIED, () -> p.branch.delete("/Shared with me/Trip/photo.jpg", Stop.NEVER)).getMessage());
             Check.fails(Kind.DENIED, () -> SourceContract.write(p.branch, "/Shared with me/new.txt", b("x"), false));
-            Check.fails(Kind.DENIED, () -> p.branch.makeFolder("/Shared with me/new"));
-            Check.fails(Kind.DENIED, () -> p.branch.move("/Shared with me", "/x"));
+            Check.fails(Kind.DENIED, () -> p.branch.makeFolder("/Shared with me/new", Stop.NEVER));
+            Check.fails(Kind.DENIED, () -> p.branch.move("/Shared with me", "/x", Stop.NEVER));
             Check.fails(Kind.DENIED, () -> p.branch.trash("/Shared with me", Stop.NEVER));
             Check.that(p.branch.copyInside("/Shared with me/Trip/photo.jpg", "/box/mine.jpg", Stop.NEVER), "a copy of it is the user's own");
-            p.branch.delete("/box/mine.jpg");
+            p.branch.delete("/box/mine.jpg", Stop.NEVER);
         });
     }
 
@@ -234,21 +234,21 @@ public class GoogleTest {
         drive((p, g, box) -> {
             SourceContract.write(p.branch, "/box/old.txt", b("old"), false);
             SourceContract.write(p.branch, "/box/away.txt", b("away"), false);
-            p.branch.makeFolder("/box/sub");
+            p.branch.makeFolder("/box/sub", Stop.NEVER);
             g.lag(true);
             SourceContract.write(p.branch, "/box/new.txt", b("new"), false);
-            p.branch.delete("/box/old.txt");
-            p.branch.move("/box/away.txt", "/box/sub/here.txt");
-            p.branch.makeFolder("/box/sub 2");
+            p.branch.delete("/box/old.txt", Stop.NEVER);
+            p.branch.move("/box/away.txt", "/box/sub/here.txt", Stop.NEVER);
+            p.branch.makeFolder("/box/sub 2", Stop.NEVER);
             Check.same(set("new.txt", "sub", "sub 2"), names(p.branch, "/box"));
             Check.same(set("here.txt"), names(p.branch, "/box/sub"));
             Check.same(null, p.branch.stat("/box/old.txt", Stop.NEVER));
             Check.same(null, p.branch.stat("/box/away.txt", Stop.NEVER));
             Check.same("new", read(p.branch, "/box/new.txt"));
             Check.fails(Kind.EXISTS, () -> SourceContract.write(p.branch, "/box/new.txt", b("x"), false));
-            Check.fails(Kind.EXISTS, () -> p.branch.delete("/box/sub"));
-            p.branch.delete("/box/sub/here.txt");
-            p.branch.delete("/box/sub");
+            Check.fails(Kind.EXISTS, () -> p.branch.delete("/box/sub", Stop.NEVER));
+            p.branch.delete("/box/sub/here.txt", Stop.NEVER);
+            p.branch.delete("/box/sub", Stop.NEVER);
             g.lag(false);
             Check.same(set("new.txt", "sub 2"), names(p.branch, "/box"));
         });
@@ -266,9 +266,9 @@ public class GoogleTest {
             Check.same("lines", read(p.branch, "/box/two␊lines"));
             Check.same("real", read(p.branch, "/box/real／sign.txt"));
             Check.same("in it", read(p.branch, "/box/．．/in it's \\ folder.txt"));
-            p.branch.move("/box/AC／DC.mp3", "/box/AC／DC live.mp3");
+            p.branch.move("/box/AC／DC.mp3", "/box/AC／DC live.mp3", Stop.NEVER);
             Check.same("AC/DC live.mp3", slash.name);
-            p.branch.delete("/box/two␊lines");
+            p.branch.delete("/box/two␊lines", Stop.NEVER);
             Check.that(line.trashed, "it is gone");
         });
     }
@@ -286,6 +286,30 @@ public class GoogleTest {
             names(p.branch, "/box");
             Check.same("new", read(p.branch, "/box/sub/b.txt"));
             Check.same(null, p.branch.stat("/box/sub/a.txt", Stop.NEVER));
+        });
+    }
+
+    /** To Google, a folder in the trash looks like an empty one. */
+    @Test
+    public void noticesWhenAFolderHasGone() throws Exception {
+        drive((p, g, box) -> {
+            StandIn.Item sub = g.folder(box, "sub"), a = g.file(sub.id, "a.txt", b("a"));
+            Check.same(set("a.txt"), names(p.branch, "/box/sub"));
+            sub.trashed = a.trashed = true;
+            Check.same(set(), names(p.branch, "/box"));
+            Check.fails(Kind.NOT_FOUND, () -> names(p.branch, "/box/sub"));
+        });
+    }
+
+    /** The account's token goes along with each piece of an upload. */
+    @Test
+    public void sendsPiecesOnlyToGoogle() throws Exception {
+        drive((p, g, box) -> {
+            for (String at : new String[] {"https://www.googleapis.com.example.com/upload?id=1", "http://www.googleapis.com/upload?id=1", ""}) {
+                p.server.instead(c -> c.query.contains("uploadType=resumable"), new Server.Answer(200).header("Location", at));
+                Check.fails(Kind.UNSUPPORTED, () -> SourceContract.write(p.branch, "/box/a.txt", b("a"), false));
+            }
+            Check.same(0, p.server.count("PUT "));
         });
     }
 }

@@ -142,6 +142,8 @@ final class Server implements Closeable {
         REFUSED,
         /** The service does what it was asked for, and then its answer gets lost. */
         UNANSWERED,
+        /** The service does what it was asked for, and then says that something is wrong with it. */
+        BROKEN,
         /** Only the first half of the answer arrives. */
         HALF
     }
@@ -267,6 +269,7 @@ final class Server implements Closeable {
                     log.accept(c + "\n  lost");
                     return;
                 }
+                if (f != null && f.trouble == Trouble.BROKEN) a = new Answer(503);
                 log.accept(c + "\n  " + a.status);
                 if (f != null && f.trouble == Trouble.UNANSWERED) return;
                 write(out, a, c, f != null && f.trouble == Trouble.HALF);

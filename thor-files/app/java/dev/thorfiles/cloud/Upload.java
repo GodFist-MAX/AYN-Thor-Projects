@@ -56,6 +56,11 @@ abstract class Upload implements Closeable {
         return sent;
     }
 
+    /** The name that the file has in its folder until it is complete, or null if it doesn't show there. */
+    String part() {
+        return null;
+    }
+
     /** Sends a piece until the service has all of it. */
     final void push(byte[] b, int length, long whole, Stop stop) throws IOException {
         long start = sent, end = start + length, stuck = System.nanoTime();

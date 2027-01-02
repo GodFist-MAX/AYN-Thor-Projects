@@ -80,7 +80,9 @@ final class Api {
             Json a = r.status < 300 ? r.json() : error(r);
             check(r, a, q);
             return a;
-        } catch (SourceException | StoppedException e) {
+        } catch (SourceException e) {
+            throw token.who(e);
+        } catch (StoppedException e) {
             throw e;
         } catch (IOException e) {
             throw offline(e);
@@ -134,7 +136,7 @@ final class Api {
                 }
                 wait = Math.max(wait, e.wait);
                 busy += wait;
-                if (!e.busy || q.once || busy > BUSY) throw e;
+                if (!e.busy || q.once || busy > BUSY) throw token == null ? e : token.who(e);
             } catch (SourceException e) {
                 throw e;
             } catch (IOException e) {

@@ -389,11 +389,13 @@ final class Drive extends Remote {
             Request q = new Request(replace == null ? "POST" : "PATCH", at).json(about()).about(name);
             if (type() != null) q.header("X-Upload-Content-Type", type());
             if (length >= 0) q.header("X-Upload-Content-Length", Long.toString(length));
+            String to;
             try (Reply r = api.call(q, stop)) {
-                session = r.header("Location");
+                to = r.header("Location");
             }
             // The token goes along with each piece, so it has to be Google who gets it.
-            if (!session.startsWith("https://www.googleapis.com/")) throw new SourceException(Kind.UNSUPPORTED, "Google Drive didn't start the upload of “" + name + "”.");
+            if (!to.startsWith("https://www.googleapis.com/")) throw new SourceException(Kind.UNSUPPORTED, "Google Drive didn't start the upload of “" + name + "”.");
+            session = to;
         }
 
         @Override

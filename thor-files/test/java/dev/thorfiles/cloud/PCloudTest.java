@@ -2,6 +2,7 @@ package dev.thorfiles.cloud;
 
 import dev.thorfiles.Check;
 import dev.thorfiles.Test;
+import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.FileSink;
 import dev.thorfiles.fs.SourceContract;
 import dev.thorfiles.fs.SourceException.Kind;
@@ -33,7 +34,7 @@ public class PCloudTest {
             Check.same(new TreeSet<>(Arrays.asList("a.txt", "A.txt")), new TreeSet<>(SourceContract.list(p.branch, "/box").keySet()));
             Check.same(new byte[] {1}, SourceContract.read(p.branch, "/box/a.txt"));
             Check.same(new byte[] {2}, SourceContract.read(p.branch, "/box/A.txt"));
-            Check.fails(Kind.EXISTS, () -> p.branch.move("/box/a.txt", "/box/A.txt"));
+            Check.fails(Kind.EXISTS, () -> p.branch.move("/box/a.txt", "/box/A.txt", Stop.NEVER));
         });
     }
 
@@ -62,6 +63,23 @@ public class PCloudTest {
         });
     }
 
+    /** When the app ends right before the file gets its name, somebody has to know what to delete. */
+    @Test
+    public void saysWhereItsUnfinishedFileIs() throws Exception {
+        drive((p, c, box) -> {
+            FileSink out = p.branch.write("/box/a.txt", 3, false, Stop.NEVER);
+            String part = out.part();
+            Check.that(FileSink.isPart(FilePath.name(part)) && "/box".equals(FilePath.parent(part)), part);
+            out.write(new byte[] {1, 2, 3});
+            p.server.instead(q -> q.path.equals("/renamefile"), Server.Answer.json(200, Json.of("result", 2003, "error", "Access denied.")));
+            Check.fails(Kind.DENIED, out::commit);
+            Check.same(Collections.singleton(FilePath.name(part)), SourceContract.list(p.branch, "/box").keySet());
+            p.branch.delete(part, Stop.NEVER);
+            out.close();
+            Check.same(0, SourceContract.list(p.branch, "/box").size());
+        });
+    }
+
     @Test
     public void checksAFileBeforeItReplacesAnything() throws Exception {
         drive((p, c, box) -> {
@@ -86,7 +104,7 @@ public class PCloudTest {
             Check.same(new byte[] {9}, other.data);
             Check.that(!other.trashed, "it is still there");
             SourceContract.write(p.branch, "/box/b.txt", new byte[] {1}, false);
-            Check.fails(Kind.EXISTS, () -> p.branch.move("/box/b.txt", "/box/a.txt"));
+            Check.fails(Kind.EXISTS, () -> p.branch.move("/box/b.txt", "/box/a.txt", Stop.NEVER));
             Check.same(2, SourceContract.list(p.branch, "/box").size());
         });
     }
@@ -109,7 +127,7 @@ public class PCloudTest {
             Object[][] all = {{2003, Kind.DENIED}, {2008, Kind.NO_SPACE}, {2028, Kind.DENIED}, {2001, Kind.BAD_NAME}, {1234, Kind.UNSUPPORTED}};
             for (Object[] a : all) {
                 p.server.instead(q -> q.path.equals("/createfolder"), Server.Answer.json(200, Json.of("result", a[0], "error", "Some words.")));
-                Check.fails((Kind) a[1], () -> p.branch.makeFolder("/box/x"));
+                Check.fails((Kind) a[1], () -> p.branch.makeFolder("/box/x", Stop.NEVER));
             }
         });
     }

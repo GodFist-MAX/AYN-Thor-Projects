@@ -17,7 +17,7 @@ final class Sending extends OutputStream {
     /** So long one piece may take. Android has no limit of its own for sending, only for waiting. */
     private static final long STUCK = TimeUnit.SECONDS.toNanos(60);
 
-    private static final ScheduledExecutorService WATCHDOG = Executors.newSingleThreadScheduledExecutor(r -> {
+    static final ScheduledExecutorService WATCHDOG = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "cloud watchdog");
         t.setDaemon(true);
         return t;

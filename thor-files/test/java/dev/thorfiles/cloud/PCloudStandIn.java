@@ -221,7 +221,7 @@ final class PCloudStandIn extends StandIn {
                 if (c.method.equals("PUT") && data.length == 0) return json(c, Json.of("result", 0, "metadata", Arrays.asList(), "fileids", Arrays.asList()));
                 Item i = child(in.id, file, false);
                 if (i == null) i = file(in.id, file, data);
-                i.data = data;
+                i.data = arrived(data);
                 i.version++;
                 i.modified = f.containsKey("mtime") ? Long.parseLong(f.get("mtime")) * 1000 : System.currentTimeMillis() / 1000 * 1000;
                 return json(c, Json.of("result", 0, "fileids", Arrays.asList(Long.parseLong(i.id.substring(1))), "metadata", Arrays.asList(show(i))));

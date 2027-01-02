@@ -15,7 +15,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * The accounts that are signed in, and the client IDs that the user got from the services. All of it is in the app's
- * store for passwords.
+ * store for passwords, so everything that can throw an IOException belongs on a background thread.
  */
 public final class Accounts {
     /** Keeps secrets encrypted. */
@@ -36,21 +36,38 @@ public final class Accounts {
     private final File spool;
     private final List<Account> all = new CopyOnWriteArrayList<>();
     private final List<Runnable> watchers = new CopyOnWriteArrayList<>();
+    private volatile boolean loaded;
 
     /** Spool: a folder that only this app can read, for files on their way. */
-    Accounts(Safe safe, Http http, Map<String, String> built, File spool) throws IOException {
+    Accounts(Safe safe, Http http, Map<String, String> built, File spool) {
         this.safe = safe;
         this.http = http;
         this.built = built;
         this.spool = spool;
-        Spool.clear(spool);
-        for (String id : text(LIST).split(" ")) {
-            Json a = id.isEmpty() ? Json.NONE : Json.parse(text(ACCOUNT + id));
-            Service s = Service.of(a.text("service"));
-            if (s == null) continue;
-            all.add(new Account(this, http, spool, id, s, new Client(a.text("client"), a.text("secret")), a.text("host"), a.text("who"), a.text("label"),
-                    a.text("name"), text(TOKEN + id)));
+    }
+
+    /** Reads the accounts, if nobody has done that yet. Until then there seem to be none. */
+    void load() throws IOException {
+        if (loaded) return;
+        synchronized (this) {
+            if (loaded) return;
+            List<Account> found = new ArrayList<>();
+            for (String id : text(LIST).split(" ")) {
+                Json a = id.isEmpty() ? Json.NONE : Json.parse(text(ACCOUNT + id));
+                Service s = Service.of(a.text("service"));
+                if (s == null) continue;
+                found.add(new Account(this, http, spool, id, s, new Client(a.text("client"), a.text("secret")), a.text("host"), a.text("who"), a.text("label"),
+                        a.text("name"), text(TOKEN + id)));
+            }
+            Spool.clear(spool);
+            all.addAll(found);
+            loaded = true;
         }
+        changed();
+    }
+
+    boolean loaded() {
+        return loaded;
     }
 
     private String text(String name) throws IOException {
@@ -124,6 +141,7 @@ public final class Accounts {
      * new permission and stays the same folder.
      */
     Account finish(SignIn s, Stop stop) throws IOException {
+        load();
         Json tokens = s.finish(http, stop);
         String lasting = tokens.text(s.service.lasts());
         if (lasting.isEmpty()) throw new SourceException(Kind.DENIED, s.service.name + " gave no lasting permission. Try to sign in again.");

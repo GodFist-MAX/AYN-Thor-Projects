@@ -47,19 +47,19 @@ public class MicrosoftTest {
             byte[] data = SourceContract.bytes(11 << 20, 3);
             SourceContract.write(p.branch, "/box/Trip/new.bin", data, false);
             Check.same(data, m.data(trip.id, "new.bin"));
-            p.branch.delete("/box/Trip/new.bin");
-            p.branch.makeFolder("/box/Trip/sub");
-            p.branch.move("/box/Trip/photo.jpg", "/box/Trip/sub/photo.jpg");
+            p.branch.delete("/box/Trip/new.bin", Stop.NEVER);
+            p.branch.makeFolder("/box/Trip/sub", Stop.NEVER);
+            p.branch.move("/box/Trip/photo.jpg", "/box/Trip/sub/photo.jpg", Stop.NEVER);
 
             // Between two drives, a file is copied and not moved.
-            Check.fails(Kind.UNSUPPORTED, () -> p.branch.move("/box/Trip/sub/photo.jpg", "/box/photo.jpg"));
+            Check.fails(Kind.UNSUPPORTED, () -> p.branch.move("/box/Trip/sub/photo.jpg", "/box/photo.jpg", Stop.NEVER));
             Check.same(false, p.branch.copyInside("/box/Trip/sub/photo.jpg", "/box/photo.jpg", Stop.NEVER));
 
             // Renaming and deleting the folder only touch the way to it.
-            p.branch.move("/box/Trip", "/box/Our trip");
+            p.branch.move("/box/Trip", "/box/Our trip", Stop.NEVER);
             Check.same("Bens trip", trip.name);
             Check.same("Our trip", entry.name);
-            p.branch.delete("/box/Our trip");
+            p.branch.delete("/box/Our trip", Stop.NEVER);
             Check.that(entry.trashed && !trip.trashed && !photo.trashed, "Ben still has his folder");
             Check.same(0, SourceContract.list(p.branch, "/box").size());
         });
@@ -149,7 +149,7 @@ public class MicrosoftTest {
             p.server.calls.clear();
             for (String name : new String[] {"a:b.txt", "what?.txt", "a|b", "x*", "\"x\"", "<x>", "a\\b", "ends with a dot.", "ends with a space ", " starts with one"}) {
                 Check.fails(Kind.BAD_NAME, () -> SourceContract.write(p.branch, "/box/" + name, new byte[] {1}, false));
-                Check.fails(Kind.BAD_NAME, () -> p.branch.makeFolder("/box/" + name));
+                Check.fails(Kind.BAD_NAME, () -> p.branch.makeFolder("/box/" + name, Stop.NEVER));
                 Check.same(null, p.branch.stat("/box/" + name, Stop.NEVER));
             }
             Check.same(0, p.server.count("POST"));

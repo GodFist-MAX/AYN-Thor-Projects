@@ -24,18 +24,20 @@ final class CloudSink extends FileSink {
     private final Done done;
     private final long size;
     private final boolean over;
+    private final String part;
     private final MessageDigest digest;
     private byte[] piece;
     private int filled;
     private long written;
-    private boolean finished;
+    private boolean finished, checked;
 
-    /** Over: it becomes the new version of a file that is there. */
-    CloudSink(Remote remote, Upload upload, long size, boolean over, Stop stop, Done done) {
+    /** Over: it becomes the new version of a file that is there. Part: see {@link #part}. */
+    CloudSink(Remote remote, Upload upload, long size, boolean over, String part, Stop stop, Done done) {
         this.remote = remote;
         this.upload = upload;
         this.size = size;
         this.over = over;
+        this.part = part;
         this.stop = stop;
         this.done = done;
         digest = Sum.digest(remote.uploadSum());
@@ -43,9 +45,19 @@ final class CloudSink extends FileSink {
         piece = new byte[size >= 0 ? (int) Math.min(size, upload.piece) : 64 << 10];
     }
 
-    /** When the file was changed. Counts only before the first {@link #write}. */
-    void time(long modified) {
+    @Override
+    public void setTime(long modified) {
         upload.modified = modified;
+    }
+
+    @Override
+    public boolean checked() {
+        return checked;
+    }
+
+    @Override
+    public String part() {
+        return part;
     }
 
     @Override
@@ -79,9 +91,8 @@ final class CloudSink extends FileSink {
         if (size >= 0 && written < size) {
             throw new SourceException(Kind.DAMAGED, "Only " + written + " of " + size + " bytes of “" + upload.name + "” arrived.");
         }
-        stop.check();
         Sum sum = Sum.of(remote.uploadSum(), Sum.hex(digest.digest()));
-        Node made = upload.last(piece, filled, sum, stop);
+        Node made = Branch.change(stop, late -> upload.last(piece, filled, sum, late));
         finished = true;
         if (made.sum != null && !made.sum.digits.equals(sum.digits) || made.size >= 0 && made.size != written) {
             // The trash would take the older versions along.
@@ -89,6 +100,7 @@ final class CloudSink extends FileSink {
             throw new SourceException(Kind.DAMAGED, "“" + upload.name + "” arrived damaged at " + remote.api.service.name
                     + (over ? ". Its website still has the version from before." : ". Try it again."));
         }
+        checked = made.sum != null;
         done.done(made);
         upload.close();
     }

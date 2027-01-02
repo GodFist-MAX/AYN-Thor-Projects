@@ -56,6 +56,7 @@ public class SignInTest {
 
         void start() throws IOException {
             accounts = new Accounts(safe, new Http(p.server::detour), Collections.emptyMap(), Check.folder());
+            accounts.load();
         }
 
         void typeValues() throws IOException {
@@ -310,6 +311,76 @@ public class SignInTest {
         }
     }
 
+    /** The app's store answers slowly and not on the main thread, so the accounts come as soon as somebody needs them. */
+    @Test
+    public void readsTheAccountsWhenTheyAreNeeded() throws Exception {
+        try (ServicesTest.Place p = ServicesTest.dropbox()) {
+            App a = new App(p);
+            a.typeValues();
+            a.signIn();
+            boolean[] locked = {true};
+            Accounts late = new Accounts(new Accounts.Safe() {
+                @Override
+                public String get(String name) throws IOException {
+                    if (locked[0]) throw new IOException("The store doesn't answer.");
+                    return a.safe.get(name);
+                }
+
+                @Override
+                public void put(String name, String value) {
+                    throw new AssertionError("nothing has changed");
+                }
+            }, new Http(p.server::detour), Collections.emptyMap(), Check.folder());
+            CloudSource s = new CloudSource(late);
+            int[] told = {0};
+            late.watch(() -> told[0]++);
+            Check.same(0, late.all().size());
+            Check.fails(IOException.class, () -> SourceContract.list(s, "/"));
+            Check.that(!late.loaded(), "it tries again");
+            locked[0] = false;
+            Check.same(new byte[0].length, SourceContract.list(s, "/Dropbox/box").size());
+            Check.same(Collections.singleton("Dropbox"), SourceContract.list(s, "/").keySet());
+            Check.same(1, told[0]);
+        }
+    }
+
+    /** If the new one can't be written down, the app goes on with the old one, which is also what it has after a restart. */
+    @Test
+    public void usesNoPermissionThatItHasntWrittenDown() throws Exception {
+        try (ServicesTest.Place p = ServicesTest.microsoft(false)) {
+            String old = p.standIn.newLasting();
+            boolean[] full = {true};
+            Token t = new Token(OneDrive.SERVICE, new Client(p.standIn.clients.keySet().iterator().next(), ""), new Http(p.server::detour), old, new Token.Keeper() {
+                @Override
+                public void renewed(String now) throws IOException {
+                    if (full[0]) throw new IOException("no space");
+                }
+
+                @Override
+                public void ended() {
+                }
+            });
+            Check.fails(IOException.class, () -> t.get(null, Stop.NEVER));
+            full[0] = false;
+            t.get(null, Stop.NEVER);
+            for (Server.Call c : p.server.calls) Check.same(old, c.form().get("refresh_token"));
+            Check.same(2, p.server.calls.size());
+        }
+    }
+
+    /** An answer that comes too late must not bring back the permission of an account that the user has signed out. */
+    @Test
+    public void writesNothingForAnAccountThatHasGone() throws Exception {
+        each(a -> {
+            a.typeValues();
+            Account account = a.signIn();
+            a.accounts.signOut(account, Stop.NEVER);
+            account.renewed("late");
+            a.safe.all.keySet().removeIf(k -> k.startsWith("cloud.value."));
+            Check.same(Collections.emptyMap(), a.safe.all);
+        });
+    }
+
     @Test
     public void tellsWhenAnAccountHasToSignInAgain() throws Exception {
         each(a -> {
@@ -327,7 +398,7 @@ public class SignInTest {
             Check.that(!a.accounts.all().get(0).signedIn(), "and still knows it after a restart");
             Check.same(Collections.singleton(account.name), SourceContract.list(a.source(), "/").keySet(), "its folder stays");
 
-            a.source().move("/" + account.name, "/My files");
+            a.source().move("/" + account.name, "/My files", Stop.NEVER);
             Account again = a.signIn();
             Check.same(1, a.accounts.all().size(), "the same account again isn't a second one");
             Check.same(account.id, again.id);

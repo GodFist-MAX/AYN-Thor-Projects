@@ -200,10 +200,13 @@ final class Dropbox extends Remote {
 
     @Override
     void restore(Node item, Stop stop) throws IOException {
-        if (item.version.isEmpty()) {
-            throw new SourceException(Kind.UNSUPPORTED, "Dropbox only brings back folders on its website, under “Deleted files”.");
-        }
         call("files/restore", Json.of("path", item.id, "rev", item.version), item.name, stop);
+    }
+
+    /** Folders come back one file at a time, or on the website. */
+    @Override
+    boolean restores(Node item, Stop stop) {
+        return !item.folder;
     }
 
     @Override

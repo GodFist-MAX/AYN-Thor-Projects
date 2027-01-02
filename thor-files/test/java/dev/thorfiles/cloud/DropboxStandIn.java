@@ -34,8 +34,10 @@ final class DropboxStandIn extends StandIn {
     static final String ROOT = "id:root";
     private final Map<String, Session> sessions = new HashMap<>();
     private final Map<String, String[]> cursors = new HashMap<>();
-    /** Earlier versions, by their rev. */
+    /** What is in the trash, by its last rev. */
     private final Map<String, Item> versions = new HashMap<>();
+    /** The content that files had before, by its rev. */
+    private final Map<String, byte[]> earlier = new HashMap<>();
 
     DropboxStandIn(Server server) throws IOException {
         super(server);
@@ -210,6 +212,8 @@ final class DropboxStandIn extends StandIn {
             case "files/move_v2": case "files/copy_v2": return relocate(c, what.contains("move"), a);
             case "files/download": {
                 String path = a.text("path");
+                byte[] before = path.startsWith("rev:") ? earlier.get(path.substring(4)) : null;
+                if (before != null) return Server.Answer.bytes(before, c);
                 Item i = path.startsWith("rev:") ? null : there(path, "path");
                 if (i == null) for (Item o : items.values()) if (!o.folder && !o.trashed && ("rev:" + rev(o)).equals(path)) i = o;
                 if (i == null) throw no("path/not_found/..", tag("path", "not_found"));
@@ -219,8 +223,9 @@ final class DropboxStandIn extends StandIn {
             }
             case "files/upload":
                 if (c.body.length > 150 << 20) return bad("too big");
-                if (a.has("content_hash") && !same(c.body, Sum.BLOCKS, a.text("content_hash"))) throw no("content_hash_mismatch/..", tag("content_hash_mismatch"));
-                return json(c, show(commit(a, c.body, "path"), false));
+                byte[] data = arrived(c.body);
+                if (a.has("content_hash") && !same(data, Sum.BLOCKS, a.text("content_hash"))) throw no("content_hash_mismatch/..", tag("content_hash_mismatch"));
+                return json(c, show(commit(a, data, "path"), false));
             case "files/upload_session/start": {
                 Session s = new Session();
                 s.got = c.body;
@@ -234,7 +239,7 @@ final class DropboxStandIn extends StandIn {
             }
             case "files/upload_session/finish": {
                 Session s = append(a.at("cursor"), c.body, true);
-                Item i = commit(a.at("commit"), s.got, "path");
+                Item i = commit(a.at("commit"), arrived(s.got), "path");
                 s.closed = true;
                 s.got = new byte[0];
                 return json(c, show(i, false));
@@ -277,6 +282,7 @@ final class DropboxStandIn extends StandIn {
             if (!fits) throw no(what + "/conflict/file/..", Json.of(".tag", what, "reason", tag("conflict", "file")));
         }
         Item i = old == null ? place(to.text("path"), what, null) : old;
+        if (old != null) earlier.put(rev(old), old.data);
         i.data = data;
         i.version++;
         i.modified = to.has("client_modified") ? Drive.time(to.text("client_modified")) : System.currentTimeMillis();

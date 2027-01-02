@@ -7,6 +7,8 @@ import dev.thorfiles.fs.SourceException.Kind;
 import dev.thorfiles.fs.Stop;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.SeekableByteChannel;
 import java.util.Collections;
 
 /** What only Dropbox has: names that ignore case, missing folders that it makes by itself, and documents without a file. */
@@ -28,16 +30,16 @@ public class DropboxTest {
     public void changesOnlyTheCase() throws Exception {
         drive((p, d, box) -> {
             StandIn.Item i = d.file(box, "readme.TXT", new byte[] {1});
-            p.branch.move("/box/readme.TXT", "/box/ReadMe.txt");
+            p.branch.move("/box/readme.TXT", "/box/ReadMe.txt", Stop.NEVER);
             Check.same("ReadMe.txt", i.name);
             p.server.calls.clear();
-            p.branch.move("/box/ReadMe.txt", "/box/README.txt");
+            p.branch.move("/box/ReadMe.txt", "/box/README.txt", Stop.NEVER);
             Check.same(2, p.server.count("move_v2"));
 
             Server.Answer full = Server.Answer.json(409, Json.parse("{\"error_summary\":\"to/insufficient_space/..\",\"error\":{\".tag\":\"to\"}}"));
             int[] n = {0};
             p.server.instead(c -> c.path.endsWith("/move_v2") && ++n[0] == 2, full);
-            Check.fails(Kind.NO_SPACE, () -> p.branch.move("/box/README.txt", "/box/readme.txt"));
+            Check.fails(Kind.NO_SPACE, () -> p.branch.move("/box/README.txt", "/box/readme.txt", Stop.NEVER));
             Check.same("README.txt", i.name, "it has its old name again");
             Check.same(Collections.singleton("README.txt"), SourceContract.list(p.branch, "/box").keySet());
         });
@@ -51,7 +53,7 @@ public class DropboxTest {
             Check.same(2L, p.branch.stat("/BOX/photos/a.JPG", Stop.NEVER).size);
             Check.same(new byte[] {1, 2}, SourceContract.read(p.branch, "/box/PHOTOS/a.jpg"));
             Check.fails(Kind.EXISTS, () -> SourceContract.write(p.branch, "/box/photos/a.JPG", new byte[] {3}, false));
-            Check.fails(Kind.EXISTS, () -> p.branch.makeFolder("/box/PHOTOS"));
+            Check.fails(Kind.EXISTS, () -> p.branch.makeFolder("/box/PHOTOS", Stop.NEVER));
         });
     }
 
@@ -60,9 +62,9 @@ public class DropboxTest {
     public void makesNoFolderByAccident() throws Exception {
         drive((p, d, box) -> {
             Check.fails(Kind.NOT_FOUND, () -> SourceContract.write(p.branch, "/box/none/a.txt", new byte[] {1}, false));
-            Check.fails(Kind.NOT_FOUND, () -> p.branch.makeFolder("/box/none/sub"));
+            Check.fails(Kind.NOT_FOUND, () -> p.branch.makeFolder("/box/none/sub", Stop.NEVER));
             SourceContract.write(p.branch, "/box/a.txt", new byte[] {1}, false);
-            Check.fails(Kind.NOT_FOUND, () -> p.branch.move("/box/a.txt", "/box/none/a.txt"));
+            Check.fails(Kind.NOT_FOUND, () -> p.branch.move("/box/a.txt", "/box/none/a.txt", Stop.NEVER));
             Check.fails(Kind.NOT_FOUND, () -> p.branch.copyInside("/box/a.txt", "/box/none/a.txt", Stop.NEVER));
             Check.same(Collections.singleton("a.txt"), SourceContract.list(p.branch, "/box").keySet());
         });
@@ -104,9 +106,35 @@ public class DropboxTest {
             Check.that(p.branch.copyInside("/box/sub", "/box/copy", Stop.NEVER), "Dropbox copies folders");
             Check.same(1_500_000_000_000L, p.branch.stat("/box/copy/deep/a.txt", Stop.NEVER).modified);
             Check.same(false, p.branch.copyInside("/box/sub", "/box/sub/deep/inside", Stop.NEVER), "not into itself");
-            String note = p.branch.trash("/box/copy", Stop.NEVER);
-            Check.same("Dropbox only brings back folders on its website, under “Deleted files”.",
-                    Check.fails(Kind.UNSUPPORTED, () -> p.branch.restore(note, Stop.NEVER)).getMessage());
+        });
+    }
+
+    /** Somebody saves the file while it is being read. What arrives is the old one or the new one, and never half of each. */
+    @Test
+    public void readsOneVersionToItsEnd() throws Exception {
+        drive((p, d, box) -> {
+            byte[] old = SourceContract.bytes(3_000_000, 1), now = SourceContract.bytes(3_000_000, 2);
+            SourceContract.write(p.branch, "/box/a.bin", old, false);
+            try (SeekableByteChannel c = p.branch.open("/box/a.bin", Stop.NEVER)) {
+                ByteBuffer got = ByteBuffer.allocate(old.length);
+                while (got.position() < 600_000) c.read(got);
+                SourceContract.write(p.branch, "/box/a.bin", now, true);
+                while (got.hasRemaining()) Check.that(c.read(got) > 0, "the end comes too early");
+                Check.same(old, got.array());
+            }
+            Check.same(now, SourceContract.read(p.branch, "/box/a.bin"));
+        });
+    }
+
+    @Test
+    public void waitsAsLongAsItIsAskedTo() throws Exception {
+        drive((p, d, box) -> {
+            p.server.answer("list_folder", new Server.Answer(429).header("Retry-After", "1"), 1);
+            long start = System.nanoTime();
+            SourceContract.list(p.branch, "/box");
+            long took = System.nanoTime() - start;
+            Check.that(took >= 1_000_000_000L, "asked again after " + took / 1_000_000 + " ms");
+            Check.same(2, p.server.count("list_folder"));
         });
     }
 

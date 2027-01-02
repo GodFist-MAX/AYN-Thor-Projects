@@ -9,6 +9,7 @@ import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.SourceException.Kind;
 import dev.thorfiles.fs.Space;
 import dev.thorfiles.fs.Stop;
+import dev.thorfiles.fs.StopSwitch;
 
 import java.io.Closeable;
 import java.io.File;
@@ -38,6 +39,8 @@ final class Branch implements FileSource {
     /** If something isn't found, only folders that were seen in this time aren't asked for again. */
     private static final long JUST_NOW = TimeUnit.MINUTES.toNanos(1);
     private static final int KEPT = 10_000, MARK = 6, DEEPEST = 200;
+    /** So many milliseconds a change that is on its way may go on after a stop. Tests make it shorter. */
+    static long late = 10_000;
 
     private static final class Seen {
         final Node node;
@@ -84,7 +87,7 @@ final class Branch implements FileSource {
 
     @Override
     public Set<Can> can() {
-        Set<Can> all = EnumSet.of(Can.WRITE, Can.MOVE, Can.COPY_INSIDE, Can.SPACE, Can.FAR);
+        Set<Can> all = EnumSet.of(Can.WRITE, Can.MOVE, Can.COPY_INSIDE, Can.SPACE, Can.TRASH, Can.FAR);
         if (remote.canSetTime()) all.add(Can.SET_TIME);
         return all;
     }
@@ -243,8 +246,12 @@ final class Branch implements FileSource {
         if (above == null) throw remote.no(Kind.EXISTS, name());
         Node n = folder(above, true, stop);
         if (n == null && forgetOld(above)) n = folder(above, true, stop);
-        if (n == null) throw new SourceException(Kind.NOT_FOUND, "The folder for “" + FilePath.name(path) + "” isn't there any more.");
+        if (n == null) throw noFolder(path);
         return n;
+    }
+
+    private static SourceException noFolder(String path) {
+        return new SourceException(Kind.NOT_FOUND, "The folder for “" + FilePath.name(path) + "” isn't there any more.");
     }
 
     private static FileItem item(String path, Node n) {
@@ -431,6 +438,26 @@ final class Branch implements FileSource {
 
     // Changes
 
+    interface Change<T> {
+        T run(Stop late) throws IOException;
+    }
+
+    /**
+     * Changes something at the service. The stop comes some seconds later there, because a request that is cut off may
+     * have been done or not, and then nobody knows what there is to take back.
+     */
+    static <T> T change(Stop stop, Change<T> change) throws IOException {
+        stop.check();
+        StopSwitch last = new StopSwitch();
+        Runnable soon = () -> Sending.WATCHDOG.schedule(last::stop, late, TimeUnit.MILLISECONDS);
+        stop.onStop(soon);
+        try {
+            return change.run(last);
+        } finally {
+            stop.forget(soon);
+        }
+    }
+
     private void checkName(String name) throws SourceException {
         String why = remote.badName(name);
         if (why != null) throw new SourceException(Kind.BAD_NAME, why);
@@ -438,6 +465,11 @@ final class Branch implements FileSource {
 
     @Override
     public FileSink write(String path, long size, boolean replace, Stop stop) throws IOException {
+        return write("", path, size, replace, stop);
+    }
+
+    /** Top: the folder that this tree is in, if it is part of a bigger one. {@link FileSink#part} starts with it. */
+    FileSink write(String top, String path, long size, boolean replace, Stop stop) throws IOException {
         stop.check();
         Node folder = into(path, stop);
         List<Node> all = look(path, stop);
@@ -445,9 +477,10 @@ final class Branch implements FileSource {
         if (!all.isEmpty() && (!replace || all.get(0).folder)) throw remote.no(Kind.EXISTS, name);
         Node old = all.isEmpty() ? null : only(path, all), link = old != null && old.link() ? old : null;
         if (old == null) checkName(name);
-        if (size < 0 && remote.needsSize()) return new Spool(spool, now -> write(path, now, replace, stop));
+        if (size < 0 && remote.needsSize()) return new Spool(spool, now -> write(top, path, now, replace, stop));
         Upload up = remote.upload(folder, old == null ? name : old.name, link == null ? old : null, size);
-        return new CloudSink(remote, up, size, old != null && link == null, stop, made -> {
+        String part = up.part() == null ? null : top + FilePath.join(FilePath.parent(path), up.part());
+        return new CloudSink(remote, up, size, old != null && link == null, part, stop, made -> {
             forget(path);
             keep(path, made);
             if (link != null) remote.trash(link, Stop.NEVER);
@@ -455,12 +488,13 @@ final class Branch implements FileSource {
     }
 
     @Override
-    public void makeFolder(String path) throws IOException {
-        Node folder = into(path, Stop.NEVER);
+    public void makeFolder(String path, Stop stop) throws IOException {
+        stop.check();
+        Node folder = into(path, stop);
         String name = FilePath.name(path);
-        if (!look(path, Stop.NEVER).isEmpty()) throw remote.no(Kind.EXISTS, name);
+        if (!look(path, stop).isEmpty()) throw remote.no(Kind.EXISTS, name);
         checkName(name);
-        keep(path, remote.makeFolder(folder, name, Stop.NEVER));
+        keep(path, change(stop, late -> remote.makeFolder(folder, name, late)));
     }
 
     /** The name that an item gets in the service when its path ends with this one. */
@@ -478,15 +512,16 @@ final class Branch implements FileSource {
     }
 
     @Override
-    public void move(String from, String to) throws IOException {
+    public void move(String from, String to, Stop stop) throws IOException {
+        stop.check();
         if (from.equals("/")) throw remote.no(Kind.DENIED, name());
         if (from.equals(to)) return;
         if (FilePath.isIn(from, to)) throw new SourceException(Kind.UNSUPPORTED, "A folder can't go into itself.");
-        Node n = one(from, Stop.NEVER), folder = into(to, Stop.NEVER);
-        free(to, n, Stop.NEVER);
+        Node n = one(from, stop), folder = into(to, stop);
+        free(to, n, stop);
         String name = realName(FilePath.name(from), FilePath.name(to), n);
         if (!name.equals(n.name)) checkName(name);
-        Node now = remote.move(n, folder, name, Stop.NEVER);
+        Node now = change(stop, late -> remote.move(n, folder, name, late));
         forget(from);
         forget(to);
         keep(to, now);
@@ -500,7 +535,7 @@ final class Branch implements FileSource {
         for (Node there : look(to, stop)) throw remote.no(Kind.EXISTS, there.name);
         String name = realName(FilePath.name(from), FilePath.name(to), n);
         checkName(name);
-        Node made = remote.copy(n, folder, name, stop);
+        Node made = change(stop, late -> remote.copy(n, folder, name, late));
         if (made == null) return false;
         forget(to);
         keep(to, made);
@@ -508,39 +543,59 @@ final class Branch implements FileSource {
     }
 
     @Override
-    public void delete(String path) throws IOException {
-        if (path.equals("/")) throw remote.no(Kind.DENIED, name());
-        Node n = one(path, Stop.NEVER);
-        // For a folder that somebody shares, this only takes the way to it out of the user's own drive.
-        if (n.folder && n.entry == null) remote.trashEmpty(n, Stop.NEVER);
-        else remote.trash(n, Stop.NEVER);
-        forget(path);
-    }
-
-    /** Puts a file, or a folder with all that is in it, into the service's own trash. Gives back a note for {@link #restore}. */
-    String trash(String path, Stop stop) throws IOException {
+    public void delete(String path, Stop stop) throws IOException {
+        stop.check();
         if (path.equals("/")) throw remote.no(Kind.DENIED, name());
         Node n = one(path, stop);
-        remote.trash(n, stop);
+        change(stop, late -> {
+            // For a folder that somebody shares, this only takes the way to it out of the user's own drive.
+            if (n.folder && n.entry == null) remote.trashEmpty(n, late);
+            else remote.trash(n, late);
+            return null;
+        });
         forget(path);
-        Node own = n.own();
-        return Json.write(Json.of("id", own.id, "drive", own.drive, "parent", own.parent, "name", own.name, "folder", own.folder, "version", own.version));
-    }
-
-    void restore(String note, Stop stop) throws IOException {
-        Json j = Json.parse(note);
-        Node n = new Node(j.text("id"), j.text("name"), j.yes("folder"));
-        n.drive = j.text("drive");
-        n.parent = j.text("parent");
-        n.version = j.text("version");
-        remote.restore(n, stop);
     }
 
     @Override
-    public void setTime(String path, long modified) throws IOException {
-        Node n = one(path, Stop.NEVER);
+    public String trash(String path, Stop stop) throws IOException {
+        stop.check();
+        if (path.equals("/")) throw remote.no(Kind.DENIED, name());
+        Node n = one(path, stop), own = n.own();
+        boolean back = remote.restores(own, stop);
+        change(stop, late -> {
+            remote.trash(n, late);
+            return null;
+        });
+        forget(path);
+        return !back ? null : Json.write(Json.of("path", path, "id", own.id, "drive", own.drive, "parent", own.parent, "name", own.name, "folder", own.folder,
+                "version", own.version));
+    }
+
+    @Override
+    public void restore(String note, Stop stop) throws IOException {
+        stop.check();
+        Json j = Json.parse(note);
+        String path = j.text("path");
+        Node n = new Node(j.text("id"), j.text("name"), j.yes("folder")), above = new Node(j.text("parent"), "", true);
+        n.drive = above.drive = j.text("drive");
+        n.parent = above.id;
+        n.version = j.text("version");
+        // It goes back to the folder that it was in, even if that one is somewhere else by now and another one has its name.
+        if (!remote.same(into(path, stop), above)) throw noFolder(path);
+        if (!look(path, stop).isEmpty()) throw remote.no(Kind.EXISTS, FilePath.name(path));
+        change(stop, late -> {
+            remote.restore(n, late);
+            return null;
+        });
+        forget(path);
+    }
+
+    @Override
+    public void setTime(String path, long modified, Stop stop) throws IOException {
+        stop.check();
+        Node n = one(path, stop);
         if (!remote.canSetTime() || n.folder) throw remote.no(Kind.UNSUPPORTED, FilePath.name(path));
-        keep(path, remote.setTime(n, modified, Stop.NEVER));
+        keep(path, change(stop, late -> remote.setTime(n, modified, late)));
     }
 
     /** The page of an item on the service's website, or null. */
@@ -549,11 +604,11 @@ final class Branch implements FileSource {
     }
 
     @Override
-    public Space space(String path) throws IOException {
+    public Space space(String path, Stop stop) throws IOException {
         synchronized (seen) {
             if (space != null && System.nanoTime() - spaceAt < JUST_NOW) return space;
         }
-        Space now = remote.space(Stop.NEVER);
+        Space now = remote.space(stop);
         synchronized (seen) {
             space = now;
             spaceAt = System.nanoTime();

@@ -72,6 +72,11 @@ abstract class Remote {
     /** Brings back what {@link #trash} took away. */
     abstract void restore(Node item, Stop stop) throws IOException;
 
+    /** Whether {@link #restore} works for this one. Otherwise the user can do it on the service's website. */
+    boolean restores(Node item, Stop stop) throws IOException {
+        return true;
+    }
+
     abstract Node setTime(Node file, long modified, Stop stop) throws IOException;
 
     abstract Space space(Stop stop) throws IOException;
@@ -128,7 +133,7 @@ abstract class Remote {
     }
 
     boolean same(Node a, Node b) {
-        return a.id.equals(b.id) && a.drive.equals(b.drive);
+        return a.id.equals(b.id);
     }
 
     boolean canSetTime() {

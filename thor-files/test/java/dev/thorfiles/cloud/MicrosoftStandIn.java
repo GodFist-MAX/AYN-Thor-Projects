@@ -102,7 +102,11 @@ final class MicrosoftStandIn extends StandIn {
             return json(c, select(c, Json.of("id", DRIVE + user.hashCode(), "driveType", work ? "business" : "personal", "owner", Json.of("user", Json.of("displayName", "Anna Example")),
                     "quota", Json.of("total", 5_368_709_120L, "remaining", 5_368_709_120L - used))));
         }
-        if (path.equals("me/drive/root")) return json(c, select(c, show(items.get(ROOT), false)));
+        if (path.equals("me/drive/root")) {
+            Map<String, Object> top = show(items.get(ROOT), false);
+            top.put("parentReference", Json.of("driveId", DRIVE.toUpperCase()));
+            return json(c, select(c, top));
+        }
         if (path.startsWith("me/drive/items/")) path = "drives/" + DRIVE.replace("!", "%21") + path.substring(8);
         String[] p = path.split("/", 5);
         String drive = Server.Call.decode(p[1]), id = Server.Call.decode(p[3].replaceAll(":$", "")), rest = p.length > 4 ? p[4] : "", name = null;
@@ -112,7 +116,7 @@ final class MicrosoftStandIn extends StandIn {
             rest = i < 0 ? "" : rest.substring(i + 2);
         }
         Item i = items.get(id);
-        if (i == null || i.trashed && !rest.equals("restore") || !drive.equals(i.more.get("drive"))) return error(404, "itemNotFound", "Item does not exist");
+        if (i == null || i.trashed && !rest.equals("restore") || !drive.equalsIgnoreCase(i.more.get("drive"))) return error(404, "itemNotFound", "Item does not exist");
         if (name != null && (name.isEmpty() || name.matches(".*[\"*:<>?/\\\\|].*") || name.endsWith(".") || name.endsWith(" "))) return error(400, "invalidRequest", "The provided name cannot be used.");
         Item child = name == null ? i : child(i.id, name, true);
         switch (rest) {
@@ -126,6 +130,7 @@ final class MicrosoftStandIn extends StandIn {
             case "createUploadSession": return start(c, name == null ? null : i, name, child, body.at("item"));
             case "copy": return copy(i, body);
             case "restore":
+                if (work) return error(400, "notSupported", "Restore is only available for OneDrive Personal.");
                 i.trashed = false;
                 return json(c, show(i, false));
             default: throw new IOException("what is " + rest);
@@ -271,7 +276,7 @@ final class MicrosoftStandIn extends StandIn {
     private Server.Answer put(Server.Call c, Item in, String name, Item old) throws IOException {
         if (old != null && in != null && "fail".equals(c.fields().get("@microsoft.graph.conflictBehavior"))) return exists();
         Item i = old == null ? file(in.id, name, c.body) : old;
-        i.data = c.body;
+        i.data = arrived(c.body);
         i.modified = System.currentTimeMillis();
         return json(c, show(i, false));
     }
@@ -308,14 +313,15 @@ final class MicrosoftStandIn extends StandIn {
                 mistake("a piece has to be a multiple of 320 KB: " + range);
                 return error(400, "invalidRequest", "Declared size does not match");
             }
-            byte[] now = Arrays.copyOf(s.got, (int) end);
-            System.arraycopy(c.body, 0, now, from, c.body.length);
+            int keep = Math.min(c.body.length, keeps);
+            byte[] now = Arrays.copyOf(s.got, from + keep);
+            System.arraycopy(c.body, 0, now, from, keep);
             s.got = now;
-            if (end == total) {
+            if (from + keep == total) {
                 sessions.remove(id);
                 if (s.old == null && child(s.parent.id, s.name, true) != null) return exists();
                 Item i = s.old == null ? file(s.parent.id, s.name, s.got) : s.old;
-                i.data = s.got;
+                i.data = arrived(s.got);
                 i.modified = s.modified < 0 ? System.currentTimeMillis() : s.modified;
                 return Server.Answer.json(s.old == null ? 201 : 200, show(i, false));
             }

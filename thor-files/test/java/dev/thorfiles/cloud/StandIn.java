@@ -52,6 +52,10 @@ abstract class StandIn implements Server.Player {
     int pageSize = 1000;
     /** Each list starts with an empty page, as the services say it may. */
     boolean emptyFirst;
+    /** One byte of each upload changes on its way. */
+    boolean garbles;
+    /** How many bytes of a piece get kept, for a service that may take only its start. */
+    int keeps = Integer.MAX_VALUE;
     String user = "anna@example.com";
 
     StandIn(Server server) throws IOException {
@@ -99,6 +103,14 @@ abstract class StandIn implements Server.Player {
             if (i.trashed) i.data = new byte[0];
             return i.trashed;
         });
+    }
+
+    /** What is left of data that was sent here. */
+    byte[] arrived(byte[] data) {
+        if (!garbles || data.length == 0) return data;
+        byte[] b = data.clone();
+        b[b.length / 2] ^= 1;
+        return b;
     }
 
     static boolean same(byte[] data, String kind, String digits) {

@@ -36,11 +36,10 @@ public final class CloudSource implements FileSource {
         return "Cloud storage";
     }
 
+    /** What at least one of the services can. The others say so when they are asked. */
     @Override
     public Set<Can> can() {
-        Set<Can> can = EnumSet.of(Can.WRITE, Can.MOVE, Can.COPY_INSIDE, Can.SPACE, Can.FAR);
-        for (Account a : accounts.all()) can.addAll(a.branch.can());
-        return can;
+        return EnumSet.of(Can.WRITE, Can.MOVE, Can.COPY_INSIDE, Can.SET_TIME, Can.SPACE, Can.TRASH, Can.FAR);
     }
 
     private static String top(String path) {
@@ -58,8 +57,13 @@ public final class CloudSource implements FileSource {
         return path.indexOf('/', 1) < 0;
     }
 
-    private Account account(String path) throws SourceException {
-        Account a = accounts.named(top(path));
+    private Account find(String path) throws IOException {
+        accounts.load();
+        return accounts.named(top(path));
+    }
+
+    private Account account(String path) throws IOException {
+        Account a = find(path);
         if (a == null) throw new SourceException(Kind.NOT_FOUND, "There is no account “" + top(path) + "”.");
         return a;
     }
@@ -72,7 +76,7 @@ public final class CloudSource implements FileSource {
     public FileItem stat(String path, Stop stop) throws IOException {
         stop.check();
         if (path.equals("/")) return FileItem.folder("/", -1);
-        Account a = accounts.named(top(path));
+        Account a = find(path);
         if (a == null) return null;
         if (isTop(path)) return item(a);
         FileItem i = a.branch.stat(rest(path), stop);
@@ -83,6 +87,7 @@ public final class CloudSource implements FileSource {
     public void list(String folder, Consumer<FileItem> out, Stop stop) throws IOException {
         stop.check();
         if (folder.equals("/")) {
+            accounts.load();
             for (Account a : accounts.all()) out.accept(item(a));
             return;
         }
@@ -104,18 +109,19 @@ public final class CloudSource implements FileSource {
     @Override
     public FileSink write(String path, long size, boolean replace, Stop stop) throws IOException {
         if (isTop(path)) throw onlyAccounts();
-        return account(path).branch.write(rest(path), size, replace, stop);
+        Account a = account(path);
+        return a.branch.write("/" + a.name, rest(path), size, replace, stop);
     }
 
     @Override
-    public void makeFolder(String path) throws IOException {
-        if (isTop(path)) throw accounts.named(top(path)) == null ? onlyAccounts() : new SourceException(Kind.EXISTS, "“" + top(path) + "” is there already.");
-        account(path).branch.makeFolder(rest(path));
+    public void makeFolder(String path, Stop stop) throws IOException {
+        if (isTop(path)) throw find(path) == null ? onlyAccounts() : new SourceException(Kind.EXISTS, "“" + top(path) + "” is there already.");
+        account(path).branch.makeFolder(rest(path), stop);
     }
 
     /** To another name for an account, this gives its folder that name. Nothing changes at the service. */
     @Override
-    public void move(String from, String to) throws IOException {
+    public void move(String from, String to, Stop stop) throws IOException {
         Account a = account(from);
         if (isTop(from) && isTop(to) && !to.equals("/")) {
             accounts.rename(a, top(to));
@@ -123,7 +129,7 @@ public final class CloudSource implements FileSource {
         }
         if (isTop(from) || isTop(to)) throw onlyAccounts();
         if (account(to) != a) throw new SourceException(Kind.UNSUPPORTED, "“" + top(to) + "” is another account.");
-        a.branch.move(rest(from), rest(to));
+        a.branch.move(rest(from), rest(to), stop);
     }
 
     @Override
@@ -134,36 +140,39 @@ public final class CloudSource implements FileSource {
     }
 
     @Override
-    public void delete(String path) throws IOException {
+    public void delete(String path, Stop stop) throws IOException {
         if (path.equals("/")) throw new SourceException(Kind.DENIED, "“" + name() + "” can't be deleted.");
         Account a = account(path);
         if (isTop(path)) throw new SourceException(Kind.DENIED, "“" + a.name + "” is an account. Sign out in Settings › Cloud storage.");
-        a.branch.delete(rest(path));
+        a.branch.delete(rest(path), stop);
     }
 
-    /** Puts a file or a whole folder into the service's own trash. Gives back a note for {@link #restore}. */
+    @Override
     public String trash(String path, Stop stop) throws IOException {
         Account a = account(path);
         if (isTop(path)) throw new SourceException(Kind.DENIED, "“" + a.name + "” is an account. Sign out in Settings › Cloud storage.");
-        return a.id + " " + a.branch.trash(rest(path), stop);
+        String note = a.branch.trash(rest(path), stop);
+        return note == null ? null : a.id + " " + note;
     }
 
+    @Override
     public void restore(String note, Stop stop) throws IOException {
         int i = note.indexOf(' ');
+        accounts.load();
         Account a = accounts.of(note.substring(0, Math.max(0, i)));
         if (a == null) throw new SourceException(Kind.NOT_FOUND, "The account isn't signed in any more.");
         a.branch.restore(note.substring(i + 1), stop);
     }
 
     @Override
-    public void setTime(String path, long modified) throws IOException {
+    public void setTime(String path, long modified, Stop stop) throws IOException {
         if (isTop(path)) throw onlyAccounts();
-        account(path).branch.setTime(rest(path), modified);
+        account(path).branch.setTime(rest(path), modified, stop);
     }
 
     @Override
-    public Space space(String path) throws IOException {
-        return path.equals("/") ? null : account(path).branch.space(rest(path));
+    public Space space(String path, Stop stop) throws IOException {
+        return path.equals("/") ? null : account(path).branch.space(rest(path), stop);
     }
 
     /** A service doesn't tell, unless the app kept asking it. */
@@ -190,7 +199,7 @@ public final class CloudSource implements FileSource {
         return path.equals("/") ? null : account(path).branch.page(rest(path), stop);
     }
 
-    /** The account whose folder this is in, or null. */
+    /** The account whose folder this is in. Null if there is none, or if they aren't loaded yet. */
     public Account of(String path) {
         return accounts.named(top(path));
     }

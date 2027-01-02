@@ -399,7 +399,7 @@ final class GoogleStandIn extends StandIn {
             if (to - from != c.body.length || from != s.got.length) return error(400, "invalid", "Failed to parse Content-Range header.");
             if (!total.equals("*") && s.length >= 0 && Long.parseLong(total) != s.length) return error(400, "invalid", "The size has changed.");
             // Google may keep less than it got, always a multiple of 256 KB.
-            int keep = !total.equals("*") && to == Long.parseLong(total) ? c.body.length : c.body.length / CHUNK * CHUNK;
+            int most = Math.min(c.body.length, keeps), keep = !total.equals("*") && from + most == Long.parseLong(total) ? most : most / CHUNK * CHUNK;
             byte[] now = Arrays.copyOf(s.got, from + keep);
             System.arraycopy(c.body, 0, now, from, keep);
             s.got = now;
@@ -416,7 +416,7 @@ final class GoogleStandIn extends StandIn {
         end.query = Request.url("", "fields", s.fields).substring(1);
         if (s.done) return json(end, show(s.old, s.fields));
         s.done = true;
-        byte[] data = s.got;
+        byte[] data = arrived(s.got);
         s.got = new byte[0];
         if (s.old == null) {
             Server.Answer a = create(end, s.about, null, data);

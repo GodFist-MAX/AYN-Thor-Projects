@@ -19,6 +19,11 @@ final class Token {
 
         /** The service doesn't accept it any more, so the user has to sign in again. */
         void ended();
+
+        /** Adds to a SIGN_IN who has to do that. */
+        default SourceException who(SourceException why) {
+            return why;
+        }
     }
 
     private static final class Access {
@@ -51,9 +56,14 @@ final class Token {
         try {
             return take(plain.json(q.open(), stop), audience);
         } catch (ApiException e) {
-            if (e.kind == SourceException.Kind.SIGN_IN) end();
-            throw e;
+            if (e.kind != SourceException.Kind.SIGN_IN) throw e;
+            end();
+            throw who(e);
         }
+    }
+
+    SourceException who(SourceException e) {
+        return e.kind == SourceException.Kind.SIGN_IN ? keeper.who(e) : e;
     }
 
     /** Keeps what came with a token, and gives back the token itself. */
@@ -85,6 +95,6 @@ final class Token {
     }
 
     private SourceException signIn() {
-        return new SourceException(SourceException.Kind.SIGN_IN, "Sign in to " + service.name + " again.");
+        return who(new SourceException(SourceException.Kind.SIGN_IN, service.sentence(SourceException.Kind.SIGN_IN, "")));
     }
 }

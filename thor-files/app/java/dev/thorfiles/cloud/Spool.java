@@ -34,7 +34,8 @@ final class Spool extends FileSink {
     private ByteArrayOutputStream memory = new ByteArrayOutputStream();
     private File file;
     private OutputStream out;
-    private long size;
+    private long size, modified = -1;
+    private FileSink made;
 
     Spool(File folder, Target target) {
         this.folder = folder;
@@ -56,6 +57,16 @@ final class Spool extends FileSink {
         } catch (GeneralSecurityException e) {
             throw new IOException(e);
         }
+    }
+
+    @Override
+    public void setTime(long time) {
+        modified = time;
+    }
+
+    @Override
+    public boolean checked() {
+        return made != null && made.checked();
     }
 
     @Override
@@ -82,6 +93,7 @@ final class Spool extends FileSink {
     public void commit() throws IOException {
         if (memory == null && out == null) throw new IOException("closed");
         try (FileSink to = target.open(size)) {
+            if (modified >= 0) to.setTime(modified);
             if (out == null) {
                 memory.writeTo(to);
             } else {
@@ -92,6 +104,7 @@ final class Spool extends FileSink {
                 }
             }
             to.commit();
+            made = to;
         }
         close();
     }
