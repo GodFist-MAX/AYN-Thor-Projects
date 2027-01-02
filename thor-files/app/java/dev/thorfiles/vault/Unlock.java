@@ -72,6 +72,10 @@ final class Unlock implements Solver {
             if (!vaults.unlock(v, now)) return "This is not the password of this vault.";
             if (stop.stopped()) v.lock();
             return null;
-        }, () -> done.accept(true), () -> done.accept(false));
+        }, () -> done.accept(true), () -> {
+            // The password can have been right in the same moment.
+            if (v.isUnlocked()) Work.run(v::lock);
+            done.accept(false);
+        });
     }
 }

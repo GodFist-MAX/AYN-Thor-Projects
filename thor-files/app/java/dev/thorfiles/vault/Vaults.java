@@ -253,9 +253,9 @@ final class Vaults {
 
     // Settings of one vault. In the background.
 
-    /** False if the first one isn't the password. */
+    /** False if the first one isn't the password. After that the vault is unlocked, also if it wasn't before. */
     boolean changePassword(VaultSource v, char[] now, char[] next) throws IOException {
-        if (!atOnce(() -> v.knows(now))) return false;
+        if (v.isUnlocked() ? !atOnce(() -> v.knows(now)) : !unlock(v, now)) return false;
         atOnce(() -> {
             v.changePassword(next);
             return null;

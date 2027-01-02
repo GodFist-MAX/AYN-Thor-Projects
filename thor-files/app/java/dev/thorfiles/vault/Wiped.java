@@ -9,6 +9,8 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 
 /**
@@ -25,7 +27,13 @@ final class Wiped {
         stop.check();
         // Nobody should find a file under its old name with something else in it, also not after a crash in the middle.
         File now = new File(file.getParentFile(), FileSink.partName());
-        if (!file.renameTo(now)) throw failed(file, null);
+        try {
+            Files.move(file.toPath(), now.toPath(), StandardCopyOption.ATOMIC_MOVE);
+        } catch (NoSuchFileException e) {
+            return;
+        } catch (IOException e) {
+            throw failed(file, e);
+        }
         try (FileChannel c = FileChannel.open(now.toPath(), StandardOpenOption.WRITE)) {
             long size = c.size();
             // It is in the vault already, so stopping only means that the rest goes without this.
