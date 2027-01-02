@@ -255,8 +255,9 @@ public final class Phrases {
         return why(p.why, p.to, p.detail);
     }
 
+    /** The same about what became of an item, or null if there is nothing to say. */
     public static String why(Ops.Result r) {
-        return why(r.why, r.to, r.detail);
+        return r.why == null && r.done ? null : why(r.why == null ? Problem.Why.EXISTS : r.why, r.to, r.detail);
     }
 
     private static String why(Problem.Why why, String to, String detail) {
@@ -283,6 +284,7 @@ public final class Phrases {
             case HOLDS_TRASH: return "The trash lies in this folder, so it stays.";
             case TOO_DEEP: return "It lies in too many folders inside each other.";
             case NO_TRASH: return "There is no trash in this place, so it stays.";
+            case NO_FOLDER: return "The folder that it was in isn't there any more, so it stays in the trash.";
             case NOT_WHOLE: return "Not everything in the folder could be copied, so all of it is still there.";
             case KEPT_BOTH: return "Something else has this name now, so both are there.";
             case KEPT_CHANGED: return "It was changed since then, or its original was, so it stays as it is.";

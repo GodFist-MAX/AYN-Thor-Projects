@@ -150,7 +150,7 @@ final class Runner extends Steps {
                 return true;
             } catch (IOException | RuntimeException x) {
                 if (x instanceof StoppedException || halt.stopped()) throw new StoppedException();
-                IOException y = access.judge(x, halt);
+                IOException y = access.judge(x, null, halt);
                 // Another thread has seen that it was gone, and has waited until it was back.
                 if (Problem.odd(y) && solved != seen) y = Access.gone(y);
                 clean = true;
@@ -197,7 +197,7 @@ final class Runner extends Steps {
     /** For what stops the work before it begins. Returns normally when it is worth another try. */
     void solve(IOException x) throws IOException {
         if (x instanceof StoppedException || halt.stopped()) throw new StoppedException();
-        x = access.judge(x, halt);
+        x = access.judge(x, null, halt);
         Problem.Why why = Problem.why(x);
         if (why == Problem.Why.NO_SPACE || !Problem.blocks(why) || !solve(x, null, solved)) throw x;
     }

@@ -25,6 +25,8 @@ final class Order {
         String tidy;
         /** A second try. If it is a folder, the first one has made the one at the target, or has asked about it. */
         boolean second;
+        /** RESTORE: what the place calls it in its own trash. Then it has no "from". */
+        String note;
 
         Item(int a, String from, int b, String to, boolean into) {
             this.a = a;
@@ -77,6 +79,7 @@ final class Order {
         Item i = new Item(p.source == null ? 0 : source(p.source), p.path, p.toSource == null ? 0 : source(p.toSource), p.to, p.into);
         i.size = p.size;
         i.modified = p.modified;
+        i.note = p.note;
         items.add(i);
         return i;
     }
@@ -114,6 +117,7 @@ final class Order {
                     out.writeLong(k.modified);
                 }
             }
+            for (Item i : items) if (i.note != null) out.writeUTF(i.note);
         });
     }
 
@@ -145,6 +149,7 @@ final class Order {
                 }
                 o.items.add(i);
             }
+            if (o.kind == Job.Kind.RESTORE) for (Item i : o.items) if (i.from == null) i.note = in.readUTF();
             return o;
         }
     }

@@ -286,8 +286,9 @@ public final class QueueTest {
                     Arrays.asList("+/1 -> trash null", "-/2 -> null CHANGED", "+/sub/3 -> trash null", "-/gone -> null ALREADY_GONE", "+/4 -> /new/4 null"),
                     Arrays.asList("-/1 -> null NO_TRASH", "-/2 -> null CHANGED", "-/sub/3 -> null NO_TRASH", "-/gone -> null ALREADY_GONE", "+/4 -> /new/4 null"),
                     // Only the place itself knows where it puts them.
-                    Arrays.asList("+/1 -> null null", "-/2 -> null CHANGED", "+/sub/3 -> null null", "-/gone -> null ALREADY_GONE", "+/4 -> /new/4 null"));
-            Check.same(wanted.get(Math.min(way, 2)), say(all), "way " + way);
+                    Arrays.asList("+/1 -> null null", "-/2 -> null CHANGED", "+/sub/3 -> null null", "-/gone -> null ALREADY_GONE", "+/4 -> /new/4 null"),
+                    Arrays.asList("+/1 -> null OWN_TRASH", "-/2 -> null CHANGED", "+/sub/3 -> null OWN_TRASH", "-/gone -> null ALREADY_GONE", "+/4 -> /new/4 null"));
+            Check.same(wanted.get(way), say(all), "way " + way);
             Check.same(0, w.asked.size(), "nobody is asked");
             Check.same(way == 1, w.a.has("/1"));
             Check.that(w.a.has("/2") && !w.a.has("/4") && w.b.has("/new/4"), w.files());

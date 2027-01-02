@@ -75,6 +75,8 @@ final class MemorySource implements FileSource {
      * before the first byte, and whether the place compares it itself.
      */
     boolean tellsPart = true, timesFirst, compares;
+    /** Folders keep the time when something last changed in them, as on a server. */
+    boolean undatedFolders;
     /** Closing a file that was only read fails, as it can in Android's shared storage. */
     boolean badCloses;
     /** Whether its own trash says how to bring something back. */
@@ -611,6 +613,7 @@ final class MemorySource implements FileSource {
         synchronized (this) {
             Node n = find(path);
             if (n == null) throw bad(SourceException.Kind.NOT_FOUND, path);
+            if (undatedFolders && n.kids != null) throw bad(SourceException.Kind.UNSUPPORTED, path);
             n.modified = coarse ? modified / 2000 * 2000 : modified;
         }
     }

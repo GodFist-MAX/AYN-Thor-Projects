@@ -98,7 +98,7 @@ final class Planner {
             step.plan(i);
         } catch (IOException | RuntimeException e) {
             halt.rest();
-            IOException x = access.judge(e, halt);
+            IOException x = access.judge(e, null, halt);
             Problem.Why why = Problem.why(x);
             if (Problem.blocks(why)) throw x;
             job.problem(why, i.a, i.from == null ? i.to : i.from, i.b, i.to == null ? null : i.target(), Problem.detail(x));
@@ -164,6 +164,10 @@ final class Planner {
     // Copy and move
 
     private void transfer(Order.Item i) throws IOException {
+        if (i.note != null) {
+            giveBack(i);
+            return;
+        }
         boolean move = job.kind != Job.Kind.COPY;
         FileSource a = access.get(i.a), b = access.get(i.b);
         FileItem item = look(i.a, i.from);
@@ -183,6 +187,14 @@ final class Planner {
         if (!move) tree(i.a, item, i.b, to, there, true, Entry.Act.COPY, 0);
         else if (here && ground.movable(a, FilePath.parent(i.from), above, halt)) inside(i.a, item, to, there, true);
         else away(i.a, item, i.b, to, there, true);
+    }
+
+    /** Out of the trash of the place itself, which knows the folder that it was in. A new one with the same name is another one. */
+    private void giveBack(Order.Item i) throws IOException {
+        if (!Ground.writable(access.get(i.b))) throw trouble(Problem.Why.DENIED);
+        Entry e = new Entry(Entry.Act.RESTORE).to(i.b, i.to);
+        e.note = i.note;
+        add(e);
     }
 
     /** Plans to make the folder if it isn't there, and returns the lowest one that is. */
@@ -299,7 +311,7 @@ final class Planner {
             kids = kids(s, item.path);
         } catch (IOException | RuntimeException y) {
             halt.rest();
-            IOException x = access.judge(y, halt);
+            IOException x = access.judge(y, s, halt);
             Problem.Why why = Problem.why(x);
             if (root || Problem.blocks(why)) throw x;
             job.problem(why, a, item.path, b, to, Problem.detail(x));

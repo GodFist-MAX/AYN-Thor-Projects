@@ -6,6 +6,7 @@ import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.FileSink;
 import dev.thorfiles.fs.FileSource;
+import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.Stop;
 import dev.thorfiles.ui.Say;
 import dev.thorfiles.ui.Work;
@@ -74,5 +75,14 @@ final class TryJobs implements Jobs {
     @Override
     public void start(String title, Job job) {
         Say.it("Not in the gallery.");
+    }
+
+    @Override
+    public void restore(String trashed, Stop stop) throws IOException {
+        throw new SourceException(SourceException.Kind.UNSUPPORTED, "The gallery can't bring anything back from the trash.");
+    }
+
+    @Override
+    public void tidy(Stop stop) {
     }
 }

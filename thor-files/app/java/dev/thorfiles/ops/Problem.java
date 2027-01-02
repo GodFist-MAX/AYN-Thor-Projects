@@ -28,6 +28,8 @@ public final class Problem {
         TOO_DEEP,
         /** Nothing can go to a trash there, and nobody was asked whether it may go for good. */
         NO_TRASH,
+        /** The trash of a place only gives something back to the folder that it came from, and that one is gone. */
+        NO_FOLDER,
         /**
          * A folder that only goes to the trash of its place as a whole. Not everything in it could be copied, so all of it
          * is still there.
@@ -104,6 +106,13 @@ public final class Problem {
         }
         String m = String.valueOf(x.getMessage()).toLowerCase(Locale.ROOT);
         return m.contains("no space left") || m.contains("enospc") ? Why.NO_SPACE : Why.OTHER;
+    }
+
+    /** The way back from {@link #why}. What no place says by itself counts as broken, so that whoever asked shows the sentence. */
+    static SourceException.Kind kind(Why why) {
+        if (why == null) return SourceException.Kind.EXISTS;
+        for (SourceException.Kind k : SourceException.Kind.values()) if (k.name().equals(why.name())) return k;
+        return SourceException.Kind.DAMAGED;
     }
 
     /** Whether the place doesn't answer at all, so that nobody knows whether the last thing still happened. */

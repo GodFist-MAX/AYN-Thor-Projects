@@ -140,7 +140,7 @@ final class Ground {
             return movable(s, folder, home, halt);
         } catch (IOException x) {
             halt.rest();
-            IOException e = access.judge(x, halt);
+            IOException e = access.judge(x, s, halt);
             Problem.Why why = Problem.why(e);
             // On a full volume there is no room for a trash either, and deleting for good is what the user may need.
             if (Problem.blocks(why) && why != Problem.Why.NO_SPACE) throw e;

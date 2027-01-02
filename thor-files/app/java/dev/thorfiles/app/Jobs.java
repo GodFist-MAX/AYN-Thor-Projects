@@ -69,8 +69,15 @@ public interface Jobs {
         public final Step step;
         /** Where the file is now, which can have another name. Null if nothing happened with it, and for one in the trash. */
         public final Spot at;
+        /**
+         * A place went away in the middle of this step, so nobody knows yet where the file is, and it can be whole at both
+         * ends. {@link #tidy} leaves it at one of them once the place is back. Until then, {@link #at} is null.
+         */
+        public boolean open;
         /** Why nothing happened, or what is left to say, in one sentence for the user. Null if it worked. */
         public final String why;
+        /** For a file that is in the trash now: the text with which {@link #restore} brings it back. Null if only the place's own app can do that. */
+        public String trashed;
 
         public Done(Step step, Spot at, String why) {
             this.step = step;
@@ -99,4 +106,16 @@ public interface Jobs {
      * ends well and left nothing out, the queue says nothing: the part knows best what came out of it.
      */
     void start(String title, Job job);
+
+    /**
+     * Brings a file back that {@link #quietly} has put into the trash, to where it was. The text is {@link Done#trashed}. It
+     * never replaces anything: EXISTS. If the file isn't in the trash any more: NOT_FOUND.
+     */
+    void restore(String trashed, Stop stop) throws IOException;
+
+    /**
+     * Cleans up after every step that is {@link Done#open}, also from before a restart, as far as the places are back, and
+     * waits for that. Whoever has such a step calls this before looking where its file is.
+     */
+    void tidy(Stop stop) throws StoppedException;
 }

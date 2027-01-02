@@ -63,15 +63,29 @@ final class Access implements Closeable {
 
     /**
      * What an error means once it is clear whether its place stays. While somebody pulls out a card, it fails in odd ways
-     * before Android knows that it is gone. That says nothing about the file, so then the place is what is missing.
+     * before Android knows that it is gone. That says nothing about the file, so then the place is what is missing. A server
+     * says by itself that it is gone. "from" is where the error comes from, or null if that can be any of them.
      */
-    IOException judge(Exception x, Halt halt) throws IOException {
+    IOException judge(Exception x, FileSource from, Halt halt) throws IOException {
         IOException y = x instanceof IOException ? (IOException) x : new IOException(x.toString(), x);
-        return Problem.odd(y) && leaves(halt) ? gone(y) : y;
+        if (from != null && from.can().contains(Can.FAR)) return y;
+        return Problem.odd(y) && near() && leaves(halt) ? gone(y) : y;
     }
 
     static IOException gone(IOException x) {
         return new SourceException(SourceException.Kind.OFFLINE, x.getMessage(), x);
+    }
+
+    /** Whether one of them may be a card that somebody can pull out. */
+    private boolean near() {
+        for (int i = 0; i < count(); i++) {
+            try {
+                if (!get(i).can().contains(Can.FAR)) return true;
+            } catch (IOException e) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean leaves(Halt halt) throws IOException {

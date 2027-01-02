@@ -11,6 +11,8 @@ public final class Way {
     /** "to" is the folder that it goes into, under its own name. */
     final boolean into;
     long size = -1, modified = -1;
+    /** It comes back from the trash of its own place, which calls it this, and has no path there. */
+    String note;
 
     private Way(String source, String path, String toSource, String to, boolean into) {
         this.source = source;
@@ -55,5 +57,11 @@ public final class Way {
 
     static Way made(String toSource, String target) {
         return new Way(null, null, toSource, target, false);
+    }
+
+    static Way back(String source, String note, String was) {
+        Way w = made(source, was);
+        w.note = note;
+        return w;
     }
 }

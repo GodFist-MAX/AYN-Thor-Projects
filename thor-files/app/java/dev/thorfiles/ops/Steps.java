@@ -216,8 +216,9 @@ class Steps extends Repair {
                 halt.sleep(10);
                 continue;
             }
+            if (job.order.fixed == Choice.SKIP) return null;
             Target t = new Target(free(e.b, to, from.folder));
-            note(Problem.Why.KEPT_BOTH, e, t.path);
+            if (job.order.fixed != Choice.KEEP_BOTH) note(Problem.Why.KEPT_BOTH, e, t.path);
             return t;
         }
         FileItem there = stat(b, to);
@@ -593,7 +594,8 @@ class Steps extends Repair {
                 note = remove(e.a, from, b);
             } catch (IOException y) {
                 halt.rest();
-                IOException x = access.judge(y, halt);
+                // What goes into a private place is deleted by that place, so the error can come from either.
+                IOException x = access.judge(y, vanishes(a, b) ? null : a, halt);
                 if (Problem.blocks(Problem.why(x))) throw x;
                 if (stat(a, e.from) != null) {
                     tell(Problem.Why.ORIGINAL_STAYS, e, o.copy, Problem.detail(x));
@@ -650,7 +652,7 @@ class Steps extends Repair {
                     note = giveOriginal(e.a, e.from);
                 } catch (IOException y) {
                     halt.rest();
-                    IOException x = access.judge(y, halt);
+                    IOException x = access.judge(y, a, halt);
                     if (Problem.blocks(Problem.why(x)) || stat(a, e.from) == null) throw x;
                     stays = Problem.Why.ORIGINAL_STAYS;
                     detail = Problem.detail(x);
@@ -845,7 +847,9 @@ class Steps extends Repair {
             }
         } catch (IOException y) {
             halt.rest();
-            IOException x = access.judge(y, halt);
+            IOException x = access.judge(y, s, halt);
+            // It is still in the trash then.
+            if (Problem.why(x) == Problem.Why.NOT_FOUND && stat(s, FilePath.parent(e.to)) == null) x = trouble(Problem.Why.NO_FOLDER);
             if (e.code == Record.ITEM || Problem.blocks(Problem.why(x))) throw x;
             note = null;
         }

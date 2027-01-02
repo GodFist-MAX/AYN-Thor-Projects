@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /**
@@ -223,24 +224,84 @@ public final class Ops {
             for (to = from; to < ways.size() && (ways.get(to).to == null) == trash && seen.add(ways.get(to).source + "\n" + ways.get(to).path); ) to++;
             List<Way> some = ways.subList(from, to);
             Job job = quietly(trash ? Job.Kind.TRASH : move ? Job.Kind.MOVE : Job.Kind.COPY, some, conflicts, outer);
-            job.startNow(); // Somebody waits for it, maybe with a turn of its own that others wait for.
             int before = from;
             long sent = bytes[0];
-            try {
-                attend(job, outer, now -> {
-                    bytes[0] = sent + now.bytes;
-                    watch.done(bytes[0], before + Math.min(now.items, some.size()));
-                }, stop);
-                all.addAll(results(job));
-            } catch (StoppedException e) {
-                throw e;
-            } catch (IOException e) {
-                throw new IllegalStateException(e); // The app's own storage takes the log, but doesn't give it back.
-            } finally {
-                if (!job.untidy) forget(job);
-            }
+            all.addAll(finish(job, outer, now -> {
+                bytes[0] = sent + now.bytes;
+                watch.done(bytes[0], before + Math.min(now.items, some.size()));
+            }, stop));
         }
         return all;
+    }
+
+    /** Waits for a quiet job, and forgets it unless something is left to clean up. */
+    private List<Result> finish(Job job, Job outer, Consumer<Progress.Now> watch, Stop stop) throws StoppedException {
+        job.startNow(); // Somebody waits for it, maybe with a turn of its own that others wait for.
+        try {
+            attend(job, outer, watch, stop);
+            return results(job);
+        } catch (StoppedException e) {
+            throw e;
+        } catch (IOException e) {
+            throw new IllegalStateException(e); // The app's own storage takes the log, but doesn't give it back.
+        } finally {
+            if (!job.untidy) forget(job);
+        }
+    }
+
+    /**
+     * Brings back what a quiet job has put into a trash, to where it was, and waits until it is there. The text is the one
+     * of its {@link Receipt}. Nothing is ever replaced: EXISTS. What isn't in the trash any more is NOT_FOUND. If the same
+     * file is back at its place already, all is well. Like {@link #quietly(List, boolean, Choice, Watch, Stop)}, the work of a job can call this.
+     */
+    public void bringBack(String receipt, Stop stop) throws IOException {
+        Receipt what = Receipt.read(receipt);
+        FileSource place;
+        try {
+            place = Sources.hold(what.way.toSource);
+        } catch (IOException e) {
+            // Nobody can look into its trash, and the thing may still be there.
+            throw new SourceException(SourceException.Kind.OFFLINE, e.getMessage(), e);
+        }
+        try {
+            Job within = WITHIN.get(), outer = within != null && within.alive ? within : null;
+            Order o = order(Job.Kind.RESTORE, Collections.singletonList(what.way));
+            o.fixed = Choice.SKIP;
+            o.confirmed = true;
+            o.outer = outer;
+            Result r = finish(add(o), outer, now -> { }, stop).get(0);
+            if (r.done) return;
+            SourceException.Kind kind = Problem.kind(r.why);
+            boolean gone = kind == SourceException.Kind.NOT_FOUND;
+            // An earlier try can have come that far before the app or the place went away.
+            if ((gone || kind == SourceException.Kind.EXISTS) && what.is(place.stat(what.way.to, stop))) return;
+            throw gone ? Receipt.lost(null) : new SourceException(kind, Phrases.why(r));
+        } finally {
+            Sources.release(place);
+        }
+    }
+
+    /**
+     * Cleans up after quiet jobs that ended while a place was away, as far as the places are back, and waits for that. Then
+     * nothing of them is {@link Result#open} any more there. After a start it waits for what the last one has left as well.
+     */
+    public void tidy(Stop stop) throws StoppedException {
+        Runnable end = this::wake;
+        stop.onStop(end);
+        try {
+            until(() -> loaded, stop);
+            poke();
+            until(() -> jobs.stream().noneMatch(j -> j.quiet() && j.alive && !j.plainState().active()), stop);
+        } finally {
+            stop.forget(end);
+        }
+    }
+
+    private synchronized void until(BooleanSupplier what, Stop stop) throws StoppedException {
+        while (!what.getAsBoolean()) {
+            stop.check();
+            pause();
+        }
     }
 
     /** Waits for a job, passes a pause or a stop on to it, and tells how far it is. */
@@ -510,8 +571,15 @@ public final class Ops {
         public final String source, path;
         /** Whether anything happened to it. */
         public boolean done;
+        /**
+         * A place went away in the middle of it. Nobody knows yet where it is, and it can be whole at both ends. What
+         * cleans up once the place is back leaves it at one of them, see {@link #tidy}.
+         */
+        public boolean open;
         /** Where it is now. Null if it was left where it was, and if only its place knows where it put it. */
         public String toSource, to;
+        /** What its place calls it in its own trash. Null if it isn't there, or if only the place can bring it back. */
+        public String note;
         /** What went wrong with it or with something in it, or what there is to say. Null if all is well, or if a conflict kept it where it was. */
         public Problem.Why why;
         public String detail;
@@ -529,41 +597,66 @@ public final class Ops {
         for (Order.Item i : job.order.items) {
             Result r = new Result(i.from == null ? null : job.order.sources.get(i.a), i.from);
             all.add(r);
-            by.put(i.a + String.valueOf(i.from), r);
+            by.put(i.from == null ? i.b + i.to : i.a + i.from, r);
         }
         Map<Integer, Result> entries = new HashMap<>();
+        History history = new History();
         job.log.read(r -> {
+            history.add(r);
             if (r.type == Record.Type.VOID && entries.containsKey(r.entry)) {
                 Result of = entries.get(r.entry);
                 of.done = false;
-                of.to = of.toSource = null;
+                of.to = of.toSource = of.note = null;
             }
-            Result of = by.get(r.a + String.valueOf(r.from));
+            Result of = by.get(r.from == null ? r.b + r.to : r.a + r.from);
             if (of == null) return;
             if (r.entry >= 0) entries.put(r.entry, of);
-            boolean there = r.type == Record.Type.WROTE || r.type == Record.Type.MADE || r.type == Record.Type.MOVED && r.code == Record.ITEM;
-            of.done |= there || r.type == Record.Type.TRASHED && r.code != Record.OLD || r.type == Record.Type.REMOVED;
+            boolean trashed = r.type == Record.Type.TRASHED && r.code != Record.OLD, there = r.type == Record.Type.WROTE || r.type == Record.Type.MADE
+                    || r.type == Record.Type.MOVED && r.code == Record.ITEM || r.type == Record.Type.RESTORED && r.text != null;
+            of.done |= there || trashed || r.type == Record.Type.REMOVED;
+            if (trashed) of.note = r.text;
             if (!there) return;
             of.toSource = job.order.sources.get(r.b);
             of.to = r.to;
         });
+        for (History.Open o : history.unfinished()) {
+            Result of = o.original != null ? find(by, o.a, o.original) : o.from != null ? find(by, o.a, o.from) : find(by, o.b, o.to);
+            if (of == null) continue;
+            of.open = true;
+            of.done = false;
+            of.to = of.toSource = of.note = null;
+        }
+        List<Problem> whole = new ArrayList<>();
         History.told(job, p -> {
-            int a = job.order.sources.indexOf(p.source);
-            Result of = null;
-            for (String path = p.path; of == null && path != null; path = FilePath.parent(path)) of = by.get(a + path);
+            if (p.path == null) whole.add(p);
+            Result of = find(by, job.order.sources.indexOf(p.source), p.path);
             if (of == null || of.why != null && !of.why.note()) return;
             of.why = p.why;
             of.detail = p.detail;
         });
-        for (Problem p : job.problems()) {
+        whole.addAll(job.problems());
+        for (Problem p : whole) {
             if (p.path != null || p.why.note()) continue;
             for (Result r : all) {
-                if (r.done || r.why != null) continue;
+                if (r.done || r.why != null && !(r.open && r.why.note())) continue;
                 r.why = p.why;
                 r.detail = p.detail;
             }
         }
+        for (Result r : all) {
+            if (r.open && (r.why == null || r.why.note())) r.why = Problem.Why.OFFLINE;
+            // The closest name that the place takes was taken as well, so it still has neither.
+            if (!r.done && r.why == Problem.Why.NEW_NAME) r.why = Problem.Why.EXISTS;
+            if (job.kind == Job.Kind.TRASH && r.done && r.to == null && r.note == null && r.why == null) r.why = Problem.Why.OWN_TRASH;
+        }
         return all;
+    }
+
+    /** The item that is this or that this lies in, or null. */
+    private static Result find(Map<String, Result> by, int source, String path) {
+        Result r = null;
+        for (String p = path; r == null && p != null; p = FilePath.parent(p)) r = by.get(source + p);
+        return r;
     }
 
     // What the rest of the app tells the engine
@@ -888,11 +981,13 @@ public final class Ops {
                 end = Job.State.STOPPED;
             } catch (Runner.GaveUp e) {
                 end = job.quiet() ? Job.State.FAILED : Job.State.INTERRUPTED;
-                if (job.quiet()) job.problem(Problem.Why.OFFLINE, 0, null, 0, null, e.getMessage());
+                if (job.quiet()) runner.tell(Problem.Why.OFFLINE, 0, null, 0, null, e.getMessage());
             } catch (IOException | RuntimeException e) {
                 // Nothing that one of the items is to blame for, such as a place that isn't known any more.
-                job.problem(Problem.why(e), 0, null, 0, null, Problem.detail(e));
                 end = history.worked() && !job.quiet() ? Job.State.INTERRUPTED : Job.State.FAILED;
+                // A job that goes on later starts without it.
+                if (end == Job.State.FAILED) runner.tell(Problem.why(e), 0, null, 0, null, Problem.detail(e));
+                else job.problem(Problem.why(e), 0, null, 0, null, Problem.detail(e));
             }
             boolean smooth = end == Job.State.DONE && job.failed() == 0 && !again && runner.smooth();
             if (!smooth) tidyUp(job, runner, history, end != Job.State.INTERRUPTED);

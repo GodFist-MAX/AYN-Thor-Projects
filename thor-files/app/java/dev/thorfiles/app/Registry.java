@@ -4,12 +4,14 @@ import android.util.Log;
 
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FileSource;
+import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.Sources;
 import dev.thorfiles.fs.Stop;
 import dev.thorfiles.ui.Say;
 import dev.thorfiles.ui.Work;
 
 import java.io.Closeable;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -283,6 +285,15 @@ public final class Registry {
                 }
                 return null;
             }, x -> Say.it(title + ": done"), Say::failed)::stop);
+        }
+
+        @Override
+        public void restore(String trashed, Stop stop) throws IOException {
+            throw new SourceException(SourceException.Kind.UNSUPPORTED, "This build can't bring anything back from the trash.");
+        }
+
+        @Override
+        public void tidy(Stop stop) {
         }
     }
 

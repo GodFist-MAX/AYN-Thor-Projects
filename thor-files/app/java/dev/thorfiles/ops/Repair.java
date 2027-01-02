@@ -329,7 +329,7 @@ abstract class Repair extends Desk {
             Reach.setTime(s, path, modified, halt);
         } catch (IOException x) {
             halt.rest();
-            IOException e = access.judge(x, halt);
+            IOException e = access.judge(x, s, halt);
             if (Problem.blocks(Problem.why(e))) throw e;
         }
     }

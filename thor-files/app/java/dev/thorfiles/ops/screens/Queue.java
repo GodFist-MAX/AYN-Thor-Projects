@@ -7,18 +7,14 @@ import dev.thorfiles.fs.FileSource;
 import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.Stop;
 import dev.thorfiles.fs.StoppedException;
-import dev.thorfiles.ops.Choice;
 import dev.thorfiles.ops.Errand;
-import dev.thorfiles.ops.Ops;
-import dev.thorfiles.ops.Phrases;
 import dev.thorfiles.ops.Problem;
-import dev.thorfiles.ops.Way;
+import dev.thorfiles.ops.Quiet;
 import dev.thorfiles.ui.Ask;
 import dev.thorfiles.ui.Icons;
 import dev.thorfiles.ui.Texts;
 
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -53,21 +49,17 @@ public final class Queue implements Jobs {
 
     @Override
     public List<Done> quietly(List<Step> steps, boolean move, boolean keepBoth, Progress p, Stop stop) throws StoppedException {
-        List<Way> ways = new ArrayList<>();
-        for (Step s : steps) {
-            Way w = Way.of(s.from.source.id(), s.from.path).like(s.item);
-            ways.add(s.to == null ? w : w.to(s.to.source.id(), s.to.path));
-        }
-        List<Ops.Result> results = Hub.ops().quietly(ways, move, keepBoth ? Choice.KEEP_BOTH : Choice.SKIP, p::done, stop);
-        List<Done> all = new ArrayList<>();
-        for (int i = 0; i < steps.size(); i++) all.add(done(steps.get(i), results.get(i)));
-        return all;
+        return Quiet.quietly(Hub.ops(), steps, move, keepBoth, p, stop);
     }
 
-    private static Done done(Step s, Ops.Result r) {
-        Spot at = s.to != null && r.done && r.to != null ? new Spot(s.to.source, r.to) : null;
-        boolean fine = r.done && (r.why == null || r.why.note());
-        return new Done(s, at, fine ? null : r.why == null ? "Something with this name is already there." : Phrases.why(r));
+    @Override
+    public void restore(String trashed, Stop stop) throws IOException {
+        Hub.ops().bringBack(trashed, stop);
+    }
+
+    @Override
+    public void tidy(Stop stop) throws StoppedException {
+        Hub.ops().tidy(stop);
     }
 
     @Override
