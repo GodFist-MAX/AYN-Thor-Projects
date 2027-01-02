@@ -108,6 +108,8 @@ public final class ViewPart implements Part {
     @Override
     public void register(Registry r) {
         Keep.start();
+        Music.start();
+        Boxes.start();
         Previews.register(r);
         r.opener(new Kinds("view.image", "Picture", Icons.IMAGE, Kind.IMAGE, FileKind.IMAGE, PhotoScreen::new));
         r.opener(new Kinds("view.video", "Film", Icons.VIDEO, Kind.VIDEO, FileKind.VIDEO, FilmScreen::new));

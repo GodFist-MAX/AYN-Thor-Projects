@@ -244,6 +244,12 @@ final class DocScreen extends FileScreen {
     }
 
     @Override
+    void renamed() {
+        if (held != null) held = new Spot(held.source, item().path);
+        show();
+    }
+
+    @Override
     protected void arrange() {
         super.arrange();
         if (view != null) view.ring(!one() || bars);
@@ -469,7 +475,7 @@ final class DocScreen extends FileScreen {
         String s = view.text();
         view.clear();
         if (s.isEmpty()) return;
-        Clip.put(s, isPrivate() ? source.id() : null);
+        Clip.put(s, spot());
         Say.it("Copied");
     }
 
@@ -518,7 +524,7 @@ final class DocScreen extends FileScreen {
         } else {
             Ask a = new Ask("This link leads out of the document").icon(Icons.LINK).text("Another app opens it, and that may use the internet.").mono(to);
             if (Parts.follows(to)) a.main("Open", () -> Deck.start(new Intent(Intent.ACTION_VIEW, Uri.parse(to)), null));
-            a.button("Copy the address", () -> Clip.put(to, isPrivate() ? source.id() : null)).cancel("Cancel").show();
+            a.button("Copy the address", () -> Clip.put(to, spot())).cancel("Cancel").show();
         }
     }
 

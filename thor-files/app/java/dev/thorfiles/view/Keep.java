@@ -6,16 +6,25 @@ import dev.thorfiles.app.Deck;
 import dev.thorfiles.edit.Encoding;
 import dev.thorfiles.edit.Guesser;
 import dev.thorfiles.fs.Events;
+import dev.thorfiles.fs.Sources;
+import dev.thorfiles.fs.Spot;
 import dev.thorfiles.ui.Work;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 
 /** What the viewers share: the places where films, songs and books go on. */
 public final class Keep {
     public static final Encoding.Guess GUESS = new Guesser();
 
     private static final Object READING = new Object();
+    private static final Executor ORDER = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "places");
+        t.setDaemon(true);
+        return t;
+    });
     private static volatile Places places;
     private static boolean asked;
 
@@ -32,12 +41,35 @@ public final class Keep {
 
             @Override
             public void forget(String source, String path) {
-                Work.run(() -> {
+                inOrder(() -> {
                     places().forget(source, path);
                     write();
                 });
             }
+
+            @Override
+            public void moved(String source, String from, String toSource, String to) {
+                boolean hidden = isPrivate(toSource);
+                inOrder(() -> {
+                    places().moved(source, from, toSource, to, hidden);
+                    write();
+                });
+            }
         });
+    }
+
+    /** In the background, one after the other: what happened to a file first has to be worked out first. */
+    public static void inOrder(Runnable r) {
+        ORDER.execute(r);
+    }
+
+    /** Whether nothing of this source may be written down. If that can't be said, nothing is. */
+    static boolean isPrivate(String source) {
+        try {
+            return new Spot(Sources.get(source), "/").isPrivate();
+        } catch (IOException e) {
+            return true;
+        }
     }
 
     /** Blocks the first time. */

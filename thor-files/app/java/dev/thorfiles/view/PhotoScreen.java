@@ -424,7 +424,7 @@ final class PhotoScreen extends FileScreen implements PhotoView.Host {
 
     private void fact(Kit k, LinearLayout l, Icon icon, String name, String value) {
         l.addView(k.row(icon, value, name).endIcon(Icons.COPY).run(() -> {
-            Clip.put(value, isPrivate() ? source.id() : null);
+            Clip.put(value, spot());
             Say.it("Copied: " + name);
         }));
     }

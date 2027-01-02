@@ -20,7 +20,7 @@ import dev.thorfiles.fs.Space;
 import dev.thorfiles.fs.Stop;
 
 /** Files in memory, to test what reads and writes through the storage interface. */
-public final class MemorySource implements FileSource {
+public class MemorySource implements FileSource {
     private final String id;
     private final Map<String, byte[]> files = new TreeMap<>();
     private final Map<String, Long> times = new TreeMap<>();
@@ -58,7 +58,7 @@ public final class MemorySource implements FileSource {
     }
 
     @Override
-    public FileItem stat(String path, Stop stop) {
+    public FileItem stat(String path, Stop stop) throws IOException {
         return files.containsKey(path) ? item(path) : null;
     }
 
@@ -162,7 +162,8 @@ public final class MemorySource implements FileSource {
 
     @Override
     public void move(String from, String to, Stop stop) {
-        throw new UnsupportedOperationException();
+        files.put(to, files.remove(from));
+        times.put(to, times.remove(from));
     }
 
     @Override

@@ -36,6 +36,8 @@ abstract class FileScreen extends DeskScreen {
 
     final Opening what;
     final FileSource source;
+    /** Where the file is, and so all the others. */
+    private String folder;
     private final Predicate<FileItem> mine;
     private final Closeable events;
     private final Runnable look = this::look;
@@ -50,19 +52,45 @@ abstract class FileScreen extends DeskScreen {
         this.what = what;
         this.mine = mine;
         source = what.file.source;
+        folder = FilePath.parent(what.item.path);
         take(what.around, what.item);
         // After a restart and from other apps, only the file itself is known.
         seen = what.around.size() > 1;
         if (!seen) look();
         events = Events.listen(new Events.Listener() {
             @Override
-            public void changed(String id, String folder) {
-                if (id.equals(source.id()) && folder.equals(FilePath.parent(what.item.path))) Work.main(() -> {
+            public void changed(String id, String in) {
+                if (!id.equals(source.id())) return;
+                Work.main(() -> {
+                    if (!in.equals(folder)) return;
                     Work.never(look);
                     Work.later(SOON, look);
                 });
             }
+
+            @Override
+            public void moved(String id, String from, String toId, String to) {
+                if (id.equals(source.id()) && id.equals(toId)) Work.main(() -> follow(from, to));
+            }
         });
+    }
+
+    /**
+     * A file has another name now, or a folder above has. What shows stays then. But one that went to another folder is
+     * none of these any more, see {@link #found}.
+     */
+    private void follow(String from, String to) {
+        if (FilePath.isIn(from, folder)) folder = to + folder.substring(from.length());
+        else if (!folder.equals(FilePath.parent(from)) || !folder.equals(FilePath.parent(to))) return;
+        List<FileItem> all = new ArrayList<>();
+        for (FileItem f : files) all.add(FilePath.isIn(from, f.path) ? new FileItem(to + f.path.substring(from.length()), false, f.link, f.size, f.modified) : f);
+        boolean it = !all.get(at).path.equals(item().path);
+        files = all;
+        // A look at the folder that is on its way knows only the old names.
+        if (looking != null) look();
+        if (it) renamed();
+        around();
+        changed();
     }
 
     private void take(List<FileItem> all, FileItem now) {
@@ -84,11 +112,11 @@ abstract class FileScreen extends DeskScreen {
 
     /** Looks what is in the folder now. */
     private void look() {
-        String folder = FilePath.parent(what.item.path);
+        String in = folder;
         if (looking != null) looking.stop();
         looking = Work.run(stop -> {
             List<FileItem> all = new ArrayList<>();
-            source.list(folder, all::add, stop);
+            source.list(in, all::add, stop);
             return Order.NORMAL.sort(all);
         }, this::found, e -> { });
     }
@@ -153,6 +181,11 @@ abstract class FileScreen extends DeskScreen {
 
     /** Another file is the one to show now, or this one has changed. */
     abstract void opened();
+
+    /** The file that shows has another name now, or another folder above it. */
+    void renamed() {
+        opened();
+    }
 
     /** The list of files has changed. */
     void around() {

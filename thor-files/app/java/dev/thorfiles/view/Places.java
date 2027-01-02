@@ -1,30 +1,26 @@
 package dev.thorfiles.view;
 
-import dev.thorfiles.fs.Can;
-import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.Spot;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
+import java.io.EOFException;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * Where the user stopped in a film, a song or a book, so that it goes on there. It keeps no names: a file is known by a
- * number made from its path, and so are the folders that it is in. Any thread may use it.
- */
+/** Where the user stopped in a film, a song or a book, so that it goes on there. Any thread may use it. */
 public final class Places {
     /** A place in a file. What the numbers mean is up to the viewer: milliseconds, a page, a paragraph. */
     public static final class Place {
@@ -45,23 +41,21 @@ public final class Places {
     /** A place and the file that it belongs to. With another size it is another file. */
     private static final class Entry {
         final long size;
-        /** The numbers of the folders above it. */
-        final String folders;
         final Place place;
 
-        Entry(long size, String folders, Place place) {
+        Entry(long size, Place place) {
             this.size = size;
-            this.folders = folders;
             this.place = place;
         }
     }
 
-    private static final int MOST = 1000, VERSION = 2, MAGIC = 0x504C4143;
+    private static final int MOST = 1000, LONGEST = 1 << 16, VERSION = 3, MAGIC = 0x504C4143;
 
     private final File file;
-    private final LinkedHashMap<String, Entry> all = new LinkedHashMap<>();
-    /** By source, what belongs to one that keeps nothing outside of itself. It is gone when the app ends. */
-    private final Map<String, Map<String, Entry>> here = new HashMap<>();
+    /** By what {@link Spot#save} says. The one that was used last stands at the end. */
+    private final Map<String, Entry> all = new LinkedHashMap<>();
+    /** The same for what lies in a private place. It is gone when that is locked, or when the app ends. */
+    private final Map<String, Entry> here = new HashMap<>();
     /** Locked ones. What was open there says its last place just after that. */
     private final Set<String> shut = new HashSet<>();
     private long changes, written;
@@ -75,66 +69,78 @@ public final class Places {
             if (in.readInt() != MAGIC || in.readInt() != VERSION) return;
             int n = in.readInt();
             for (int i = 0; i < n && i < MOST; i++) {
-                String key = in.readUTF(), folders = in.readUTF();
+                String key = text(in);
                 long size = in.readLong(), at = in.readLong(), of = in.readLong(), time = in.readLong();
                 Map<String, String> with = new HashMap<>();
                 for (int k = in.readUnsignedByte(); k > 0; k--) with.put(in.readUTF(), in.readUTF());
-                all.put(key, new Entry(size, folders, new Place(at, of, time, with)));
+                all.put(key, new Entry(size, new Place(at, of, time, with)));
             }
         } catch (IOException e) {
             // What was read so far is good: the file is only ever replaced as a whole.
         }
     }
 
-    private static String key(String source, String path) {
-        try {
-            byte[] h = MessageDigest.getInstance("SHA-256").digest((source + "\n" + path).getBytes(StandardCharsets.UTF_8));
-            StringBuilder b = new StringBuilder();
-            for (int i = 0; i < 12; i++) b.append(Character.forDigit(h[i] >> 4 & 15, 16)).append(Character.forDigit(h[i] & 15, 16));
-            return b.toString();
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
+    /** A path in an archive in an archive can be longer than what writeUTF takes. */
+    private static String text(DataInputStream in) throws IOException {
+        int n = in.readInt();
+        if (n < 0 || n > LONGEST) throw new EOFException();
+        byte[] b = new byte[n];
+        in.readFully(b);
+        return new String(b, StandardCharsets.UTF_8);
+    }
+
+    /** Whether this is the file, or something in the folder, or in an archive that lies there. saved: see {@link Spot#save}. */
+    public static boolean isAt(String saved, String source, String path) {
+        return !Spot.moved(saved, source, path, source, path + "?").equals(saved);
     }
 
     /** Null if nothing is known about the file. */
     public synchronized Place get(Spot spot, long size) {
-        String id = spot.source.id(), k = key(id, spot.path);
-        shut.remove(id);
-        Map<String, Entry> own = here.get(id);
-        Entry e = own != null && own.containsKey(k) ? own.get(k) : all.get(k);
+        for (Spot s = spot; s != null; s = s.source.inside()) shut.remove(s.source.id());
+        String k = spot.save();
+        Entry e = here.containsKey(k) ? here.get(k) : all.get(k);
         return e == null || e.size != size ? null : e.place;
     }
 
     /** Takes note of a place; null forgets it. {@link #write} keeps it for good. */
     public synchronized void put(Spot spot, long size, Place place) {
-        String id = spot.source.id(), k = key(id, spot.path);
-        if (spot.source.can().contains(Can.PRIVATE)) {
-            if (shut.contains(id)) return;
-            if (place == null) here.getOrDefault(id, new HashMap<>()).remove(k);
-            else here.computeIfAbsent(id, x -> new HashMap<>()).put(k, new Entry(size, "", place));
+        String k = spot.save();
+        if (k.length() > LONGEST / 3) return;
+        if (spot.isPrivate()) {
+            for (Spot s = spot; s != null; s = s.source.inside()) if (shut.contains(s.source.id())) return;
+            if (place == null) here.remove(k);
+            else here.put(k, new Entry(size, place));
             return;
         }
-        // The one that was used last stands at the end.
         if (all.remove(k) == null && place == null) return;
-        if (place != null) {
-            StringBuilder folders = new StringBuilder();
-            for (String f = FilePath.parent(spot.path); f != null; f = FilePath.parent(f)) folders.append(key(id, f)).append(' ');
-            all.put(k, new Entry(size, folders.toString(), place));
-        }
+        if (place != null) all.put(k, new Entry(size, place));
         while (all.size() > MOST) all.remove(all.keySet().iterator().next());
         changes++;
     }
 
     /** Forgets a file, or everything in a folder. */
     public synchronized void forget(String source, String path) {
-        String k = key(source, path);
-        if (all.entrySet().removeIf(e -> e.getKey().equals(k) || e.getValue().folders.contains(k))) changes++;
+        if (all.keySet().removeIf(k -> isAt(k, source, path))) changes++;
+        here.keySet().removeIf(k -> isAt(k, source, path));
+    }
+
+    /** A file or a folder has another path now. hidden: it lies in a private place there. */
+    public synchronized void moved(String source, String from, String toSource, String to, boolean hidden) {
+        Map<String, Entry> there = new LinkedHashMap<>();
+        for (Map<String, Entry> m : Arrays.asList(all, here)) {
+            for (String k : new ArrayList<>(m.keySet())) {
+                String now = Spot.moved(k, source, from, toSource, to);
+                if (!now.equals(k)) there.put(now, m.remove(k));
+            }
+        }
+        if (there.isEmpty()) return;
+        (hidden ? here : all).putAll(there);
+        changes++;
     }
 
     /** Forgets what is only known until the source is locked. */
     public synchronized void locked(String source) {
-        here.remove(source);
+        here.keySet().removeIf(k -> isAt(k, source, "/"));
         shut.add(source);
     }
 
@@ -161,8 +167,9 @@ public final class Places {
                 out.writeInt(now.size());
                 for (Map.Entry<String, Entry> e : now.entrySet()) {
                     Place p = e.getValue().place;
-                    out.writeUTF(e.getKey());
-                    out.writeUTF(e.getValue().folders);
+                    byte[] key = e.getKey().getBytes(StandardCharsets.UTF_8);
+                    out.writeInt(key.length);
+                    out.write(key);
                     out.writeLong(e.getValue().size);
                     out.writeLong(p.at);
                     out.writeLong(p.of);

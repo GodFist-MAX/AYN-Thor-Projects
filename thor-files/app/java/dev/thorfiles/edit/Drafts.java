@@ -1,9 +1,13 @@
 package dev.thorfiles.edit;
 
+import android.util.Log;
+
 import dev.thorfiles.app.Deck;
 import dev.thorfiles.app.Prefs;
 import dev.thorfiles.app.Secrets;
-import dev.thorfiles.fs.FilePath;
+import dev.thorfiles.fs.Spot;
+import dev.thorfiles.view.Keep;
+import dev.thorfiles.view.Places;
 
 import java.io.File;
 import java.io.IOException;
@@ -22,6 +26,8 @@ import java.util.Set;
 final class Drafts implements Draft.Keys {
     static final Drafts KEYS = new Drafts();
     private static final String PREFIX = "edit/", TOLD = "told";
+    /** Files that got another path: source, from, source, to. */
+    private static final List<String[]> MOVES = new ArrayList<>();
 
     private Drafts() {
     }
@@ -32,7 +38,38 @@ final class Drafts implements Draft.Keys {
 
     /** Deletes what was written in a file, or in any file of a folder, because it went to a private place. */
     static void forget(String source, String path) {
-        for (EditFile.Left l : EditFile.left(folder(), KEYS)) if (l.source.equals(source) && FilePath.isIn(path, l.path)) l.discard();
+        Keep.inOrder(() -> {
+            for (EditFile.Left l : EditFile.left(folder(), KEYS)) if (Places.isAt(Spot.save(l.source, l.path), source, path)) l.discard();
+        });
+    }
+
+    /** What is unsaved stays with its file when that gets another path. */
+    static void moved(String source, String from, String toSource, String to) {
+        synchronized (MOVES) {
+            MOVES.add(new String[] {source, from, toSource, to});
+            // A folder can bring thousands of files, and the texts are looked through only once for all that wait.
+            if (MOVES.size() > 1) return;
+        }
+        Keep.inOrder(Drafts::follow);
+    }
+
+    private static void follow() {
+        List<String[]> moves;
+        synchronized (MOVES) {
+            moves = new ArrayList<>(MOVES);
+            MOVES.clear();
+        }
+        for (EditFile.Left l : EditFile.left(folder(), KEYS)) {
+            String was = Spot.save(l.source, l.path), now = was;
+            for (String[] m : moves) now = Spot.moved(now, m[0], m[1], m[2], m[3]);
+            if (now.equals(was)) continue;
+            try {
+                l.moved(Spot.parse(now));
+            } catch (IOException e) {
+                // The text still waits in the list of unsaved texts, only under its old name.
+                Log.w("FileDeck", "An unsaved text didn't follow its file: " + e.getMessage());
+            }
+        }
     }
 
     /** How many texts wait that the user wasn't told about yet. From now on they count as told. */

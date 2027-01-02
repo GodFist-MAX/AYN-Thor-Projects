@@ -10,6 +10,7 @@ import dev.thorfiles.app.Prefs;
 import dev.thorfiles.app.Sign;
 import dev.thorfiles.fs.Can;
 import dev.thorfiles.fs.Events;
+import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.Spot;
 import dev.thorfiles.ui.Icons;
 import dev.thorfiles.ui.Work;
@@ -20,6 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 
 /**
  * The music that plays, one for the whole app. Screens come and go while it goes on; {@link MusicService} keeps the app
@@ -56,15 +58,38 @@ final class Music implements Player.Watcher, Session.Orders {
     private Music() {
         queue.setShuffle(prefs.is(SHUFFLE, false));
         queue.setRepeat(PlayQueue.Repeat.valueOf(prefs.text(REPEAT, PlayQueue.Repeat.OFF.name())));
+    }
+
+    /** Once when the process starts. Reads nothing yet. */
+    static void start() {
         Events.listen(new Events.Listener() {
             @Override
             public void locked(String source) {
-                Work.main(() -> drop(s -> s.source.id().equals(source)));
+                Work.main(() -> {
+                    if (music != null) music.drop(s -> s.isIn(source));
+                });
             }
 
             @Override
             public void forget(String source, String path) {
-                Work.main(() -> drop(s -> s.source.id().equals(source) && (s.path.equals(path) || s.path.startsWith(path + "/"))));
+                Work.main(() -> {
+                    if (music != null && music.on()) music.drop(s -> Places.isAt(s.save(), source, path));
+                    else amend(s -> Places.isAt(s, source, path) ? null : s);
+                });
+            }
+
+            @Override
+            public void moved(String source, String from, String toSource, String to) {
+                Work.main(() -> {
+                    if (music != null && music.on()) {
+                        music.follow(source, from, toSource, to);
+                        return;
+                    }
+                    amend(s -> {
+                        String now = Spot.moved(s, source, from, toSource, to);
+                        return !now.equals(s) && Keep.isPrivate(toSource) ? null : now;
+                    });
+                });
             }
         });
     }
@@ -197,12 +222,16 @@ final class Music implements Player.Watcher, Session.Orders {
             if (song() != s || player != null) return;
             s.take((Song) got[0]);
             player = new Player(s.spot, false, (long) got[1], go, Places.goesOn(s.length, true) ? speed() / 100f : 1, this);
-            if (s.isPrivate()) session.title("Private music", null, null, s.length, null);
-            else session.title(s.name(), s.artist, s.album, s.length, s.cover);
+            title(s);
             changed(player);
         }, e -> { });
         keepList();
         tell();
+    }
+
+    private void title(Song s) {
+        if (s.isPrivate()) session.title("Private music", null, null, s.length, null);
+        else session.title(s.name(), s.artist, s.album, s.length, s.cover);
     }
 
     private void endSong() {
@@ -246,6 +275,50 @@ final class Music implements Player.Watcher, Session.Orders {
         }
         prefs.put(LIST, b.toString()).put(INDEX, index);
         if (song() == null || song().isPrivate()) prefs.put(AT, 0);
+    }
+
+    /** Changes the list from before the last restart while nobody has asked for it. to: null for a song that goes. */
+    private static void amend(UnaryOperator<String> to) {
+        Prefs prefs = Prefs.of("view");
+        String list = prefs.text(LIST, "");
+        if (list.isEmpty()) return;
+        StringBuilder b = new StringBuilder();
+        long index = prefs.number(INDEX, 0), at = prefs.number(AT, 0), now = 0;
+        int i = 0, n = 0;
+        for (String line : list.split("\n")) {
+            String s = to.apply(Uri.decode(line));
+            if (i++ == index) {
+                now = n;
+                if (s == null) at = 0;
+            }
+            if (s == null) continue;
+            b.append(Uri.encode(s)).append('\n');
+            n++;
+        }
+        if (!b.toString().equals(list)) prefs.put(LIST, b.toString()).put(INDEX, now).put(AT, at);
+    }
+
+    /** Songs have another path now. What plays goes on. */
+    private void follow(String source, String from, String toSource, String to) {
+        boolean any = false;
+        for (Song s : queue.items()) {
+            String was = s.spot.save(), now = Spot.moved(was, source, from, toSource, to);
+            if (now.equals(was)) continue;
+            try {
+                Spot there = Spot.parse(now);
+                s.spot = there;
+                if (s.item != null) s.item = new FileItem(there.path, false, s.item.link, s.item.size, s.item.modified);
+            } catch (IOException e) {
+                continue; // It went where nobody can reach it.
+            }
+            any = true;
+            if (s != song() || player == null) continue;
+            player.spot = s.spot;
+            title(s);
+        }
+        if (!any) return;
+        keepList();
+        tell();
     }
 
     /** Brings the last list back without playing it. */

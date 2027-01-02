@@ -64,7 +64,8 @@ final class Player {
         }
     }
 
-    final Spot spot;
+    /** Another one when the file is renamed or moved while it plays, which doesn't touch what is open already. */
+    volatile Spot spot;
     private final Watcher watcher;
     private final boolean film;
     private final Handler main = new Handler(Looper.getMainLooper());

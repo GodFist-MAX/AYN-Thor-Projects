@@ -217,6 +217,12 @@ final class PdfScreen extends FileScreen {
     }
 
     @Override
+    void renamed() {
+        if (held != null) held = new Spot(held.source, item().path);
+        show();
+    }
+
+    @Override
     protected void arrange() {
         super.arrange();
         if (view != null) view.ring(!one() || bars);

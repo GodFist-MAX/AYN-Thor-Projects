@@ -13,14 +13,18 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 
+import dev.thorfiles.fs.Can;
+import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.Stop;
 
 public final class EditFileTest {
@@ -341,6 +345,94 @@ public final class EditFileTest {
         EditFile g = EditFile.restore(source, left().get(0), Stop.NEVER);
         Check.same('x', g.doc.text().charAt(0));
         g.close(false);
+    }
+
+    @Test
+    public void aRenamedFileIsSavedUnderItsNewName() throws Exception {
+        put("/old.txt", "abc");
+        EditFile f = open("/old.txt"), untouched = open("/old.txt");
+        f.doc.replace(0, 0, "1", TextDoc.Kind.OTHER);
+        source.move("/old.txt", "/new.txt", Stop.NEVER);
+        f.moved(new Spot(source, "/new.txt"));
+        untouched.moved(new Spot(source, "/new.txt"));
+        Check.same("/new.txt", f.path());
+        Check.same("new.txt", f.name());
+        Check.same(EditFile.Now.SAME, f.now(Stop.NEVER));
+        f.doc.replace(0, 0, "2", TextDoc.Kind.OTHER);
+        save(f);
+        Check.same("21abc", text("/new.txt"));
+        Check.that(source.get("/old.txt") == null, "the old name doesn't come back");
+        f.doc.replace(0, 0, "3", TextDoc.Kind.OTHER);
+        f.close(true);
+        untouched.doc.replace(0, 0, "4", TextDoc.Kind.OTHER);
+        untouched.close(true);
+        Draft.settle();
+        List<EditFile.Left> left = left();
+        Check.same(2, left.size());
+        for (EditFile.Left l : left) Check.same("/new.txt", l.path);
+    }
+
+    @Test
+    public void unsavedTextThatWaitsFollowsItsFile() throws Exception {
+        put("/old.txt", "start");
+        EditFile f = open("/old.txt");
+        for (int i = 0; i < 5; i++) {
+            f.doc.replace(f.doc.text().length(), f.doc.text().length(), " " + i, TextDoc.Kind.OTHER);
+            f.keep();
+        }
+        f.close(true);
+        Draft.settle();
+        // The last change wasn't written to its end when the device went off.
+        File log = new File(drafts.listFiles()[0], "log");
+        byte[] b = Files.readAllBytes(log.toPath());
+        Files.write(log.toPath(), Arrays.copyOf(b, b.length - 3));
+        log.setLastModified(1_600_000_000_000L);
+
+        MemorySource vault = new MemorySource("vault") {
+            @Override
+            public Set<Can> can() {
+                return EnumSet.of(Can.WRITE, Can.PRIVATE);
+            }
+        };
+        EditFile.Left l = left().get(0);
+        Check.same(false, l.hidden);
+        l.moved(new Spot(source, "/new.txt"));
+        l = left().get(0);
+        Check.same("test /new.txt new.txt false 1600000000000", l.source + " " + l.path + " " + l.name + " " + l.hidden + " " + l.changed);
+        l.moved(new Spot(vault, "/Deep/inside.txt"));
+        l = left().get(0);
+        Check.same("vault /Deep/inside.txt inside.txt true", l.source + " " + l.path + " " + l.name + " " + l.hidden);
+
+        vault.put("/Deep/inside.txt", "start".getBytes(StandardCharsets.UTF_8));
+        EditFile g = EditFile.restore(vault, l, Stop.NEVER);
+        Check.same("start 0 1 2 3", g.doc.text().toString());
+        Check.same(EditFile.Now.SAME, g.now(Stop.NEVER));
+        g.doc.undo();
+        g.doc.replace(0, 0, "go on ", TextDoc.Kind.OTHER);
+        save(g);
+        Check.same("go on start 0 1 2", new String(vault.get("/Deep/inside.txt"), StandardCharsets.UTF_8));
+        g.close(true);
+        Draft.settle();
+        Check.same(0, left().size());
+    }
+
+    @Test
+    public void whatIsOpenIsNobodyElses() throws Exception {
+        put("/k.txt", "abc");
+        EditFile f = open("/k.txt");
+        f.doc.replace(0, 0, "1", TextDoc.Kind.OTHER);
+        f.close(true);
+        Draft.settle();
+        EditFile.Left l = left().get(0);
+        EditFile g = EditFile.restore(source, l, Stop.NEVER);
+        Check.same(0, left().size());
+        Check.fails(IOException.class, () -> l.moved(new Spot(source, "/other.txt")));
+        Check.fails(IOException.class, () -> EditFile.restore(source, l, Stop.NEVER));
+        l.discard();
+        g.doc.replace(0, 0, "2", TextDoc.Kind.OTHER);
+        g.close(true);
+        Draft.settle();
+        Check.same("21abc", EditFile.restore(source, left().get(0), Stop.NEVER).doc.text().toString());
     }
 
     /** Otherwise an old text would show in place of the one that is in the file now. */

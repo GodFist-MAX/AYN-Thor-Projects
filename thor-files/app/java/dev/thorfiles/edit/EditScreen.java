@@ -155,6 +155,11 @@ final class EditScreen extends DeskScreen {
                     Work.later(500, look);
                 });
             }
+
+            @Override
+            public void moved(String source, String from, String toSource, String to) {
+                Work.main(() -> follow(source, from, toSource, to));
+            }
         });
     }
 
@@ -192,6 +197,9 @@ final class EditScreen extends DeskScreen {
             Found f = new Found();
             try {
                 f.held = s == null ? null : s.hold();
+                // Unsaved text lies in the app itself, so nothing else here would find out that its place is locked.
+                if (f.held != null) Reach.check(f.held, Deck::ask, stop);
+                if (f.held != null && l != null) Reach.checkArchive(f.held, Deck::ask, stop);
                 if (as == null) bring(f, l != null ? Collections.singletonList(l) : before(s), stop);
                 if (f.held == null && f.file == null) throw new SourceException(SourceException.Kind.DAMAGED, "This unsaved text can't be read any more.", f.lost);
                 if (f.file == null) f.file = EditFile.open(f.held.source, s.path, Drafts.folder(), Drafts.KEYS, as, Keep.GUESS, (done, total, soFar) -> Work.main(() -> part(mine, done, total, soFar)), stop);
@@ -941,7 +949,7 @@ final class EditScreen extends DeskScreen {
             Say.it("That is too much to copy.");
             return;
         }
-        Clip.put(doc.text().text(doc.from(), doc.to()), isPrivate() ? spot.source.id() : null);
+        Clip.put(doc.text().text(doc.from(), doc.to()), spot);
         if (cut) doc.replace(doc.from(), doc.to(), "", TextDoc.Kind.OTHER);
     }
 
@@ -1197,7 +1205,26 @@ final class EditScreen extends DeskScreen {
         show();
     }
 
-    /** After saving under another name, the editor goes on with that file. */
+    /** The file was renamed or moved in the app, or a folder that it is in. */
+    private void follow(String source, String from, String toSource, String to) {
+        String was = spot == null ? null : spot.save(), now = was == null ? null : Spot.moved(was, source, from, toSource, to);
+        if (now == null || now.equals(was)) return;
+        try {
+            Spot there = Spot.parse(now);
+            if (file != null) {
+                file.moved(there);
+                moved(file);
+                return;
+            }
+            spot = there;
+            called = there.name();
+            again(null);
+        } catch (IOException e) {
+            // It went where nobody can reach it. The text stays, and saving says what is wrong.
+        }
+    }
+
+    /** After saving under another name, or when the file has another one, the editor goes on with that file. */
     private void moved(EditFile f) {
         if (spot != null && f.source() == spot.source && f.path().equals(spot.path)) return;
         Spot before = held;
@@ -1210,6 +1237,7 @@ final class EditScreen extends DeskScreen {
             held = null;
         }
         if (before != null) before.release();
+        if (view != null) view.secret(isPrivate());
         if (picked == null && !Languages.of(called, doc.text().subSequence(0, Math.min(doc.text().length(), 4096))).name.equals(syntax.name)) {
             color();
             view.colors(typing, colors);

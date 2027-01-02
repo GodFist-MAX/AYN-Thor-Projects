@@ -1,5 +1,6 @@
 package dev.thorfiles.edit;
 
+import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.Stop;
 
 import java.io.ByteArrayInputStream;
@@ -59,19 +60,31 @@ public final class Draft implements TextDoc.Log {
         public final String source, path, name;
         /** The file's size and time when it was opened or saved last; -1 if not known. */
         public final long size, modified;
+        /** It lies in a private place, so neither its name nor its text may show while that is locked. */
+        public final boolean hidden;
 
-        public About(String source, String path, String name, long size, long modified) {
+        public About(Spot file, String name, long size, long modified) {
+            this(file.source.id(), file.path, name, size, modified, file.isPrivate());
+        }
+
+        private About(String source, String path, String name, long size, long modified, boolean hidden) {
             this.source = source;
             this.path = path;
             this.name = name;
             this.size = size;
             this.modified = modified;
+            this.hidden = hidden;
+        }
+
+        /** The same file somewhere else. Another storage may keep its time less exactly. */
+        About at(Spot to) {
+            return new About(to, to.name(), size, to.source.id().equals(source) ? modified : -1);
         }
     }
 
     static final long WAIT_MS = 300, AGAIN_MS = 5000;
-    private static final int VERSION = 1;
-    private static final int START = 1, REPLACE = 2, EDITS = 3, ENDS = 4, ENCODING = 5, UNDO = 6, REDO = 7, CARET = 8, SAVED = 9;
+    private static final int VERSION = 2;
+    private static final int START = 1, REPLACE = 2, EDITS = 3, ENDS = 4, ENCODING = 5, UNDO = 6, REDO = 7, CARET = 8, SAVED = 9, MOVED = 10;
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final ScheduledExecutorService WRITER = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "drafts");
@@ -81,13 +94,15 @@ public final class Draft implements TextDoc.Log {
 
     /** The ones that are in use now. Nobody may take them for left over, not even while a large file is still being read. */
     private static final Set<File> OPEN = Collections.synchronizedSet(new HashSet<>());
+    /** Whoever holds this may look at drafts that nobody has open, and nobody opens one meanwhile. */
+    static final Object LEFT = new Object();
 
     final File folder;
     private final Keys keys;
     private SecretKey key;
     private FileChannel log;
     private long logAt;
-    private About about;
+    private volatile About about;
     private Bytes base;
     /** The base is in memory and isn't written yet. It is as soon as something changes. */
     private volatile boolean baseWaits;
@@ -184,10 +199,11 @@ public final class Draft implements TextDoc.Log {
         string(o, a.name);
         o.writeLong(a.size);
         o.writeLong(a.modified);
+        o.writeBoolean(a.hidden);
     }
 
     private static About readAbout(DataInputStream in) throws IOException {
-        return new About(string(in), string(in), string(in), in.readLong(), in.readLong());
+        return new About(string(in), string(in), string(in), in.readLong(), in.readLong(), in.readBoolean());
     }
 
     // ---------- the log ----------
@@ -408,6 +424,43 @@ public final class Draft implements TextDoc.Log {
         });
     }
 
+    /** The file has another path now. */
+    void moved(Spot to) {
+        About a = about = about.at(to);
+        synchronized (this) {
+            if (baseWaits && waiting.size() == 0) return;
+        }
+        add(o -> {
+            o.writeByte(MOVED);
+            write(o, a);
+        });
+    }
+
+    /** The same for a draft that nobody has open. */
+    static void moved(File folder, Keys keys, Spot to) throws IOException {
+        synchronized (LEFT) {
+            Draft d = reopen(folder, keys);
+            Look look = null;
+            try {
+                look = d.look();
+                if (look == null) return;
+                ByteArrayOutputStream b = new ByteArrayOutputStream();
+                DataOutputStream o = new DataOutputStream(b);
+                o.writeByte(MOVED);
+                write(o, d.about.at(to));
+                // What was cut off at the end makes room, or else the new record could never be reached.
+                d.log.truncate(d.logAt);
+                d.record(b.toByteArray());
+                d.log.force(false);
+            } finally {
+                d.log.close();
+                // The time says when the user wrote last.
+                if (look != null) new File(folder, "log").setLastModified(look.changed);
+                OPEN.remove(folder);
+            }
+        }
+    }
+
     private static void number(DataOutputStream o, int n) throws IOException {
         while ((n & ~0x7F) != 0) {
             o.writeByte(n & 0x7F | 0x80);
@@ -444,24 +497,36 @@ public final class Draft implements TextDoc.Log {
 
     /** Opens a draft that an earlier run of the app left. Throws if it can't be read or isn't whole. */
     static Draft reopen(File folder, Keys keys) throws IOException {
-        byte[] k = keys.get(folder.getName());
-        if (k == null) throw new IOException("the draft has no key");
-        FileChannel log = FileChannel.open(new File(folder, "log").toPath(), StandardOpenOption.READ, StandardOpenOption.WRITE);
-        Draft d = new Draft(folder, keys);
-        d.key = new SecretKeySpec(k, "AES");
-        d.log = log;
-        return d;
+        synchronized (LEFT) {
+            if (isOpen(folder)) throw new IOException("the draft is open already");
+            byte[] k = keys.get(folder.getName());
+            if (k == null) throw new IOException("the draft has no key");
+            FileChannel log = FileChannel.open(new File(folder, "log").toPath(), StandardOpenOption.READ, StandardOpenOption.WRITE);
+            Draft d = new Draft(folder, keys);
+            d.key = new SecretKeySpec(k, "AES");
+            d.log = log;
+            return d;
+        }
     }
 
     /** Null for one that was cut off before it held anything. */
     static Look peek(File folder, Keys keys) throws IOException {
-        if (!new File(folder, "log").exists()) return null;
-        Draft d = reopen(folder, keys);
-        try {
-            return d.look();
-        } finally {
-            d.log.close();
-            OPEN.remove(folder);
+        synchronized (LEFT) {
+            if (!new File(folder, "log").exists()) return null;
+            Draft d = reopen(folder, keys);
+            try {
+                return d.look();
+            } finally {
+                d.log.close();
+                OPEN.remove(folder);
+            }
+        }
+    }
+
+    /** Deletes one that nobody has open. */
+    static void discard(File folder, Keys keys) {
+        synchronized (LEFT) {
+            if (!isOpen(folder)) remove(folder, keys);
         }
     }
 
@@ -524,6 +589,9 @@ public final class Draft implements TextDoc.Log {
                         break;
                     case SAVED:
                         l.saved = number(in);
+                        l.about = readAbout(in);
+                        break;
+                    case MOVED:
                         l.about = readAbout(in);
                         break;
                     case CARET:
@@ -660,6 +728,9 @@ public final class Draft implements TextDoc.Log {
                 return false;
             case SAVED:
                 number(in);
+                about = readAbout(in);
+                return false;
+            case MOVED:
                 about = readAbout(in);
                 return false;
             default:

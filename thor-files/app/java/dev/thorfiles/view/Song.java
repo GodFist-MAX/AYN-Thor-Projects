@@ -3,7 +3,6 @@ package dev.thorfiles.view;
 import android.graphics.Bitmap;
 import android.media.MediaMetadataRetriever;
 
-import dev.thorfiles.fs.Can;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.Spot;
@@ -21,7 +20,8 @@ final class Song {
     private static final int MOST_COVER = 40 << 20, COVER_SIDE = 1080;
     private static final Pattern COVER = Pattern.compile("(?i)(cover|folder|front|album|albumart.*|artwork)\\.(jpe?g|png|webp)");
 
-    final Spot spot;
+    /** Another one when the file is renamed or moved. */
+    Spot spot;
     /** Null until {@link #read}, or if the file doesn't say. */
     String title, artist, album;
     long length, size = -1;
@@ -37,7 +37,7 @@ final class Song {
 
     /** Nothing of it may show outside of the app. */
     boolean isPrivate() {
-        return spot.source.can().contains(Can.PRIVATE);
+        return spot.isPrivate();
     }
 
     /** Takes over what {@link #read} found. */

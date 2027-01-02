@@ -5,12 +5,15 @@ import android.view.ViewGroup;
 
 import dev.thorfiles.app.Deck;
 import dev.thorfiles.app.Screen;
+import dev.thorfiles.fs.Events;
 import dev.thorfiles.fs.FilePath;
-import dev.thorfiles.fs.FileSource;
-import dev.thorfiles.fs.Sources;
+import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.Spot;
+import dev.thorfiles.fs.Stop;
+import dev.thorfiles.fs.StoppedException;
 import dev.thorfiles.ui.Ask;
 import dev.thorfiles.ui.Hints;
+import dev.thorfiles.ui.Icon;
 import dev.thorfiles.ui.Icons;
 import dev.thorfiles.ui.Kit;
 import dev.thorfiles.ui.Lines;
@@ -21,61 +24,103 @@ import dev.thorfiles.ui.Say;
 import dev.thorfiles.ui.Texts;
 import dev.thorfiles.ui.Type;
 import dev.thorfiles.ui.Work;
+import dev.thorfiles.view.Boxes;
+import dev.thorfiles.view.Keep;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
 /** All texts that were never saved, because the user wanted to go on later or because the app was ended. */
 final class DraftsScreen extends Screen {
-    /** A text, and where its file is if that can be reached. */
+    /** A text and what may show of it now. */
     private static final class Item {
         final EditFile.Left left;
+        /** Null if its place is locked or can't be reached. */
+        final Spot file;
         final String title, note;
 
-        Item(EditFile.Left left, String title, String note) {
+        Item(EditFile.Left left, Spot file, String title, String note) {
             this.left = left;
+            this.file = file;
             this.title = title;
             this.note = note;
         }
+
+        static Item locked(EditFile.Left left) {
+            return new Item(left, null, "A text from a locked vault", when(left));
+        }
+
+        Icon icon() {
+            return left.hidden && file == null ? Icons.LOCK : Icons.TEXT;
+        }
+
+        private static String when(EditFile.Left left) {
+            return "Written " + Texts.when(left.changed);
+        }
     }
 
+    private final Closeable events;
     private List<Item> items;
+    /** Counts what was read, so that nothing from before a lock shows after it. */
+    private int turn;
     private Lines list;
     private ViewGroup place;
 
     DraftsScreen() {
+        events = Events.listen(new Events.Listener() {
+            @Override
+            public void locked(String source) {
+                Work.main(() -> {
+                    if (items != null) items.replaceAll(i -> i.file != null && i.file.isIn(source) ? Item.locked(i.left) : i);
+                    show();
+                    read();
+                });
+            }
+
+            @Override
+            public void forget(String source, String path) {
+                Keep.inOrder(() -> Work.main(DraftsScreen.this::read));
+            }
+
+            @Override
+            public void moved(String source, String from, String toSource, String to) {
+                forget(source, from);
+            }
+        });
         read();
     }
 
     private void read() {
+        int mine = ++turn;
         Work.run(stop -> {
             List<Item> all = new ArrayList<>();
-            for (EditFile.Left l : EditFile.left(Drafts.folder(), Drafts.KEYS)) all.add(item(l));
+            for (EditFile.Left l : EditFile.left(Drafts.folder(), Drafts.KEYS)) all.add(item(l, stop));
             return all;
         }, all -> {
+            if (mine != turn) return;
             items = all;
             show();
         }, e -> {
+            if (mine != turn) return;
             Say.failed(e);
             items = new ArrayList<>();
             show();
         });
     }
 
-    /** The name of a text from a locked place stays hidden. */
-    private static Item item(EditFile.Left l) {
-        String when = "Written " + Texts.when(l.changed);
-        FileSource s;
+    /** A text from a vault only has its name here while that is unlocked. */
+    private static Item item(EditFile.Left l, Stop stop) throws StoppedException {
         try {
-            s = Sources.hold(l.source);
+            Spot s = Reach.of(l, null, stop);
+            if (s != null) return new Item(l, s, l.name, Item.when(l) + "  ·  " + s.source.name() + FilePath.parent(l.path));
+            if (l.hidden) return new Item(l, null, "A text from a vault that isn't in the list any more", Item.when(l));
+            return new Item(l, null, l.name, Item.when(l) + "  ·  Its place isn't there any more");
+        } catch (StoppedException e) {
+            throw e;
         } catch (IOException e) {
-            return new Item(l, "A text from a place that can't be reached now", when);
-        }
-        try {
-            return new Item(l, l.name, when + "  ·  " + s.name() + FilePath.parent(l.path));
-        } finally {
-            Sources.release(s);
+            return SourceException.kind(e) == SourceException.Kind.LOCKED ? Item.locked(l) : new Item(l, null, "A text from a vault that can't be read now", Item.when(l));
         }
     }
 
@@ -102,6 +147,7 @@ final class DraftsScreen extends Screen {
         if (items.isEmpty()) {
             list = null;
             Kit.fill(place, k.empty(Icons.EDIT, "Everything is saved", "When the app is closed while a text has changes that aren't saved, the text waits here.", null));
+            changed();
             return;
         }
         list = new Lines(k, new Rows(k));
@@ -133,7 +179,8 @@ final class DraftsScreen extends Screen {
 
         @Override
         public void bind(View v, int i) {
-            ((Row) v).title(items.get(i).title).note(items.get(i).note);
+            Item t = items.get(i);
+            ((Row) v).icon(t.icon()).title(t.title).note(t.note);
         }
 
         @Override
@@ -152,39 +199,55 @@ final class DraftsScreen extends Screen {
         }
     }
 
+    /** Asks for the password first if the text is from a vault, so that not even its name shows before. */
     private void open(Item i) {
-        Work.run(stop -> {
-            try {
-                FileSource s = Sources.hold(i.left.source);
-                return new Spot(s, i.left.path);
-            } catch (IOException e) {
-                return e;
+        Work.run(stop -> Reach.of(i.left, Deck::ask, stop), s -> {
+            if (s == null) {
+                isGone(i);
+                return;
             }
-        }, r -> {
-            if (r instanceof Spot) {
-                close();
-                Deck.open(new EditScreen((Spot) r, i.left));
-                Sources.release(((Spot) r).source);
-            } else {
-                new Ask("The place of this text can't be reached").icon(Icons.WARNING).text(Say.why((IOException) r) + "\n\nThe text itself is here, and can be saved somewhere else.").main("Open it", () -> {
-                    close();
-                    Deck.open(new EditScreen((Spot) null, i.left));
-                }).cancel("Cancel").show();
-            }
+            close();
+            Deck.open(new EditScreen(s, i.left));
         }, Say::failed);
     }
 
-    private void menu(Item i) {
-        new Menu(i.title).note(i.note).icon(Icons.TEXT, Kit.of(place).look.dim).add(Icons.EDIT, "Go on writing", () -> open(i)).danger(Icons.TRASH, "Delete", null, () -> delete(i)).show();
+    private void isGone(Item i) {
+        if (i.left.hidden) {
+            new Ask("This text can't be opened now").icon(Icons.LOCK).text("This text is from a vault that isn't in the list any more. Add the vault again and unlock it, then the text opens.").cancel("Close").show();
+            return;
+        }
+        new Ask("The place of this text isn't there any more").icon(Icons.WARNING).text("The text itself is here, and can be saved somewhere else.").main("Open it", () -> {
+            close();
+            Deck.open(new EditScreen((Spot) null, i.left));
+        }).cancel("Cancel").show();
     }
 
+    private void menu(Item i) {
+        Boxes.show(new Menu(i.title).note(i.note).icon(i.icon(), Kit.of(place).look.dim).add(Icons.EDIT, "Go on writing", () -> open(i)).danger(Icons.TRASH, "Delete", null, () -> delete(i)), i.file);
+    }
+
+    /** The password comes first here too. Only a text whose vault is gone goes without one, or else it could never go. */
     private void delete(Item i) {
-        new Ask("Delete the unsaved text?").icon(Icons.TRASH).text(i.title + "\n\nThe file itself stays as it was saved last.").danger("Delete", () -> {
+        if (!i.left.hidden) {
+            confirm(i);
+            return;
+        }
+        Work.run(stop -> {
+            Reach.of(i.left, Deck::ask, stop);
+            return item(i.left, stop);
+        }, now -> {
+            read();
+            confirm(now);
+        }, Say::failed);
+    }
+
+    private void confirm(Item i) {
+        Boxes.show(new Ask("Delete the unsaved text?").icon(Icons.TRASH).text(i.title + "\n\nThe file itself stays as it was saved last.").danger("Delete", () -> {
             Work.run(stop -> {
                 i.left.discard();
                 return null;
             }, x -> read(), Say::failed);
-        }).cancel("Cancel").show();
+        }).cancel("Cancel"), i.file);
     }
 
     @Override
@@ -200,8 +263,23 @@ final class DraftsScreen extends Screen {
     }
 
     @Override
+    protected boolean isPrivate() {
+        return items != null && items.stream().anyMatch(i -> i.file != null && i.file.isPrivate());
+    }
+
+    @Override
     protected void detach() {
         place = null;
         list = null;
+    }
+
+    @Override
+    protected void closed() {
+        turn++;
+        try {
+            events.close();
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
     }
 }

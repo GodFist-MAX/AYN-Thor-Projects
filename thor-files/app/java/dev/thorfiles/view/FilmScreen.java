@@ -11,7 +11,6 @@ import android.widget.LinearLayout;
 import dev.thorfiles.app.Opening;
 import dev.thorfiles.app.Prefs;
 import dev.thorfiles.app.Thumbs;
-import dev.thorfiles.fs.Can;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.FileSource;
@@ -117,7 +116,7 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
             start(p == null ? 0 : Places.start(p, p.of));
             String wish = with.get("lines");
             for (Subtitles.Match m : found) {
-                if (wish != null && !m.file.path.equals(wish)) continue;
+                if (wish != null && !beside(m).equals(wish)) continue;
                 load(m);
                 break;
             }
@@ -140,8 +139,13 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
         return Subtitles.match(s.name(), beside, inside, Locale.getDefault().getLanguage());
     }
 
+    /** Where subtitles lie, seen from the film's folder. So they are found again when that gets another path. */
+    private String beside(Subtitles.Match m) {
+        return m.file.path.substring(FilePath.parent(item().path).length());
+    }
+
     private void load(Subtitles.Match m) {
-        with.put("lines", m.file.path);
+        with.put("lines", beside(m));
         if (readingLines != null) readingLines.stop();
         readingLines = Work.run(stop -> {
             try (SeekableByteChannel in = source.open(m.file.path, stop)) {
@@ -160,7 +164,7 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
         resumed = from;
         boolean go = !still && session.take();
         player = new Player(spot(), true, from, go, prefs.number("film.speed", 100) / 100f, this);
-        if (!spot().source.can().contains(Can.PRIVATE)) session.title(FilePath.stem(item().name), null, null, 0, null);
+        tellName();
         if (view != null) view.setPlayer(player);
         still = false;
     }
@@ -193,6 +197,20 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
     private void keepAgain() {
         keep();
         Work.later(KEEP_EVERY, keeps);
+    }
+
+    @Override
+    void renamed() {
+        if (player != null) {
+            player.spot = spot();
+            tellName();
+        }
+        show();
+    }
+
+    /** The system shows the name, for instance above its own buttons for playing. */
+    private void tellName() {
+        if (!spot().isPrivate()) session.title(FilePath.stem(item().name), null, null, 0, null);
     }
 
     // What the player says.
@@ -388,7 +406,7 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
             int chosen = 0;
             for (int i = 0; i < found.size(); i++) {
                 all[i + 1] = found.get(i).file.name;
-                if (found.get(i).file.path.equals(with.get("lines"))) chosen = i + 1;
+                if (beside(found.get(i)).equals(with.get("lines"))) chosen = i + 1;
             }
             l.addView(k.choice("Subtitles", null, all, chosen, i -> {
                 if (i > 0) {

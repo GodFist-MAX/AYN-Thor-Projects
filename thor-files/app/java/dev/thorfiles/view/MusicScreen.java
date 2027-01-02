@@ -14,6 +14,7 @@ import dev.thorfiles.app.Opening;
 import dev.thorfiles.app.Pick;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
+import dev.thorfiles.fs.FileSource;
 import dev.thorfiles.fs.Kind;
 import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.StopSwitch;
@@ -386,7 +387,7 @@ final class MusicScreen extends DeskScreen {
             if (i < listed.size() - 1) m.add(Icons.CHEVRON_DOWN, "Move down", () -> music.move(i, i + 1));
             m.add(Icons.FOLDER, "Show in its folder", () -> Deck.showItem(s.spot));
             m.add(Icons.CLOSE, "Remove from the list", () -> music.remove(i));
-            m.show();
+            Boxes.show(m, s.spot);
         }
 
         @Override
@@ -492,6 +493,18 @@ final class MusicScreen extends DeskScreen {
     protected Spot spot() {
         Song s = music.song();
         return s == null ? null : s.spot;
+    }
+
+    /** The list can have private songs while another one plays. */
+    @Override
+    protected boolean isPrivate() {
+        FileSource last = null;
+        for (Song s : music.queue.items()) {
+            if (s.spot.source == last) continue;
+            if (s.isPrivate()) return true;
+            last = s.spot.source;
+        }
+        return false;
     }
 
     @Override

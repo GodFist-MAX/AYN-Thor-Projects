@@ -22,6 +22,7 @@ import dev.thorfiles.ui.Menu;
 import dev.thorfiles.ui.Say;
 import dev.thorfiles.ui.Texts;
 import dev.thorfiles.ui.Work;
+import dev.thorfiles.view.Boxes;
 import dev.thorfiles.view.Keep;
 
 import java.util.ArrayList;
@@ -97,7 +98,12 @@ public final class EditPart implements Part {
         Events.listen(new Events.Listener() {
             @Override
             public void forget(String source, String path) {
-                Work.run(() -> Drafts.forget(source, path));
+                Drafts.forget(source, path);
+            }
+
+            @Override
+            public void moved(String source, String from, String toSource, String to) {
+                Drafts.moved(source, from, toSource, to);
             }
         });
         r.tool(new Tool("edit.drafts", "Unsaved texts", "What you wrote and haven't saved", Icons.EDIT, state -> new DraftsScreen()));
@@ -108,6 +114,7 @@ public final class EditPart implements Part {
     }
 
     private static void remind() {
+        Clip.tidy();
         Work.run(stop -> Drafts.news(), n -> {
             if (n > 0) Say.it(n == 1 ? "A text has unsaved changes." : Texts.number(n) + " texts have unsaved changes.", "Show", () -> Deck.openTool("edit.drafts"));
         }, e -> { });
@@ -152,7 +159,7 @@ public final class EditPart implements Part {
             }
             Menu m = new Menu("Compare with").note(first.name()).icon(Icons.COMPARE, Look.now().dim);
             for (FileItem f : all.subList(0, Math.min(MOST, all.size()))) m.add(text(f) ? Icons.TEXT : Icons.FILE, f.name, () -> compare(first, p.other.child(f.name)));
-            m.show();
+            Boxes.show(m, p.other);
         }, Say::failed);
     }
 

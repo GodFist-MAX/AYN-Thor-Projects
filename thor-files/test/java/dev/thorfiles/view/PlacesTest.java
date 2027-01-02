@@ -3,92 +3,37 @@ package dev.thorfiles.view;
 import dev.thorfiles.Check;
 import dev.thorfiles.Test;
 import dev.thorfiles.fs.Can;
-import dev.thorfiles.fs.FileItem;
-import dev.thorfiles.fs.FileSink;
+import dev.thorfiles.fs.EmptySource;
 import dev.thorfiles.fs.FileSource;
-import dev.thorfiles.fs.Space;
 import dev.thorfiles.fs.Spot;
-import dev.thorfiles.fs.Stop;
 
-import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
-import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Arrays;
-import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Consumer;
 
 public final class PlacesTest {
     /** A source of which only the name and the abilities count. */
     private static FileSource named(String id, Can... can) {
-        EnumSet<Can> all = EnumSet.noneOf(Can.class);
-        for (Can c : can) all.add(c);
-        return new FileSource() {
-            @Override
-            public String id() {
-                return id;
-            }
-
+        return new EmptySource(id, null) {
             @Override
             public Set<Can> can() {
-                return all;
-            }
-
-            @Override
-            public FileItem stat(String path, Stop stop) {
-                return null;
-            }
-
-            @Override
-            public void list(String folder, Consumer<FileItem> out, Stop stop) {
-            }
-
-            @Override
-            public SeekableByteChannel open(String path, Stop stop) throws IOException {
-                throw new IOException();
-            }
-
-            @Override
-            public FileSink write(String path, long size, boolean replace, Stop stop) throws IOException {
-                throw new IOException();
-            }
-
-            @Override
-            public void makeFolder(String path, Stop stop) {
-            }
-
-            @Override
-            public void move(String from, String to, Stop stop) {
-            }
-
-            @Override
-            public boolean copyInside(String from, String to, Stop stop) {
-                return false;
-            }
-
-            @Override
-            public void delete(String path, Stop stop) {
-            }
-
-            @Override
-            public void setTime(String path, long modified, Stop stop) {
-            }
-
-            @Override
-            public Space space(String path, Stop stop) {
-                return null;
-            }
-
-            @Override
-            public Closeable watch(String folder, Runnable changed) {
-                return null;
+                return new HashSet<>(Arrays.asList(can));
             }
         };
+    }
+
+    private static Spot inArchive(Spot file, String path) {
+        return new Spot(new EmptySource("archive:" + file.save(), file), path);
+    }
+
+    private static String written(File f) throws IOException {
+        return new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
     }
 
     private static Places.Place at(long at) {
@@ -110,7 +55,6 @@ public final class PlacesTest {
         Check.same("1234 9999 77 {subtitles=en.srt}", got.at + " " + got.of + " " + got.time + " " + got.with);
         Check.that(p.get(film, 6) == null, "another size is another film");
         Check.that(p.get(new Spot(named("b"), film.path), 5) == null, "another source is another film");
-        Check.that(!new String(Files.readAllBytes(f.toPath()), StandardCharsets.ISO_8859_1).contains("film"), "no names in the file");
         p.put(film, 5, null);
         p.write();
         Check.that(new Places(f).get(film, 5) == null, "forgotten");
@@ -165,6 +109,60 @@ public final class PlacesTest {
         Check.that(p.get(film, 5) == null, "gone with the lock, also what comes too late");
         p.put(film, 5, at(70));
         Check.same(70L, p.get(film, 5).at);
+    }
+
+    @Test
+    public void anArchiveInAPrivatePlaceIsPrivateToo() throws IOException {
+        File f = new File(Check.folder(), "places");
+        Places p = new Places(f);
+        Spot film = inArchive(new Spot(named("vault", Can.PRIVATE), "/b.zip"), "/b.mkv");
+        p.put(film, 5, at(50));
+        p.write();
+        Check.same(50L, p.get(film, 5).at);
+        Check.that(!f.exists() || !written(f).contains("b.mkv"), "nothing is written");
+        p.locked("vault");
+        p.put(film, 5, at(60));
+        Check.that(p.get(film, 5) == null, "gone with the lock around it");
+    }
+
+    @Test
+    public void aPlaceGoesWithItsFile() throws IOException {
+        File f = new File(Check.folder(), "places");
+        Places p = new Places(f);
+        FileSource a = named("a"), b = named("b");
+        Spot film = new Spot(a, "/Films/Sea/a.mkv"), book = new Spot(a, "/old.epub"), other = new Spot(a, "/old.epub.txt");
+        Spot inZip = inArchive(new Spot(a, "/Films/More.zip"), "/c.mkv");
+        for (Spot s : new Spot[] {film, book, other, inZip}) p.put(s, 5, at(50));
+        p.moved("a", "/old.epub", "a", "/new.epub", false);
+        p.moved("a", "/Films", "b", "/Cinema", false);
+        p.write();
+        p = new Places(f);
+        for (Spot s : new Spot[] {film, book, inZip}) Check.that(p.get(s, 5) == null, s + " isn't there any more");
+        for (Spot s : new Spot[] {new Spot(b, "/Cinema/Sea/a.mkv"), new Spot(a, "/new.epub"), other, inArchive(new Spot(b, "/Cinema/More.zip"), "/c.mkv")})
+            Check.that(p.get(s, 5) != null && p.get(s, 5).at == 50, s + " has the place");
+        p.forget("b", "/Cinema/More.zip");
+        Check.that(p.get(inArchive(new Spot(b, "/Cinema/More.zip"), "/c.mkv"), 5) == null, "gone with its archive");
+    }
+
+    @Test
+    public void whatWentToAPrivatePlaceIsWrittenDownNoMore() throws IOException {
+        File f = new File(Check.folder(), "places");
+        Places p = new Places(f);
+        FileSource a = named("a"), vault = named("vault", Can.PRIVATE);
+        p.put(new Spot(a, "/Films/a.mkv"), 5, at(50));
+        p.write();
+        Check.that(written(f).contains("a.mkv"), "its name is in the file");
+        p.moved("a", "/Films", "vault", "/Hidden", true);
+        p.write();
+        Spot film = new Spot(vault, "/Hidden/a.mkv");
+        Check.same(50L, p.get(film, 5).at);
+        Check.that(!written(f).contains("a.mkv"), "neither its old nor its new name is");
+        p.moved("vault", "/Hidden", "a", "/Back", false);
+        p.write();
+        Check.same(50L, new Places(f).get(new Spot(a, "/Back/a.mkv"), 5).at);
+        p.moved("a", "/Back", "vault", "/Hidden", true);
+        p.locked("vault");
+        Check.that(p.get(film, 5) == null, "gone with the lock");
     }
 
     @Test

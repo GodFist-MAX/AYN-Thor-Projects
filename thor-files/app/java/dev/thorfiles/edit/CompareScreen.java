@@ -9,7 +9,6 @@ import android.widget.TextView;
 
 import dev.thorfiles.app.Deck;
 import dev.thorfiles.app.Prefs;
-import dev.thorfiles.fs.Can;
 import dev.thorfiles.fs.Events;
 import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.Spot;
@@ -28,6 +27,7 @@ import dev.thorfiles.ui.Say;
 import dev.thorfiles.ui.Texts;
 import dev.thorfiles.ui.Type;
 import dev.thorfiles.ui.Work;
+import dev.thorfiles.view.Boxes;
 import dev.thorfiles.view.DeskScreen;
 import dev.thorfiles.view.Keep;
 import dev.thorfiles.view.Tabs;
@@ -47,7 +47,7 @@ final class CompareScreen extends DeskScreen {
     /** One of the two texts: a file, or what is in the editor right now. */
     static final class Side {
         final String name;
-        final Spot spot;
+        Spot spot;
         private final Rope now;
         private Spot held;
         private EditFile file;
@@ -93,12 +93,24 @@ final class CompareScreen extends DeskScreen {
             return spot == null ? "What you wrote, not saved yet" : spot.source.name() + FilePath.parent(spot.path);
         }
 
+        /** Its file has another path now, which can be in a private place. What was read of it stays. */
+        private void follow(String source, String from, String toSource, String to) {
+            if (spot == null) return;
+            String was = spot.save(), now = Spot.moved(was, source, from, toSource, to);
+            if (now.equals(was)) return;
+            try {
+                spot = Spot.parse(now);
+            } catch (IOException e) {
+                // It went where nobody can reach it.
+            }
+        }
+
         private boolean in(String source) {
-            return spot != null && spot.source.id().equals(source);
+            return spot != null && spot.isIn(source);
         }
 
         private boolean isPrivate() {
-            return spot != null && spot.source.can().contains(Can.PRIVATE);
+            return spot != null && spot.isPrivate();
         }
     }
 
@@ -130,6 +142,15 @@ final class CompareScreen extends DeskScreen {
             public void locked(String id) {
                 Work.main(() -> {
                     if (isOpen() && (CompareScreen.this.a.in(id) || CompareScreen.this.b.in(id))) close();
+                });
+            }
+
+            @Override
+            public void moved(String source, String from, String toSource, String to) {
+                Work.main(() -> {
+                    CompareScreen.this.a.follow(source, from, toSource, to);
+                    CompareScreen.this.b.follow(source, from, toSource, to);
+                    CompareScreen.this.changed();
                 });
             }
         });
@@ -446,9 +467,9 @@ final class CompareScreen extends DeskScreen {
             Side s = second ? b : a;
             String text = s.text.line(line);
             Menu m = new Menu(s.name).note("Line " + Texts.number(line + 1)).icon(Icons.TEXT, Kit.of(body).look.dim);
-            m.add(Icons.COPY, "Copy this line", () -> Clip.put(text, s.isPrivate() ? s.spot.source.id() : null));
+            m.add(Icons.COPY, "Copy this line", () -> Clip.put(text, a.isPrivate() ? a.spot : b.spot));
             if (s.spot != null) m.add(Icons.EDIT, "Edit here", () -> edit(s, line));
-            m.show();
+            Boxes.show(m, a.isPrivate() ? a.spot : b.spot);
         }
 
         @Override

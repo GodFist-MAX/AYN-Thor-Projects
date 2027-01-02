@@ -17,6 +17,7 @@ import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FileSink;
 import dev.thorfiles.fs.FileSource;
 import dev.thorfiles.fs.SourceException;
+import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.Stop;
 
 /**
@@ -83,6 +84,13 @@ public final class EditFile {
         return about.size;
     }
 
+    /** The file has another path now, and that is where it is saved. */
+    public void moved(Spot to) {
+        draft.moved(to);
+        source = to.source;
+        about = draft.about();
+    }
+
     // ---------- opening ----------
 
     /** Opens a file. as: the encoding that the user picked, or null to find it out. */
@@ -110,7 +118,7 @@ public final class EditFile {
             }
             if (r == null) throw new NotText();
             TextDoc doc = new TextDoc(r.text, r.encoding, r.end);
-            draft.follow(doc, r, new Draft.About(source.id(), path, item.name, item.size, item.modified));
+            draft.follow(doc, r, new Draft.About(new Spot(source, path), item.name, item.size, item.modified));
             EditFile f = new EditFile(source, doc, r, draft, false);
             draft = null;
             return f;
@@ -183,6 +191,8 @@ public final class EditFile {
         public final String source, path, name;
         /** When the last change was written. */
         public final long changed;
+        /** It is from a private place. Neither its name nor its text may show while that is locked. */
+        public final boolean hidden;
 
         private Left(File folder, Draft.Keys keys, Draft.Look look) {
             this.folder = folder;
@@ -190,6 +200,7 @@ public final class EditFile {
             source = look.about.source;
             path = look.about.path;
             name = look.about.name;
+            hidden = look.about.hidden;
             changed = look.changed;
         }
 
@@ -198,25 +209,32 @@ public final class EditFile {
         }
 
         public void discard() {
-            Draft.remove(folder, keys);
+            Draft.discard(folder, keys);
+        }
+
+        /** Its file has another path now. */
+        public void moved(Spot to) throws IOException {
+            Draft.moved(folder, keys, to);
         }
     }
 
     /** Finds the drafts with unsaved text, newest first, and clears away those that have none. */
     public static List<Left> left(File drafts, Draft.Keys keys) {
         List<Left> out = new ArrayList<>();
-        Set<File> all = new HashSet<>();
-        for (String name : keys.drafts()) all.add(new File(drafts, name));
-        File[] folders = drafts.listFiles(File::isDirectory);
-        if (folders != null) for (File f : folders) if (!all.contains(f) && !Draft.isOpen(f)) Draft.remove(f, keys);
-        for (File f : all) {
-            if (Draft.isOpen(f)) continue;
-            try {
-                Draft.Look look = Draft.peek(f, keys);
-                if (look != null && look.unsaved) out.add(new Left(f, keys, look));
-                else Draft.remove(f, keys);
-            } catch (IOException e) {
-                // It can't be read now, which may be different next time. So it stays.
+        synchronized (Draft.LEFT) {
+            Set<File> all = new HashSet<>();
+            for (String name : keys.drafts()) all.add(new File(drafts, name));
+            File[] folders = drafts.listFiles(File::isDirectory);
+            if (folders != null) for (File f : folders) if (!all.contains(f)) Draft.discard(f, keys);
+            for (File f : all) {
+                if (Draft.isOpen(f)) continue;
+                try {
+                    Draft.Look look = Draft.peek(f, keys);
+                    if (look != null && look.unsaved) out.add(new Left(f, keys, look));
+                    else Draft.discard(f, keys);
+                } catch (IOException e) {
+                    // It can't be read now, which may be different next time. So it stays.
+                }
             }
         }
         out.sort((a, b) -> Long.compare(b.changed, a.changed));
@@ -313,7 +331,7 @@ public final class EditFile {
                     throw new SourceException(SourceException.Kind.DAMAGED, "The saved file doesn't have the size that was written.");
                 }
                 target = to;
-                written = new Draft.About(to.id(), path, name, item.size, item.modified);
+                written = new Draft.About(new Spot(to, path), name, item.size, item.modified);
             } catch (UncheckedIOException e) {
                 throw e.getCause();
             }
