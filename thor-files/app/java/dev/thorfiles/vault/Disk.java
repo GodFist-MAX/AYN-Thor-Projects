@@ -1,5 +1,7 @@
 package dev.thorfiles.vault;
 
+import dev.thorfiles.fs.Space;
+
 import java.io.Closeable;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -7,10 +9,11 @@ import java.util.function.Consumer;
 
 /**
  * The folder that a vault lies in, and the only way in which the vault touches storage. Names are relative to the
- * folder and use "/". The tests put a storage behind it that stops or forgets at any point.
+ * folder and use "/". What fails throws a {@link dev.thorfiles.fs.SourceException}. The tests put a storage behind
+ * this that stops or forgets at any point.
  */
 interface Disk {
-    /** READ and CHANGE need an existing file, NEW one that doesn't exist yet. */
+    /** READ and CHANGE need a file that is there, NEW a name that is free. */
     enum Mode { READ, CHANGE, NEW }
 
     /** An open file. Every access names its position, so several threads can read at once. */
@@ -25,21 +28,15 @@ interface Disk {
 
         /** Returns when the storage has everything that was written to this file. */
         void sync() throws IOException;
-    }
 
-    final class Entry {
-        final boolean folder;
-        final long size;
-
-        Entry(boolean folder, long size) {
-            this.folder = folder;
-            this.size = size;
+        /** Throws if nobody may use this file any more. */
+        default void check() throws IOException {
         }
     }
 
     Handle open(String name, Mode mode) throws IOException;
 
-    /** In one step: afterwards the file is there or here, and what was called so before is gone. */
+    /** In one step: whatever had the new name before is gone afterwards. */
     void move(String from, String to) throws IOException;
 
     /** A file or an empty folder. */
@@ -49,12 +46,10 @@ interface Disk {
 
     void list(String folder, Consumer<String> names) throws IOException;
 
-    /** Null if nothing has this name. */
-    Entry look(String name) throws IOException;
+    boolean has(String name) throws IOException;
 
     /** Returns when the storage has the names in this folder as they are now. */
-    void syncFolder(String name) throws IOException;
+    void sync(String folder) throws IOException;
 
-    /** Free and total bytes. */
-    long[] space() throws IOException;
+    Space space() throws IOException;
 }

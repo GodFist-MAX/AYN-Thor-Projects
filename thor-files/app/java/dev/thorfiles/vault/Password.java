@@ -3,6 +3,8 @@ package dev.thorfiles.vault;
 import org.bouncycastle.crypto.generators.Argon2BytesGenerator;
 import org.bouncycastle.crypto.params.Argon2Parameters;
 
+import dev.thorfiles.fs.SourceException;
+
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.StandardCharsets;
@@ -36,7 +38,7 @@ public final class Password {
     }
 
     /** Takes as many passes as need about a second on this device. */
-    public static Cost measure() throws VaultException {
+    public static Cost measure() throws SourceException {
         byte[] any = new byte[Crypto.KEY];
         long best = Long.MAX_VALUE;
         // The first run is slower, because Android still compiles the code.
@@ -49,7 +51,7 @@ public final class Password {
         return new Cost(LEAST.memory, (int) Math.max(LEAST.passes, Math.min(MOST_PASSES, passes)), LEAST.lanes);
     }
 
-    static byte[] key(char[] password, byte[] salt, Cost cost) throws VaultException {
+    static byte[] key(char[] password, byte[] salt, Cost cost) throws SourceException {
         byte[] bytes = bytes(password);
         try {
             return run(bytes, salt, cost);
@@ -58,7 +60,7 @@ public final class Password {
         }
     }
 
-    private static byte[] run(byte[] password, byte[] salt, Cost cost) throws VaultException {
+    private static byte[] run(byte[] password, byte[] salt, Cost cost) throws SourceException {
         try {
             Argon2BytesGenerator argon2 = new Argon2BytesGenerator();
             argon2.init(new Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
@@ -69,7 +71,7 @@ public final class Password {
             argon2.generateBytes(password, key);
             return key;
         } catch (OutOfMemoryError e) {
-            throw new VaultException(VaultException.Why.NO_MEMORY,
+            throw new SourceException(SourceException.Kind.UNSUPPORTED,
                     "This vault's password check needs " + cost.memory / 1024 + " MB of free memory. Close some apps and try again.");
         }
     }

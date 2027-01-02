@@ -1,5 +1,8 @@
 package dev.thorfiles.vault;
 
+import dev.thorfiles.fs.FilePath;
+import dev.thorfiles.fs.SourceException;
+
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.CharacterCodingException;
@@ -27,7 +30,7 @@ final class Label {
         this.name = name;
     }
 
-    byte[] seal(byte[] key) throws VaultException {
+    byte[] seal(byte[] key) throws SourceException {
         byte[] text = nameBytes(name);
         ByteBuffer record = ByteBuffer.allocate(RECORD);
         record.put(isFolder ? FOLDER : FILE).putLong(count).putLong(modified).put(id.bytes).put(folder.bytes);
@@ -53,24 +56,24 @@ final class Label {
             String name = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(plain, NAME, length)).toString();
             nameBytes(name);
             return new Label(kind == FOLDER, count, modified, new Id(id), new Id(folder), name);
-        } catch (CharacterCodingException | VaultException e) {
+        } catch (CharacterCodingException | SourceException e) {
             return null;
         }
     }
 
     /** The name in UTF-8. Says no to one that can't be a file's name. */
-    static byte[] nameBytes(String name) throws VaultException {
+    static byte[] nameBytes(String name) throws SourceException {
         try {
             ByteBuffer b = StandardCharsets.UTF_8.newEncoder().encode(CharBuffer.wrap(name));
             if (b.remaining() > LONGEST_NAME) {
-                throw new VaultException(VaultException.Why.BAD_NAME, "This name is too long for a vault.");
+                throw new SourceException(SourceException.Kind.BAD_NAME, "This name is too long for a vault.");
             }
-            if (b.hasRemaining() && !name.equals(".") && !name.equals("..") && name.indexOf('/') < 0 && name.indexOf('\0') < 0) {
+            if (FilePath.isName(name)) {
                 return Arrays.copyOf(b.array(), b.remaining());
             }
         } catch (CharacterCodingException ignored) {
             // Half of a pair of characters. Storing something else in its place would change the name.
         }
-        throw new VaultException(VaultException.Why.BAD_NAME, "A file or folder can't have this name.");
+        throw new SourceException(SourceException.Kind.BAD_NAME, "A file or folder can't have this name.");
     }
 }

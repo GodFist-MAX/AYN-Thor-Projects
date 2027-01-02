@@ -1,0 +1,377 @@
+package dev.thorfiles.vault;
+
+import dev.thorfiles.Check;
+import dev.thorfiles.Test;
+import dev.thorfiles.fs.FileItem;
+import dev.thorfiles.fs.FileSink;
+import dev.thorfiles.fs.SourceContract;
+import dev.thorfiles.fs.SourceException;
+import dev.thorfiles.fs.SourceException.Kind;
+import dev.thorfiles.fs.Stop;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.SeekableByteChannel;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+
+/** Somebody changes the vault's folder. The app may refuse a file, but it never shows anything else than what was put in. */
+public class TamperTest {
+    private static final int PIECE = 65536;
+
+    private final FakeDisk disk = new FakeDisk();
+    private final Vault vault = create(disk);
+
+    static Vault create(Disk d) {
+        try {
+            return Vault.create(d, "a password".toCharArray(), PasswordTest.QUICK, "");
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    static void write(Vault v, String path, byte[] data) throws IOException {
+        try (FileSink out = v.write(path, data.length, true, Stop.NEVER)) {
+            out.write(data);
+            out.commit();
+        }
+    }
+
+    static byte[] read(Vault v, String path) throws IOException {
+        try (SeekableByteChannel in = v.open(path, Stop.NEVER)) {
+            ByteBuffer b = ByteBuffer.allocate((int) in.size());
+            while (b.hasRemaining() && in.read(b) >= 0) Thread.yield();
+            return b.array();
+        }
+    }
+
+    static List<String> names(Vault v, String folder) throws IOException {
+        List<String> all = new ArrayList<>();
+        v.list(folder, i -> all.add(i.name), Stop.NEVER);
+        all.sort(null);
+        return all;
+    }
+
+    /** The place of an item that was just made, which is the one that wasn't there before. */
+    private String place(Check.Body makes) throws Exception {
+        Set<String> before = disk.files();
+        makes.run();
+        Set<String> after = new TreeSet<>(disk.files());
+        after.removeAll(before);
+        Check.same(1, after.size());
+        return after.iterator().next();
+    }
+
+    private void refused(String path, String what) throws IOException {
+        try {
+            byte[] got = read(vault, path);
+            throw new AssertionError(what + ": " + path + " was read, " + got.length + " bytes");
+        } catch (SourceException e) {
+            Check.that(e.kind == Kind.DAMAGED || e.kind == Kind.NOT_FOUND, what + ": " + e.kind);
+        }
+    }
+
+    @Test(seconds = 200)
+    public void everySingleByteCounts() throws Exception {
+        byte[] data = SourceContract.bytes(2000, 1);
+        vault.makeFolder("/folder");
+        String place = place(() -> write(vault, "/folder/file", data));
+        byte[] good = disk.get(place);
+        Check.same(8192 + 40 + 2000 + 16, good.length);
+        int fine = 0;
+        for (int i = 0; i < good.length; i++) {
+            byte[] b = good.clone();
+            b[i] ^= 1 << i % 8;
+            disk.set(place, b);
+            if (i >= 8192) {
+                refused("/folder/file", "byte " + i);
+                continue;
+            }
+            // One of the two labels. The other one still tells everything.
+            Check.same(data, read(vault, "/folder/file"), "byte " + i);
+            FileItem item = vault.stat("/folder/file", Stop.NEVER);
+            Check.same("file 2000", item.name + " " + item.size);
+            fine++;
+        }
+        Check.same(8192, fine);
+        for (int i = 0; i < 4096; i++) {
+            byte[] b = good.clone();
+            b[i] ^= 1;
+            b[8191 - i] ^= 1;
+            disk.set(place, b);
+            refused("/folder/file", "both labels at " + i);
+            Check.same(0, names(vault, "/folder").size());
+            Check.same(1, vault.list("/folder", f -> { }, Stop.NEVER), "the list says that something can't be read");
+        }
+    }
+
+    @Test
+    public void everySingleByteOfAFolderCounts() throws Exception {
+        String place = place(() -> vault.makeFolder("/folder"));
+        write(vault, "/folder/file", new byte[] {5});
+        byte[] good = disk.get(place);
+        for (int i = 0; i < 4096; i++) {
+            byte[] b = good.clone();
+            b[i] ^= 64;
+            disk.set(place, b);
+            Vault again = Vault.open(disk, vault.master(), vault.keyFile());
+            Check.same(new byte[] {5}, read(again, "/folder/file"), "one label, byte " + i);
+            b[i + 4096] ^= 64;
+            disk.set(place, b);
+            Vault both = Vault.open(disk, vault.master(), vault.keyFile());
+            Check.fails(Kind.DAMAGED, () -> read(both, "/folder/file"));
+        }
+    }
+
+    @Test
+    public void cutAnywhere() throws Exception {
+        byte[] data = SourceContract.bytes(3 * PIECE, 2);
+        String place = place(() -> write(vault, "/file", data));
+        byte[] good = disk.get(place);
+        List<Integer> cuts = new ArrayList<>(Arrays.asList(0, 1, 4095, 4096, 8191, 8192, 8193, 8231, 8232, 8247, 8248));
+        // At the border of each piece, where a cut is the hardest to notice, and around it.
+        for (int p = PIECE; p < good.length; p += PIECE) {
+            for (int d : new int[] {-17, -16, -15, -1, 0, 1, 15, 16, 17, 18}) cuts.add(p + d);
+        }
+        for (int d = 1; d < 40; d++) cuts.add(good.length - d);
+        for (int c : cuts) {
+            disk.set(place, Arrays.copyOf(good, c));
+            refused("/file", "cut at " + c);
+        }
+        for (int more : new int[] {1, 15, 16, 17, 100, PIECE, good.length}) {
+            disk.set(place, Arrays.copyOf(good, good.length + more));
+            refused("/file", more + " zeros at the end");
+            byte[] twice = Arrays.copyOf(good, good.length + more);
+            System.arraycopy(good, good.length - more, twice, good.length, more);
+            disk.set(place, twice);
+            refused("/file", "the last " + more + " bytes twice");
+        }
+        disk.set(place, good);
+        Check.same(data, read(vault, "/file"));
+    }
+
+    private static byte[] withPiece(byte[] file, int to, byte[] from, int piece) {
+        byte[] b = file.clone();
+        System.arraycopy(from, piece * PIECE, b, to * PIECE, PIECE);
+        return b;
+    }
+
+    @Test
+    public void piecesInAnotherPlace() throws Exception {
+        byte[] data = SourceContract.bytes(5 * PIECE, 3);
+        String place = place(() -> write(vault, "/file", data)), other = place(() -> write(vault, "/other", data));
+        byte[] good = disk.get(place), same = disk.get(other);
+        for (int a = 1; a < 5; a++) {
+            for (int b = 1; b < 5; b++) {
+                if (a == b) continue;
+                byte[] swapped = withPiece(withPiece(good, a, good, b), b, good, a);
+                disk.set(place, swapped);
+                refused("/file", "pieces " + a + " and " + b + " swapped");
+                disk.set(place, withPiece(good, a, good, b));
+                refused("/file", "piece " + b + " also at " + a);
+            }
+            disk.set(place, withPiece(good, a, same, a));
+            refused("/file", "piece " + a + " of a file with the same contents");
+        }
+        // A whole piece taken out, so that everything behind it moves up.
+        byte[] shorter = Arrays.copyOf(good, good.length - PIECE);
+        System.arraycopy(good, 3 * PIECE, shorter, 2 * PIECE, shorter.length - 2 * PIECE);
+        disk.set(place, shorter);
+        refused("/file", "a piece taken out");
+
+        // All contents of the other file, behind this one's labels.
+        byte[] body = good.clone();
+        System.arraycopy(same, 8192, body, 8192, body.length - 8192);
+        disk.set(place, body);
+        refused("/file", "another file's contents");
+
+        // The old version's pieces in the new one.
+        disk.set(place, good);
+        write(vault, "/file", data);
+        byte[] next = disk.get(place);
+        for (int a = 1; a < 5; a++) {
+            disk.set(place, withPiece(next, a, good, a));
+            refused("/file", "piece " + a + " of the version before");
+        }
+        disk.set(place, next);
+        Check.same(data, read(vault, "/file"));
+    }
+
+    @Test
+    public void aDamagedPieceLeavesTheOthers() throws Exception {
+        byte[] data = SourceContract.bytes(4 * PIECE, 4);
+        String place = place(() -> write(vault, "/file", data));
+        byte[] b = disk.get(place);
+        b[2 * PIECE + 77] ^= 1;
+        disk.set(place, b);
+        // The third piece has this part of the file.
+        int from = 2 * PIECE - 8192 - 40 - 32, to = from + PIECE - 16;
+        try (SeekableByteChannel in = vault.open("/file", Stop.NEVER)) {
+            ByteBuffer before = ByteBuffer.allocate(from);
+            Check.same(from, in.read(before));
+            Check.same(Arrays.copyOf(data, from), before.array());
+            for (int i = 0; i < 3; i++) {
+                ByteBuffer one = ByteBuffer.allocate(100);
+                Check.fails(Kind.DAMAGED, () -> in.read(one));
+                Check.same(0, one.position(), "nothing was handed out");
+                Check.same((long) from, in.position(), "and the position stayed");
+            }
+            in.position(to);
+            ByteBuffer after = ByteBuffer.allocate(data.length - to);
+            while (after.hasRemaining()) in.read(after);
+            Check.same(Arrays.copyOfRange(data, to, data.length), after.array());
+            in.position(from - 10);
+            Check.fails(Kind.DAMAGED, () -> in.read(ByteBuffer.allocate(PIECE)));
+            Check.same((long) from - 10, in.position());
+        }
+    }
+
+    @Test
+    public void filesInEachOthersPlace() throws Exception {
+        byte[] one = SourceContract.bytes(500, 1), two = SourceContract.bytes(500, 2);
+        vault.makeFolder("/a");
+        vault.makeFolder("/b");
+        String x = place(() -> write(vault, "/a/x", one)), y = place(() -> write(vault, "/a/y", two)), z = place(() -> write(vault, "/b/x", two));
+        byte[] fx = disk.get(x), fy = disk.get(y), fz = disk.get(z);
+
+        disk.set(x, fy);
+        disk.set(y, fx);
+        refused("/a/x", "swapped in one folder");
+        refused("/a/y", "swapped in one folder");
+        Check.same(0, names(vault, "/a").size());
+        Check.same(2, vault.list("/a", i -> { }, Stop.NEVER));
+
+        disk.set(y, fy);
+        disk.set(x, fz);
+        refused("/a/x", "the file with this name from another folder");
+        Check.same(Arrays.asList("y"), names(vault, "/a"));
+        disk.set(x, fx);
+
+        // A copy next to the original, under a name that no item can have by chance.
+        String free = x.substring(0, x.length() - 32) + "a".repeat(32);
+        disk.set(free, fx);
+        Check.same(Arrays.asList("x", "y"), names(vault, "/a"));
+        Check.same(one, read(vault, "/a/x"));
+    }
+
+    @Test
+    public void foldersInEachOthersPlace() throws Exception {
+        String a = place(() -> vault.makeFolder("/private")), b = place(() -> vault.makeFolder("/to send"));
+        write(vault, "/private/x", new byte[] {1});
+        write(vault, "/to send/y", new byte[] {2});
+        byte[] fa = disk.get(a), fb = disk.get(b);
+        disk.set(a, fb);
+        disk.set(b, fa);
+        // Otherwise a file could get into the folder whose contents are about to be sent away.
+        Vault again = Vault.open(disk, vault.master(), vault.keyFile());
+        Check.same(0, names(again, "/").size());
+        Check.fails(Kind.DAMAGED, () -> write(again, "/private/z", new byte[] {3}));
+        Check.fails(Kind.DAMAGED, () -> read(again, "/to send/y"));
+    }
+
+    @Test
+    public void aFileFromAnotherVaultWithTheSamePassword() throws Exception {
+        FakeDisk d = new FakeDisk();
+        Vault other = create(d);
+        write(other, "/file", new byte[] {1});
+        String theirs = d.files().stream().filter(f -> f.startsWith("data/")).findFirst().get();
+        String ours = place(() -> write(vault, "/file", new byte[] {2}));
+        Check.that(!theirs.equals(ours), "the same name has other letters");
+        disk.set(ours, d.get(theirs));
+        refused("/file", "another vault's file");
+    }
+
+    /** Folders that are inside each other can only come from old copies. Whoever walks through them must get to an end. */
+    @Test
+    public void foldersInsideEachOther() throws Exception {
+        String xTop = place(() -> vault.makeFolder("/x")), yTop = place(() -> vault.makeFolder("/y"));
+        byte[] x0 = disk.get(xTop);
+        String yInX = place(() -> vault.move("/y", "/x/y"));
+        byte[] y1 = disk.get(yInX);
+        vault.move("/x/y", "/y");
+        String xInY = place(() -> vault.move("/x", "/y/x"));
+        disk.set(yInX, y1);
+        disk.set(xTop, x0);
+        Vault again = Vault.open(disk, vault.master(), vault.keyFile());
+        Check.same(Arrays.asList("x", "y"), names(again, "/"));
+        Check.same(Arrays.asList("y"), names(again, "/x"));
+        List<FileItem> in = new ArrayList<>();
+        Check.same(1, again.list("/x/y", in::add, Stop.NEVER), "x in y in x");
+        Check.same(0, in.size());
+        Check.fails(Kind.DAMAGED, () -> again.list("/x/y/x", in::add, Stop.NEVER));
+        Check.that(disk.files().contains(xInY) && disk.files().contains(yTop), "the test is what it says");
+    }
+
+    /** What the vault doesn't promise: an old state of a file that somebody kept fits again. VAULT.md says so. */
+    @Test
+    public void oldCopiesFit() throws Exception {
+        String place = place(() -> write(vault, "/file", new byte[] {1}));
+        byte[] old = disk.get(place);
+        write(vault, "/file", new byte[] {2});
+        disk.set(place, old);
+        Check.same(new byte[] {1}, read(vault, "/file"));
+        vault.move("/file", "/new name");
+        String now = disk.files().stream().filter(f -> f.startsWith("data/")).findFirst().get();
+        byte[] moved = disk.get(now);
+        disk.remove(now);
+        disk.set(place, moved);
+        Check.same(Arrays.asList("file"), names(vault, "/"));
+    }
+
+    @Test
+    public void aFaultOfTheStorageIsNoDamage() throws Exception {
+        byte[] data = SourceContract.bytes(3 * PIECE, 5);
+        write(vault, "/file", data);
+        try (SeekableByteChannel in = vault.open("/file", Stop.NEVER)) {
+            disk.trouble = new SourceException(Kind.OFFLINE, "The card is out.");
+            ByteBuffer b = ByteBuffer.allocate(data.length);
+            Check.fails(Kind.OFFLINE, () -> in.read(b));
+            Check.same(0, b.position());
+            disk.trouble = null;
+            while (b.hasRemaining()) in.read(b);
+            Check.same(data, b.array(), "goes on when the card is back");
+        }
+    }
+
+    @Test
+    public void filesThatAreNotTheVaultsAreLeftAlone() throws Exception {
+        vault.makeFolder("/f");
+        write(vault, "/f/a", new byte[] {1});
+        String dir = null;
+        for (String f : disk.files()) {
+            if (f.startsWith("data/") && names(vault, "/f").size() == 1) dir = f.substring(0, f.lastIndexOf('/'));
+        }
+        Map<String, byte[]> foreign = new TreeMap<>();
+        for (String n : new String[] {"Thumbs.db", ".DS_Store", "._x", "a b c", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "A".repeat(32)}) {
+            foreign.put(dir + "/" + n, n.getBytes());
+        }
+        foreign.forEach(disk::set);
+        Check.same(0, vault.list("/f", i -> { }, Stop.NEVER));
+        Checkup.Result r = Checkup.run(vault, (p, n, of) -> { }, Stop.NEVER);
+        Check.that(r.whole() && r.repaired.isEmpty(), "nothing to say about them");
+        foreign.forEach((n, b) -> Check.same(b, disk.get(n)));
+    }
+
+    @Test
+    public void aFullStorage() throws Exception {
+        write(vault, "/small", new byte[] {1});
+        disk.free = 100_000;
+        Check.fails(Kind.NO_SPACE, () -> vault.write("/big", 100_000, false, Stop.NEVER));
+        try (FileSink out = vault.write("/big", -1, false, Stop.NEVER)) {
+            byte[] some = new byte[50_000];
+            Check.fails(Kind.NO_SPACE, () -> {
+                for (int i = 0; i < 10; i++) out.write(some);
+            });
+            disk.free = Long.MAX_VALUE / 4;
+            out.write(some);
+            Check.fails(Kind.DAMAGED, out::commit);
+        }
+        Check.same(Arrays.asList("small"), names(vault, "/"));
+        Check.that(disk.files().stream().noneMatch(f -> f.startsWith("new/")), "unfinished files");
+    }
+}

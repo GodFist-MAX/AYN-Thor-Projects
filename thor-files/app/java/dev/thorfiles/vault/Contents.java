@@ -2,6 +2,8 @@ package dev.thorfiles.vault;
 
 import com.google.crypto.tink.subtle.AesGcmHkdfStreaming;
 
+import dev.thorfiles.fs.SourceException;
+
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
@@ -49,7 +51,7 @@ final class Contents {
 
     /** Checks the last piece at once, so that a file that was cut off or made longer never opens. */
     SeekableByteChannel reader(Disk.Handle file, Id item) throws IOException {
-        if (plainSize(file.size()) < 0) throw damaged(null);
+        if (plainSize(file.size()) < 0) throw new Changed(null);
         try {
             In in = new In(file);
             Reader r = new Reader(in, streaming.newSeekableDecryptingChannel(in, item.bytes));
@@ -62,9 +64,11 @@ final class Contents {
         }
     }
 
-    private static VaultException damaged(Throwable cause) {
-        return new VaultException(VaultException.Why.DAMAGED,
-                "This file was damaged or changed in the vault's folder. It can't be shown.", cause);
+    /** The storage gave everything that it was asked for, but that isn't what the app once wrote. */
+    static final class Changed extends SourceException {
+        Changed(Throwable cause) {
+            super(Kind.DAMAGED, "This file was damaged or changed in the vault's folder. It can't be shown.", cause);
+        }
     }
 
     private static final class Reader implements SeekableByteChannel {
@@ -79,6 +83,7 @@ final class Contents {
         /** Fills the buffer up to the end of the file, or throws and leaves buffer and position as they were. */
         @Override
         public synchronized int read(ByteBuffer to) throws IOException {
+            in.file.check();
             if (!to.hasRemaining()) return 0;
             int start = to.position();
             long from = plain.position();
@@ -93,7 +98,7 @@ final class Contents {
             to.position(start);
             plain.position(from);
             if (in.closed) throw new ClosedChannelException();
-            throw in.trouble != null ? in.trouble : damaged(why);
+            throw in.trouble != null ? in.trouble : new Changed(why);
         }
 
         @Override
