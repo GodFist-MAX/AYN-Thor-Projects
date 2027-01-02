@@ -47,13 +47,15 @@ final class AppLock implements Gate, Life {
     /** It counts the time, and {@link #front} and the others pass on what it has to know. */
     final Away away = new Away(PREFS, 0, this::close);
     private final List<Runnable> waiting = new ArrayList<>();
-    private final Runnable clock = this::count;
+    private final Runnable clock = this::count, begin = this::begin;
     private boolean on = file.exists(), open;
     private Password field;
     private TextView wait;
     private Bar bar;
     private StopSwitch work;
     private boolean asking;
+    /** The app has just come to the front, and nobody has answered anything yet. */
+    private boolean fresh;
 
     @Override
     public boolean isOn() {
@@ -69,12 +71,13 @@ final class AppLock implements Gate, Life {
 
     void close() {
         if (!on) return;
-        open = false;
+        open = fresh = false;
         Deck.gate();
     }
 
     private void open() {
         open = true;
+        fresh = false;
         Deck.gate();
         List<Runnable> all = new ArrayList<>(waiting);
         waiting.clear();
@@ -90,15 +93,24 @@ final class AppLock implements Gate, Life {
     @Override
     public void front() {
         away.front();
-        // Android refuses its question and its keyboard while the app is still on its way to the front.
-        Work.later(400, this::begin);
+        fresh = true;
+        soon();
+    }
+
+    /** Android refuses its question and its keyboard while the app is still on its way to the front. */
+    private void soon() {
+        Work.never(begin);
+        Work.later(400, begin);
     }
 
     /** There is nothing else to do than to open it, so that begins by itself. */
     private void begin() {
-        if (field == null) return;
         if (hasFinger()) ask();
-        else if (!count()) NewPassword.type(field);
+        else type();
+    }
+
+    private void type() {
+        if (field != null && !count()) NewPassword.type(field);
     }
 
     @Override
@@ -122,7 +134,7 @@ final class AppLock implements Gate, Life {
         if (second == null) {
             Kit.fill(main, k.scroll(k.column(sign, form(k))));
         } else {
-            Kit b = Kit.of(second);
+            Kit b = Kit.of(second).pane(true);
             Kit.fill(main, sign);
             Kit.fill(second, b.scroll(form(b)));
             second.setBackgroundColor(b.look.ground);
@@ -133,6 +145,8 @@ final class AppLock implements Gate, Life {
         }
         field.post(this::here);
         count();
+        // The second display comes a moment after the first one, and then the field is another one.
+        if (fresh) soon();
     }
 
     /** Buttons and keys go to the display that was used last, but only the one with the field has something for them. */
@@ -179,12 +193,13 @@ final class AppLock implements Gate, Life {
             PREFS.remove(TRIES);
             open();
         }, (how, why) -> {
-            asking = false;
+            asking = fresh = false;
             if (how == Finger.End.CHANGED) {
                 withoutFinger();
                 why = "The fingerprints on this device have changed, so it takes the password.";
             }
             if (why != null && field != null) NewPassword.wrong(field, why);
+            else if (how == Finger.End.PASSWORD) type();
         });
     }
 

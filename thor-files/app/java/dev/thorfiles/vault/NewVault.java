@@ -65,26 +65,30 @@ final class NewVault extends Screen {
         top.setBackgroundColor(k.look.ground);
         if (bottom != null) {
             // Each display has a context of its own, and the handles of a text field need the right one.
-            Kit b = Kit.of(bottom);
-            Kit.fill(top, k.scroll(k.pad(words(k), 6, 12)));
+            Kit b = Kit.of(bottom).pane(true);
+            Kit.fill(top, k.scroll(k.pad(k.column(heading(k), words(k)), 6, 12)));
             Kit.fill(bottom, b.scroll(b.pad(form(b), 4, 10)));
             bottom.setBackgroundColor(b.look.ground);
             // The form is down there, so the buttons start there too.
             if (!started) bottom.post(() -> Stages.use(Stage.of(bottom)));
         } else if (top.getResources().getConfiguration().screenWidthDp >= 720) {
             LinearLayout l = new LinearLayout(k.context);
-            for (LinearLayout half : new LinearLayout[] {words(k), form(k)}) {
+            for (LinearLayout half : new LinearLayout[] {k.column(heading(k), words(k)), form(k)}) {
                 l.addView(k.scroll(k.pad(half, 6, 12)), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
             }
             Kit.fill(top, l);
         } else {
-            Kit.fill(top, k.scroll(k.pad(k.column(form(k), k.gap(10), words(k)), 4, 10)));
+            Kit.fill(top, k.scroll(k.pad(k.column(heading(k), form(k), k.gap(10), words(k)), 4, 10)));
         }
         started = true;
     }
 
+    private static View heading(Kit k) {
+        return k.pad(k.text(Type.TITLE, "New vault"), 14, 4);
+    }
+
     private static LinearLayout words(Kit k) {
-        LinearLayout l = k.column(k.pad(k.text(Type.TITLE, "A folder that only you can open"), 14, 4));
+        LinearLayout l = k.column(k.head("A folder that only you can open"));
         say(k, l, "Everything in a vault is encrypted: the files, their names and the folders. Without the password nobody can read any of it,"
                 + " not on this device, not on a card that was taken out, and not in a copy of the vault.", k.look.text);
         l.addView(k.head("If you forget the password"));
@@ -110,7 +114,6 @@ final class NewVault extends Screen {
         bar = k.bar(-1);
         where = k.link(Icons.FOLDER, "Where", VaultPage.where(place), this::choose);
         LinearLayout l = k.column(
-                k.pad(k.text(Type.TITLE, "New vault"), 14, 4),
                 k.pad(k.column(field), 14, 4),
                 where,
                 k.pad(password.make(k, () -> { }), 14, 4),
