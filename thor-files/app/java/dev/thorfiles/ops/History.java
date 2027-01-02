@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -40,6 +41,8 @@ final class History {
         String part;
         long began;
         boolean lost;
+        /** The place has said no to the last try. Then nothing of it is there, and an empty file with its name is somebody else's. */
+        boolean refused;
         /** What was at the target before, and where in our trash it goes. Without a "bin", it goes into the trash of the place itself. */
         String old, bin;
         /**
@@ -64,7 +67,7 @@ final class History {
 
         void clear() {
             original = copy = target = part = old = bin = from = to = note = twin = null;
-            wrote = deleting = lost = checked = false;
+            wrote = deleting = lost = checked = refused = false;
             hash = null;
             code = 0;
         }
@@ -90,6 +93,10 @@ final class History {
 
     private final Map<Sort, Choice> rules = new EnumMap<>(Sort.class);
     private final Map<Integer, Choice> choices = new HashMap<>();
+    /** Which of these answers were given to a question that said that nothing brings the old file back. */
+    private static final int FOREVER = 1 << 16;
+    private final Set<Sort> forever = EnumSet.noneOf(Sort.class);
+    private final BitSet known = new BitSet();
     private final BitSet done = new BitSet();
     private final Map<Integer, Folder> folders = new HashMap<>();
     private final Map<Integer, Open> open = new HashMap<>();
@@ -126,8 +133,17 @@ final class History {
 
     synchronized void add(Record r) {
         switch (r.type) {
-            case RULE: rules.put(Sort.values()[r.code >> 8], Choice.values()[r.code & 255]); return;
-            case CHOICE: choices.put(r.entry, Choice.values()[r.code]); return;
+            case RULE: {
+                Sort s = Sort.values()[r.code >> 8 & 255];
+                rules.put(s, Choice.values()[r.code & 255]);
+                if (r.code >= FOREVER) forever.add(s);
+                else forever.remove(s);
+                return;
+            }
+            case CHOICE:
+                choices.put(r.entry, Choice.values()[r.code & 255]);
+                if (r.code >= FOREVER) known.set(r.entry);
+                return;
             case STARTED: started = true; return;
             case ENDED: ended = true; return;
             case TOLD: return;
@@ -143,7 +159,7 @@ final class History {
                 o.wanted = r.size;
                 o.part = null;
                 o.began = r.modified;
-                o.lost = o.checked = false;
+                o.lost = o.checked = o.refused = false;
                 break;
             }
             case PART:
@@ -152,6 +168,7 @@ final class History {
                 break;
             case WILL_MOVE: {
                 Open o = open(r.entry);
+                o.refused = false;
                 if (r.code == Record.OLD) {
                     o.b = r.b;
                     o.old = r.from;
@@ -345,12 +362,17 @@ final class History {
         return rules.get(s);
     }
 
-    static Record rule(Sort s, Choice c) {
-        return new Record(Record.Type.RULE, -1).code(s.ordinal() << 8 | c.ordinal());
+    /** Whether the user has read that what this entry replaces is gone for good. */
+    synchronized boolean forever(int entry, Entry e) {
+        return choices.containsKey(entry) ? known.get(entry) : forever.contains(Sort.of(e));
     }
 
-    static Record choice(int entry, Choice c) {
-        return new Record(Record.Type.CHOICE, entry).code(c.ordinal());
+    static Record rule(Sort s, Choice c, boolean forever) {
+        return new Record(Record.Type.RULE, -1).code((forever ? FOREVER : 0) | s.ordinal() << 8 | c.ordinal());
+    }
+
+    static Record choice(int entry, Choice c, boolean forever) {
+        return new Record(Record.Type.CHOICE, entry).code((forever ? FOREVER : 0) | c.ordinal());
     }
 
     /**

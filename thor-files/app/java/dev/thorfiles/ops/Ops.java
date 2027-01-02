@@ -22,6 +22,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
@@ -87,6 +88,8 @@ public final class Ops {
     private final List<Job> jobs = new ArrayList<>();
     private final List<Job> lanes = new ArrayList<>(), waiting = new ArrayList<>();
     private final Map<String, Integer> writing = new HashMap<>();
+    /** Names at their targets that jobs are about to use, so that no two files get the same one. */
+    final Map<String, Job> names = new ConcurrentHashMap<>();
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
     private final News news = new News((source, folder) -> tell(l -> l.changed(source, folder)));
     private volatile Remover remover = (from, item, stop) -> from.delete(item.path, stop);
@@ -325,7 +328,7 @@ public final class Ops {
             old.retriedBy(-1);
         }
         Order o = new Order(old.kind);
-        o.confirmed = old.order.confirmed;
+        o.confirmed = old.order.confirmed && !old.quiet(); // Nobody has confirmed what a rule does.
         o.again = old.id;
         if (old.kind == Job.Kind.UNDO) {
             o.sources.addAll(old.order.sources);
@@ -388,7 +391,7 @@ public final class Ops {
         Order o = new Order(old.kind);
         o.sources.addAll(old.order.sources);
         o.items.addAll(old.order.items);
-        o.confirmed = old.order.confirmed;
+        o.confirmed = old.order.confirmed && !old.quiet(); // Nobody has confirmed what a rule does.
         o.again = old.id;
         return add(o);
     }

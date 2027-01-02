@@ -153,6 +153,15 @@ public final class KillTest {
         }
     }
 
+    /** Exactly these files are there, and no others. */
+    private static void same(Map<String, byte[]> files, Map<String, Path> now, String in, String when) throws IOException {
+        Map<String, Path> more = new TreeMap<>(now);
+        StringBuilder story = new StringBuilder();
+        for (String f : files.keySet()) if (more.remove(in + f) == null) story.append("\n  missing: ").append(f);
+        for (Path p : more.values()) story.append("\n  not expected: ").append(p).append(", ").append(Files.size(p)).append(" bytes");
+        Check.that(story.length() == 0, when + story);
+    }
+
     @Test(seconds = 300)
     public void killedOverAndOver() throws Exception {
         Map<String, byte[]> files = new TreeMap<>();
@@ -168,17 +177,17 @@ public final class KillTest {
         Files.createDirectory(dst.toPath().resolve("out"));
         long copy = through("copy", 0, files);
         long back = through("undo", 0, files);
-        Check.same(files.size(), tree(src).size());
+        same(files, tree(src), "", "copied");
         Check.same(Collections.emptyMap(), tree(dst));
         for (int round = 0; round < 3; round++) {
             through("move", copy * 2, files);
             Check.same(Collections.emptyMap(), tree(src), "round " + round);
-            Check.same(files.size(), tree(dst).size(), "round " + round);
+            same(files, tree(dst), "out/", "round " + round);
             whole(files, "moved");
             through("undo", copy * 2, files);
             Map<String, Path> after = tree(dst);
             Check.that(after.keySet().stream().noneMatch(p -> FileSink.isPart(new File(p).getName())), "unfinished files: " + after.keySet());
-            Check.same(files.size(), tree(src).size(), "round " + round);
+            same(files, tree(src), "", "round " + round);
             Check.same(Collections.emptyMap(), after, "round " + round);
             whole(files, "moved back");
         }

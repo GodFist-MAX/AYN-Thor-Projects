@@ -69,9 +69,10 @@ final class Asker {
                 int more = left.merge(sort, -1, Integer::sum);
                 Choice c = history.choice(in.index(), e);
                 if (c == null) {
-                    Job.Answer a = job.ask(question(e, sort, more));
+                    Question q = question(e, sort, more);
+                    Job.Answer a = job.ask(q);
                     c = a.choice;
-                    log(a.all ? History.rule(sort, c) : History.choice(in.index(), c));
+                    log(a.all ? History.rule(sort, c, q.forever) : History.choice(in.index(), c, q.forever));
                 }
                 if (e.opens() && c != Choice.MERGE) {
                     // Nothing in this folder meets the one that is there, so there is nothing more to ask about it.

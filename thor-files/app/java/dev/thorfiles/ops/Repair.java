@@ -18,7 +18,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** Brings what was begun and not finished to a state in which nothing is half done: after a failure, a stop or a crash. */
-class Repair extends Desk {
+abstract class Repair extends Desk {
     private static final int BUFFER = 256 << 10;
     private static final long DAY = 24 * 60 * 60_000L;
 
@@ -111,7 +111,7 @@ class Repair extends Desk {
         if (o.target == null) return made != null && named(o, a, original, b, made);
         FileItem there = o.from == null ? null : stat(b, o.target);
         if (made == null) return there != null && named(o, a, original, b, there);
-        if (there != null && !there.folder && there.size == 0) delete(b, there.path); // It only kept the name.
+        if (there != null && !there.folder && there.size == 0 && !o.refused) delete(b, there.path); // It only kept the name.
         if (original != null || o.wanted < 0 || made.size != o.wanted) {
             delete(b, o.copy);
             return false;
@@ -132,7 +132,7 @@ class Repair extends Desk {
             return true;
         }
         // When a file gets its name, an empty one takes its place for a moment.
-        if (there.size == 0 && (original == null || original.size != 0)) delete(b, there.path);
+        if (there.size == 0 && (original == null || original.size != 0) && !o.refused) delete(b, there.path);
         return false;
     }
 
@@ -153,7 +153,7 @@ class Repair extends Desk {
         boolean there = from == null;
         if (o.from.equalsIgnoreCase(o.to)) {
             there |= Ground.hasExactly(b, o.to, halt) && !Ground.hasExactly(a, o.from, halt);
-        } else if (from != null && hollow(b, to) && (!hollow(a, from) || !ground.one(a, FilePath.parent(o.from), b, FilePath.parent(o.to), halt))) {
+        } else if (from != null && !o.refused && hollow(b, to) && (!hollow(a, from) || !ground.one(a, FilePath.parent(o.from), b, FilePath.parent(o.to), halt))) {
             delete(b, o.to); // It only kept the name.
         }
         if (there) log(new Record(Record.Type.MOVED, o.entry).from(o.a, o.from).to(o.b, o.to).last());
@@ -180,7 +180,7 @@ class Repair extends Desk {
         if (there != null && hollow(b, old)) {
             delete(b, o.bin); // It never left.
         } else {
-            if (there != null && hollow(b, there)) {
+            if (there != null && !o.refused && hollow(b, there)) {
                 delete(b, o.old);
                 there = null;
             }
@@ -209,10 +209,29 @@ class Repair extends Desk {
     /** Deletes a copy whose original is there. If somebody has changed it since, it isn't ours any more and stays. */
     void discard(History.Open o) throws IOException {
         FileSource b = access.get(o.b);
-        FileItem made = stat(b, o.copy);
-        if (made != null && !made.folder && (made.size < 0 || made.size == o.size) && made.modified == o.modified) delete(b, o.copy);
+        if (written(stat(b, o.copy), o)) {
+            FileItem original = stat(access.get(o.a), o.original);
+            if (original != null && unchanged(original, o)) delete(b, o.copy);
+            else outdated(o.b, o.copy);
+        }
         putBack(o);
         log(new Record(Record.Type.VOID, o.entry));
+    }
+
+    /**
+     * Something else has the name of its original now, so this copy may be all that is left of it. It goes to the trash, or
+     * stays where there is none.
+     */
+    abstract void outdated(int source, String copy) throws IOException;
+
+    /** Whether the original is still what was copied, or gone by itself. */
+    static boolean unchanged(FileItem now, History.Open o) {
+        return now == null || (now.size < 0 || now.size == o.size) && now.modified == o.before;
+    }
+
+    /** Whether the copy is there, and as it was when it was complete. */
+    static boolean written(FileItem made, History.Open o) {
+        return made != null && !made.folder && (made.size < 0 || made.size == o.size) && made.modified == o.modified;
     }
 
     /** What goes into a private place leaves no trace behind, and only that place knows how. */
@@ -362,7 +381,7 @@ class Repair extends Desk {
         }
     }
 
-    private boolean equal(FileSource a, FileItem x, FileSource b, FileItem y) throws IOException {
+    boolean equal(FileSource a, FileItem x, FileSource b, FileItem y) throws IOException {
         if (x.folder || !x.link && x.size >= 0 && y.size >= 0 && x.size != y.size) return false;
         return Arrays.equals(sum(a, x.path, n -> { }), sum(b, y.path, n -> { }));
     }

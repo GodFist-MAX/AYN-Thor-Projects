@@ -115,6 +115,14 @@ final class Runner extends Steps {
      * of the whole job is waited for or asked about. Returns false if it was given up.
      */
     private boolean attempt(int i, Entry e, OpenFolder up, Step step) throws IOException {
+        try {
+            return tried(i, e, up, step);
+        } finally {
+            untake();
+        }
+    }
+
+    private boolean tried(int i, Entry e, OpenFolder up, Step step) throws IOException {
         IOException reason = null;
         boolean clean = history.begun(i);
         while (true) {
@@ -144,6 +152,7 @@ final class Runner extends Steps {
                 if (x instanceof StoppedException || halt.stopped()) throw new StoppedException();
                 IOException y = x instanceof IOException ? (IOException) x : new IOException(x.toString(), x);
                 clean = true;
+                history.open(i).refused = !Problem.unknown(y);
                 if (Problem.blocks(Problem.why(y)) && solve(y, e, seen)) continue;
                 if (reason == null) reason = y;
                 if (cleaning) break;
