@@ -70,7 +70,7 @@ class Repair extends Desk {
         if (o.deleting) {
             // A copy that is taken back.
             boolean gone = stat(b, o.copy) == null;
-            Record r = new Record(gone ? Record.Type.UNCOPIED : Record.Type.VOID, o.entry).from(o.a, o.original).to(o.b, o.copy);
+            Record r = new Record(gone ? Record.Type.UNCOPIED : Record.Type.VOID, o.entry).from(o.a, o.original).to(o.b, o.copy).code(o.code);
             log(gone ? r.last() : r);
             return;
         }
@@ -80,7 +80,7 @@ class Repair extends Desk {
             if (o.part != null && stat(b, o.part) != null) delete(b, o.part);
             if (swept.add(o.b + folder) || o.lost) sweep(b, folder, o.lost ? o.began : Long.MAX_VALUE);
             if (there) return;
-        } else if (o.from != null ? o.to == null ? given(o, b) : moved(o, b) : o.to != null && restored(o, b)) {
+        } else if (o.from != null ? o.to == null ? given(o) : moved(o, b) : o.to != null && restored(o, b)) {
             return;
         }
         putBack(o);
@@ -88,17 +88,17 @@ class Repair extends Desk {
     }
 
     /** Whether the item is in the trash of the place itself. */
-    private boolean given(History.Open o, FileSource s) throws IOException {
-        if (stat(s, o.from) != null) return false;
-        lostNote(o.a, o.from);
-        log(new Record(Record.Type.TRASHED, o.entry).from(o.a, o.from).last());
+    private boolean given(History.Open o) throws IOException {
+        if (stat(access.get(o.a), o.from) != null) return false;
+        if (o.twin == null) lostNote(o.a, o.from);
+        log(new Record(Record.Type.TRASHED, o.entry).from(o.a, o.from).to(o.b, o.twin).code(o.code).last());
         return true;
     }
 
     /** Whether it is back from there. */
     private boolean restored(History.Open o, FileSource s) throws IOException {
         if (stat(s, o.to) == null) return false;
-        log(new Record(Record.Type.RESTORED, o.entry).to(o.b, o.to).text(o.note).last());
+        log(new Record(Record.Type.RESTORED, o.entry).from(o.a, o.twin).to(o.b, o.to).text(o.note).code(o.code).last());
         return true;
     }
 
@@ -139,7 +139,7 @@ class Repair extends Desk {
         if (original != null && original.modified != stat(b, path).modified) keepTime(b, path, original.modified);
         FileItem made = stat(b, path);
         Record r = new Record(Record.Type.WROTE, o.entry).from(o.a, o.original).to(o.b, path)
-                .times(made.size, made.modified, original == null ? -1 : original.modified);
+                .times(made.size, made.modified, original == null ? -1 : original.modified).code(o.code);
         log(o.carry ? r : r.last());
     }
 
@@ -197,7 +197,7 @@ class Repair extends Desk {
         FileItem original = stat(a, o.original);
         if (original != null && o.deleting && vanishes(a, b)) {
             // Its deletion may have begun with its bytes, so only the copy is sure to be whole.
-            remove(a, original, b);
+            remove(o.a, original, b);
             original = null;
         }
         if (original == null) log(new Record(Record.Type.GONE, o.entry).last());
@@ -218,16 +218,27 @@ class Repair extends Desk {
         return Ground.secret(b) && !Ground.secret(a);
     }
 
-    /** Deletes the original of a copy that was checked. */
-    void remove(FileSource a, FileItem original, FileSource b) throws IOException {
-        if (!vanishes(a, b)) {
+    /** Deletes the original of a copy that was checked. Returns what its place calls it in its own trash, if it says so. */
+    String remove(int source, FileItem original, FileSource b) throws IOException {
+        FileSource a = access.get(source);
+        if (vanishes(a, b)) {
+            try (Halt.Call call = halt.call()) {
+                ops.remover().remove(a, original, call);
+            }
+            vanished(source, original.path);
+        } else if (Ground.keeps(a)) {
+            return giveOriginal(source, original.path);
+        } else {
             delete(a, original.path);
-            return;
         }
-        try (Halt.Call call = halt.call()) {
-            ops.remover().remove(a, original, call);
-        }
-        ops.vanished(a, original.path);
+        return null;
+    }
+
+    /** It is private now, so nothing outside may know of it any more. */
+    void vanished(int source, String path) throws IOException {
+        FileSource a = access.get(source);
+        if (Ground.keeps(a) && ground.leftovers(a, path)) tell(Problem.Why.STILL_IN_TRASH, source, null, source, null, null);
+        ops.vanished(a, path);
     }
 
     /** After something left a trash: the folder that only held it goes as well. Nothing depends on that. */
@@ -274,14 +285,19 @@ class Repair extends Desk {
     }
 
     /**
-     * Deletes unfinished files that nobody writes to any more and that the log doesn't know. On the device, those are the
-     * ones from before the app's start. Another device may be writing to a server at this moment, so there they have to be
-     * a day old. From "since" on, when a place went away while a file was made, it is an empty one that no job writes to.
+     * Unfinished files from before this moment belong to nobody any more. On the device, those are the ones from before the
+     * app's start. Another device may be writing to a server at this moment, so there they have to be a day old.
+     */
+    long abandoned(FileSource s) {
+        return s.can().contains(Can.FAR) ? System.currentTimeMillis() - DAY : ops.started;
+    }
+
+    /**
+     * Deletes unfinished files that nobody writes to any more and that the log doesn't know. From "since" on, when a place
+     * went away while a file was made, it is an empty one that no job writes to.
      */
     private void sweep(FileSource s, String folder, long since) throws IOException {
-        boolean far = s.can().contains(Can.FAR);
-        long old = far ? System.currentTimeMillis() - DAY : ops.started;
-        long ours = far || ops.writes(s, folder) ? Long.MAX_VALUE : since;
+        long old = abandoned(s), ours = s.can().contains(Can.FAR) || ops.writes(s, folder) ? Long.MAX_VALUE : since;
         List<FileItem> dead = new ArrayList<>();
         try (Halt.Call call = halt.call()) {
             if (s.stat(folder, call) == null) return;

@@ -105,7 +105,7 @@ final class Asker {
         q.coming = new Question.Side(job.order.sources.get(e.a), new FileItem(e.from, e.folder, false, e.size, e.modified));
         q.there = new Question.Side(job.order.sources.get(e.b), new FileItem(e.to, e.thereFolder, false, e.thereSize, e.thereModified));
         q.more = more;
-        boolean theirs = trash && ground.theirs(access.get(e.b));
+        boolean theirs = trash && ground.theirs(access.get(e.b), e.to, e.thereFolder);
         q.forever = !trash || theirs;
         q.why = theirs ? Question.Why.OWN_TRASH : trash ? null : Question.Why.NO_TRASH;
         q.source = job.order.sources.get(e.b);
@@ -199,7 +199,8 @@ final class Asker {
                 boolean final_ = e.root && job.kind == Job.Kind.MOVE && e.a != e.b
                         && Ground.secret(access.get(e.b)) && !Ground.secret(access.get(e.a));
                 boolean gone = e.root && (e.act == Entry.Act.DELETE || e.act == Entry.Act.FOLDER && e.to == null || e.act == Entry.Act.DROP && e.remove);
-                boolean theirs = e.root && (e.act == Entry.Act.TRASH || e.act == Entry.Act.DROP && !e.remove) && ground.theirs(access.get(e.a));
+                boolean theirs = e.root && (e.act == Entry.Act.TRASH || e.act == Entry.Act.DROP && !e.remove)
+                        && ground.theirs(access.get(e.a), e.from, e.folder);
                 if (!final_ && !gone && !theirs) continue;
                 q.count++;
                 if (q.first != null) continue;

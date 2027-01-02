@@ -5,7 +5,7 @@ import dev.thorfiles.fs.Stop;
 import java.io.IOException;
 
 /** Work of another part of the app, such as making an archive. It runs in the queue, on a thread of its own. */
-public interface Work {
+public interface Errand {
     void run(Report report) throws IOException;
 
     /** What the work tells and asks while it runs. */

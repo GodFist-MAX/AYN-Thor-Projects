@@ -44,7 +44,10 @@ public final class TroubleTest {
             Check.same(Job.State.STOPPED, job.state(), when);
         } else {
             Check.that(job.failed() > 0 && job.state().ended(), when + World.story(w));
-            for (Problem p : job.problems()) Check.that(p.why == Problem.Why.NO_SPACE || p.why.note(), when + World.story(w));
+            // A folder in a place with its own trash stays as a whole when something in it didn't fit.
+            for (Problem p : job.problems()) {
+                Check.that(p.why == Problem.Why.NO_SPACE || p.why == Problem.Why.NOT_WHOLE || p.why.note(), when + World.story(w));
+            }
             Check.same(1L, w.asked.stream().filter(q -> q.kind == Question.Kind.FULL).count(), when + ": asked once");
             w.room(1 << 20);
             Job again = w.finish(w.ops.retry(job));
@@ -151,6 +154,12 @@ public final class TroubleTest {
         away(Cases.trashOfThePlaceItself());
         away(Cases.copyOverOldFilesIntoTheirTrash());
         away(Cases.moveOverOldFilesIntoTheirTrash());
+    }
+
+    @Test(seconds = 300)
+    public void pulledCardWhileMovingOutOfItsOwnTrash() throws Exception {
+        away(Cases.moveOutOfAPlaceWithItsOwnTrash());
+        away(Cases.moveOutOfAPlaceThatGivesNothingBack());
     }
 
     @Test(seconds = 300)

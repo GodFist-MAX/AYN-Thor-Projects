@@ -17,7 +17,10 @@ final class Ground {
     /** Folders of one volume between which a move turned out to be impossible. A retry copies instead. */
     private static final Set<String> APART = ConcurrentHashMap.newKeySet();
 
-    /** Places whose own trash doesn't say how to bring something back. That shows with the first thing that goes there. */
+    /**
+     * Places whose own trash doesn't say how to bring something back, each for files or for folders. That shows with the
+     * first thing that goes there.
+     */
     private static final Set<String> SILENT = ConcurrentHashMap.newKeySet();
 
     private final Job job;
@@ -49,27 +52,44 @@ final class Ground {
     }
 
     /** Whether only the place's own app can bring back what is deleted there. Whoever asks says so to the user. */
-    boolean theirs(FileSource s) {
-        if (!keeps(s) || !SILENT.contains(s.id())) return false;
-        told.add(s.id());
+    boolean theirs(FileSource s, String path, boolean folder) {
+        if (!keeps(s) || !SILENT.contains(sort(s, path, folder))) return false;
+        told.add(trash(s, path));
         return true;
     }
 
     /** Its trash took something and didn't say how to bring it back. Returns whether the user has to be told. */
-    boolean silent(FileSource s) {
-        SILENT.add(s.id());
-        return told.add(s.id());
+    boolean silent(FileSource s, String path, boolean folder) {
+        SILENT.add(sort(s, path, folder));
+        return told.add(trash(s, path));
+    }
+
+    /** What is private now still lies in the trash of this place. Returns whether the user has to be told. */
+    boolean leftovers(FileSource s, String path) {
+        return told.add("private\n" + trash(s, path));
+    }
+
+    private static String trash(FileSource s, String path) {
+        return s.id() + "\n" + s.volume(path);
+    }
+
+    private static String sort(FileSource s, String path, boolean folder) {
+        return folder + "\n" + trash(s, path);
     }
 
     /** Whether move() works from one folder into another one of the same source. */
     boolean movable(FileSource s, String from, String to, Halt halt) throws IOException {
-        if (!moves(s) || !s.volume(from).equals(s.volume(to)) || APART.contains(pair(s, from, to))) return false;
+        if (!moves(s) || !s.volume(from).equals(s.volume(to)) || areApart(s, from, to)) return false;
         // A server can have several disks below one folder without knowing it. Only trying tells.
         return from.equals(to) || !s.can().contains(Can.FAR) || probe(s, from, to, halt);
     }
 
     static void apart(FileSource s, String from, String to) {
         APART.add(pair(s, from, to));
+    }
+
+    static boolean areApart(FileSource s, String from, String to) {
+        return APART.contains(pair(s, from, to));
     }
 
     private static String pair(FileSource s, String from, String to) {

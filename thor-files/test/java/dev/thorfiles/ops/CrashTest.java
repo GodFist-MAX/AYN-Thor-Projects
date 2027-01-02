@@ -142,6 +142,16 @@ public final class CrashTest {
     }
 
     @Test(seconds = 300)
+    public void moveOutOfAPlaceWithItsOwnTrash() throws Exception {
+        everywhere(Cases.moveOutOfAPlaceWithItsOwnTrash());
+    }
+
+    @Test(seconds = 300)
+    public void moveOutOfAPlaceThatGivesNothingBack() throws Exception {
+        everywhere(Cases.moveOutOfAPlaceThatGivesNothingBack());
+    }
+
+    @Test(seconds = 300)
     public void renameInACircle() throws Exception {
         everywhere(Cases.renameInACircle());
     }
@@ -169,5 +179,7 @@ public final class CrashTest {
         again(Cases.copyOverOldFiles(), 400);
         again(Cases.copyOverOldFilesIntoTheirTrash(), 200);
         again(Cases.moveOverOldFilesIntoTheirTrash(), 200);
+        again(Cases.moveOutOfAPlaceWithItsOwnTrash(), 400);
+        again(Cases.moveOutOfAPlaceThatGivesNothingBack(), 400);
     }
 }

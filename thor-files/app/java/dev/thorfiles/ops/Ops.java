@@ -62,7 +62,14 @@ public final class Ops {
         void remove(FileSource from, FileItem item, Stop stop) throws IOException;
     }
 
+    /** Hears how far a call to {@link #quietly(List, boolean, Choice, Watch, Stop)} is. */
+    public interface Watch {
+        void done(long bytes, int items);
+    }
+
     private static final String JOBS = "jobs", REQUEST = "request";
+    /** The job whose work runs on this thread, or on the one that started it. */
+    private static final ThreadLocal<Job> WITHIN = new InheritableThreadLocal<>();
     /** Finished jobs that nobody watched are only kept until whoever started them has read what came out. */
     private static final int QUIET = 20;
     /** The copies that protect the last one. More of them would only make the request longer. */
@@ -117,72 +124,142 @@ public final class Ops {
         return add(Job.Kind.MOVE, into(source, paths, toSource, folder));
     }
 
-    private static List<Pick> into(String source, List<String> paths, String toSource, String folder) {
-        List<Pick> all = new ArrayList<>();
-        for (Pick p : Pick.all(source, paths)) all.add(p.into(toSource, folder));
+    private static List<Way> into(String source, List<String> paths, String toSource, String folder) {
+        List<Way> all = new ArrayList<>();
+        for (Way p : Way.all(source, paths)) all.add(p.into(toSource, folder));
         return all;
     }
 
     /** To the trash. Where there is none, the job asks before it deletes anything for good. */
     public Job trash(String source, List<String> paths) {
-        return add(Job.Kind.TRASH, Pick.all(source, paths));
+        return add(Job.Kind.TRASH, Way.all(source, paths));
     }
 
     /** For good. The job asks first, unless the user has confirmed it already. */
     public Job delete(String source, List<String> paths, boolean confirmed) {
-        Order o = order(Job.Kind.DELETE, Pick.all(source, paths));
+        Order o = order(Job.Kind.DELETE, Way.all(source, paths));
         o.confirmed = confirmed;
         return add(o);
     }
 
     /** New names, given as whole paths. They can also swap. */
     public Job rename(String source, Map<String, String> paths) {
-        List<Pick> all = new ArrayList<>();
-        for (Map.Entry<String, String> p : paths.entrySet()) all.add(Pick.of(source, p.getKey()).to(source, p.getValue()));
+        List<Way> all = new ArrayList<>();
+        for (Map.Entry<String, String> p : paths.entrySet()) all.add(Way.of(source, p.getKey()).to(source, p.getValue()));
         return add(Job.Kind.RENAME, all);
     }
 
     /** Folders above it that are missing are made as well. */
     public Job newFolder(String source, String path) {
-        return add(Job.Kind.NEW_FOLDER, Collections.singletonList(Pick.made(source, path)));
+        return add(Job.Kind.NEW_FOLDER, Collections.singletonList(Way.made(source, path)));
     }
 
     public Job newFile(String source, String path) {
-        return add(Job.Kind.NEW_FILE, Collections.singletonList(Pick.made(source, path)));
+        return add(Job.Kind.NEW_FILE, Collections.singletonList(Way.made(source, path)));
     }
 
     /** Back to where it was. For an item whose place isn't known any more, the user has to say where: null here. */
     public Job restore(List<Trash.Item> items) {
-        List<Pick> all = new ArrayList<>();
-        for (Trash.Item i : items) if (i.was != null) all.add(Pick.of(i.source, i.item.path).to(i.source, i.was));
+        List<Way> all = new ArrayList<>();
+        for (Trash.Item i : items) if (i.was != null) all.add(Way.of(i.source, i.item.path).to(i.source, i.was));
         // A folder comes before what was in it and was deleted earlier.
         all.sort(Comparator.comparingInt(p -> FilePath.chain(p.to).size()));
         return add(Job.Kind.RESTORE, all);
     }
 
     /** A copy or a move with a target for each item. */
-    public Job transfer(Job.Kind kind, List<Pick> picks) {
+    public Job transfer(Job.Kind kind, List<Way> ways) {
         if (kind != Job.Kind.COPY && kind != Job.Kind.MOVE) throw new IllegalArgumentException(kind.name());
-        return add(kind, picks);
+        return add(kind, ways);
     }
 
     /**
-     * The same without any question, for rules that run while nobody watches. A conflict ends as SKIP or KEEP_BOTH says,
-     * and {@link #results} tells what became of each item. It isn't what the undo button takes back.
+     * A copy, a move or the trash without any question, for rules that run while nobody watches. A conflict ends as SKIP or
+     * KEEP_BOTH says, and {@link #results} tells what became of each item. What can't go to a trash stays. It isn't what
+     * the undo button takes back.
      */
-    public Job quietly(Job.Kind kind, List<Pick> picks, Choice conflicts) {
-        if (kind != Job.Kind.COPY && kind != Job.Kind.MOVE) throw new IllegalArgumentException(kind.name());
+    public Job quietly(Job.Kind kind, List<Way> ways, Choice conflicts) {
+        return quietly(kind, ways, conflicts, null);
+    }
+
+    private Job quietly(Job.Kind kind, List<Way> ways, Choice conflicts, Job outer) {
+        if (kind != Job.Kind.COPY && kind != Job.Kind.MOVE && kind != Job.Kind.TRASH) throw new IllegalArgumentException(kind.name());
         if (conflicts != Choice.SKIP && conflicts != Choice.KEEP_BOTH) throw new IllegalArgumentException(conflicts.name());
-        Order o = order(kind, picks);
+        Order o = order(kind, ways);
         o.fixed = conflicts;
+        o.confirmed = true;
+        o.outer = outer;
         return add(o);
+    }
+
+    /**
+     * The same for a few files, and waits until it is done. A way without a target leads into the trash. The {@link Errand}
+     * of a job can call this as well. It then belongs to that job: it doesn't wait for its turn, and pauses and stops
+     * with it. Returns what became of each item, in the order in which they were given.
+     */
+    public List<Result> quietly(List<Way> ways, boolean move, Choice conflicts, Watch watch, Stop stop) throws StoppedException {
+        Job within = WITHIN.get(), outer = within != null && within.alive ? within : null;
+        List<Result> all = new ArrayList<>();
+        long[] bytes = {0};
+        for (int from = 0, to; from < ways.size(); from = to) {
+            boolean trash = ways.get(from).to == null;
+            Set<String> seen = new HashSet<>();
+            for (to = from; to < ways.size() && (ways.get(to).to == null) == trash && seen.add(ways.get(to).source + "\n" + ways.get(to).path); ) to++;
+            List<Way> some = ways.subList(from, to);
+            Job job = quietly(trash ? Job.Kind.TRASH : move ? Job.Kind.MOVE : Job.Kind.COPY, some, conflicts, outer);
+            job.startNow(); // Somebody waits for it, maybe with a turn of its own that others wait for.
+            int before = from;
+            long sent = bytes[0];
+            try {
+                attend(job, outer, now -> {
+                    bytes[0] = sent + now.bytes;
+                    watch.done(bytes[0], before + Math.min(now.items, some.size()));
+                }, stop);
+                all.addAll(results(job));
+            } catch (StoppedException e) {
+                throw e;
+            } catch (IOException e) {
+                throw new IllegalStateException(e); // The app's own storage takes the log, but doesn't give it back.
+            } finally {
+                if (!job.untidy) forget(job);
+            }
+        }
+        return all;
+    }
+
+    /** Waits for a job, passes a pause or a stop on to it, and tells how far it is. */
+    private void attend(Job job, Job outer, Consumer<Progress.Now> watch, Stop stop) throws StoppedException {
+        Runnable end = job::stop;
+        boolean interrupted = false;
+        stop.onStop(end);
+        try {
+            while (true) {
+                synchronized (this) {
+                    if (!job.alive) break;
+                    try {
+                        wait(100);
+                    } catch (InterruptedException e) {
+                        interrupted = true;
+                    }
+                }
+                if (interrupted || outer != null && outer.halt.stopped()) job.stop();
+                if (outer != null && outer.halt.paused()) job.pause();
+                else job.resume();
+                watch.accept(job.progress());
+            }
+        } finally {
+            stop.forget(end);
+            if (interrupted) Thread.currentThread().interrupt();
+        }
+        watch.accept(job.progress());
+        if (job.plainState() == Job.State.STOPPED) throw new StoppedException();
     }
 
     /** Files with the same content: those that stay and those that go to the trash, each as it was when they were compared. */
     public static final class Same {
-        final List<Pick> keep, drop;
+        final List<Way> keep, drop;
 
-        public Same(List<Pick> keep, List<Pick> drop) {
+        public Same(List<Way> keep, List<Way> drop) {
             if (keep.isEmpty()) throw new IllegalArgumentException("one copy has to stay");
             this.keep = keep;
             this.drop = drop;
@@ -194,21 +271,21 @@ public final class Ops {
         Order o = new Order(Job.Kind.TRASH);
         for (Same g : groups) {
             List<Entry.Keeper> keepers = new ArrayList<>();
-            for (Pick p : g.keep.subList(0, Math.min(KEEPERS, g.keep.size()))) {
+            for (Way p : g.keep.subList(0, Math.min(KEEPERS, g.keep.size()))) {
                 keepers.add(new Entry.Keeper(o.source(p.source), p.path, p.size, p.modified));
             }
-            for (Pick p : g.drop) o.add(p).keepers = keepers;
+            for (Way p : g.drop) o.add(p).keepers = keepers;
         }
         return add(o);
     }
 
     /** Work of another part of the app, and the files that it reads and changes, so that no other job gets in its way. */
-    public Job work(String title, List<Spot> reads, List<Spot> writes, Work work) {
+    public Job work(String title, List<Spot> reads, List<Spot> writes, Errand work) {
         Order o = new Order(Job.Kind.WORK);
         o.title = title;
         o.work = work;
-        for (Spot s : reads) o.add(Pick.of(s.source.id(), s.path));
-        for (Spot s : writes) o.add(Pick.made(s.source.id(), s.path));
+        for (Spot s : reads) o.add(Way.of(s.source.id(), s.path));
+        for (Spot s : writes) o.add(Way.made(s.source.id(), s.path));
         return add(o);
     }
 
@@ -249,18 +326,46 @@ public final class Ops {
         } catch (IOException e) {
             all = old.problems();
         }
+        all.removeIf(p -> p.why.note());
+        if (old.kind == Job.Kind.MOVE) all.replaceAll(p -> whole(old, p));
+        Set<String> tried = new HashSet<>();
+        for (Problem p : all) tried.add(p.source + "\n" + p.path);
         for (Problem p : all) {
-            if (p.why.note()) continue;
             if (p.path == null) return again(old);
+            // What is in a folder that is tried again is tried again with it.
+            if (!tried.remove(p.source + "\n" + p.path) || inside(p, all)) continue;
             boolean made = old.kind == Job.Kind.NEW_FOLDER || old.kind == Job.Kind.NEW_FILE;
-            Pick pick = made ? Pick.made(p.source, p.path) : p.to == null ? Pick.of(p.source, p.path) : Pick.of(p.source, p.path).to(p.toSource, p.to);
+            Way way = made ? Way.made(p.source, p.path) : p.to == null ? Way.of(p.source, p.path) : Way.of(p.source, p.path).to(p.toSource, p.to);
             List<Entry.Keeper> keepers = keepers(old, p, o);
-            Order.Item i = o.add(pick);
+            Order.Item i = o.add(way);
             i.keepers = keepers;
             i.second = true;
             i.tidy = old.kind == Job.Kind.COPY || made ? null : root(old, p);
         }
         return o.items.isEmpty() ? again(old) : add(o);
+    }
+
+    /**
+     * Two folders of a place turned out to be on different disks. Where the place has a trash of its own, the folder that
+     * was picked is tried again as a whole, because its files may not leave it one by one.
+     */
+    private static Problem whole(Job old, Problem p) {
+        if (p.why != Problem.Why.UNSUPPORTED || p.path == null || root(old, p) == null) return p;
+        try {
+            if (!Ground.keeps(Sources.get(p.source))) return p;
+        } catch (IOException e) {
+            return p; // The next try says what is wrong with that place.
+        }
+        for (Order.Item i : old.order.items) {
+            if (!old.order.sources.get(i.a).equals(p.source) || !FilePath.isIn(i.from, p.path)) continue;
+            return new Problem(p.why, p.source, i.from, old.order.sources.get(i.b), i.target(), p.detail);
+        }
+        return p;
+    }
+
+    private static boolean inside(Problem p, List<Problem> all) {
+        for (Problem q : all) if (q != p && q.path != null && q.source.equals(p.source) && !q.path.equals(p.path) && FilePath.isIn(q.path, p.path)) return true;
+        return false;
     }
 
     /** The whole job anew. */
@@ -311,13 +416,13 @@ public final class Ops {
         thread("thorfiles-leave-" + job.id, () -> tidyUp(job, true)).start();
     }
 
-    private Job add(Job.Kind kind, List<Pick> picks) {
-        return add(order(kind, picks));
+    private Job add(Job.Kind kind, List<Way> ways) {
+        return add(order(kind, ways));
     }
 
-    private static Order order(Job.Kind kind, List<Pick> picks) {
+    private static Order order(Job.Kind kind, List<Way> ways) {
         Order o = new Order(kind);
-        for (Pick p : picks) o.add(p);
+        for (Way p : ways) o.add(p);
         return o;
     }
 
@@ -373,7 +478,9 @@ public final class Ops {
     /** What became of one item of a job. */
     public static final class Result {
         public final String source, path;
-        /** Where it is now, or null if it was left where it was. */
+        /** Whether anything happened to it. */
+        public boolean done;
+        /** Where it is now. Null if it was left where it was, and if only its place knows where it put it. */
         public String toSource, to;
         /** What went wrong with it or with something in it, or what there is to say. Null if all is well, or if a conflict kept it where it was. */
         public Problem.Why why;
@@ -396,14 +503,19 @@ public final class Ops {
         }
         Map<Integer, Result> entries = new HashMap<>();
         job.log.read(r -> {
-            if (r.type == Record.Type.VOID && entries.containsKey(r.entry)) entries.get(r.entry).to = null;
+            if (r.type == Record.Type.VOID && entries.containsKey(r.entry)) {
+                Result of = entries.get(r.entry);
+                of.done = false;
+                of.to = of.toSource = null;
+            }
             Result of = by.get(r.a + String.valueOf(r.from));
             if (of == null) return;
             if (r.entry >= 0) entries.put(r.entry, of);
-            if (r.type == Record.Type.WROTE || r.type == Record.Type.MADE || r.type == Record.Type.MOVED && r.code == Record.ITEM) {
-                of.toSource = job.order.sources.get(r.b);
-                of.to = r.to;
-            }
+            boolean there = r.type == Record.Type.WROTE || r.type == Record.Type.MADE || r.type == Record.Type.MOVED && r.code == Record.ITEM;
+            of.done |= there || r.type == Record.Type.TRASHED && r.code != Record.OLD || r.type == Record.Type.REMOVED;
+            if (!there) return;
+            of.toSource = job.order.sources.get(r.b);
+            of.to = r.to;
         });
         History.told(job, p -> {
             int a = job.order.sources.indexOf(p.source);
@@ -416,7 +528,7 @@ public final class Ops {
         for (Problem p : job.problems()) {
             if (p.path != null || p.why.note()) continue;
             for (Result r : all) {
-                if (r.to != null || r.why != null) continue;
+                if (r.done || r.why != null) continue;
                 r.why = p.why;
                 r.detail = p.detail;
             }
@@ -537,15 +649,33 @@ public final class Ops {
 
     /** Waits for the earlier jobs that work on the same files. */
     private synchronized void queue(Job job) throws StoppedException {
-        while (true) {
-            if (job.halt.stopped()) throw new StoppedException();
-            if (loaded && !behind(job)) return;
-            pause();
+        Job outer = job.order.outer;
+        try {
+            while (true) {
+                if (job.halt.stopped()) throw new StoppedException();
+                if (loaded && !behind(job)) return;
+                if (outer != null && !outer.idle) {
+                    outer.idle = true;
+                    notifyAll();
+                }
+                pause();
+            }
+        } finally {
+            job.queued = false;
+            if (outer != null) outer.idle = false;
         }
     }
 
+    /**
+     * Whether others have to be done with the same files first. A job that was asked for by the work of another one comes
+     * before all that still wait, because that work has its turn now.
+     */
     private boolean behind(Job job) {
-        for (Job j : jobs) if (j != job && j.alive && j.turn < job.turn && j.claims.meets(job.claims)) return true;
+        Job outer = job.order.outer;
+        for (Job j : jobs) {
+            if (j == job || j == outer || !j.alive || !j.claims.meets(job.claims)) continue;
+            if (j.turn < job.turn || outer != null && !j.queued) return true;
+        }
         return false;
     }
 
@@ -573,11 +703,11 @@ public final class Ops {
         return false;
     }
 
-    /** A paused job doesn't keep the others from running. */
+    /** A paused job doesn't keep the others from running, and neither does one that waits for them. */
     private boolean mayEnter(Job job) {
         if (job.now) return true;
         int busy = 0;
-        for (Job j : lanes) if (!j.halt.paused()) busy++;
+        for (Job j : lanes) if (!j.halt.paused() && !j.idle) busy++;
         if (busy >= options.transfers) return false;
         for (Job j : waiting) if (j.turn < job.turn && !j.halt.paused()) return false;
         return !job.halt.paused();
@@ -600,6 +730,7 @@ public final class Ops {
         synchronized (this) {
             if (job.alive) return;
             takeTurn(job);
+            job.queued = true;
             job.wanted = false;
             job.plainState(Job.State.QUEUED);
         }
@@ -608,8 +739,9 @@ public final class Ops {
     }
 
     private void takeTurn(Job job) {
+        Job outer = job.order.outer;
         job.alive = true;
-        job.turn = ++turns;
+        job.turn = outer != null && outer.alive ? outer.turn : ++turns;
     }
 
     /**
@@ -759,7 +891,7 @@ public final class Ops {
             }
         }
         if (!history.started()) runner.log(new Record(Record.Type.STARTED, -1));
-        job.lane = asker.copies();
+        job.lane = asker.copies() && job.order.outer == null; // The other job has one already.
         enter(job);
         job.state(Job.State.RUNNING);
     }
@@ -780,7 +912,9 @@ public final class Ops {
 
     private void planNow(Job job, Access access, Ground ground) throws IOException {
         if (job.kind != Job.Kind.UNDO) {
-            new Planner(job, access, ground).plan();
+            List<Job> before = new ArrayList<>();
+            for (Job j = job(job.order.again); j != null; j = job(j.order.again)) before.add(j);
+            new Planner(job, access, ground, before).plan();
             return;
         }
         Job old = job(job.order.again != 0 ? job.order.again : job.order.undoes);
@@ -793,9 +927,11 @@ public final class Ops {
             if (old.state() == Job.State.INTERRUPTED || old.untidy) tidyUp(old, true);
             if (old.untidy) throw new SourceException(SourceException.Kind.OFFLINE, "Not all places can be reached.");
             List<Log> logs = new ArrayList<>();
+            List<Job> before = new ArrayList<>();
             // An undo that needed a second try is taken back as a whole.
             for (Job j = old; j != null; j = j.kind == Job.Kind.UNDO ? job(j.order.again) : null) logs.add(j.log);
-            Undo.plan(job, logs);
+            if (old.kind != Job.Kind.UNDO) for (Job j = job(old.order.again); j != null; j = job(j.order.again)) if (j.undone()) before.add(j);
+            Undo.plan(job, logs, before);
         }
     }
 
@@ -858,6 +994,7 @@ public final class Ops {
 
     private Job.State work(Job job) {
         job.lane = job.worked = true;
+        WITHIN.set(job);
         try (Halt.Call stop = job.halt.call(); Access access = new Access(job.order.sources)) {
             for (int i = 0; i < access.count(); i++) access.get(i);
             job.access(access);
@@ -875,7 +1012,7 @@ public final class Ops {
         }
     }
 
-    private final class Report implements Work.Report {
+    private final class Report implements Errand.Report {
         private final Job job;
         private final Stop stop;
 

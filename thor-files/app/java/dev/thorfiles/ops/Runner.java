@@ -66,7 +66,8 @@ final class Runner extends Steps {
                     else open.push(f);
                 } else {
                     if (up != null) up.begin();
-                    else if (!e.copies()) crew.finish(); // An undo has no folders around its steps, only their order.
+                    // An undo has no folders around its steps, only their order. What goes as a whole waits for its contents.
+                    if (e.act == Entry.Act.GIVE || up == null && !e.copies()) crew.finish();
                     Entry item = e;
                     crew.take(e.copies() && e.size <= small, () -> {
                         if (!attempt(i, item, up, () -> step(i, item, up)) && up != null) up.keep();

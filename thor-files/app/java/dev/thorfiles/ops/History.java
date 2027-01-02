@@ -1,12 +1,16 @@
 package dev.thorfiles.ops;
 
+import dev.thorfiles.fs.FilePath;
+
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /** What a job's log says: the answers, what is done, and what was begun but not finished. */
@@ -45,6 +49,9 @@ final class History {
         String from, to;
         /** What the place calls it in its trash. */
         String note;
+        /** For a move out of a place with a trash of its own: GIVEN or CARRIED, and where the copy of a whole folder is. */
+        int code;
+        String twin;
         /** The original is being deleted. */
         boolean deleting;
         /** What the bytes of the original add up to, and whether the place has compared them itself. Known only until the app ends. */
@@ -56,9 +63,10 @@ final class History {
         }
 
         void clear() {
-            original = copy = target = part = old = bin = from = to = note = null;
+            original = copy = target = part = old = bin = from = to = note = twin = null;
             wrote = deleting = lost = checked = false;
             hash = null;
+            code = 0;
         }
 
         boolean blank() {
@@ -86,8 +94,13 @@ final class History {
     private final Map<Integer, Folder> folders = new HashMap<>();
     private final Map<Integer, Open> open = new HashMap<>();
     private final List<Record> tries = new ArrayList<>();
-    /** Entries that have something to take back. */
-    private final BitSet effects = new BitSet();
+    /** Entries that have something to take back, those that did not work out, and those that were left out by choice. */
+    private final BitSet effects = new BitSet(), failed = new BitSet(), skipped = new BitSet();
+    private final Brought brought = new Brought();
+    /** What came back from the trash of its place. */
+    private final Set<String> restored = new HashSet<>();
+    /** The folder that was completed last. */
+    private Folder closed;
     private boolean worked, started, ended;
 
     /** Reads it from the log. What the log has to tell the user goes to the job. */
@@ -124,7 +137,8 @@ final class History {
                 o.b = r.b;
                 o.original = r.from;
                 o.copy = r.to;
-                o.carry = r.code == 1;
+                o.carry = (r.code & 1) == 1;
+                o.code = r.code >> 1;
                 o.target = r.text;
                 o.wanted = r.size;
                 o.part = null;
@@ -157,9 +171,12 @@ final class History {
                     o.old = r.from;
                     o.bin = o.note = null;
                 } else {
-                    o.a = o.b = r.a;
+                    o.a = r.a;
+                    o.b = r.to == null ? r.a : r.b;
                     o.from = r.from;
                     o.to = null;
+                    o.twin = r.to;
+                    o.code = r.code;
                 }
                 break;
             }
@@ -169,10 +186,13 @@ final class History {
                 break;
             case WILL_RESTORE: {
                 Open o = open(r.entry);
+                o.a = r.a;
                 o.b = r.b;
                 o.from = null;
                 o.to = r.to;
                 o.note = r.text;
+                o.twin = r.from;
+                o.code = r.code;
                 break;
             }
             case WILL_DELETE: {
@@ -183,6 +203,7 @@ final class History {
                 o.b = r.b;
                 o.original = r.from;
                 o.copy = r.to;
+                o.code = r.code;
                 break;
             }
             case MADE:
@@ -201,7 +222,17 @@ final class History {
                 effects.set(r.entry);
                 break;
             }
-            case MOVED: case GONE: case UNCOPIED: case RESTORED: effects.set(r.entry); break;
+            case RESTORED:
+                if (r.text == null) break; // It is going to be made from its copy.
+                restored.add(r.b + r.to);
+                effects.set(r.entry);
+                break;
+            case MOVED: case GONE: case UNCOPIED: effects.set(r.entry); break;
+            case CHECKED: brought.add(r); break;
+            case FAILED: failed.set(r.entry); break;
+            case PASSED:
+                if (r.code == 1) skipped.set(r.entry);
+                break;
             case REMOVED:
                 if (r.code == 1) effects.set(r.entry);
                 break;
@@ -211,7 +242,7 @@ final class History {
                 effects.clear(r.entry);
                 break;
             case CLOSED:
-                folders.remove(r.code);
+                closed = folders.remove(r.code);
                 done.set(r.code);
                 break;
             default: break;
@@ -219,7 +250,8 @@ final class History {
         if (r.last) {
             done.set(r.entry);
             open.remove(r.entry);
-            worked |= r.type != Record.Type.PASSED && r.type != Record.Type.FAILED;
+            boolean before = r.type == Record.Type.CHECKED && (r.code & Record.EARLIER) != 0;
+            worked |= r.type != Record.Type.PASSED && r.type != Record.Type.FAILED && !before;
         }
     }
 
@@ -255,6 +287,32 @@ final class History {
     /** Folders that aren't complete yet. */
     synchronized List<Folder> folders() {
         return new ArrayList<>(folders.values());
+    }
+
+    synchronized Folder closed() {
+        return closed;
+    }
+
+    /** Whether one of the entries from the first to before the last did not work out. */
+    synchronized boolean failed(long first, int last) {
+        int i = failed.nextSetBit((int) first);
+        return i >= 0 && i < last;
+    }
+
+    /** The same for what was left out by choice. */
+    synchronized boolean skipped(long first, int last) {
+        int i = skipped.nextSetBit((int) first);
+        return i >= 0 && i < last;
+    }
+
+    synchronized Brought.Part brought(long first) {
+        return brought.since(first);
+    }
+
+    /** Whether this came back from the trash of its place, by itself or in its folder. */
+    synchronized boolean restored(int source, String path) {
+        for (String p = path; p != null; p = FilePath.parent(p)) if (restored.contains(source + p)) return true;
+        return false;
     }
 
     /** Whether anything in the log can be taken back. */

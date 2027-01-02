@@ -30,6 +30,8 @@ final class Cases {
         private final Setup setup;
         private final Action action;
         final boolean canUndo;
+        /** An undo makes everything anew from the copies, and what the place has in its own trash stays there. */
+        private boolean leaves;
         Map<String, String> before, after;
         /** Every content that may not get lost. */
         TreeSet<String> contents;
@@ -82,14 +84,20 @@ final class Cases {
         }
 
         /** Takes everything back, one job after the other, and looks whether all is as it was at first. */
-        void takeBack(World w, String when) throws InterruptedException {
+        void takeBack(World w, String when) throws Exception {
             for (Job j; (j = w.ops.undoable()) != null; ) {
                 Job undo = w.finish(w.ops.undo(j));
                 Check.same(Job.State.DONE, undo.state(), when + World.story(w));
             }
             TreeSet<String> lost = w.lost();
             as(without(lost), w, when);
-            Check.that(w.trash().isEmpty() || !lost.isEmpty(), when + ": something stays in the trash: " + w.trash() + World.story(w));
+            boolean clean = w.trash().isEmpty() || !lost.isEmpty() || leaves || w.nameless();
+            Check.that(clean, when + ": something stays in the trash: " + w.trash() + World.story(w));
+        }
+
+        private Case leaves() {
+            leaves = true;
+            return this;
         }
 
         private Case run() throws InterruptedException {
@@ -109,8 +117,9 @@ final class Cases {
             Check.same(canUndo, job.canUndo(), name + ": can be undone");
             if (canUndo) {
                 Job undo = w.finish(w.ops.undo(job));
+                Check.same(0, undo.failed(), name + " and undo" + World.story(undo));
                 as(before, w, name + " and undo");
-                Check.same(Collections.emptyList(), w.trash(), name + ": what stays in the trash");
+                if (!leaves) Check.same(Collections.emptyList(), w.trash(), name + ": what stays in the trash");
                 Job redo = w.finish(w.ops.undo(undo));
                 as(after, w, name + ", undo and redo");
                 w.finish(w.ops.undo(redo));
@@ -233,6 +242,23 @@ final class Cases {
                 w -> w.ops.move(w.a.id(), BOTH, w.a.id(), "/out")).run();
     }
 
+    /** Each folder goes into that trash as a whole, after everything in it was copied. */
+    static Case moveOutOfAPlaceWithItsOwnTrash() throws InterruptedException {
+        return new Case("move to another place out of one with its own trash", true, w -> {
+            full(w, w.b);
+            w.a.can(Can.TRASH);
+        }, w -> w.ops.move(w.a.id(), BOTH, w.b.id(), "/out")).run();
+    }
+
+    /** The same where only the place's own app can bring something back. */
+    static Case moveOutOfAPlaceThatGivesNothingBack() throws InterruptedException {
+        return new Case("move to another place out of one that gives nothing back", true, w -> {
+            tree(w);
+            w.a.can(Can.TRASH);
+            w.a.tellsNotes = false;
+        }, w -> w.ops.move(w.a.id(), BOTH, w.b.id(), "/out")).leaves().run();
+    }
+
     /** Like a cloud: nobody sees unfinished files, each one takes its time along, and the place compares what arrives. */
     static Case moveToAPlaceThatChecks() throws InterruptedException {
         return new Case("move to another place that checks", true, w -> {
@@ -258,7 +284,8 @@ final class Cases {
     static List<Case> all() throws InterruptedException {
         return Arrays.asList(copy(), copyOverOldFiles(), copyBesideOldFiles(), copyByThePlaceItself(), moveOnOneDisk(), moveOnOneDiskOverOldFiles(),
                 moveToAnotherPlace(), moveToAnotherPlaceOverOldFiles(), moveToAPlaceThatChecks(), renameInACircle(), trash(),
-                trashOfThePlaceItself(), copyOverOldFilesIntoTheirTrash(), moveOverOldFilesIntoTheirTrash(), deleteForGood(), newFolder(), newFile());
+                trashOfThePlaceItself(), copyOverOldFilesIntoTheirTrash(), moveOverOldFilesIntoTheirTrash(), moveOutOfAPlaceWithItsOwnTrash(),
+                moveOutOfAPlaceThatGivesNothingBack(), deleteForGood(), newFolder(), newFile());
     }
 
     /** Those that send bytes. */

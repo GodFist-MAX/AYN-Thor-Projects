@@ -82,9 +82,9 @@ public final class Job {
     private long undoneBy, retriedBy;
 
     // These belong to the queue.
-    /** When its turn is, and whether a thread works on it. */
+    /** When its turn is, whether a thread works on it, and whether that still waits for jobs with the same files. */
     long turn;
-    boolean alive;
+    boolean alive, queued;
     /** Whether it sends bytes, so that it waits for the others that do, and whether the user wants it to run next to them. */
     boolean lane, now;
     /** Something unfinished still lies in a place that is away, and when the last look at it was, counted in pokes. */
@@ -96,6 +96,8 @@ public final class Job {
     boolean wanted;
     /** Nobody may see it any more once it is over. */
     boolean forget;
+    /** WORK: it waits for something that it has asked for, and that waits for other jobs in turn. */
+    boolean idle;
 
     static final class Answer {
         final Choice choice;

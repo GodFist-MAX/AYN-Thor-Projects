@@ -35,14 +35,17 @@ public final class LogTest {
         all.add(new Record(Record.Type.CLOSED, 4).code(2).last());
         all.add(new Record(Record.Type.CLOSED, 5).code(0).last());
         all.add(new Record(Record.Type.TRASHED, 6).from(0, "/").text("").last());
+        all.add(new Record(Record.Type.CHECKED, 7).from(0, "/in/z").to(1, "/out/in/z").times(1L << 40, 2, 1).code(7).last());
         all.add(new Record(Record.Type.TOLD, -1).from(0, null).to(0, null).text("OTHER\nUmläute, \"quotes\" and a \u0000"));
         return all;
     }
 
     private static List<String> read(Log log, boolean back) throws IOException {
         List<String> all = new ArrayList<>();
-        if (back) log.readBack(r -> all.add(r.toString() + r.text));
+        List<String> first = new ArrayList<>();
+        if (back) log.readBack(r -> first.add(r.toString() + r.text), r -> all.add(r.toString() + r.text));
         else log.read(r -> all.add(r.toString() + r.text));
+        if (back) Check.same(reversed(all), first);
         return all;
     }
 
@@ -130,7 +133,7 @@ public final class LogTest {
 
     private static String show(Entry e) {
         StringBuilder b = new StringBuilder(e.act + " " + e.a + ":" + e.from + " " + e.b + ":" + e.to + " " + e.size + "/" + e.modified + "/" + e.before
-                + (e.folder ? " folder" : "") + (e.remove ? " remove" : "") + (e.root ? " root" : "") + " " + e.note);
+                + (e.folder ? " folder" : "") + (e.remove ? " remove" : "") + (e.root ? " root" : "") + " " + e.note + " " + e.code);
         if (e.there) b.append(" over ").append(e.thereFolder).append(e.thereSize).append('/').append(e.thereModified);
         if (e.keepers != null) for (Entry.Keeper k : e.keepers) b.append(" keeps ").append(k.source).append(k.path).append(k.size).append(k.modified);
         return b.toString();
@@ -156,9 +159,10 @@ public final class LogTest {
         Entry drop = new Entry(Entry.Act.DROP).from(2, "/a");
         drop.keep(new Entry.Keeper(1, "/b", 3, 4)).keep(new Entry.Keeper(2, "/c", 3, 5));
         all.add(drop);
-        Entry back = new Entry(Entry.Act.RESTORE).to(1, "/z");
+        Entry back = new Entry(Entry.Act.RESTORE).to(1, "/z").code(Record.GIVEN);
         back.note = "own-1";
         all.add(back);
+        all.add(new Entry(Entry.Act.SAME).from(0, "/in/z").to(1, "/out/in/z").times(-1, 2, 1).code(3));
         return all;
     }
 
@@ -173,14 +177,14 @@ public final class LogTest {
             Check.that(!plan.ready(), "it was not finished");
             try (Plan.Writer w = plan.new Writer()) {
                 for (Entry e : entries()) w.add(e);
-                Check.same(9, w.count());
+                Check.same(10, w.count());
                 w.finish();
             }
             Check.that(plan.ready(), "finished");
             try (Plan.Reader r = plan.new Reader()) {
                 for (Entry e : entries()) Check.same(show(e), show(r.next()));
                 Check.that(r.next() == null, "the end");
-                Check.same(7, r.items);
+                Check.same(8, r.items);
                 Check.same(1L << 40, r.bytes);
             }
             try (Plan.Reader r = plan.new Reader()) {

@@ -238,6 +238,18 @@ final class World {
         return all;
     }
 
+    /** Whether the original of a copy is in the trash of its place, but the answer got lost, so that nobody knows its name there. */
+    boolean nameless() throws IOException {
+        boolean[] any = {false};
+        for (Job j : ops.jobs()) {
+            j.log.read(r -> {
+                boolean away = r.type == Record.Type.GONE || r.type == Record.Type.TRASHED && r.code == Record.GIVEN;
+                any[0] |= away && r.text == null && Ground.keeps(j.order.sources.get(r.a).equals(a.id()) ? a : b);
+            });
+        }
+        return any[0];
+    }
+
     /** Files that nobody finished. */
     List<String> parts() {
         List<String> all = new ArrayList<>();

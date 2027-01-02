@@ -26,14 +26,23 @@ final class Entry {
         UNCOPY,
         /** Back to "to" from the trash of the place itself. */
         RESTORE,
-        /** Makes the folder "to", without anything in it. */
+        /** Makes the folder "to", without anything in it. "from" is the one that it is a copy of, if there is one. */
         MAKE,
         /** Makes the empty file "to". */
         EMPTY,
-        /** Deletes the folder "from" if it is empty. */
+        /** Deletes the folder "from" if it is empty. "to" is the one that it is a copy of. */
         UNMAKE,
         /** Sets the time of "to". */
-        TIME
+        TIME,
+        /** To another place, for a folder that goes as a whole afterwards: copies, checks, and leaves the original to GIVE. */
+        BRING,
+        /**
+         * Puts the folder "from" into the trash of its own place with one call, if everything in it was brought to "to".
+         * Otherwise all of it stays. "before" is the entry with which that began, which is a FOLDER if "folder" says so.
+         */
+        GIVE,
+        /** "to" is the copy of "from" that an earlier job has made and checked. Size and times are as for UNCOPY. */
+        SAME
     }
 
     /** Another copy of the same content. */
@@ -56,12 +65,13 @@ final class Entry {
     String from, to;
     /**
      * The size and time of "from". UNCOPY: of the copy, and "before" is the time of its original. CARRY that takes a move
-     * back: "before" is the time that the original had, for places that don't keep times.
+     * back: "before" is the time that the original had, for places that don't keep times. MAKE and UNMAKE: "before" is the
+     * time of the folder that it is a copy of.
      */
     long size = -1, modified = -1, before = -1;
     /** Whether "from" is a folder. */
     boolean folder;
-    /** FOLDER: delete "from" afterwards. END: nothing in it was left out. DROP: there is no trash, so it goes for good. */
+    /** FOLDER: delete "from" afterwards. END and GIVE: nothing in it was left out. DROP: there is no trash, so it goes for good. */
     boolean remove;
     /** The user picked this item itself and not a folder around it. */
     boolean root;
@@ -71,6 +81,8 @@ final class Entry {
     List<Keeper> keepers;
     /** RESTORE: what the place calls it. */
     String note;
+    /** UNCOPY and RESTORE: GIVEN or CARRIED if they take back such a move. SAME: as in the record CHECKED. */
+    int code;
 
     Entry() {
     }
@@ -104,7 +116,33 @@ final class Entry {
 
     /** Whether bytes go through the app. */
     boolean copies() {
-        return act == Act.COPY || act == Act.CARRY;
+        return act == Act.COPY || checks();
+    }
+
+    /** Whether the copy is read back. */
+    boolean checks() {
+        return act == Act.CARRY || act == Act.BRING;
+    }
+
+    /** How many bytes go through the app, and how many are read back, as far as anybody knows. */
+    long bytes() {
+        return copies() ? Math.max(0, size) : 0;
+    }
+
+    long checked() {
+        return checks() ? bytes() : 0;
+    }
+
+    Entry code(int code) {
+        this.code = code;
+        return this;
+    }
+
+    Entry times(long size, long modified, long before) {
+        this.size = size;
+        this.modified = modified;
+        this.before = before;
+        return this;
     }
 
     /** Copied onto itself, which asks for a second copy beside it. */
@@ -117,7 +155,7 @@ final class Entry {
         if (!there || same()) return false;
         switch (act) {
             case FOLDER: case MERGE: return root || !thereFolder;
-            case COPY: case CARRY: case MOVE: return true;
+            case COPY: case CARRY: case BRING: case MOVE: return true;
             default: return false;
         }
     }

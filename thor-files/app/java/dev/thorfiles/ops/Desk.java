@@ -36,8 +36,14 @@ abstract class Desk {
         return new Record(type, i).in(in == null ? -1 : in.entry);
     }
 
+    /** There was nothing to do. */
     void pass(int i) throws IOException {
         log(new Record(Record.Type.PASSED, i).last());
+    }
+
+    /** The user wants it to stay as it is, or both paths are one file, so its original has to stay. */
+    void skip(int i) throws IOException {
+        log(new Record(Record.Type.PASSED, i).code(1).last());
     }
 
     /** Something for the user to read at the end. It is in the log as well, so that it outlives a crash. */
@@ -89,16 +95,27 @@ abstract class Desk {
      * Puts something into the trash of the place itself. Returns what it is called there, or null if this app can't bring
      * it back. The user hears about that once for each place, unless a question has said it before.
      */
-    String giveAway(int source, String path) throws IOException {
+    String giveAway(int source, String path, boolean folder) throws IOException {
+        boolean[] lost = {false};
+        String note = give(source, path, lost);
+        if (lost[0]) lostNote(source, path);
+        else if (note == null && ground.silent(access.get(source), path, folder)) tell(Problem.Why.OWN_TRASH, source, null, source, null, null);
+        return note;
+    }
+
+    /** The same for the original of a checked copy. With the copy there is always a way back, so nobody has to hear about it. */
+    String giveOriginal(int source, String path) throws IOException {
+        return give(source, path, new boolean[1]);
+    }
+
+    private String give(int source, String path, boolean[] lost) throws IOException {
         FileSource s = access.get(source);
         try {
-            String note = Reach.trash(s, path, halt);
-            if (note == null && ground.silent(s)) tell(Problem.Why.OWN_TRASH, source, null, source, null, null);
-            return note;
+            return Reach.trash(s, path, halt);
         } catch (IOException x) {
             halt.rest();
             if (stat(s, path) != null) throw x;
-            lostNote(source, path);
+            lost[0] = true;
             return null;
         }
     }

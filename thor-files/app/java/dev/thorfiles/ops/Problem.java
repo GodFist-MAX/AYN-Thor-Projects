@@ -26,6 +26,13 @@ public final class Problem {
         HOLDS_TRASH,
         /** So many folders inside each other that no path can reach them. */
         TOO_DEEP,
+        /** Nothing can go to a trash there, and nobody was asked whether it may go for good. */
+        NO_TRASH,
+        /**
+         * A folder that only goes to the trash of its place as a whole. Not everything in it could be copied, so all of it
+         * is still there.
+         */
+        NOT_WHOLE,
         OTHER,
 
         /** Only for information: another file came to this name in the meantime, so both are there now. */
@@ -41,7 +48,11 @@ public final class Problem {
         /** Only for information: both paths lead to the same file, so there was nothing to do. */
         SAME_FILE,
         /** Only for information: what was deleted or replaced is in the trash of the place itself, and only its own app can bring it back. */
-        OWN_TRASH;
+        OWN_TRASH,
+        /** Only for information: as NOT_WHOLE, but what is missing in the copy was left out by choice. */
+        LEFT_OUT,
+        /** Only for information: the originals of what is private now are in the trash of the place that they were in. */
+        STILL_IN_TRASH;
 
         /** Nothing is missing and nothing has to be tried again. */
         public boolean note() {

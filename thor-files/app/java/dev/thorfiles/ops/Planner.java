@@ -24,6 +24,7 @@ final class Planner {
     private final Job job;
     private final Access access;
     private final Ground ground;
+    private final List<Job> before;
     private final Halt halt;
     private Plan.Writer out;
     private final Map<String, Integer> perFolder = new HashMap<>();
@@ -32,11 +33,14 @@ final class Planner {
     private final Set<String> made = new HashSet<>();
     /** What is planned at this moment. */
     private Order.Item now;
+    private Earlier earlier;
 
-    Planner(Job job, Access access, Ground ground) {
+    /** "before" are the jobs that didn't get through with everything, from the last try to the first one. */
+    Planner(Job job, Access access, Ground ground, List<Job> before) {
         this.job = job;
         this.access = access;
         this.ground = ground;
+        this.before = before;
         halt = job.halt;
     }
 
@@ -102,8 +106,7 @@ final class Planner {
 
     private void add(Entry e) throws IOException {
         out.add(e);
-        long size = e.copies() ? Math.max(0, e.size) : 0;
-        if (e.act != Entry.Act.END) job.progress.counted(1, size, e.act == Entry.Act.CARRY ? size : 0);
+        if (e.act != Entry.Act.END) job.progress.counted(1, e.bytes(), e.checked());
     }
 
     /** What is in a folder by name. Most storage takes "A" and "a" for the same name, and only the place itself knows. */
@@ -175,8 +178,9 @@ final class Planner {
         String above = parents(i.b, parent);
         FileItem there = look(i.b, to);
         if (there != null && here && move && onlyCase(a, i.from, to)) there = null;
-        if (move && here && ground.movable(a, FilePath.parent(i.from), above, halt)) inside(i.a, item, to, there, true);
-        else tree(i.a, item, i.b, to, there, true, move, 0);
+        if (!move) tree(i.a, item, i.b, to, there, true, Entry.Act.COPY, 0);
+        else if (here && ground.movable(a, FilePath.parent(i.from), above, halt)) inside(i.a, item, to, there, true);
+        else away(i.a, item, i.b, to, there, true);
     }
 
     /** Plans to make the folder if it isn't there, and returns the lowest one that is. */
@@ -222,6 +226,10 @@ final class Planner {
         }
         boolean whole = true;
         FileSource s = access.get(a);
+        if (Ground.keeps(s) && Ground.areApart(s, item.path, to)) {
+            away(a, item, a, to, there, root);
+            return;
+        }
         List<FileItem> kids = kids(s, item.path);
         Entry e = with(new Entry(Entry.Act.MERGE).from(a, item.path).to(a, to), item, there, root);
         e.remove = true;
@@ -247,16 +255,40 @@ final class Planner {
         return false;
     }
 
+    /** A move to another place. A folder in a place with a trash of its own goes there as a whole when all of it was copied. */
+    private void away(int a, FileItem item, int b, String to, FileItem there, boolean root) throws IOException {
+        if (!item.folder || !Ground.keeps(access.get(a))) {
+            tree(a, item, b, to, there, root, Entry.Act.CARRY, 0);
+            return;
+        }
+        Entry e = new Entry(Entry.Act.GIVE).from(a, item.path).to(b, to);
+        e.folder = true;
+        e.before = out.count();
+        e.remove = tree(a, item, b, to, there, root, Entry.Act.BRING, 0);
+        add(e);
+    }
+
+    /** The copy of this file that an earlier job has made, if both are still as they were then. */
+    private Entry known(int a, FileItem item, int b, String to, FileItem there) throws IOException {
+        if (earlier == null) earlier = new Earlier(job, before);
+        String from = job.order.sources.get(a), at = earlier.path(from, item, to);
+        FileItem copy = at.equals(to) ? there : Reach.stat(access.get(b), at, halt);
+        if (copy == null || copy.folder || !earlier.has(from, item, job.order.sources.get(b), copy)) return null;
+        int code = (item.size < 0 ? Record.FROM_UNSIZED : 0) | (copy.size < 0 ? Record.TO_UNSIZED : 0);
+        return new Entry(Entry.Act.SAME).from(a, item.path).to(b, at).times(Math.max(item.size, copy.size), copy.modified, item.modified).code(code);
+    }
+
     /** To another place, or as a copy: every file by itself. Returns false if something is left out, which the user is told. */
-    private boolean tree(int a, FileItem item, int b, String to, FileItem there, boolean root, boolean move, int depth) throws IOException {
+    private boolean tree(int a, FileItem item, int b, String to, FileItem there, boolean root, Entry.Act act, int depth) throws IOException {
         FileSource s = access.get(a);
-        Entry e = with(new Entry(move ? Entry.Act.CARRY : Entry.Act.COPY).from(a, item.path).to(b, to), item, there, root);
+        Entry e = with(new Entry(act).from(a, item.path).to(b, to), item, there, root);
         if (item.link && !behind(s, item, e)) {
             job.problem(Problem.Why.LINK, a, item.path, b, to, null);
             return false;
         }
         if (!item.folder) {
-            add(e);
+            Entry known = act == Entry.Act.BRING && now.second ? known(a, item, b, to, there) : null;
+            add(known != null ? known : e);
             return true;
         }
         List<FileItem> kids;
@@ -272,12 +304,12 @@ final class Planner {
         }
         boolean whole = true;
         e.act = Entry.Act.FOLDER;
-        e.remove = move;
+        e.remove = act == Entry.Act.CARRY;
         add(e);
         Folder target = there != null && there.folder ? new Folder(access.get(b), to, kids.size()) : null;
         for (FileItem k : kids) {
             whole &= named(a, k, b, to)
-                    && tree(a, k, b, FilePath.join(to, k.name), target == null ? null : target.get(k.name), false, move, depth + 1);
+                    && tree(a, k, b, FilePath.join(to, k.name), target == null ? null : target.get(k.name), false, act, depth + 1);
         }
         end(whole);
         return whole;
@@ -285,7 +317,7 @@ final class Planner {
 
     /** Whether a link can be copied as the file that it leads to. Moving it away would leave a copy and lose the link. */
     private boolean behind(FileSource s, FileItem link, Entry e) throws IOException {
-        if (e.act == Entry.Act.CARRY) return false;
+        if (e.checks()) return false;
         String path;
         FileItem real;
         try (Halt.Call call = halt.call()) {
@@ -321,11 +353,14 @@ final class Planner {
             job.problem(Problem.Why.ALREADY_GONE, i.a, i.from, 0, null, null);
             return;
         }
+        unchanged(i, item);
         String parent = FilePath.parent(i.from), volume = s.volume(i.from);
         if (!Ground.writable(s) || parent == null || i.from.equals(volume)) throw trouble(Problem.Why.DENIED);
-        boolean trash = job.kind == Job.Kind.TRASH && !Trash.holds(i.from);
-        if (trash && !Ground.keeps(s) && item.folder && Trash.around(i.from, volume)) throw trouble(Problem.Why.HOLDS_TRASH);
+        // Where the place has a trash of its own, that is the only way: nothing there is deleted file by file.
+        boolean keeps = Ground.keeps(s), trash = keeps || job.kind == Job.Kind.TRASH && !Trash.holds(i.from);
+        if (trash && !keeps && item.folder && Trash.around(i.from, volume)) throw trouble(Problem.Why.HOLDS_TRASH);
         trash = trash && ground.trash(s, parent, halt);
+        if (!trash && job.quiet()) throw trouble(Problem.Why.NO_TRASH);
         if (trash || i.keepers != null) {
             Entry e = with(new Entry(i.keepers == null ? Entry.Act.TRASH : Entry.Act.DROP).from(i.a, i.from), item, null, true);
             if (i.keepers != null) {
@@ -423,6 +458,6 @@ final class Planner {
         FileItem there = byOld.containsKey(fold(i.b, i.to)) ? null : look(i.b, i.to);
         FileItem now = from.equals(i.from) ? item : new FileItem(from, item.folder, item.link, item.size, item.modified);
         if (Ground.moves(s)) inside(i.a, now, i.to, there, true);
-        else tree(i.a, item, i.b, i.to, there, true, true, 0);
+        else away(i.a, item, i.b, i.to, there, true);
     }
 }

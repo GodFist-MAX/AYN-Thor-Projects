@@ -38,7 +38,12 @@ public final class KillTest {
         switch (args[3]) {
             case "move": job = ops.move("src", Collections.singletonList("/in"), "dst", "/out"); break;
             case "copy": job = ops.copy("src", Collections.singletonList("/in"), "dst", "/out"); break;
-            case "undo": job = ops.undo(ops.undoable()); break;
+            case "undo": {
+                // Without anything to undo, the last process was killed right after it had done that.
+                Job last = ops.undoable();
+                job = last == null ? ops.jobs().get(0) : ops.undo(last);
+                break;
+            }
             case "on":
                 job = ops.jobs().get(0);
                 ops.goOn(job);

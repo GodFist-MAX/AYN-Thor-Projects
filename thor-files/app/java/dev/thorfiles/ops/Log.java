@@ -117,13 +117,13 @@ final class Log implements Closeable {
         for (byte[] b : memory) v.record(c.decode(b, HEAD, b.length - HEAD));
     }
 
-    /** Reads from the last record to the first, which is the order in which to undo them. */
-    synchronized void readBack(Visitor v) throws IOException {
+    /** Reads from the last record to the first, which is the order in which to undo them. Before that, "first" gets all of them in order. */
+    synchronized void readBack(Visitor first, Visitor v) throws IOException {
         Coder c = new Coder(true);
         Positions at = new Positions();
-        if (path != null && path.exists()) walk(c, r -> { }, at);
+        if (path != null && path.exists()) walk(c, first, at);
         List<byte[]> rest = new ArrayList<>(memory);
-        for (byte[] b : rest) c.decode(b, HEAD, b.length - HEAD);
+        for (byte[] b : rest) first.record(c.decode(b, HEAD, b.length - HEAD));
         c.back = true;
         for (int i = rest.size() - 1; i >= 0; i--) v.record(c.decode(rest.get(i), HEAD, rest.get(i).length - HEAD));
         if (at.count == 0) return;

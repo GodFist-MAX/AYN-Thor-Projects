@@ -409,6 +409,188 @@ public final class OddPlacesTest {
         w.close();
     }
 
+    private static Job.State both(World w, Job job) throws InterruptedException {
+        w.finish(job);
+        return job.state();
+    }
+
+    /** In a folder that somebody else shares, one call for each file would delete it for that person as well. */
+    @Test
+    public void aFolderGoesToItsOwnTrashInOneCall() throws Exception {
+        for (int way = 0; way < 8; way++) {
+            World w = new World();
+            w.a.can(Can.TRASH).tellsNotes = way < 4;
+            w.a.file("/in/f", "f", 1000).file("/in/sub/g", "g", 2000).file("/in/sub/deep/h", BIG, 3000).folder("/in/empty").file("/x", "x", 4000);
+            w.b.folder("/out");
+            w.user = q -> Choice.GO_ON;
+            Map<String, String> before = w.tree();
+            List<String> what = list("/in", "/x");
+            Job job;
+            switch (way % 4) {
+                case 0: job = w.ops.move(w.a.id(), what, w.b.id(), "/out"); break;
+                case 1: job = w.ops.trash(w.a.id(), what); break;
+                case 2: job = w.ops.delete(w.a.id(), what, true); break;
+                default: job = w.ops.rename(w.a.id(), Collections.singletonMap("/in", "/new"));
+            }
+            String when = "way " + way;
+            Check.same(Job.State.DONE, both(w, job), when + World.story(w));
+            Check.same(0, job.failed(), when + World.story(w));
+            Check.same(way % 4 == 3 ? Collections.emptyList() : what, w.a.trashed, when);
+            Check.same(Collections.emptyList(), w.a.deleted, when);
+            Check.that(!w.a.has("/in"), when);
+            if (way % 4 == 0) {
+                Map<String, String> after = w.tree();
+                Job undo = w.ops.undo(job);
+                Check.same(Job.State.DONE, both(w, undo), when + World.story(w));
+                Check.same(before, w.tree(), when + World.story(w));
+                w.a.trashed.clear();
+                w.a.deleted.clear();
+                Check.same(Job.State.DONE, both(w, w.ops.undo(undo)), when + World.story(w));
+                Check.same(after, w.tree(), when + World.story(w));
+                Check.same(new HashSet<>(what), new HashSet<>(w.a.trashed), when + ", done again" + World.story(w));
+                Check.same(Collections.emptyList(), w.a.deleted, when + ", done again");
+            }
+            w.close();
+        }
+    }
+
+    @Test
+    public void aSecondTryBringsOnlyTheRest() throws Exception {
+        for (int way = 0; way < 8; way++) {
+            boolean fat = (way & 1) > 0, firstFirst = (way & 2) > 0;
+            World w = new World();
+            w.a.can(Can.TRASH).tellsNotes = way < 4;
+            w.a.file("/in/a?", "a", 1000).file("/in/b", "b", 2000).file("/in/sub/c", "c", 3000).folder("/in/empty");
+            w.b.folder("/out").fat = fat;
+            Map<String, String> before = w.tree();
+            String when = "way " + way;
+            w.a.unreadable.add("/in/b");
+            Job job = w.ops.move(w.a.id(), list("/in"), w.b.id(), "/out");
+            Check.same(Job.State.DONE, both(w, job), when + World.story(w));
+            Check.same(Arrays.asList(Problem.Why.DENIED, Problem.Why.NOT_WHOLE), whys(job).stream().filter(x -> !x.note()).collect(Collectors.toList()));
+            Check.that(w.a.trashed.isEmpty() && w.a.deleted.isEmpty() && w.a.has("/in/a?") && w.a.has("/in/sub/c"), when + ": all of it stays");
+            w.a.unreadable.clear();
+            w.a.opened.set(0);
+            Job again = w.ops.retry(job);
+            Check.same(Job.State.DONE, both(w, again), when + World.story(w));
+            Check.same(0, again.failed(), when + World.story(w));
+            Check.same(0, w.asked.size(), when + ": nothing to ask");
+            Check.same(1, w.a.opened.get(), when + ": only the rest is read");
+            Check.same(Collections.singletonList("/in"), w.a.trashed, when);
+            Check.same(Collections.emptyList(), w.a.deleted, when);
+            Check.that(w.files().equals("b/out/in/" + (fat ? "a_" : "a?") + "=a, b/out/in/b=b, b/out/in/empty/, b/out/in/sub/c=c"), when + w.files());
+            Map<String, String> after = w.tree();
+            Job one = w.ops.undo(firstFirst ? job : again);
+            Check.same(Job.State.DONE, both(w, one), when + World.story(w));
+            Check.same(new HashSet<>(Arrays.asList("a", "b", "c")), new HashSet<>(w.contents()), when + World.story(w));
+            Job two = w.ops.undo(firstFirst ? again : job);
+            Check.same(Job.State.DONE, both(w, two), when + World.story(w));
+            Check.same(before, w.tree(), when + World.story(w));
+            w.a.trashed.clear();
+            w.a.deleted.clear();
+            Job redo = w.ops.undo(two);
+            Check.same(Job.State.DONE, both(w, redo), when + World.story(w));
+            Check.same(Job.State.DONE, both(w, w.ops.undo(one)), when + World.story(w));
+            // The second try needs the copies of the first one.
+            if (redo.failed() > 0) Check.that(firstFirst && both(w, w.ops.retry(redo)) == Job.State.DONE, when + World.story(w));
+            Check.same(after, w.tree(), when + ", done again" + World.story(w));
+            Check.same(Collections.singletonList("/in"), w.a.trashed, when + ", done again" + World.story(w));
+            Check.same(Collections.emptyList(), w.a.deleted, when + ", done again" + World.story(w));
+            w.close();
+        }
+    }
+
+    /** What changes before the last look keeps the folder where it is. What changes after it can still be brought back. */
+    @Test
+    public void aFolderThatChangesMeanwhile() throws Exception {
+        List<Change> changes = Arrays.asList(w -> {
+            if (w.a.has("/in/sub")) w.a.file("/in/sub/new", "something new", 5_000_000);
+        }, w -> {
+            if (w.a.has("/in/f")) w.a.file("/in/f", "something new", 5_000_000);
+        }, w -> {
+            if (w.b.has("/out/in/f")) w.b.remove("/out/in/f");
+        }, w -> {
+            // An empty one only keeps the name for the copy that is about to come.
+            if (w.b.has("/out/in/sub/g") && w.b.data("/out/in/sub/g").length > 0) w.b.file("/out/in/sub/g", "something new", 5_000_000);
+        });
+        for (int what = 0; what < changes.size(); what++) {
+            Change change = changes.get(what);
+            int stays = 0, lost = 0;
+            for (int point = 1, points = 1; point <= points; point++) {
+                World w = new World();
+                w.a.can(Can.TRASH).file("/in/f", "f", 1000).file("/in/sub/g", "g", 2000).folder("/in/empty");
+                w.b.folder("/out");
+                boolean[] changed = {false};
+                w.script.at(point, () -> {
+                    String before = w.files();
+                    change.now(w);
+                    changed[0] = !before.equals(w.files());
+                });
+                Job job = w.ops.move(w.a.id(), list("/in"), w.b.id(), "/out");
+                both(w, job);
+                points = Math.max(points, w.script.points());
+                String when = "change " + what + " at point " + point + " of " + points;
+                Check.that(w.contents().containsAll(Arrays.asList("f", "g")) || what == 1, when + ": nothing is lost" + World.story(w));
+                // Between the last byte of a copy and the first looks at it, nobody can tell a change from a bad copy.
+                boolean there = w.contents().contains("something new") || what == 3 && changed[0] && ++lost <= 2;
+                Check.same(changed[0] && what != 2, there, when + World.story(w));
+                Check.same(Collections.emptyList(), w.parts(), when);
+                if (whys(job).contains(Problem.Why.ORIGINAL_STAYS)) stays++;
+                Check.same(w.a.has("/in"), job.failed() > 0, when + World.story(w));
+                both(w, w.ops.undo(job));
+                Check.that(w.a.has("/in/f") && w.a.has("/in/sub/g") && w.a.has("/in/empty"), when + " and undo" + World.story(w));
+                Check.that(!changed[0] || what > 1 || w.files().contains("something new"), when + " and undo" + World.story(w));
+                w.close();
+            }
+            Check.that(stays > 0, "change " + what + " is noticed");
+        }
+    }
+
+    @Test
+    public void whatIsLeftOutKeepsTheFolder() throws Exception {
+        w.a.can(Can.TRASH).file("/in/f", "f", 1000).file("/in/sub/g", "g", 2000);
+        w.b.file("/out/in/f", "old", 3000);
+        w.user = q -> q.choices.contains(Choice.MERGE) ? Choice.MERGE : Choice.SKIP;
+        Map<String, String> before = w.tree();
+        Job job = done(w.ops.move(a, list("/in"), b, "/out"));
+        Check.same(Collections.singletonList(Problem.Why.LEFT_OUT), whys(job), World.story(job));
+        is("a/in/f=f, a/in/sub/g=g, b/out/in/f=old, b/out/in/sub/g=g");
+        Check.that(w.a.trashed.isEmpty() && w.a.deleted.isEmpty() && !job.canRetry(), "nothing went wrong");
+        undo(job, before);
+        w.close();
+    }
+
+    @Test
+    public void twoDisksWithATrashOfTheirOwn() throws Exception {
+        for (int way = 0; way < 8; way++) {
+            boolean far = (way & 1) > 0, tells = (way & 2) > 0, there = (way & 4) > 0;
+            World w = new World();
+            w.a.disks.add("/mnt");
+            w.a.tellsDisks = tells;
+            w.a.can(Can.TRASH);
+            if (far) w.a.can(Can.FAR);
+            w.a.file("/in/f", BIG, 1000).file("/in/sub/g", "g", 2000).file("/in/sub/h", "h", 3000).folder("/mnt/to");
+            if (there) w.a.file("/mnt/to/in/sub/old", "old", 4000);
+            String when = "far " + far + ", tells " + tells + ", there " + there;
+            Map<String, String> before = w.tree();
+            Job job = w.ops.move(w.a.id(), list("/in"), w.a.id(), "/mnt/to");
+            both(w, job);
+            if (job.failed() > 0) {
+                Check.that(!tells && !far, when + World.story(w));
+                Check.that(w.a.trashed.isEmpty() && w.a.has("/in/f") && w.a.has("/in/sub/g"), when + World.story(w));
+                job = w.ops.retry(job);
+                both(w, job);
+            }
+            Check.same(0, job.failed(), when + World.story(w));
+            Check.that(w.a.has("/mnt/to/in/sub/g") && !w.a.has("/in") && w.parts().isEmpty(), when + w.files());
+            Check.same(Collections.singletonList("/in"), w.a.trashed, when + World.story(w));
+            Check.same(0L, w.a.deleted.stream().filter(p -> p.startsWith("/in")).count(), when + World.story(w));
+            both(w, w.ops.undo(job));
+            Check.same(before, w.tree(), when + World.story(w));
+            w.close();
+        }
+    }
+
     // A place that locks itself
 
     @Test
@@ -456,8 +638,8 @@ public final class OddPlacesTest {
 
     // Copies of the same content
 
-    private static Pick like(MemorySource s, String path) {
-        return Pick.of(s.id(), path).like(new FileItem(path, false, false, s.data(path).length, s.time(path)));
+    private static Way like(MemorySource s, String path) {
+        return Way.of(s.id(), path).like(new FileItem(path, false, false, s.data(path).length, s.time(path)));
     }
 
     @Test

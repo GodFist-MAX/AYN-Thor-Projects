@@ -2,10 +2,14 @@ package dev.thorfiles.ops;
 
 import dev.thorfiles.Check;
 import dev.thorfiles.Test;
+import dev.thorfiles.fs.Can;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.SourceContract;
 import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.Spot;
+import dev.thorfiles.fs.Stop;
+import dev.thorfiles.fs.StopSwitch;
+import dev.thorfiles.fs.StoppedException;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -158,7 +162,7 @@ public final class QueueTest {
         w.ops.options.remembered = 3;
         for (int i = 0; i < 6; i++) done(w.ops.newFolder(a, "/" + i));
         for (int i = 0; i < 2; i++) w.a.file("/f" + i, "x", 1000);
-        Pick quiet = Pick.of(a, "/f0").to(b, "/f0");
+        Way quiet = Way.of(a, "/f0").to(b, "/f0");
         Job rule = done(w.ops.quietly(Job.Kind.COPY, Collections.singletonList(quiet), Choice.SKIP));
         Check.same(Arrays.asList("/f0", "/5", "/4", "/3"), w.ops.jobs().stream().map(Job::first).collect(Collectors.toList()));
         Check.same(4, new File(w.home, "jobs").list().length);
@@ -237,21 +241,190 @@ public final class QueueTest {
     public void quietJobsSayWhatBecameOfEachItem() throws Exception {
         w.a.file("/1", "one", 1000).file("/2", "two", 2000).file("/3", "three", 3000).file("/4", "four", 4000);
         w.b.file("/sub/2", "there", 1);
-        List<Pick> picks = new ArrayList<>();
-        for (String n : list("1", "2", "3", "4")) picks.add(Pick.of(a, "/" + n).to(b, "/sub/" + n).like(file(w.a, "/" + n)));
+        List<Way> ways = new ArrayList<>();
+        for (String n : list("1", "2", "3", "4")) ways.add(Way.of(a, "/" + n).to(b, "/sub/" + n).like(file(w.a, "/" + n)));
         w.a.file("/3", "changed", 9000);
         w.a.unreadable.add("/4");
-        Job skip = done(w.ops.quietly(Job.Kind.MOVE, picks, Choice.SKIP));
+        Job skip = done(w.ops.quietly(Job.Kind.MOVE, ways, Choice.SKIP));
         Check.same(Arrays.asList("/1 -> /sub/1 null", "/2 -> null null", "/3 -> null CHANGED", "/4 -> null DENIED"),
                 w.ops.results(skip).stream().map(QueueTest::show).collect(Collectors.toList()));
         Check.same(0, w.asked.size());
-        Job both = done(w.ops.quietly(Job.Kind.MOVE, picks.subList(1, 2), Choice.KEEP_BOTH));
+        Job both = done(w.ops.quietly(Job.Kind.MOVE, ways.subList(1, 2), Choice.KEEP_BOTH));
         Check.same(Collections.singletonList("/2 -> /sub/2 (1) null"), w.ops.results(both).stream().map(QueueTest::show).collect(Collectors.toList()));
         w.a.offline = true;
-        Job away = w.finish(w.ops.quietly(Job.Kind.COPY, picks.subList(3, 4), Choice.SKIP));
+        Job away = w.finish(w.ops.quietly(Job.Kind.COPY, ways.subList(3, 4), Choice.SKIP));
         Check.same(Job.State.FAILED, away.state());
         Check.same(Collections.singletonList("/4 -> null OFFLINE"), w.ops.results(away).stream().map(QueueTest::show).collect(Collectors.toList()));
         w.close();
+    }
+
+    private Way into(String path) {
+        FileItem i = w.a.has(path) ? file(w.a, path) : new FileItem(path, false, false, 1, 1);
+        return Way.of(a, path).like(i);
+    }
+
+    private static List<String> say(List<Ops.Result> all) {
+        return all.stream().map(r -> (r.done ? "+" : "-") + (r.to != null && Trash.holds(r.to) ? r.path + " -> trash " + r.why : show(r)))
+                .collect(Collectors.toList());
+    }
+
+    @Test
+    public void quietlyIntoTheTrash() throws Exception {
+        for (int way = 0; way < 4; way++) {
+            w.a.file("/1", "one", 1000).file("/2", "two", 2000).file("/sub/3", "three", 3000).file("/4", "four", 4000);
+            List<Way> ways = Arrays.asList(into("/1"), into("/2"), into("/sub/3"), into("/gone"), into("/4").to(b, "/new/4"));
+            w.a.file("/2", "changed", 9000);
+            if (way == 1) w.a.cannot(Can.MOVE);
+            if (way > 1) w.a.can(Can.TRASH, Can.MOVE).tellsNotes = way == 2;
+            List<Long> bytes = Collections.synchronizedList(new ArrayList<>());
+            List<Integer> items = Collections.synchronizedList(new ArrayList<>());
+            List<Ops.Result> all = w.ops.quietly(ways, true, Choice.SKIP, (n, k) -> {
+                bytes.add(n);
+                items.add(k);
+            }, Stop.NEVER);
+            List<List<String>> wanted = Arrays.asList(
+                    Arrays.asList("+/1 -> trash null", "-/2 -> null CHANGED", "+/sub/3 -> trash null", "-/gone -> null ALREADY_GONE", "+/4 -> /new/4 null"),
+                    Arrays.asList("-/1 -> null NO_TRASH", "-/2 -> null CHANGED", "-/sub/3 -> null NO_TRASH", "-/gone -> null ALREADY_GONE", "+/4 -> /new/4 null"),
+                    // Only the place itself knows where it puts them.
+                    Arrays.asList("+/1 -> null null", "-/2 -> null CHANGED", "+/sub/3 -> null null", "-/gone -> null ALREADY_GONE", "+/4 -> /new/4 null"));
+            Check.same(wanted.get(Math.min(way, 2)), say(all), "way " + way);
+            Check.same(0, w.asked.size(), "nobody is asked");
+            Check.same(way == 1, w.a.has("/1"));
+            Check.that(w.a.has("/2") && !w.a.has("/4") && w.b.has("/new/4"), w.files());
+            Check.that(w.ops.jobs().isEmpty() && w.ops.undoable() == null, "whoever asked for it takes it back");
+            Check.same(0L, bytes.get(0), "each call counts from the start");
+            Check.same(4L, bytes.get(bytes.size() - 1));
+            Check.same(5, items.get(items.size() - 1));
+            for (int i = 1; i < items.size(); i++) Check.that(items.get(i) >= items.get(i - 1) && bytes.get(i) >= bytes.get(i - 1), items + " " + bytes);
+            for (String p : list("/1", "/2", "/sub/3", "/4")) if (w.a.has(p)) w.a.remove(p);
+            w.b.remove("/new/4");
+        }
+        w.close();
+    }
+
+    @Test
+    public void quietWorkTwiceForTheSameFile() throws Exception {
+        w.a.file("/f", "f", 1000);
+        List<Way> ways = Arrays.asList(into("/f").to(b, "/1"), into("/f").to(b, "/2"), into("/f"));
+        Check.same(Arrays.asList("+/f -> /1 null", "+/f -> /2 null", "+/f -> trash null"), say(w.ops.quietly(ways, false, Choice.SKIP, (n, k) -> { }, Stop.NEVER)));
+        Check.same("b/1=f, b/2=f", w.files());
+        w.close();
+    }
+
+    /** A rule runs as one job, and lets this queue move its files. */
+    @Test
+    public void quietWorkInsideAnotherJob() throws Exception {
+        for (int i = 0; i < 30; i++) w.a.file("/in/" + i, "file " + i, 1000);
+        w.a.file("/big", BIG, 1000);
+        w.b.folder("/out").folder("/beside");
+        List<String> said = Collections.synchronizedList(new ArrayList<>());
+        CountDownLatch begun = new CountDownLatch(1), go = new CountDownLatch(1);
+        Job rule = w.ops.work("Sorting", Collections.singletonList(new Spot(w.a, "/")), Collections.singletonList(new Spot(w.b, "/out")), r -> {
+            begun.countDown();
+            await(go);
+            for (int i = 0; i < 30; i += 10) {
+                List<Way> ways = new ArrayList<>();
+                for (int k = i; k < i + 10; k++) ways.add(k % 2 == 0 ? into("/in/" + k).to(b, "/out/" + k) : into("/in/" + k));
+                for (Ops.Result x : w.ops.quietly(ways, true, Choice.SKIP, (n, k) -> { }, r.stop())) said.add((x.done ? "+" : "-") + x.path);
+            }
+        });
+        begun.await();
+        // This one works with the same files and waits for the rule, which has the only turn.
+        Job later = w.ops.copy(a, list("/big"), b, "/beside");
+        w.until(() -> later.state() == Job.State.QUEUED);
+        Thread.sleep(20);
+        go.countDown();
+        w.rest();
+        Check.same(Job.State.DONE, rule.state(), World.story(rule));
+        Check.same(Job.State.DONE, later.state());
+        Check.same(30, said.size());
+        Check.that(said.stream().allMatch(s -> s.startsWith("+")), said.toString());
+        Check.that(w.b.has("/out/28") && !w.a.has("/in/28") && !w.a.has("/in/29") && !w.b.has("/out/29"), w.files());
+        Check.same(Arrays.asList(Job.Kind.COPY, Job.Kind.WORK), w.ops.jobs().stream().map(j -> j.kind).collect(Collectors.toList()));
+        w.close();
+    }
+
+    private static void await(CountDownLatch l) {
+        try {
+            l.await();
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** A job that came before the rule still has the file, and needs the only turn to finish with it. */
+    @Test
+    public void quietWorkBehindAnEarlierJob() throws Exception {
+        w.a.file("/in/f", BIG, 1000).file("/in/g", "g", 1000);
+        w.b.folder("/out").folder("/sorted");
+        List<Ops.Result> said = Collections.synchronizedList(new ArrayList<>());
+        CountDownLatch go = new CountDownLatch(1);
+        Gate gate = new Gate(1);
+        Job earlier = w.ops.copy(a, list("/in"), b, "/out");
+        gate.reached.await();
+        // It says nothing about the files that it is going to need, as a rule that finds them one by one.
+        Job rule = w.ops.work("Sorting", Collections.emptyList(), Collections.emptyList(), r -> {
+            await(go);
+            said.addAll(w.ops.quietly(Arrays.asList(into("/in/f").to(b, "/sorted/f"), into("/in/g")), true, Choice.SKIP, (n, k) -> { }, r.stop()));
+        });
+        w.until(() -> rule.state() == Job.State.RUNNING);
+        gate.open.countDown();
+        w.until(() -> earlier.state() == Job.State.WAITING);
+        go.countDown();
+        w.rest();
+        Check.same(Job.State.DONE, earlier.state(), World.story(earlier));
+        Check.same(Job.State.DONE, rule.state(), World.story(rule));
+        Check.same(Arrays.asList("+/in/f -> /sorted/f null", "+/in/g -> trash null"), say(said));
+        Check.that(w.b.has("/out/in/f") && w.b.has("/out/in/g") && w.b.has("/sorted/f") && !w.a.has("/in/f") && !w.a.has("/in/g"), w.files());
+        w.close();
+    }
+
+    @Test
+    public void quietWorkPausesAndStopsWithItsJob() throws Exception {
+        for (int way = 0; way < 4; way++) {
+            int how = way;
+            World w = new World();
+            w.a.file("/f", BIG, 1000).file("/g", "g", 1000);
+            w.b.folder("/out");
+            StopSwitch stop = new StopSwitch();
+            boolean[] thrown = {false};
+            CountDownLatch reached = new CountDownLatch(1), open = new CountDownLatch(1);
+            w.script.at(12, () -> {
+                reached.countDown();
+                await(open);
+            });
+            List<Way> ways = Arrays.asList(Way.of(w.a.id(), "/f").to(w.b.id(), "/out/f"), Way.of(w.a.id(), "/g").to(w.b.id(), "/out/g"));
+            Job rule = w.ops.work("Sorting", Collections.emptyList(), Collections.emptyList(), r -> {
+                try {
+                    w.ops.quietly(ways, true, Choice.SKIP, (n, k) -> { }, how == 2 ? stop : r.stop());
+                } catch (StoppedException e) {
+                    thrown[0] = true;
+                    throw e;
+                }
+            });
+            reached.await();
+            Job inner = w.ops.jobs().get(0);
+            Check.that(inner.quiet() && inner != rule, inner.toString());
+            if (way == 0) rule.pause();
+            if (way == 1) rule.stop();
+            if (way == 2) stop.stop();
+            if (way == 3) inner.stop();
+            if (way == 0) w.until(() -> inner.state() == Job.State.PAUSED);
+            open.countDown();
+            if (way == 0) {
+                Thread.sleep(20);
+                Check.same(Job.State.PAUSED, rule.state());
+                Check.that(!w.b.has("/out/g"), "nothing goes on during a pause");
+                rule.resume();
+            }
+            w.rest();
+            Check.same(way == 0 ? Job.State.DONE : Job.State.STOPPED, rule.state(), "way " + way + World.story(w));
+            Check.same(way != 0, thrown[0], "way " + way);
+            Check.that(w.parts().isEmpty() && w.a.has("/f") != w.b.has("/out/f") && w.a.has("/g") != w.b.has("/out/g"), "way " + way + ": " + w.files());
+            Check.same(way == 0, w.b.has("/out/g"), "way " + way);
+            Check.same(1, w.ops.jobs().size(), "way " + way + ": nothing of the quiet work is left in the list");
+            w.close();
+        }
     }
 
     @Test

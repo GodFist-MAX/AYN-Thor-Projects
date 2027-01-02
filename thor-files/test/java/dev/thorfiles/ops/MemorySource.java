@@ -16,6 +16,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
@@ -74,6 +75,8 @@ final class MemorySource implements FileSource {
     boolean tellsNotes = true;
     /** How many jobs keep it from locking itself, and how often a file was opened to read it. */
     final AtomicInteger busy = new AtomicInteger(), opened = new AtomicInteger();
+    /** What went away with a call of its own: into the trash of the place, or for good. */
+    final List<String> trashed = Collections.synchronizedList(new ArrayList<>()), deleted = Collections.synchronizedList(new ArrayList<>());
     private final Map<String, Binned> trash;
     private int notes;
     private long used;
@@ -547,6 +550,7 @@ final class MemorySource implements FileSource {
             if (n.kids != null && !n.kids.isEmpty()) throw bad(SourceException.Kind.EXISTS, path);
             take(path, n);
             if (n.kids == null) used -= n.data.length;
+            deleted.add(path);
         }
         pass(stop);
     }
@@ -561,6 +565,7 @@ final class MemorySource implements FileSource {
             if (n == null) throw bad(SourceException.Kind.NOT_FOUND, path);
             if (stuck.contains(path)) throw bad(SourceException.Kind.DENIED, path);
             take(path, n);
+            trashed.add(path);
             note = "own-" + ++notes;
             trash.put(note, new Binned(path, n));
         }

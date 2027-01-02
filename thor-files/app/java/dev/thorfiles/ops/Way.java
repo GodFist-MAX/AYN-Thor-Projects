@@ -6,13 +6,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** One thing to work on and, for a copy or a move, where it goes. Places are given by the ids of their sources. */
-public final class Pick {
+public final class Way {
     final String source, path, toSource, to;
     /** "to" is the folder that it goes into, under its own name. */
     final boolean into;
     long size = -1, modified = -1;
 
-    private Pick(String source, String path, String toSource, String to, boolean into) {
+    private Way(String source, String path, String toSource, String to, boolean into) {
         this.source = source;
         this.path = path;
         this.toSource = toSource;
@@ -20,40 +20,40 @@ public final class Pick {
         this.into = into;
     }
 
-    public static Pick of(String source, String path) {
-        return new Pick(source, path, null, null, false);
+    public static Way of(String source, String path) {
+        return new Way(source, path, null, null, false);
     }
 
-    public static List<Pick> all(String source, List<String> paths) {
-        List<Pick> all = new ArrayList<>();
+    public static List<Way> all(String source, List<String> paths) {
+        List<Way> all = new ArrayList<>();
         for (String p : paths) all.add(of(source, p));
         return all;
     }
 
     /** Goes into this folder and keeps its name. */
-    public Pick into(String toSource, String folder) {
-        return with(new Pick(source, path, toSource, folder, true));
+    public Way into(String toSource, String folder) {
+        return with(new Way(source, path, toSource, folder, true));
     }
 
     /** Gets exactly this path. Folders on the way there are made. */
-    public Pick to(String toSource, String target) {
-        return with(new Pick(source, path, toSource, target, false));
+    public Way to(String toSource, String target) {
+        return with(new Way(source, path, toSource, target, false));
     }
 
-    private Pick with(Pick p) {
+    private Way with(Way p) {
         p.size = size;
         p.modified = modified;
         return p;
     }
 
     /** What it was like when somebody decided about it. If it has changed since, it is left alone. */
-    public Pick like(FileItem item) {
+    public Way like(FileItem item) {
         size = item.size;
         modified = item.modified;
         return this;
     }
 
-    static Pick made(String toSource, String target) {
-        return new Pick(null, null, toSource, target, false);
+    static Way made(String toSource, String target) {
+        return new Way(null, null, toSource, target, false);
     }
 }

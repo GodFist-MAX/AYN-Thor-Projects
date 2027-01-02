@@ -56,7 +56,9 @@ final class Order {
     Choice fixed;
     /** WORK: what it is called. */
     String title;
-    Work work;
+    Errand work;
+    /** The job whose work asked for this and waits for it, or null. */
+    Job outer;
 
     Order(Job.Kind kind) {
         this.kind = kind;
@@ -70,7 +72,7 @@ final class Order {
         return sources.size() - 1;
     }
 
-    Item add(Pick p) {
+    Item add(Way p) {
         Item i = new Item(p.source == null ? 0 : source(p.source), p.path, p.toSource == null ? 0 : source(p.toSource), p.to, p.into);
         i.size = p.size;
         i.modified = p.modified;
