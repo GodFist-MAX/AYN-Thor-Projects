@@ -77,7 +77,7 @@ public final class Volumes {
         return best;
     }
 
-    private static void look() {
+    static void look() {
         List<DeviceSource> now = new ArrayList<>();
         for (StorageVolume v : app.getSystemService(StorageManager.class).getStorageVolumes()) {
             File root = v.getDirectory();

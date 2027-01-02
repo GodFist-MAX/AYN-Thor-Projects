@@ -130,7 +130,8 @@ public final class Sources {
         }
     }
 
-    static String prefix(String id) {
+    /** The letters and digits at the start of an id, such as "smb" for "smb-3f2a". */
+    public static String prefix(String id) {
         int i = 0;
         while (i < id.length() && Character.isLetterOrDigit(id.charAt(i))) i++;
         return id.substring(0, i);
