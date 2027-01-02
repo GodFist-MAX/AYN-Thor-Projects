@@ -191,7 +191,7 @@ final class Unpacking {
             }, stop);
         } catch (SourceException e) {
             if (e.kind != SourceException.Kind.DAMAGED || top.isEmpty()) throw e;
-            if (new Ask("“" + a.name() + "” is damaged").icon(Icons.WARNING).text(e.getMessage())
+            if (new Ask("“" + PageBox.brief(a.name()) + "” is damaged").icon(Icons.WARNING).text(e.getMessage())
                     .main("Unpack what is there", null).cancel("Cancel").answer(stop) != 0) return null;
         }
         // While it is read, a file can come twice, and the later one counts.

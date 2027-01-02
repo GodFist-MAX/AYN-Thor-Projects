@@ -83,10 +83,10 @@ final class Testing {
         String read = Texts.count(c.files(), "file", "files") + " with " + Texts.size(c.bytes()) + " were read.";
         if (c.bad.isEmpty() && c.fault() == null) {
             String sums = "tar".equals(c.kind()) ? " A .tar has no checksums for its files, so this only says that nothing is missing." : "";
-            new Ask("“" + name + "” is all right").icon(Icons.SHIELD).text(read + sums).main("OK", null).show();
+            new Ask("“" + PageBox.brief(name) + "” is all right").icon(Icons.SHIELD).text(read + sums).main("OK", null).show();
             return;
         }
-        Ask q = new Ask(c.bad.isEmpty() ? "“" + name + "” is damaged" : Texts.count(c.bad.size(), "file is", "files are") + " damaged").icon(Icons.WARNING);
+        Ask q = new Ask(c.bad.isEmpty() ? "“" + PageBox.brief(name) + "” is damaged" : Texts.count(c.bad.size(), "file is", "files are") + " damaged").icon(Icons.WARNING);
         if (c.fault() != null) q.text(c.fault());
         q.text(read);
         if (!c.bad.isEmpty()) q.view(k -> rows(k, c));

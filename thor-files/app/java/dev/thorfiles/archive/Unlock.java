@@ -34,9 +34,9 @@ final class Unlock implements Solver {
         Question(ArchiveSource archive, SourceException why, Consumer<Boolean> done) {
             this.archive = archive;
             this.done = done;
-            // The keyboard leaves little room, so what is asked for stands right above the field.
-            ask = new Ask(archive.name()).icon(Icons.LOCK).view(k -> {
-                field = k.password(why.getMessage());
+            // The keyboard leaves little room, so the title is short, and what the password is for stands right above the field.
+            ask = new Ask("Locked").icon(Icons.LOCK).text(why.getMessage()).view(k -> {
+                field = k.password("Password for “" + PageBox.brief(archive.name()) + "”");
                 field.onDone(this::tried);
                 return field;
             }).view(k -> {
