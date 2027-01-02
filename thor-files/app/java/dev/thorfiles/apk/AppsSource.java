@@ -86,7 +86,7 @@ final class AppsSource implements FileSource {
         Label l = labels.get(p.packageName);
         Locale now = Locale.getDefault();
         if (l == null || l.time != p.lastUpdateTime || !l.language.equals(now)) {
-            l = new Label(p.lastUpdateTime, now, Looks.plain(p.applicationInfo.loadLabel(Phone.apps()).toString()));
+            l = new Label(p.lastUpdateTime, now, Phone.name(p.applicationInfo));
             labels.put(p.packageName, l);
         }
         return l.text;

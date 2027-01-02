@@ -14,6 +14,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
@@ -26,6 +27,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
 
 /** Builds app packages for tests: compiled manifests, signatures with keys that are made on the spot, and files that are wrong on purpose. */
 final class MadeApk {
@@ -33,12 +35,16 @@ final class MadeApk {
             Map.entry("permission", 0x01010006), Map.entry("debuggable", 0x0101000f), Map.entry("minSdkVersion", 0x0101020c), Map.entry("versionCode", 0x0101021b),
             Map.entry("versionName", 0x0101021c), Map.entry("targetSdkVersion", 0x01010270), Map.entry("maxSdkVersion", 0x01010271), Map.entry("testOnly", 0x01010272),
             Map.entry("required", 0x0101028e), Map.entry("isFeatureSplit", 0x0101055b), Map.entry("versionCodeMajor", 0x01010576), Map.entry("isSplitRequired", 0x01010591),
-            Map.entry("requiredSplitTypes", 0x0101064e), Map.entry("splitTypes", 0x0101064f));
+            Map.entry("requiredSplitTypes", 0x0101064e), Map.entry("splitTypes", 0x0101064f), Map.entry("sharedUserId", 0x0101000b), Map.entry("resource", 0x01010025),
+            Map.entry("exported", 0x01010010), Map.entry("allowBackup", 0x01010280), Map.entry("hasCode", 0x0101000c), Map.entry("requiredFeature", 0x01010554));
 
     private MadeApk() {
     }
 
-    /** A tag with its attributes, "android:name", "value" and so on. Numbers, true and false become what they are. */
+    /**
+     * A tag with its attributes, "android:name", "value" and so on. Numbers, true and false become what they are, a long is a reference,
+     * and a {@link Value} says itself what it is. The attributes keep their order, while real packages have them in the order of their numbers.
+     */
     static final class Tag {
         final String name;
         final List<Object> attributes;
@@ -68,6 +74,11 @@ final class MadeApk {
     }
 
     static byte[] xml(Tag top) {
+        return xml(top, false);
+    }
+
+    /** @param wide whether the texts take two bytes a letter, as in older packages */
+    static byte[] xml(Tag top, boolean wide) {
         List<String> texts = new ArrayList<>();
         List<Integer> ids = new ArrayList<>();
         ids(top, texts, ids);
@@ -77,24 +88,11 @@ final class MadeApk {
         write(top, texts, ids, space, tags);
         chunk(tags, 0x0101, 16, 1, -1, prefix, space);
 
-        ByteArrayOutputStream pool = new ByteArrayOutputStream(), all = new ByteArrayOutputStream(), numbers = new ByteArrayOutputStream();
+        ByteArrayOutputStream all = new ByteArrayOutputStream(), numbers = new ByteArrayOutputStream();
         for (int id : ids) MadeZip.number(numbers, id, 4);
-        List<Integer> at = new ArrayList<>();
-        for (String s : texts) {
-            at.add(pool.size());
-            byte[] b = s.getBytes(StandardCharsets.UTF_8);
-            length(pool, s.length());
-            length(pool, b.length);
-            pool.writeBytes(b);
-            pool.write(0);
-        }
-        while (pool.size() % 4 != 0) pool.write(0);
-        int size = 28 + 4 * at.size() + pool.size();
-        header(all, 3, 8, 8 + size + 8 + numbers.size() + tags.size());
-        header(all, 1, 28, size);
-        for (int v : new int[] {at.size(), 0, 0x100, 28 + 4 * at.size(), 0}) MadeZip.number(all, v, 4);
-        for (int v : at) MadeZip.number(all, v, 4);
-        all.writeBytes(pool.toByteArray());
+        byte[] pool = pool(texts, wide);
+        header(all, 3, 8, 8 + pool.length + 8 + numbers.size() + tags.size());
+        all.writeBytes(pool);
         header(all, 0x0180, 8, 8 + numbers.size());
         all.writeBytes(numbers.toByteArray());
         all.writeBytes(tags.toByteArray());
@@ -127,7 +125,8 @@ final class MadeApk {
             Object v = t.attributes.get(i + 1);
             boolean android = s.startsWith("android:");
             int raw = v instanceof String ? text(texts, (String) v) : -1, type = v instanceof String ? 3 : v instanceof Boolean ? 0x12 : v instanceof Long ? 1 : 0x10;
-            int data = v instanceof String ? raw : v instanceof Boolean ? (Boolean) v ? -1 : 0 : ((Number) v).intValue();
+            int data = v instanceof String ? raw : v instanceof Boolean ? (Boolean) v ? -1 : 0 : v instanceof Value ? ((Value) v).data : ((Number) v).intValue();
+            if (v instanceof Value) type = ((Value) v).type;
             for (int x : new int[] {android ? space : -1, android ? texts.indexOf(s.substring(8)) : text(texts, s), raw, type << 24 | 8, data}) MadeZip.number(to, x, 4);
         }
         for (Tag c : t.children) write(c, texts, ids, space, to);
@@ -149,9 +148,128 @@ final class MadeApk {
         for (int v : values) MadeZip.number(to, v, 4);
     }
 
+    private static byte[] pool(List<String> texts, boolean wide) {
+        ByteArrayOutputStream pool = new ByteArrayOutputStream(), all = new ByteArrayOutputStream();
+        List<Integer> at = new ArrayList<>();
+        for (String s : texts) {
+            at.add(pool.size());
+            if (wide) {
+                MadeZip.number(pool, s.length(), 2);
+                pool.writeBytes(s.getBytes(StandardCharsets.UTF_16LE));
+                MadeZip.number(pool, 0, 2);
+                continue;
+            }
+            byte[] b = s.getBytes(StandardCharsets.UTF_8);
+            length(pool, s.length());
+            length(pool, b.length);
+            pool.writeBytes(b);
+            pool.write(0);
+        }
+        while (pool.size() % 4 != 0) pool.write(0);
+        header(all, 1, 28, 28 + 4 * at.size() + pool.size());
+        for (int v : new int[] {at.size(), 0, wide ? 0 : 0x100, 28 + 4 * at.size(), 0}) MadeZip.number(all, v, 4);
+        for (int v : at) MadeZip.number(all, v, 4);
+        all.writeBytes(pool.toByteArray());
+        return all.toByteArray();
+    }
+
+    /** The pieces that a compiled file consists of: its texts, the numbers of its attributes, and then the tags one by one. */
+    static List<byte[]> pieces(byte[] xml) {
+        List<byte[]> all = new ArrayList<>();
+        ByteBuffer b = ByteBuffer.wrap(xml).order(ByteOrder.LITTLE_ENDIAN);
+        for (int at = 8, n; at < xml.length; at += n) {
+            n = b.getInt(at + 4);
+            all.add(Arrays.copyOfRange(xml, at, at + n));
+        }
+        return all;
+    }
+
+    static byte[] join(List<byte[]> pieces) {
+        ByteArrayOutputStream all = new ByteArrayOutputStream();
+        int size = 8;
+        for (byte[] p : pieces) size += p.length;
+        header(all, 3, 8, size);
+        for (byte[] p : pieces) all.writeBytes(p);
+        return all.toByteArray();
+    }
+
+    /** One value of an app: its number, such as 0x7f010000, for which version of Android it is, or 0 for all, and what it is. */
+    static final class Own {
+        final int id, sdk;
+        final Object value;
+
+        Own(int id, int sdk, Object value) {
+            this.id = id;
+            this.sdk = sdk;
+            this.value = value;
+        }
+    }
+
+    /** The table of an app with these values. All of them are in the same package and of the same type. */
+    static byte[] table(Own... values) {
+        List<String> texts = new ArrayList<>();
+        int most = 0;
+        TreeSet<Integer> sdks = new TreeSet<>();
+        for (Own v : values) {
+            most = Math.max(most, (v.id & 0xFFFF) + 1);
+            sdks.add(v.sdk);
+        }
+        int type = values[0].id >> 16 & 0xFF;
+        ByteArrayOutputStream all = new ByteArrayOutputStream();
+        header(all, 0x0202, 16, 16 + 4 * most);
+        for (int v : new int[] {type, most}) MadeZip.number(all, v, 4);
+        for (int i = 0; i < most; i++) MadeZip.number(all, sdks.size() > 1 ? 0x400 : 0, 4);
+        for (int sdk : sdks) {
+            ByteArrayOutputStream places = new ByteArrayOutputStream(), entries = new ByteArrayOutputStream();
+            for (int i = 0; i < most; i++) {
+                int at = -1;
+                for (Own v : values) {
+                    if ((v.id & 0xFFFF) != i || v.sdk != sdk) continue;
+                    at = entries.size();
+                    boolean s = v.value instanceof String;
+                    for (int x : new int[] {8, 0}) MadeZip.number(entries, x, 2);
+                    MadeZip.number(entries, 0, 4);
+                    MadeZip.number(entries, 8, 2);
+                    entries.write(0);
+                    entries.write(s ? 3 : v.value instanceof Long ? 1 : 0x10);
+                    MadeZip.number(entries, s ? text(texts, (String) v.value) : ((Number) v.value).intValue(), 4);
+                }
+                MadeZip.number(places, at, 4);
+            }
+            header(all, 0x0201, 84, 84 + places.size() + entries.size());
+            for (int x : new int[] {type, most, 84 + places.size(), 64}) MadeZip.number(all, x, 4);
+            byte[] config = new byte[60];
+            config[20] = (byte) sdk;
+            all.writeBytes(config);
+            all.writeBytes(places.toByteArray());
+            all.writeBytes(entries.toByteArray());
+        }
+        List<String> types = new ArrayList<>();
+        for (int i = 1; i <= type; i++) types.add("t" + i);
+        byte[] kinds = pool(types, false), keys = pool(List.of("k"), false), global = pool(texts, false);
+        ByteArrayOutputStream pack = new ByteArrayOutputStream();
+        header(pack, 0x0200, 288, 288 + kinds.length + keys.length + all.size());
+        MadeZip.number(pack, values[0].id >>> 24, 4);
+        pack.writeBytes(Arrays.copyOf("com.example".getBytes(StandardCharsets.UTF_16LE), 256));
+        for (int x : new int[] {288, types.size(), 288 + kinds.length, 1, 0}) MadeZip.number(pack, x, 4);
+        pack.writeBytes(kinds);
+        pack.writeBytes(keys);
+        pack.writeBytes(all.toByteArray());
+        ByteArrayOutputStream file = new ByteArrayOutputStream();
+        header(file, 0x0002, 12, 12 + global.length + pack.size());
+        MadeZip.number(file, 1, 4);
+        file.writeBytes(global);
+        file.writeBytes(pack.toByteArray());
+        return file.toByteArray();
+    }
+
     /** A package with this manifest and some files, each with a few bytes. */
     static byte[] apk(Tag manifest, String... files) {
-        MadeZip z = new MadeZip().file("AndroidManifest.xml", xml(manifest));
+        return apk(xml(manifest), files);
+    }
+
+    static byte[] apk(byte[] manifest, String... files) {
+        MadeZip z = new MadeZip().file("AndroidManifest.xml", manifest);
         for (String f : files) z.file(f, "made for a test: " + f);
         return z.bytes();
     }

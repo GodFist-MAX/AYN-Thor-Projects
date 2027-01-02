@@ -16,6 +16,7 @@ import java.util.Set;
 final class Fit {
     enum Kind { MAIN, FEATURE, ASSETS, PROCESSOR, DENSITY, TEXTURES, LANGUAGE, OTHER, UNUSABLE }
 
+    private static final int MOST_FAULTS = 100;
     private static final List<String> PROCESSORS = Arrays.asList("arm64-v8a", "armeabi-v7a", "armeabi", "x86_64", "x86", "mips64", "mips", "riscv64");
     private static final List<String> TEXTURES = Arrays.asList("astc", "etc2", "etc1_rgb8", "s3tc", "dxt1", "atc", "pvrtc", "latc", "paletted", "3dc");
     private static final Map<String, Integer> DENSITIES = new HashMap<>();
@@ -60,6 +61,7 @@ final class Fit {
     }
 
     final List<Line> lines = new ArrayList<>();
+    private final Map<String, Line> modules = new HashMap<>();
     private final Device device;
     private final Apk base;
 
@@ -67,14 +69,15 @@ final class Fit {
         device = d;
         base = b.base().apk;
         for (Bundle.Part p : b.parts) lines.add(line(p, p == b.base()));
+        for (Line l : lines) if (l.kind == Kind.FEATURE || l.kind == Kind.ASSETS) modules.putIfAbsent(l.what, l);
         for (Line l : lines) {
             if (l.kind == Kind.FEATURE || l.kind == Kind.ASSETS) module(l);
             else if (l.kind == Kind.OTHER) other(l);
         }
         processors();
-        Set<String> modules = new LinkedHashSet<>();
-        for (Line l : lines) modules.add(l.of);
-        for (String m : modules) {
+        Set<String> owners = new LinkedHashSet<>();
+        for (Line l : lines) owners.add(l.of);
+        for (String m : owners) {
             densities(m);
             textures(m);
         }
@@ -118,8 +121,7 @@ final class Fit {
     }
 
     private Line module(String name) {
-        for (Line l : lines) if ((l.kind == Kind.FEATURE || l.kind == Kind.ASSETS) && l.what.equals(name)) return l;
-        return null;
+        return modules.get(name);
     }
 
     private static void module(Line l) {
@@ -256,10 +258,9 @@ final class Fit {
         }
         for (Line l : lines) {
             if (!l.on || l.part.apk == null) continue;
-            for (Xml x : l.part.apk.manifest.all("uses-split")) {
-                Value name = x.android(Apk.NAME);
-                Line other = name == null ? null : module(name.toString());
-                if (name != null && (other == null || !other.on)) wrong.add("“" + l.what + "” needs “" + name + "” too.");
+            for (String name : l.part.apk.needs) {
+                Line other = module(name);
+                if ((other == null || !other.on) && wrong.size() < MOST_FAULTS) wrong.add("“" + l.what + "” needs “" + Looks.plain(name) + "” too.");
             }
         }
         return wrong;

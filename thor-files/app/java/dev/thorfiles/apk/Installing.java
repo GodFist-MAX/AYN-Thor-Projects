@@ -25,7 +25,6 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -115,6 +114,8 @@ final class Installing implements Jobs.Job {
         }
         o[0] = new Outcome(true, "It was stopped before its large files were in their place. It may not run without them.", null, true);
         try {
+            String twin = extras.isEmpty() ? null : Phone.twin(apk.id);
+            if (twin != null) throw new SourceException(SourceException.Kind.BAD_NAME, "They would end up in the folder of another app, “" + twin + "”.");
             for (Bundle.Extra e : extras) put(e, progress, stop);
         } catch (StoppedException e) {
             throw e;
@@ -195,8 +196,11 @@ final class Installing implements Jobs.Job {
             return;
         }
         try (ApkFile f = new ApkFile(((FileInputStream) in).getChannel(), stop)) {
-            boolean same = Arrays.equals(new Apk(f).sum, p.apk.sum) && Signature.look(f, sdk).signers.equals(signature.signers);
+            boolean same = new Apk(f).same(p.apk) && Signature.look(f, sdk).signers.equals(signature.signers);
             if (!same) throw new SourceException(SourceException.Kind.DAMAGED, "The file changed in the meantime. Please open it again.");
+            // One part is enough to change what Android reads in the others.
+            byte[] table = f.file(Looks.TABLE, Looks.LARGEST_TABLE);
+            if (table != null && Table.system(table)) throw Apk.hides();
         }
     }
 

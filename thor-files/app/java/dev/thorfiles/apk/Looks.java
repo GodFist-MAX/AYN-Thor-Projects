@@ -1,7 +1,6 @@
 package dev.thorfiles.apk;
 
 import dev.thorfiles.fs.SourceException;
-import dev.thorfiles.fs.StoppedException;
 
 import java.io.IOException;
 import java.util.List;
@@ -15,6 +14,8 @@ final class Looks {
     final Config.Want want;
     /** Null if the app has none, or none that can be read. */
     final Table table;
+    /** Whether all of it could be read. */
+    final boolean whole;
     private final List<ApkFile> files;
 
     /** @param files the app's main part, and then those that bring texts and pictures for this device */
@@ -22,20 +23,27 @@ final class Looks {
         this.files = files;
         this.want = want;
         Table t = null;
+        boolean all = true;
         for (ApkFile f : files) {
+            byte[] b = null;
             try {
-                byte[] b = f.file(TABLE, LARGEST_TABLE);
-                if (b == null) continue;
-                if (t == null) t = new Table(b);
-                else t.add(b);
-            } catch (StoppedException e) {
-                throw e;
+                b = f.file(TABLE, LARGEST_TABLE);
             } catch (SourceException e) {
                 if (e.kind == SourceException.Kind.OFFLINE || e.kind == SourceException.Kind.LOCKED) throw e;
+                all = false;
+            }
+            if (b == null) continue;
+            if (Table.system(b)) throw Apk.hides();
+            try {
+                if (t == null) t = new Table(b);
+                else t.add(b);
+            } catch (SourceException e) {
                 // Damaged. Then it is shown without.
+                all = false;
             }
         }
         table = t;
+        whole = all;
     }
 
     Looks(ApkFile file, Config.Want want) throws IOException {
@@ -68,8 +76,13 @@ final class Looks {
 
     /** One line without signs that don't show or that turn the order of the letters around. */
     static String plain(String s) {
+        return plain(s, LONGEST);
+    }
+
+    static String plain(String s, int most) {
         StringBuilder b = new StringBuilder();
-        for (int i = 0; i < s.length() && b.length() < LONGEST; ) {
+        for (int i = 0; i < s.length(); ) {
+            if (b.length() >= most) return b.substring(0, Character.isLowSurrogate(b.charAt(most - 1)) ? most - 2 : most - 1).trim() + "…";
             int c = s.codePointAt(i), type = Character.getType(c);
             i += Character.charCount(c);
             if (Character.isWhitespace(c) || Character.isSpaceChar(c)) {

@@ -35,6 +35,7 @@ import java.util.Set;
 final class PackagePage extends AppPage {
     /** So long after the user went to Android's switch, they still want what they went there for. */
     private static final long SOON = 10 * 60_000;
+    private static final int MANY = 5;
 
     private StopSwitch checking;
     private double checked = -1;
@@ -237,10 +238,17 @@ final class PackagePage extends AppPage {
             if (outcome.words != null) warnings.addView(k.pad(k.text(Type.MONO, outcome.words, k.look.dim), 66, 2));
             if (outcome.filesMissing) warnings.addView(k.pad(k.line(k.button(Icons.FOLDER, "Save them to a folder", this::saveFiles)), 66, 6));
         }
-        for (String s : wrong) warn(s, k.look.bad);
+        if (facts.grants.system) {
+            warn("It has the same signature as this device's Android. So it can do everything that Android can, and nobody asks you first. Only install it if it comes from the maker of this device.", k.look.bad);
+        }
+        for (String s : wrong.subList(0, Math.min(wrong.size(), MANY))) warn(s, k.look.bad);
         for (String s : facts.bundle.notes) warn(s, k.look.warn);
-        for (String s : facts.lacks) warn("This device doesn't have “" + s + "”, and the app says that it needs that.", k.look.warn);
-        int added = facts.grants.added();
+        for (String s : facts.lacks.subList(0, Math.min(facts.lacks.size(), MANY))) warn("This device doesn't have “" + s + "”, and the app says that it needs that.", k.look.warn);
+        int more = Math.max(0, wrong.size() - MANY) + Math.max(0, facts.lacks.size() - MANY), added = facts.grants.added();
+        if (more > 0) warn(Texts.count(more, "more thing", "more things") + " of this kind.", k.look.warn);
+        if (facts.grants.old && !facts.grants.asks.isEmpty()) {
+            warn("It was made for " + Device.android(facts.apk.target) + ". Apps from that time get what they want as soon as they are installed.", k.look.warn);
+        }
         if (added > 0) warn("This version wants more than the installed one: " + Texts.count(added, "permission", "permissions") + " more.", k.look.warn);
     }
 
@@ -279,6 +287,7 @@ final class PackagePage extends AppPage {
             return null;
         }, x -> {
             checking = null;
+            if (facts.stale()) different();
             update();
             // More may have been chosen in the meantime.
             check();

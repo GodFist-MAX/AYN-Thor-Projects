@@ -37,7 +37,9 @@ import java.util.List;
  * of lines and icons of two layers all end up as one bitmap.
  */
 final class Drawing {
-    private static final int LARGEST = 16 << 20, DEEPEST = 12, MOST_SHAPES = 5_000, WIDEST = 1024;
+    private static final int LARGEST = 16 << 20, LONGEST = 1 << 20, DEEPEST = 12, WIDEST = 1024, MOST_PIXELS = 1 << 26, MOST_LAYERS = 50, MOST_CLIPS = 20;
+    /** What each file, each piece and each letter of a line costs, see {@link #spend}. */
+    private static final int FILE = 1 << 16, PIECE = 1 << 12, LETTER = 1 << 4;
     private static final int COLOR = 0x010101a5, DRAWABLE = 0x01010199, SRC = 0x01010119, GRAVITY = 0x010100af, TINT = 0x01010121, LEFT = 0x010101ad, TOP = 0x010101ae,
             RIGHT = 0x010101af, BOTTOM = 0x010101b0, INSET = 0x010104b5, INSET_LEFT = 0x010101b7, INSET_RIGHT = 0x010101b8, INSET_TOP = 0x010101b9, INSET_BOTTOM = 0x010101ba,
             WIDTH = 0x01010159, HEIGHT = 0x01010155;
@@ -49,10 +51,23 @@ final class Drawing {
 
     private final Looks looks;
     private final DisplayMetrics screen = Resources.getSystem().getDisplayMetrics();
-    private int shapes;
+    private long left = 64 << 20;
 
     private Drawing(Looks looks) {
         this.looks = looks;
+    }
+
+    /** An icon gets so much work and no more. Its files can lead to each other in circles, and a few of them are enough for hours. */
+    private void spend(long n) throws SourceException {
+        left -= n;
+        if (left < 0) throw Raw.trap();
+    }
+
+    private byte[] read(String path) throws IOException {
+        byte[] b = looks.file(path, LARGEST);
+        spend(FILE + (b == null ? 0 : b.length));
+        if (b != null && b.length > LONGEST && Xml.fits(b)) throw Raw.trap();
+        return b;
     }
 
     /** Null if the app has no icon, or none that can be drawn. */
@@ -108,7 +123,7 @@ final class Drawing {
     }
 
     private Xml xml(String path) throws IOException {
-        byte[] b = looks.file(path, LARGEST);
+        byte[] b = read(path);
         return b != null && Xml.fits(b) ? Xml.read(b) : null;
     }
 
@@ -157,19 +172,20 @@ final class Drawing {
             Integer c = color(s, depth);
             return c == null ? null : new ColorDrawable(c);
         }
-        byte[] b = looks.file(path, LARGEST);
+        byte[] b = read(path);
         if (b == null) return null;
         return Xml.fits(b) ? picture(Xml.read(b), depth + 1) : bitmap(b);
     }
 
-    private static Drawable bitmap(byte[] b) {
+    private Drawable bitmap(byte[] b) throws SourceException {
         BitmapFactory.Options o = new BitmapFactory.Options();
         o.inJustDecodeBounds = true;
         BitmapFactory.decodeByteArray(b, 0, b.length, o);
-        if (o.outWidth <= 0 || o.outHeight <= 0) return null;
+        if (o.outWidth <= 0 || o.outHeight <= 0 || (long) o.outWidth * o.outHeight > MOST_PIXELS) return null;
         o.inJustDecodeBounds = false;
         o.inScaled = false;
         for (o.inSampleSize = 1; Math.max(o.outWidth, o.outHeight) / o.inSampleSize > WIDEST; ) o.inSampleSize *= 2;
+        spend(4L * (o.outWidth / o.inSampleSize) * (o.outHeight / o.inSampleSize));
         Bitmap p = BitmapFactory.decodeByteArray(b, 0, b.length, o);
         if (p == null) return null;
         BitmapDrawable d = new BitmapDrawable(Resources.getSystem(), p);
@@ -189,7 +205,8 @@ final class Drawing {
     }
 
     private Drawable picture(Xml x, int depth) throws IOException {
-        if (depth > DEEPEST || ++shapes > MOST_SHAPES) return null;
+        if (depth > DEEPEST) return null;
+        spend(PIECE);
         switch (x.name) {
             case "adaptive-icon":
             case "maskable-icon": {
@@ -262,7 +279,7 @@ final class Drawing {
         List<Xml> from = new ArrayList<>();
         for (Xml i : x.all("item")) {
             Drawable d = inside(i, DRAWABLE, depth);
-            if (d == null || all.size() == 50) continue;
+            if (d == null || all.size() == MOST_LAYERS) continue;
             all.add(d);
             from.add(i);
         }
@@ -417,11 +434,54 @@ final class Drawing {
         }
     }
 
+    private static final class Line implements Curves.Pen {
+        final Path path = new Path();
+
+        @Override
+        public void move(float x, float y) {
+            path.moveTo(x, y);
+        }
+
+        @Override
+        public void line(float x, float y) {
+            path.lineTo(x, y);
+        }
+
+        @Override
+        public void quad(float ax, float ay, float x, float y) {
+            path.quadTo(ax, ay, x, y);
+        }
+
+        @Override
+        public void cubic(float ax, float ay, float bx, float by, float x, float y) {
+            path.cubicTo(ax, ay, bx, by, x, y);
+        }
+
+        @Override
+        public void close() {
+            path.close();
+        }
+    }
+
+    private static final class Step {
+        final Matrix matrix;
+        final List<Path> clips;
+        final Path path;
+        final Paint paint;
+
+        Step(Matrix matrix, List<Path> clips, Path path, Paint paint) {
+            this.matrix = matrix;
+            this.clips = clips;
+            this.path = path;
+            this.paint = paint;
+        }
+    }
+
     /** A drawing made of lines. */
     private final class Art extends Drawn {
         private final float width, height, alpha;
         private final int w, h;
-        private final List<Object[]> steps = new ArrayList<>();
+        private final List<Step> steps = new ArrayList<>();
 
         Art(Xml x) throws IOException {
             width = number(x, VIEW_WIDTH, 0);
@@ -431,13 +491,13 @@ final class Drawing {
             w = Math.round(pixels(x, WIDTH));
             h = Math.round(pixels(x, HEIGHT));
             Integer tint = color(x.android(TINT), 0);
-            read(x, new Matrix(), null, tint, 0);
+            read(x, new Matrix(), new ArrayList<>(), tint, 0);
         }
 
-        private void read(Xml in, Matrix m, Path clip, Integer tint, int depth) throws IOException {
+        private void read(Xml in, Matrix m, List<Path> clips, Integer tint, int depth) throws IOException {
             if (depth > DEEPEST) return;
             for (Xml x : in.children) {
-                if (++shapes > MOST_SHAPES) return;
+                spend(PIECE);
                 if (x.name.equals("group")) {
                     Matrix inner = new Matrix();
                     float px = number(x, PIVOT_X, 0), py = number(x, PIVOT_Y, 0);
@@ -446,48 +506,53 @@ final class Drawing {
                     inner.postRotate(number(x, TURN, 0));
                     inner.postTranslate(px + number(x, MOVE_X, 0), py + number(x, MOVE_Y, 0));
                     inner.postConcat(m);
-                    read(x, inner, clip, tint, depth + 1);
+                    read(x, inner, clips, tint, depth + 1);
                 } else if (x.name.equals("clip-path")) {
                     Path p = path(x);
                     if (p == null) continue;
                     p.transform(m);
-                    if (clip != null) p.op(clip, Path.Op.INTERSECT);
-                    clip = p;
+                    clips = new ArrayList<>(clips);
+                    clips.add(p);
+                    if (clips.size() > MOST_CLIPS) throw Raw.trap();
                 } else if (x.name.equals("path")) {
-                    shape(x, m, clip, tint);
+                    shape(x, m, clips, tint);
                 }
             }
         }
 
         private Path path(Xml x) throws IOException {
             Value v = looks.solve(x.android(DATA));
-            return v == null || v.type != Value.TEXT || v.text == null ? null : Curves.read(v.text);
+            if (v == null || v.type != Value.TEXT || v.text == null) return null;
+            spend((long) LETTER * v.text.length());
+            Line l = new Line();
+            Curves.read(v.text, l);
+            return l.path;
         }
 
-        private void shape(Xml x, Matrix m, Path clip, Integer tint) throws IOException {
+        private void shape(Xml x, Matrix m, List<Path> clips, Integer tint) throws IOException {
             Path p = path(x);
             if (p == null) return;
             if (number(x, FILL_KIND, 0) == 1) p.setFillType(Path.FillType.EVEN_ODD);
             Paint fill = paint(x.android(FILL), alpha * number(x, FILL_ALPHA, 1)), line = paint(x.android(STROKE), alpha * number(x, STROKE_ALPHA, 1));
             float wide = number(x, STROKE_WIDTH, 0);
-            if (fill != null) add(m, clip, p, fill, tint);
+            if (fill != null) add(m, clips, p, fill, tint);
             if (line == null || wide <= 0) return;
             line.setStyle(Paint.Style.STROKE);
             line.setStrokeWidth(wide);
             line.setStrokeCap(Paint.Cap.values()[Math.max(0, Math.min(2, (int) number(x, CAP, 0)))]);
             line.setStrokeJoin(Paint.Join.values()[Math.max(0, Math.min(2, (int) number(x, JOIN, 0)))]);
             line.setStrokeMiter(number(x, MITER, 4));
-            add(m, clip, p, line, tint);
+            add(m, clips, p, line, tint);
         }
 
-        private void add(Matrix m, Path clip, Path p, Paint paint, Integer tint) {
+        private void add(Matrix m, List<Path> clips, Path p, Paint paint, Integer tint) {
             if (tint != null) {
                 int a = paint.getAlpha();
                 paint.setShader(null);
                 paint.setColor(tint);
                 paint.setAlpha(a * Color.alpha(tint) / 255);
             }
-            steps.add(new Object[] {m, clip, p, paint});
+            steps.add(new Step(m, clips, p, paint));
         }
 
         @Override
@@ -507,11 +572,11 @@ final class Drawing {
             c.clipRect(r);
             c.translate(r.left, r.top);
             c.scale(r.width() / width, r.height() / height);
-            for (Object[] s : steps) {
+            for (Step s : steps) {
                 int one = c.save();
-                if (s[1] != null) c.clipPath((Path) s[1]);
-                c.concat((Matrix) s[0]);
-                c.drawPath((Path) s[2], (Paint) s[3]);
+                for (Path p : s.clips) c.clipPath(p);
+                c.concat(s.matrix);
+                c.drawPath(s.path, s.paint);
                 c.restoreToCount(one);
             }
             c.restoreToCount(all);

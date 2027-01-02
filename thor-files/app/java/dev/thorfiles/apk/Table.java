@@ -3,14 +3,17 @@ package dev.thorfiles.apk;
 import dev.thorfiles.fs.SourceException;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /** The resources of an app: what a number such as 0x7f100023 in its other files stands for. They can come from several files. */
 final class Table {
-    private static final int TEXTS = 0x0001, PACKAGE = 0x0200, TYPE = 0x0201;
+    private static final int TEXTS = 0x0001, TABLE = 0x0002, PACKAGE = 0x0200, TYPE = 0x0201, SYSTEM = 0x01;
     private static final int SPARSE = 1, SHORT = 2;
     private static final int COMPLEX = 1, COMPACT = 8;
-    private static final int MOST_STEPS = 20;
+    private static final int MOST_STEPS = 20, MOST_TYPES = 50_000, MOST_LOOKS = 20_000_000;
 
     /** One of the values that a resource has. */
     static final class Choice {
@@ -27,7 +30,12 @@ final class Table {
         int id, firstType;
         /** Values are numbers in the first one, which all packs of a file share. */
         Strings texts, types, keys;
-        final List<Type> all = new ArrayList<>();
+        /** By their numbers. There is one for each kind of device. */
+        final Map<Integer, List<Type>> all = new HashMap<>();
+
+        List<Type> of(int id) {
+            return id >>> 24 == this.id ? all.getOrDefault(id >> 16 & 0xFF, Collections.emptyList()) : Collections.emptyList();
+        }
     }
 
     /** The values of one type, such as "string", for one kind of device. */
@@ -39,29 +47,68 @@ final class Table {
     }
 
     private final List<Pack> packs = new ArrayList<>();
+    /** How often somebody looked for something in one of the types. */
+    private int looks;
+
+    /** One with nothing in it. */
+    Table() {
+    }
 
     Table(byte[] file) throws SourceException {
         add(file);
+    }
+
+    /**
+     * Whether something in this file says to be Android's own. In an app, that can change what the numbers of Android's attributes
+     * stand for. It looks at no more than it needs, so that other damage doesn't hide it.
+     */
+    static boolean system(byte[] file) {
+        Raw all = new Raw(file);
+        try {
+            for (long at = 0; at + 8 <= all.size(); ) {
+                Raw top = chunk(all, at, all.size());
+                at += top.size();
+                for (long in = top.u16(0) == TABLE ? top.u16(2) : top.size(); in + 8 <= top.size(); ) {
+                    Raw r = chunk(top, in, top.size());
+                    in += r.size();
+                    if (r.u16(0) == PACKAGE && (r.i32(8) & 0xFF) == SYSTEM) return true;
+                }
+            }
+        } catch (SourceException e) {
+            // Android gives up at the same place, and doesn't take the app.
+        }
+        return false;
     }
 
     /** What another part of the same app has, such as its texts in one language. */
     void add(byte[] file) throws SourceException {
         Raw all = new Raw(file);
         List<Pack> some = new ArrayList<>();
+        // There is one table in a file, or several that count as one.
+        for (long at = 0; at + 8 <= all.size(); ) {
+            Raw top = chunk(all, at, all.size());
+            at += top.size();
+            if (top.u16(0) == TABLE) table(top, some);
+        }
+        packs.addAll(some);
+    }
+
+    private static void table(Raw r, List<Pack> to) throws SourceException {
+        List<Pack> some = new ArrayList<>();
         Strings texts = null;
-        for (long at = all.u16(2), end = Math.min(all.size(), all.u32(4)); at + 8 <= end; ) {
-            Raw chunk = chunk(all, at, end);
+        for (long at = r.u16(2); at + 8 <= r.size(); ) {
+            Raw chunk = chunk(r, at, r.size());
             at += chunk.size();
             if (chunk.u16(0) == TEXTS && texts == null) texts = new Strings(chunk);
             else if (chunk.u16(0) == PACKAGE) some.add(pack(chunk));
         }
         for (Pack p : some) p.texts = texts;
-        packs.addAll(some);
+        to.addAll(some);
     }
 
     private static Raw chunk(Raw in, long at, long end) throws SourceException {
         long size = in.u32(at + 4);
-        if (size < 8 || in.u16(at + 2) > size || size > end - at) throw Raw.damaged();
+        if (size < 8 || in.u16(at + 2) < 8 || in.u16(at + 2) > size || size > end - at) throw Raw.damaged();
         return in.piece(at, size);
     }
 
@@ -69,16 +116,22 @@ final class Table {
         Pack p = new Pack();
         p.id = r.i32(8);
         long types = r.u32(268), keys = r.u32(276);
+        int count = 0;
         p.firstType = r.u16(2) >= 288 ? r.i32(284) : 0;
         for (long at = r.u16(2); at + 8 <= r.size(); ) {
             Raw chunk = chunk(r, at, r.size());
             int type = chunk.u16(0);
             if (type == TEXTS && at == types) p.types = new Strings(chunk);
             else if (type == TEXTS && at == keys) p.keys = new Strings(chunk);
-            else if (type == TYPE) p.all.add(type(chunk));
+            else if (type == TYPE) add(p, type(chunk), ++count);
             at += chunk.size();
         }
         return p;
+    }
+
+    private static void add(Pack p, Type t, int count) throws SourceException {
+        if (count > MOST_TYPES) throw Raw.trap();
+        p.all.computeIfAbsent(t.id, k -> new ArrayList<>()).add(t);
     }
 
     private static Type type(Raw r) throws SourceException {
@@ -132,9 +185,8 @@ final class Table {
     List<Choice> all(int id) throws SourceException {
         List<Choice> some = new ArrayList<>();
         for (Pack p : packs) {
-            if (p.id != id >>> 24) continue;
-            for (Type t : p.all) {
-                if (t.id != (id >> 16 & 0xFF)) continue;
+            for (Type t : p.of(id)) {
+                if (++looks > MOST_LOOKS) throw Raw.trap();
                 long at = entry(t, id & 0xFFFF);
                 Value v = at < 0 ? null : value(p, t.r, at);
                 if (v != null) some.add(new Choice(t.config, v));
@@ -166,9 +218,9 @@ final class Table {
     /** Such as "string/app_name", or null. */
     String name(int id) throws SourceException {
         for (Pack p : packs) {
-            if (p.id != id >>> 24 || p.types == null || p.keys == null) continue;
-            for (Type t : p.all) {
-                if (t.id != (id >> 16 & 0xFF)) continue;
+            if (p.types == null || p.keys == null) continue;
+            for (Type t : p.of(id)) {
+                if (++looks > MOST_LOOKS) throw Raw.trap();
                 long at = entry(t, id & 0xFFFF);
                 if (at < 0) continue;
                 boolean compact = (t.r.u16(at + 2) & COMPACT) != 0;

@@ -16,13 +16,15 @@ import java.io.IOException;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.DoubleConsumer;
 
 /** All that the page about an app shows. Reading it takes a moment, so that happens once and away from the screen. */
 final class Facts implements Closeable {
-    private static final int VERSION = 0x0101021c, ICON = 96;
+    private static final int VERSION = 0x0101021c, ICON = 96, PLAIN = 4 << 20;
     /** Not worth a question before they are read over a network. */
     private static final long NEAR = 8_000_000;
 
@@ -46,6 +48,10 @@ final class Facts implements Closeable {
     /** What the app needs and this device doesn't have, such as "android.hardware.camera". */
     final List<String> lacks = new ArrayList<>();
     private final Map<Bundle.Part, Signature> checked = new HashMap<>();
+    /** The permissions that Android itself finds in the package, if it can read it where it is. */
+    private final String[] seen;
+    /** Whether the parts are those of an installed app. */
+    private final boolean real;
 
     private Facts(Bundle b, Device d, ApplicationInfo real, Stop stop) throws IOException {
         bundle = b;
@@ -60,7 +66,9 @@ final class Facts implements Closeable {
                 if (l.on && l.of.isEmpty() && (l.kind == Fit.Kind.DENSITY || l.kind == Fit.Kind.LANGUAGE)) files.add(l.part.open(stop));
             }
             Looks looks = new Looks(files, d.want());
-            String name = real != null ? Looks.plain(real.loadLabel(Phone.apps()).toString()) : looks.text(apk.label), v = apk.version.isEmpty() ? looks.text(apk.manifest.android(VERSION)) : Looks.plain(apk.version);
+            // Android's own reader sees the same as this one, and maybe more. It is made for good packages, so it gets only what could be read here.
+            seen = real == null && looks.whole && files.get(0).length(Apk.MANIFEST) <= PLAIN ? Phone.asked(b.base().spot.source.file(b.base().spot.path)) : new String[0];
+            String name = real != null ? Phone.name(real) : looks.text(apk.label), v = apk.version.isEmpty() ? looks.text(apk.manifest.android(VERSION)) : Looks.plain(apk.version);
             label = name.isEmpty() ? apk.id : name;
             version = v.isEmpty() ? Long.toString(apk.code) : v;
             int size = Math.round(ICON * d.density / (float) DisplayMetrics.DENSITY_DEFAULT);
@@ -68,7 +76,16 @@ final class Facts implements Closeable {
         } finally {
             for (ApkFile f : files) f.close();
         }
-        for (String f : apk.features) if (!Phone.apps().hasSystemFeature(f)) lacks.add(f);
+        for (String f : apk.features) if (!Phone.apps().hasSystemFeature(f)) lacks.add(Looks.plain(f));
+        String twin = b.extras.isEmpty() ? null : Phone.twin(apk.id);
+        if (twin != null) {
+            b.extras.clear();
+            b.notes.add("Its large files are left out. They would end up in the folder of another app, “" + twin + "”: the names differ only in large and small letters, and the storage takes them for the same.");
+        }
+        boolean unclear = false;
+        for (Bundle.Part p : b.parts) unclear |= p.apk != null && p.apk.unclear;
+        if (unclear && b.parts.size() > 1) b.notes.add("It tells Android in an unusual way who may use some of its services. So this page may not show everything that it can become in Android's settings.");
+        this.real = real != null;
         again();
     }
 
@@ -91,11 +108,28 @@ final class Facts implements Closeable {
         }
     }
 
+    /** Everybody who signed it or had a key before the ones who did, as far as that is known by now. */
+    private List<X509Certificate> makers() {
+        Signature s = signed();
+        List<X509Certificate> all = new ArrayList<>(signature.signers);
+        all.addAll(s.signers);
+        all.addAll(s.earlier);
+        return all;
+    }
+
+    /** Whether the check has shown a key with which Android may allow more. */
+    boolean stale() {
+        return !grants.makers.containsAll(makers());
+    }
+
     /** Asks Android again what is installed now. */
     void again() {
         installed = Phone.installed(apk.id);
         owners = installed == null ? new ArrayList<>() : Phone.signers(installed);
-        grants = new Grants(apk, installed, device.sdk);
+        Set<String> guards = new HashSet<>();
+        for (Bundle.Part p : bundle.parts) if (p.apk != null) guards.addAll(p.apk.guards);
+        boolean known = real && installed != null && installed.requestedPermissions != null;
+        grants = new Grants(apk, guards, makers(), installed, known ? installed.requestedPermissions : seen, device.sdk);
         long code = installed == null ? 0 : installed.getLongVersionCode();
         state = installed == null ? State.NEW : apk.code > code ? State.UPDATE : apk.code == code ? State.SAME : State.OLDER;
     }

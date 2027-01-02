@@ -24,6 +24,11 @@ final class Value {
         return type == REFERENCE || type == LATE_REFERENCE;
     }
 
+    /** Written as "@null" or "@empty", which Android takes as if nothing was written. */
+    boolean isNothing() {
+        return type == NOTHING || isReference() && data == 0;
+    }
+
     boolean isColor() {
         return type >= FIRST_COLOR && type <= LAST_COLOR;
     }

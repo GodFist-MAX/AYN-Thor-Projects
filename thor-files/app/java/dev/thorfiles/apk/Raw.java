@@ -23,6 +23,10 @@ final class Raw {
         return new SourceException(SourceException.Kind.DAMAGED, "This app package is damaged.");
     }
 
+    static SourceException trap() {
+        return new SourceException(SourceException.Kind.DAMAGED, "A list in this app package is far too long. It looks like a trap.");
+    }
+
     int size() {
         return size;
     }
@@ -63,6 +67,14 @@ final class Raw {
         byte[] own = new byte[size];
         System.arraycopy(b, from, own, 0, size);
         return own;
+    }
+
+    /** How many bytes there are from here to the next zero. */
+    int toZero(long i) throws SourceException {
+        int a = at(i, 1), end = a;
+        while (end < from + size && b[end] != 0) end++;
+        if (end == from + size) throw damaged();
+        return end - a;
     }
 
     String text(long i, int n, Charset charset) throws SourceException {

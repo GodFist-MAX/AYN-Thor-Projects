@@ -8,7 +8,6 @@ import com.android.apksig.util.DataSource;
 
 import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.Stop;
-import dev.thorfiles.fs.StoppedException;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -133,16 +132,13 @@ final class Signature {
     /** Reads all of the package and says whether Android will take it. Tells how many bytes it has read, which can be more than there are. */
     static Signature check(ApkFile f, int sdk, LongConsumer way) throws IOException {
         ApkVerifier.Result r;
+        Way w = new Way(way);
         try {
-            r = new ApkVerifier.Builder(new All(f, 0, f.size, new long[1], way)).setMinCheckedPlatformVersion(sdk).build().verify();
-        } catch (ApkFormatException | NoSuchAlgorithmException | RuntimeException e) {
+            r = new ApkVerifier.Builder(new All(f, 0, f.size, w)).setMinCheckedPlatformVersion(sdk).build().verify();
+        } catch (ApkFormatException | NoSuchAlgorithmException | IOException | RuntimeException | OutOfMemoryError e) {
+            // The library says in many ways what it doesn't like about the package. A fault in reading it is something else.
+            if (w.fault != null) throw w.fault;
             return wrong("Its signature can't be checked. Android won't install it.", e.getMessage());
-        } catch (StoppedException e) {
-            throw e;
-        } catch (IOException e) {
-            // What the library couldn't read comes wrapped.
-            for (Throwable t = e; t != null; t = t.getCause()) if (t instanceof SourceException || t instanceof StoppedException) throw (IOException) t;
-            throw e;
         }
         if (!r.isVerified()) {
             ApkVerifier.IssueWithParams first = r.getAllErrors().isEmpty() ? null : r.getAllErrors().get(0);
@@ -161,19 +157,28 @@ final class Signature {
         return new Signature(r.getSignerCertificates(), before, true, null, null);
     }
 
+    /** How far the library is, and what stopped it from reading on, or null. */
+    private static final class Way {
+        private final LongConsumer to;
+        private long done;
+        private IOException fault;
+
+        Way(LongConsumer to) {
+            this.to = to;
+        }
+    }
+
     /** The package as the library wants to read it. */
     private static final class All implements DataSource {
         private static final int PIECE = 1 << 20;
         private final ApkFile f;
         private final long from, size;
-        private final long[] done;
-        private final LongConsumer way;
+        private final Way way;
 
-        All(ApkFile f, long from, long size, long[] done, LongConsumer way) {
+        All(ApkFile f, long from, long size, Way way) {
             this.f = f;
             this.from = from;
             this.size = size;
-            this.done = done;
             this.way = way;
         }
 
@@ -197,9 +202,15 @@ final class Signature {
         }
 
         private byte[] read(long offset, int n) throws IOException {
-            byte[] b = f.read(from + offset, n);
-            if (way != null && n > 0) way.accept(done[0] += n);
-            return b;
+            try {
+                byte[] b = f.read(from + offset, n);
+                way.done += n;
+                if (n > 0 && way.to != null) way.to.accept(way.done);
+                return b;
+            } catch (IOException e) {
+                way.fault = e;
+                throw e;
+            }
         }
 
         @Override
@@ -216,7 +227,7 @@ final class Signature {
         @Override
         public DataSource slice(long offset, long n) {
             inside(offset, n);
-            return new All(f, from + offset, n, done, way);
+            return new All(f, from + offset, n, way);
         }
     }
 

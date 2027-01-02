@@ -132,6 +132,8 @@ final class Bundle implements Closeable {
             if (one.apk != null) {
                 if (several(one)) beside(one, around, stop);
                 else parts.add(one);
+                // Each part could say something else about what stands in the table.
+                if (parts.size() > 1 && base().apk.vague) throw Apk.hides();
                 return;
             }
             fault = new SourceException(SourceException.Kind.DAMAGED, one.fault);
@@ -149,6 +151,7 @@ final class Bundle implements Closeable {
         }
         notes.addAll(inside.notes());
         unpack(files, device, stop);
+        if (parts.size() > 1 && base().apk.vague) throw Apk.hides();
         if (parts.isEmpty()) throw fault instanceof SourceException && ((SourceException) fault).kind == SourceException.Kind.DAMAGED ? fault
                 : new SourceException(SourceException.Kind.UNSUPPORTED, "There is no app in this file.");
     }

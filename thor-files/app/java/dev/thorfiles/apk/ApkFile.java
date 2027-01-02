@@ -51,7 +51,7 @@ final class ApkFile implements Closeable {
             list = r.u32(at + 16);
             int count = r.u16(at + 10);
             if (end + END_SIZE + r.u16(at + 20) != size || list + length > end) throw Raw.damaged();
-            if (length > LARGEST_LIST) throw huge();
+            if (length > LARGEST_LIST) throw Raw.trap();
             list(new Raw(read(list, (int) length)), count);
         } catch (IOException | RuntimeException | Error e) {
             in.close();
@@ -61,10 +61,6 @@ final class ApkFile implements Closeable {
 
     private static SourceException foreign() {
         return new SourceException(SourceException.Kind.UNSUPPORTED, "This isn't an app package, or only the start of one.");
-    }
-
-    private static SourceException huge() {
-        return new SourceException(SourceException.Kind.UNSUPPORTED, "A list in this app package is far too long. It looks like a trap.");
     }
 
     private void list(Raw r, int count) throws IOException {
@@ -89,6 +85,12 @@ final class ApkFile implements Closeable {
         return Collections.unmodifiableSet(entries.keySet());
     }
 
+    /** How many bytes the file with this name has, or 0. */
+    long length(String name) {
+        Entry e = entries.get(name);
+        return e == null ? 0 : e.size;
+    }
+
     /** Bytes of the package itself. */
     synchronized byte[] read(long from, int n) throws IOException {
         if (from < 0 || n < 0 || from > size - n) throw Raw.damaged();
@@ -105,7 +107,7 @@ final class ApkFile implements Closeable {
     byte[] file(String name, int most) throws IOException {
         Entry e = entries.get(name);
         if (e == null) return null;
-        if (e.size > most || e.packed > most) throw huge();
+        if (e.size > most || e.packed > most) throw Raw.trap();
         Raw head = new Raw(read(e.head, 30));
         if (head.i32(0) != FILE) throw Raw.damaged();
         long from = e.head + 30 + head.u16(26) + head.u16(28);

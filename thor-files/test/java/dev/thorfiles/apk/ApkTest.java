@@ -122,7 +122,7 @@ public final class ApkTest {
         Check.fails(SourceException.Kind.UNSUPPORTED, () -> apk(moved));
         // An entry that points into another one, or out of the file.
         Check.fails(SourceException.Kind.DAMAGED, () -> apk(new MadeZip().file("a", "a").at(1 << 20).file("AndroidManifest.xml", m).bytes()));
-        Check.fails(SourceException.Kind.UNSUPPORTED, () -> apk(new MadeZip().claims(1 << 30, 1 << 30).file("AndroidManifest.xml", m).bytes()));
+        Check.fails(SourceException.Kind.DAMAGED, () -> apk(new MadeZip().claims(1 << 30, 1 << 30).file("AndroidManifest.xml", m).bytes()));
         for (String id : new String[] {"", "1a.b", "a b", "a/b", "../../data", "a.b\u202Ec", "a..b", "a.", "é.b"}) {
             Check.fails(SourceException.Kind.DAMAGED, () -> apk(MadeApk.apk(MadeApk.manifest(id, 1, null))));
         }
@@ -142,7 +142,10 @@ public final class ApkTest {
         Check.same("Good app", Looks.plain("  Good\n\t app\u0000 "));
         Check.same("Pay gpj.exe", Looks.plain("Pay \u202Egpj\u202C.exe"));
         Check.same("é日本😀", Looks.plain("é日本😀\uD800"));
-        Check.same(200, Looks.plain("x".repeat(5000)).length());
+        Check.same("x".repeat(199) + "…", Looks.plain("x".repeat(5000)));
+        Check.same("x".repeat(200), Looks.plain("x".repeat(200)));
+        Check.same("x".repeat(198) + "…", Looks.plain("x".repeat(198) + "😀y"));
+        Check.same("one…", Looks.plain("one two three", 5));
         Check.same("", Looks.plain("\u200B\u2060\uFEFF"));
     }
 
@@ -201,7 +204,7 @@ public final class ApkTest {
             at = next;
         }
         byte[] deep = MadeApk.xml(top);
-        Check.fails(SourceException.Kind.UNSUPPORTED, () -> Xml.read(deep));
+        Check.fails(SourceException.Kind.DAMAGED, () -> Xml.read(deep));
         // A reference that leads to itself.
         byte[] table = sample("garden.arsc");
         Table t = new Table(table);

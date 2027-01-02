@@ -1,36 +1,41 @@
 package dev.thorfiles.apk;
 
-import android.graphics.Path;
-
 import dev.thorfiles.fs.SourceException;
 
 /** Reads the lines and curves of a picture that is written as text, such as "M30,74h48v6a4,4 0 0 1 -4,4z". */
 final class Curves {
+    /** What draws them. All places are measured from the same corner. */
+    interface Pen {
+        void move(float x, float y);
+
+        void line(float x, float y);
+
+        void quad(float ax, float ay, float x, float y);
+
+        void cubic(float ax, float ay, float bx, float by, float x, float y);
+
+        void close();
+    }
+
     private static final int MOST = 400_000;
     private final String s;
-    private final Path path = new Path();
+    private final Pen pen;
     private int at;
     /** Where the pen is, where this piece started, and the last handle of a curve, which the next one can mirror. */
     private float x, y, startX, startY, handleX, handleY;
 
-    private Curves(String s) {
+    private Curves(String s, Pen pen) {
         this.s = s;
+        this.pen = pen;
     }
 
-    static Path read(String s) throws SourceException {
+    static void read(String s, Pen pen) throws SourceException {
         if (s.length() > MOST) throw Raw.damaged();
-        Curves c = new Curves(s);
-        c.read();
-        return c.path;
+        new Curves(s, pen).read();
     }
 
     private void space() {
         while (at < s.length() && (s.charAt(at) <= ' ' || s.charAt(at) == ',')) at++;
-    }
-
-    private boolean number() {
-        space();
-        return at < s.length() && "+-.0123456789".indexOf(s.charAt(at)) >= 0;
     }
 
     private float next() throws SourceException {
@@ -72,14 +77,11 @@ final class Curves {
         for (space(); at < s.length(); space()) {
             char c = s.charAt(at);
             if (Character.isLetter(c)) at++;
-            // Without a letter the last one counts again, and after a move come lines.
-            else if (last == 0) throw Raw.damaged();
+            // Without a letter the last one counts again, and after a move come lines. The end of a piece has nothing that could go on.
+            else if (last == 0 || last == 'z' || last == 'Z') throw Raw.damaged();
             else c = last == 'M' ? 'L' : last == 'm' ? 'l' : last;
             step(c, last);
             last = c;
-            if (c == 'z' || c == 'Z') {
-                if (number()) throw Raw.damaged();
-            }
         }
     }
 
@@ -90,20 +92,20 @@ final class Curves {
             case 'M':
                 x = startX = ox + next();
                 y = startY = oy + next();
-                path.moveTo(x, y);
+                pen.move(x, y);
                 break;
             case 'L':
                 x = ox + next();
                 y = oy + next();
-                path.lineTo(x, y);
+                pen.line(x, y);
                 break;
             case 'H':
                 x = ox + next();
-                path.lineTo(x, y);
+                pen.line(x, y);
                 break;
             case 'V':
                 y = oy + next();
-                path.lineTo(x, y);
+                pen.line(x, y);
                 break;
             case 'C': {
                 float ax = ox + next(), ay = oy + next();
@@ -135,7 +137,7 @@ final class Curves {
                 break;
             }
             case 'Z':
-                path.close();
+                pen.close();
                 x = startX;
                 y = startY;
                 break;
@@ -149,7 +151,7 @@ final class Curves {
         handleY = oy + next();
         x = ox + next();
         y = oy + next();
-        path.cubicTo(ax, ay, handleX, handleY, x, y);
+        pen.cubic(ax, ay, handleX, handleY, x, y);
     }
 
     private void quad(float ax, float ay, float ox, float oy) throws SourceException {
@@ -157,7 +159,7 @@ final class Curves {
         handleY = ay;
         x = ox + next();
         y = oy + next();
-        path.quadTo(ax, ay, x, y);
+        pen.quad(ax, ay, x, y);
     }
 
     /** As the standard for such pictures works it out: from the two ends to the middle, and from there in curves of a quarter at most. */
@@ -165,7 +167,7 @@ final class Curves {
         double a = Math.abs(rx), b = Math.abs(ry);
         if (x == ex && y == ey) return;
         if (a == 0 || b == 0) {
-            path.lineTo(ex, ey);
+            pen.line(ex, ey);
             return;
         }
         double t = Math.toRadians(turn % 360), cos = Math.cos(t), sin = Math.sin(t), dx = (x - ex) / 2.0, dy = (y - ey) / 2.0;
@@ -185,7 +187,7 @@ final class Curves {
             double u = from + i * step, v = u + step;
             double x1 = Math.cos(u) - k * Math.sin(u), y1 = Math.sin(u) + k * Math.cos(u), x2 = Math.cos(v) + k * Math.sin(v), y2 = Math.sin(v) - k * Math.cos(v);
             boolean end = i == n - 1;
-            path.cubicTo((float) (cx + a * cos * x1 - b * sin * y1), (float) (cy + a * sin * x1 + b * cos * y1), (float) (cx + a * cos * x2 - b * sin * y2),
+            pen.cubic((float) (cx + a * cos * x1 - b * sin * y1), (float) (cy + a * sin * x1 + b * cos * y1), (float) (cx + a * cos * x2 - b * sin * y2),
                     (float) (cy + a * sin * x2 + b * cos * y2), end ? ex : (float) (cx + a * cos * Math.cos(v) - b * sin * Math.sin(v)),
                     end ? ey : (float) (cy + a * sin * Math.cos(v) + b * cos * Math.sin(v)));
         }

@@ -226,14 +226,27 @@ abstract class AppPage extends Screen {
     private View wants() {
         Grants g = facts.grants;
         LinearLayout l = k.column(k.head("What it may do"));
-        if (g.powers.isEmpty() && g.asks.isEmpty()) {
-            l.addView(k.row(Icons.CHECK, "Nothing special", g.gets.isEmpty() && g.others.isEmpty() ? "It asks for no permissions at all" : "It asks for no permission that could do much harm"));
+        if (!facts.apk.shared.isEmpty()) {
+            l.addView(k.row(Icons.COPY, "It shares what it may do", g.partners.isEmpty() ? "With every app of the same maker that calls itself “" + Looks.plain(String.join(", ", facts.apk.shared)) + "”. None is installed"
+                    : "What " + some(g.partners) + " may do, this app may do too, and the other way round"));
+        }
+        if (g.powers.isEmpty() && g.given.isEmpty() && g.asks.isEmpty()) {
+            boolean none = g.gets.isEmpty() && g.closed.isEmpty() && g.others.isEmpty();
+            l.addView(k.row(Icons.CHECK, "Nothing special", none ? "It asks for no permissions at all" : "It asks for no permission that could do much harm"));
         }
         group(l, "Only if you turn it on in Android's settings", g.powers);
-        group(l, "It asks you before it does this", g.asks);
+        group(l, "As soon as it is installed, without a question", g.given);
+        group(l, g.old ? "As soon as it is installed. Android shows you the switches when it first starts" : "It asks you before it does this", g.asks);
         fold(l, "Without asking", g.gets);
+        fold(l, "Only for certain apps", g.closed);
         fold(l, "Not known here", g.others);
         return l;
+    }
+
+    /** “Clock”, “Notes”, “Mail” and 3 more. */
+    private static String some(List<String> names) {
+        int n = names.size(), shown = n <= 4 ? n : 3;
+        return "“" + String.join("”, “", names.subList(0, shown)) + "”" + (shown < n ? " and " + (n - shown) + " more" : "");
     }
 
     private void group(LinearLayout l, String title, List<Grants.Grant> some) {
@@ -257,6 +270,8 @@ abstract class AppPage extends Screen {
             Ask a = new Ask(g.title).icon(g.icon);
             if (g.note != null) a.text(g.note);
             a.mono(g.name);
+            if (g.from != null) a.text(g.from);
+            if (g.only != null) a.text(g.only);
             String more = more(g);
             if (more != null) a.text(more);
             a.main("OK", null).show();

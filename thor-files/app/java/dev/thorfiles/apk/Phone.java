@@ -22,6 +22,7 @@ import dev.thorfiles.app.Deck;
 
 import java.io.ByteArrayInputStream;
 import java.io.Closeable;
+import java.io.File;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
@@ -100,6 +101,45 @@ final class Phone {
         return all;
     }
 
+    /** Whether one of these has signed that app. Android then trusts both in the same way. */
+    static boolean signedBy(String id, List<X509Certificate> signers) {
+        try {
+            for (X509Certificate c : signers) if (apps().hasSigningCertificate(id, c.getEncoded(), PackageManager.CERT_INPUT_RAW_X509)) return true;
+        } catch (CertificateException e) {
+            // Then it can't be one that Android knows.
+        }
+        return false;
+    }
+
+    /** The permissions that Android's own reader finds in this package. Empty if it can't read it. */
+    static String[] asked(File apk) {
+        PackageInfo p = null;
+        try {
+            p = apk == null ? null : apps().getPackageArchiveInfo(apk.getPath(), PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS));
+        } catch (RuntimeException | OutOfMemoryError e) {
+            // Then nobody can compare.
+        }
+        return p == null || p.requestedPermissions == null ? new String[0] : p.requestedPermissions;
+    }
+
+    /** The installed apps that share all that they may do under one of these names. */
+    static List<PackageInfo> sharing(Set<String> names) {
+        List<PackageInfo> some = new ArrayList<>();
+        if (names.isEmpty()) return some;
+        for (PackageInfo p : apps().getInstalledPackages(PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS))) {
+            if (p.applicationInfo != null && names.contains(p.sharedUserId)) some.add(p);
+        }
+        return some;
+    }
+
+    /** An installed app whose name differs from this one only in large and small letters, or null. The storage can't tell their folders apart. */
+    static String twin(String id) {
+        for (ApplicationInfo a : apps().getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0))) {
+            if (a.packageName.equalsIgnoreCase(id) && !a.packageName.equals(id)) return a.packageName;
+        }
+        return null;
+    }
+
     static boolean isSystem(ApplicationInfo a) {
         return (a.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
     }
@@ -113,11 +153,24 @@ final class Phone {
         return Drawing.draw(a.loadUnbadgedIcon(apps()), size);
     }
 
+    static String name(ApplicationInfo a) {
+        return Looks.plain(a.loadLabel(apps()).toString());
+    }
+
+    /** What an app is called, or what Android knows it by if it isn't there. */
+    static String name(String id) {
+        try {
+            return name(apps().getApplicationInfo(id, 0));
+        } catch (PackageManager.NameNotFoundException e) {
+            return id;
+        }
+    }
+
     /** What installed it, such as "Play Store", or null if nobody knows. */
     static String installer(String id) {
         try {
             String by = apps().getInstallSourceInfo(id).getInstallingPackageName();
-            return by == null ? null : Looks.plain(apps().getApplicationInfo(by, 0).loadLabel(apps()).toString());
+            return by == null ? null : name(apps().getApplicationInfo(by, 0));
         } catch (PackageManager.NameNotFoundException e) {
             return null;
         }

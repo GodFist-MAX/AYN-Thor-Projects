@@ -11,10 +11,8 @@ import java.util.Map;
 /** An XML file as the app packer compiles it: a tree of tags. The one at the top may be missing its name only in damaged files. */
 final class Xml {
     static final String ANDROID = "http://schemas.android.com/apk/res/android";
-    private static final int TEXTS = 0x0001, FILE = 0x0003, SPACE = 0x0100, TAG = 0x0102, END = 0x0103, TEXT = 0x0104, NUMBERS = 0x0180;
-    private static final int DEEPEST = 200, MOST = 300_000;
-
-    /** What it starts with. */
+    private static final int TEXTS = 0x0001, SPACE = 0x0100, TAG = 0x0102, END = 0x0103, TEXT = 0x0104, LAST = 0x017F, NUMBERS = 0x0180;
+    private static final int DEEPEST = 200, MOST = 300_000, LETTERS = 32 << 20;
 
     static final class Attribute {
         /** Android knows its own attributes by this number alone. 0 if it has none. */
@@ -23,13 +21,16 @@ final class Xml {
         final Value value;
         /** The text that the value was made from, or null. Android reads some attributes from this one. */
         final String raw;
+        /** Whether Android doesn't find it under this name. */
+        private final boolean odd;
 
-        Attribute(int id, String space, String name, Value value, String raw) {
+        private Attribute(int id, String space, String name, Value value, String raw, boolean odd) {
             this.id = id;
             this.space = space;
             this.name = name;
             this.value = value;
             this.raw = raw;
+            this.odd = odd;
         }
     }
 
@@ -37,7 +38,7 @@ final class Xml {
     final List<Attribute> attributes = new ArrayList<>();
     final List<Xml> children = new ArrayList<>();
     /** The text between its tags, or null. */
-    String text;
+    StringBuilder text;
     /** The short names of namespaces, by their addresses. Only the top tag has them. */
     Map<String, String> spaces;
 
@@ -58,23 +59,24 @@ final class Xml {
         Xml top = null;
         Map<String, String> spaces = new LinkedHashMap<>();
         ArrayDeque<Xml> open = new ArrayDeque<>();
+        boolean begun = false;
         int count = 0;
+        long letters = 0;
         for (long at = all.u16(2), end = Math.min(all.size(), all.u32(4)); at + 8 <= end; ) {
             int type = all.u16(at), head = all.u16(at + 2);
             long size = all.u32(at + 4);
             if (size < 8 || head > size || size > end - at) throw Raw.damaged();
             Raw chunk = all.piece(at, size);
             at += size;
-            if (type == TEXTS) {
-                if (texts == null) texts = new Strings(chunk);
-                continue;
-            }
-            if (type == NUMBERS) {
+            // Of several lists the last one counts for Android, as long as it stands before everything else.
+            if (type == TEXTS && !begun) {
+                texts = new Strings(chunk);
+            } else if (type == NUMBERS && !begun) {
                 ids = new int[(int) ((size - head) / 4)];
                 for (int i = 0; i < ids.length; i++) ids[i] = chunk.i32(head + 4L * i);
-                continue;
             }
-            if (type < SPACE || type > TEXT) continue;
+            if (type < SPACE || type > LAST) continue;
+            begun = true;
             if (texts == null) throw Raw.damaged();
             switch (type) {
                 case SPACE:
@@ -82,9 +84,7 @@ final class Xml {
                     break;
                 case TAG:
                     Xml tag = tag(chunk, head, texts, ids);
-                    if (++count > MOST || open.size() >= DEEPEST) {
-                        throw new SourceException(SourceException.Kind.UNSUPPORTED, "A list in this app package is far too long. It looks like a trap.");
-                    }
+                    if (++count > MOST || open.size() >= DEEPEST) throw Raw.trap();
                     if (!open.isEmpty()) open.peek().children.add(tag);
                     else if (top == null) top = tag;
                     open.push(tag);
@@ -94,7 +94,10 @@ final class Xml {
                     break;
                 case TEXT:
                     String s = texts.get(chunk.i32(head));
-                    if (s != null && !open.isEmpty()) open.peek().text = open.peek().text == null ? s : open.peek().text + s;
+                    if (s == null || open.isEmpty()) break;
+                    if ((letters += s.length()) > LETTERS) throw Raw.trap();
+                    if (open.peek().text == null) open.peek().text = new StringBuilder();
+                    open.peek().text.append(s);
                     break;
                 default:
                     break;
@@ -113,21 +116,23 @@ final class Xml {
             long a = first + (long) i * step;
             int name = r.i32(a + 4), type = r.u8(a + 15), data = r.i32(a + 16);
             x.attributes.add(new Attribute(name >= 0 && name < ids.length ? ids[name] : 0, texts.get(r.i32(a)), texts.get(name),
-                    new Value(type, data, type == Value.TEXT ? texts.get(data) : null), texts.get(r.i32(a + 8))));
+                    new Value(type, data, type == Value.TEXT ? texts.get(data) : null), texts.get(r.i32(a + 8)), texts.odd(name)));
         }
         return x;
     }
 
-    /** One of Android's own attributes, or null. */
+    /** One of Android's own attributes, or null. Android expects them in the order of their numbers, and doesn't find one that stands behind a higher one. */
     Value android(int id) {
-        for (Attribute a : attributes) if (a.id == id) return a.value;
+        for (Attribute a : attributes) {
+            if (Integer.compareUnsigned(a.id, id) >= 0) return a.id == id && !a.value.isNothing() ? a.value : null;
+        }
         return null;
     }
 
     /** An attribute without a namespace, or null. */
     String plain(String name) {
         for (Attribute a : attributes) {
-            if (name.equals(a.name) && (a.space == null || a.space.isEmpty())) return a.raw != null ? a.raw : a.value.toString();
+            if (name.equals(a.name) && a.space == null && !a.odd) return a.raw != null ? a.raw : a.value.toString();
         }
         return null;
     }

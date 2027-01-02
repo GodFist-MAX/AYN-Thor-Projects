@@ -61,13 +61,13 @@ final class XmlText {
         b.append(in).append('<').append(name);
         if (in.length() + name.length() + flat.length() <= WIDE) b.append(flat);
         else for (String s : all) b.append('\n').append(in).append("    ").append(s);
-        boolean text = x.text != null && !x.text.trim().isEmpty();
-        if (x.children.isEmpty() && !text) {
+        String text = x.text == null ? "" : x.text.toString().trim();
+        if (x.children.isEmpty() && text.isEmpty()) {
             b.append(" />\n");
             return;
         }
         b.append('>');
-        if (text) b.append(quoted(x.text.trim()));
+        b.append(quoted(text));
         if (!x.children.isEmpty()) {
             b.append('\n');
             for (Xml c : x.children) {
