@@ -282,13 +282,12 @@ final class Vault implements Closeable {
         }
         if (empty == null && tooMuch != null) throw tooMuch;
         if (empty == null) return null;
-        if (keys.lost(empty.keyFile.vault)) throw keys.none();
-        empty.checkEmpty(anyway);
+        empty.checkEmpty(keys, anyway);
         return empty.start(keys);
     }
 
     /** For a vault without its first folder. Programs that copy folders can leave out empty ones, and then that is missing. */
-    private void checkEmpty(boolean anyway) throws IOException {
+    private void checkEmpty(Keys keys, boolean anyway) throws IOException {
         List<Id> others = new ArrayList<>();
         if (disk.has(DATA)) {
             disk.list(DATA, n -> {
@@ -296,7 +295,10 @@ final class Vault implements Closeable {
                 if (id != null) others.add(id);
             });
         }
-        if (!others.isEmpty() && !ownsAny(others)) throw new SourceException(Kind.DAMAGED, "The key file in this folder belongs to another vault.");
+        boolean mine = ownsAny(others), lost = keys.lost(keyFile.vault);
+        // With only the app's own copy of the key file, any folder with "data" in it could be meant.
+        if (lost && !mine) throw keys.none();
+        if (!others.isEmpty() && !mine) throw new SourceException(Kind.DAMAGED, "The key file in this folder belongs to another vault.");
         if (anyway) return;
         throw Unsure.missing(others.isEmpty() ? "There are no files in the folder of this vault. That is right if the vault was empty." : "A part of this vault is missing in its folder.");
     }

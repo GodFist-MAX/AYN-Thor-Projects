@@ -349,11 +349,30 @@ public class KeyFilesTest {
             d.remove(Vault.KEY);
             TamperTest.write(v, "/new", new byte[1]);
         });
-        Check.fails(Vault.Unsure.class, () -> Vault.open(d, PASSWORD, null));
-        Vault left = anyway(d, PASSWORD);
-        Check.same(0, TamperTest.names(left, "/").size());
-        Checkup.run(left, (p, n, of) -> { }, Stop.NEVER);
-        Check.same(new byte[] {1}, TamperTest.read(left, "/Recovered folder/x"));
+        for (boolean keysToo : new boolean[] {false, true}) {
+            FakeDisk e = d.afterKill();
+            if (keysToo) e.remove(own);
+            Check.fails(Vault.Unsure.class, () -> Vault.open(e, PASSWORD, first));
+            Vault left = anyway(e, PASSWORD, first);
+            Check.same(0, TamperTest.names(left, "/").size());
+            Checkup.run(left, (p, n, of) -> { }, Stop.NEVER);
+            Check.same(new byte[] {1}, TamperTest.read(left, "/Recovered folder/x"));
+            healed(e, first);
+        }
+    }
+
+    /** Only the app's own copy of the key file fits, and nothing in the folder is the vault's. */
+    @Test
+    public void noVaultAtAll() throws IOException {
+        FakeDisk d = new FakeDisk();
+        d.makeFolder(Vault.DATA);
+        for (boolean anyway : new boolean[] {false, true}) {
+            Check.fails(Kind.NOT_FOUND, () -> Vault.open(d, PASSWORD, Collections.singletonList(first), anyway));
+        }
+        FakeDisk other = new FakeDisk();
+        TamperTest.write(Vault.create(other, OTHER, SlowKeyTest.QUICK, ""), "/file", new byte[] {7});
+        for (String f : other.files()) if (Vault.isKey(f)) other.remove(f);
+        Check.fails(Kind.NOT_FOUND, () -> Vault.open(other, PASSWORD, Collections.singletonList(first), true));
     }
 
     @Test
