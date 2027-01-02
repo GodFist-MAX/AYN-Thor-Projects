@@ -5,10 +5,8 @@ import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.Matrix;
 import android.graphics.Paint;
-import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
-import android.view.MotionEvent;
 
 /**
  * One line of a list or a form: an icon or a picture, a name, a second line, and something at its end. A long name
@@ -20,7 +18,6 @@ public class Row extends Drawn {
     private final Words title, note, end;
     private final Matrix matrix = new Matrix();
     private final RectF box = new RectF();
-    private final Rect hit = new Rect();
     private Icon icon, endIcon;
     private int iconColor, noteColor;
     private Bitmap picture;
@@ -28,8 +25,6 @@ public class Row extends Drawn {
     private boolean solid, marked, compact;
     private int iconSize = 40;
     private double part = -2;
-    private Runnable onIcon;
-    private boolean downOnIcon;
 
     protected Row(Kit k) {
         super(k, 10);
@@ -149,13 +144,8 @@ public class Row extends Drawn {
 
     /** What a tap on the icon does. In lists of files it marks the file. */
     public Row onIcon(Runnable r) {
-        onIcon = r;
+        onPart(r);
         return this;
-    }
-
-    /** Whether the finger came down on the icon, and a tap there means something else. */
-    boolean downOnIcon() {
-        return onIcon != null && downOnIcon;
     }
 
     public Row enabled(boolean b) {
@@ -274,7 +264,7 @@ public class Row extends Drawn {
 
     private void drawIcon(Canvas c, float l, float t, int size) {
         float r = k.dp(10);
-        if (marked && onIcon != null) {
+        if (marked && hasPart()) {
             box(c, l, t, l + size, t + size, r, k.accent);
             float s = size * 0.62f;
             Icons.CHECK.draw(c, l + (size - s) / 2, t + (size - s) / 2, s, look.on(k.accent));
@@ -303,18 +293,7 @@ public class Row extends Drawn {
     }
 
     @Override
-    public boolean onTouchEvent(MotionEvent e) {
-        if (onIcon != null && iconBox() > 0) {
-            hit.set(0, 0, k.dp(12) + iconBox() + k.dp(6), getHeight());
-            boolean on = hit.contains((int) e.getX(), (int) e.getY());
-            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) downOnIcon = on;
-            if (e.getActionMasked() == MotionEvent.ACTION_UP && downOnIcon && on && isPressed()) {
-                setPressed(false);
-                cancelLongPress();
-                onIcon.run();
-                return true;
-            }
-        }
-        return super.onTouchEvent(e);
+    boolean isPart(float x, float y) {
+        return iconBox() > 0 && x < k.dp(12) + iconBox() + k.dp(6);
     }
 }

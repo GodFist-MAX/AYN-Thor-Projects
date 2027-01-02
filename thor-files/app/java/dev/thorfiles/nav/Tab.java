@@ -46,6 +46,8 @@ final class Tab {
     private Spot spot;
     /** A folder that is opened once the tab is in front, as {@link Spot#save} wrote it, and its name. */
     private String saved, savedName;
+    /** Whether opening it may ask for a password. */
+    private boolean savedAsks;
     private Listing listing;
     private ViewMode mode = ViewMode.NORMAL;
     /** Whether most of the files are pictures. Null until the first of them are there, and then it stays, or the list would jump. */
@@ -77,7 +79,7 @@ final class Tab {
     private void leave(Spot from) {
         gone = from;
         Work.run(stop -> {
-            for (Spot s = from.up(); s != null; s = s.up()) {
+            for (Spot s = Closed.up(from); s != null; s = Closed.up(s)) {
                 Spot held = s.hold();
                 try {
                     FileItem i = held.source.stat(held.path, stop);
@@ -92,7 +94,7 @@ final class Tab {
             Say.it("“" + from.name() + "” isn't there any more.");
             place = null;
             wanted = null;
-            show(up);
+            show(up, true);
         }, e -> { });
     }
 
@@ -104,9 +106,10 @@ final class Tab {
         return listing;
     }
 
-    void restore(String folder, String name) {
+    void restore(String folder, String name, boolean asks) {
         saved = folder;
         savedName = name;
+        savedAsks = asks;
     }
 
     /** What to write down for the next start, "" for the places. */
@@ -159,7 +162,7 @@ final class Tab {
             saved = null;
             if (!s.isEmpty()) {
                 Work.run(stop -> Spot.parse(s), found -> {
-                    if (spot == null) show(found);
+                    if (spot == null) show(found, savedAsks);
                 }, e -> { });
             }
         } else if (listing != null) {
@@ -178,7 +181,8 @@ final class Tab {
         return new Visit(spot, place);
     }
 
-    void go(Spot to, String item) {
+    void go(Spot folder, String item) {
+        Spot to = Closed.reach(folder);
         if (to.equals(spot)) {
             wanted = item;
             changed();
@@ -189,18 +193,24 @@ final class Tab {
         forward.clear();
         place = null;
         wanted = item;
-        show(to);
+        show(to, true);
+    }
+
+    /** A folder that Android keeps closed may be open now. */
+    void tryClosed() {
+        if (listing != null && listing.problem() != null && !Closed.reach(spot).equals(spot)) show(spot, true);
     }
 
     /** Null shows the places. */
-    private void show(Spot to) {
+    private void show(Spot folder, boolean asks) {
+        Spot to = folder == null ? null : Closed.reach(folder);
         Listing old = listing;
         spot = to;
         marked.clear();
         anchor = null;
         pictures = null;
         mode = to == null ? ViewMode.NORMAL : Views.of(to);
-        listing = to == null ? null : new Listing(to, mode.order, mode.filter(), this::heard);
+        listing = to == null ? null : new Listing(to, asks, mode.order, mode.filter(), this::heard);
         if (listing != null) listing.open();
         // Only now, so that an archive that both are in doesn't get closed in between.
         if (old != null) old.close();
@@ -210,19 +220,19 @@ final class Tab {
     /** False at the very top. */
     boolean up() {
         if (spot == null) return false;
-        Spot up = spot.up();
+        Spot up = Closed.up(spot);
         if (up == null) {
             places();
             return true;
         }
-        Spot from = FilePath.parent(spot.path) == null ? spot.source.inside() : spot;
+        String from = Closed.pathIn(up, FilePath.parent(spot.path) == null ? spot.source.inside() : spot);
         // Going up right after going down leads to where the list was.
         if (!back.isEmpty() && up.equals(back.peek().spot)) {
             back();
-            wanted = from.path;
+            wanted = from;
             return true;
         }
-        go(up, from.path);
+        go(up, from);
         return true;
     }
 
@@ -232,7 +242,7 @@ final class Tab {
         forward.clear();
         place = null;
         wanted = null;
-        show(null);
+        show(null, true);
     }
 
     boolean canGoBack() {
@@ -257,17 +267,17 @@ final class Tab {
         Visit v = from.pop();
         place = v.place;
         wanted = null;
-        show(v.spot);
+        show(v.spot, true);
         return true;
     }
 
-    /** The source is locked now: everything that is known of it goes. */
+    /** The source is locked now: everything that is known of it goes. Whoever has locked it doesn't want to be asked for the password at once. */
     void forget() {
         back.clear();
         forward.clear();
         place = null;
         wanted = null;
-        show(new Spot(spot.source, "/"));
+        show(new Spot(spot.source, "/"), false);
     }
 
     // What is in it.
