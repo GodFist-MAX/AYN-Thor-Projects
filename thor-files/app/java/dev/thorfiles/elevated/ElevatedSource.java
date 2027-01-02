@@ -6,21 +6,27 @@ import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.FileSink;
 import dev.thorfiles.fs.FileSource;
 import dev.thorfiles.fs.SourceException;
+import dev.thorfiles.fs.Sources;
 import dev.thorfiles.fs.Space;
 import dev.thorfiles.fs.Stop;
+import dev.thorfiles.fs.StopSwitch;
 import dev.thorfiles.fs.StoppedException;
 
 import java.io.ByteArrayInputStream;
 import java.io.Closeable;
 import java.io.DataInputStream;
+import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.ClosedChannelException;
 import java.nio.channels.NonWritableChannelException;
 import java.nio.channels.SeekableByteChannel;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -345,15 +351,68 @@ final class ElevatedSource implements FileSource {
 
     // Changing.
 
+    /**
+     * Locks what keeps its files where something is about to change, or below that, such as an open vault. It can't notice
+     * the change by itself: Android's shared storage goes on showing what was there. Nobody can unlock it until the
+     * result is closed.
+     */
+    private static Closeable lockKept(String... paths) throws IOException {
+        List<Closeable> locks = new ArrayList<>();
+        Closeable all = () -> {
+            for (Closeable c : locks) c.close();
+        };
+        // This may be part of the very work that uses it, so it never waits.
+        StopSwitch now = new StopSwitch();
+        now.stop();
+        try {
+            for (FileSource s : Sources.open()) {
+                File kept = s.keptIn();
+                if (kept == null || !isNear(kept.getPath(), paths)) continue;
+                try {
+                    locks.add(s.lock(now));
+                } catch (StoppedException e) {
+                    throw new SourceException(SourceException.Kind.DENIED, "“" + s.name() + "” keeps its files there and is in use. Try it again when that is done.", e);
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            all.close();
+            throw e;
+        }
+        return all;
+    }
+
+    /** Whether one of the paths is the folder, lies in it, or is one above it. */
+    private static boolean isNear(String folder, String... paths) {
+        String f = same(folder);
+        if (f == null) return false;
+        for (String path : paths) {
+            String p = same(path);
+            if (p != null && (FilePath.isIn(f, p) || FilePath.isIn(p, f))) return true;
+        }
+        return false;
+    }
+
+    /** The same text for all the ways to one place. Cards and the shared storage don't tell capitals from small letters. */
+    private static String same(String path) {
+        String shown = Free.shown(path);
+        return shown == null ? null : shown.toLowerCase(Locale.ROOT);
+    }
+
     @Override
     public FileSink write(String path, long size, boolean replace, Stop stop) throws IOException {
         Line line = way.line(stop);
-        DataInputStream in = change(line, Wire.PUT, out -> {
-            out.writeUTF(path);
-            out.writeLong(size);
-            out.writeBoolean(replace);
-        }, stop);
-        return new Sink(line, in.readInt(), FilePath.join(FilePath.parent(path), in.readUTF()), stop);
+        Closeable kept = lockKept(path);
+        try {
+            DataInputStream in = change(line, Wire.PUT, out -> {
+                out.writeUTF(path);
+                out.writeLong(size);
+                out.writeBoolean(replace);
+            }, stop);
+            return new Sink(line, in.readInt(), FilePath.join(FilePath.parent(path), in.readUTF()), stop, kept);
+        } catch (IOException | RuntimeException e) {
+            kept.close();
+            throw e;
+        }
     }
 
     private final class Sink extends FileSink {
@@ -361,15 +420,17 @@ final class ElevatedSource implements FileSource {
         private final int number;
         private final String part;
         private final Stop stop;
+        private final Closeable kept;
         private final byte[] piece = new byte[Wire.PIECE];
         private int filled;
         private boolean closed;
 
-        Sink(Line line, int number, String part, Stop stop) {
+        Sink(Line line, int number, String part, Stop stop, Closeable kept) {
             this.line = line;
             this.number = number;
             this.part = part;
             this.stop = stop;
+            this.kept = kept;
         }
 
         @Override
@@ -419,10 +480,11 @@ final class ElevatedSource implements FileSource {
         }
 
         @Override
-        public void close() {
+        public void close() throws IOException {
             if (closed) return;
             closed = true;
             shut(line, number);
+            kept.close();
         }
     }
 
@@ -432,15 +494,21 @@ final class ElevatedSource implements FileSource {
         if (FilePath.name(path).equals(OWN) && Free.shared(path) == null) {
             throw new SourceException(SourceException.Kind.UNSUPPORTED, "There is no trash in this part of the device.");
         }
-        change(way.line(stop), Wire.MAKE_FOLDER, out -> out.writeUTF(path), stop);
+        Line line = way.line(stop);
+        try (Closeable kept = lockKept(path)) {
+            change(line, Wire.MAKE_FOLDER, out -> out.writeUTF(path), stop);
+        }
     }
 
     @Override
     public void move(String from, String to, Stop stop) throws IOException {
-        change(way.line(stop), Wire.MOVE, out -> {
-            out.writeUTF(from);
-            out.writeUTF(to);
-        }, stop);
+        Line line = way.line(stop);
+        try (Closeable kept = lockKept(from, to)) {
+            change(line, Wire.MOVE, out -> {
+                out.writeUTF(from);
+                out.writeUTF(to);
+            }, stop);
+        }
     }
 
     @Override
@@ -450,7 +518,10 @@ final class ElevatedSource implements FileSource {
 
     @Override
     public void delete(String path, Stop stop) throws IOException {
-        change(way.line(stop), Wire.DELETE, out -> out.writeUTF(path), stop);
+        Line line = way.line(stop);
+        try (Closeable kept = lockKept(path)) {
+            change(line, Wire.DELETE, out -> out.writeUTF(path), stop);
+        }
     }
 
     @Override

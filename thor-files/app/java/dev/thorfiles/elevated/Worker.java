@@ -30,6 +30,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * The end of the {@link Line} in the process that Shizuku or root has started. It does what {@link Wire} lists and
  * nothing else: it runs no commands and loads nothing. What lies outside {@link Free} places it changes only if the call
  * brings the user's yes along, and that is checked here, against the real path and not the one that was asked for.
+ *
+ * <p>An app can put a link into its own folder at any moment, also while this reads or writes there. So each call first
+ * takes hold of the place, then looks where that really is, and only then does its work, with the place that it holds.
  */
 final class Worker {
     private static final String NAME = "This device";
@@ -103,7 +106,7 @@ final class Worker {
                 read(opened(in.readInt(), SeekableByteChannel.class), in.readLong(), in.readInt(), out);
                 break;
             case Wire.WRITE: {
-                FileSink s = opened(in.readInt(), FileSink.class);
+                FileSink s = opened(in.readInt(), Writing.class).sink;
                 byte[] data = new byte[in.available()];
                 in.readFully(data);
                 s.write(data);
@@ -113,16 +116,16 @@ final class Worker {
                 String path = in.readUTF();
                 long size = in.readLong();
                 boolean replace = in.readBoolean();
-                FileSink s = put(change(path, Wire.texts(in)), size, replace);
-                out.writeInt(keep(s));
-                out.writeUTF(FilePath.name(s.part()));
+                Writing w = put(change(path, Wire.texts(in)), size, replace);
+                out.writeInt(keep(w));
+                out.writeUTF(FilePath.name(w.sink.part()));
                 break;
             }
             case Wire.TIME_OF_NEW:
-                opened(in.readInt(), FileSink.class).setTime(in.readLong());
+                opened(in.readInt(), Writing.class).sink.setTime(in.readLong());
                 break;
             case Wire.COMMIT:
-                opened(in.readInt(), FileSink.class).commit();
+                opened(in.readInt(), Writing.class).sink.commit();
                 break;
             case Wire.CLOSE: {
                 Closeable c = open.remove(in.readInt());
@@ -130,21 +133,32 @@ final class Worker {
                 break;
             }
             case Wire.MAKE_FOLDER:
-                makeFolder(change(in.readUTF(), Wire.texts(in)));
+                try (Place p = change(in.readUTF(), Wire.texts(in))) {
+                    device.makeFolder(p.way, Stop.NEVER);
+                    give(p.folder, p.way, false);
+                }
                 break;
             case Wire.MOVE: {
                 String from = in.readUTF(), to = in.readUTF();
                 Set<String> allowed = Wire.texts(in);
-                move(change(from, allowed), change(to, allowed));
+                try (Place a = change(from, allowed); Place b = change(to, allowed)) {
+                    move(a, b);
+                }
                 break;
             }
             case Wire.DELETE:
-                device.delete(change(in.readUTF(), Wire.texts(in)), Stop.NEVER);
+                try (Place p = change(in.readUTF(), Wire.texts(in))) {
+                    device.delete(p.way, Stop.NEVER);
+                }
                 break;
             case Wire.SET_TIME: {
                 String path = in.readUTF();
                 long time = in.readLong();
-                device.setTime(change(path, Wire.texts(in)), time, Stop.NEVER);
+                try (Place p = change(path, Wire.texts(in))) {
+                    // Java would set the time of what the link leads to.
+                    if (Files.isSymbolicLink(device.file(p.way).toPath())) throw new SourceException(SourceException.Kind.UNSUPPORTED, quoted(path) + " is a link, and that keeps its time.");
+                    device.setTime(p.way, time, Stop.NEVER);
+                }
                 break;
             }
             case Wire.SPACE:
@@ -173,6 +187,93 @@ final class Worker {
         return kind.cast(c);
     }
 
+    private static String quoted(String path) {
+        return path.equals("/") ? "This folder" : "“" + FilePath.name(path) + "”";
+    }
+
+    // Places.
+
+    /**
+     * Takes hold of a file or folder. Links on the way are followed, but none leads from an app's own folder to anywhere
+     * else. The app could have made it to get at files that only root can read, or to have its own written over them.
+     */
+    private Rights.Held hold(String path) throws IOException {
+        Rights.Held h;
+        try {
+            h = rights.hold(device.file(path));
+        } catch (IOException e) {
+            // The plain way has a sentence for most reasons.
+            if (device.follow(path, Stop.NEVER) != null) throw e;
+            throw new SourceException(SourceException.Kind.NOT_FOUND, quoted(path) + " isn't there any more.", e);
+        }
+        String app = Free.app(path), real = device.pathOf(h.real());
+        if (app == null || app.equals(Free.app(real))) return h;
+        h.close();
+        throw new SourceException(SourceException.Kind.DENIED, quoted(path) + " leads out of the folder of " + app.substring(app.indexOf(' ') + 1)
+                + ", to " + real + ". Nothing is read or changed through such a link. Go to that path if you want what is there.");
+    }
+
+    private interface Work<T> {
+        T on(String way) throws IOException;
+    }
+
+    /** Does something with the file or folder itself, wherever links lead to. */
+    private <T> T with(String path, Work<T> work) throws IOException {
+        try (Rights.Held h = hold(path)) {
+            String way = device.pathOf(h.way());
+            try {
+                return work.on(way);
+            } catch (SourceException e) {
+                // It knows the file only by the way that was taken.
+                throw new SourceException(e.kind, e.getMessage().replace(quoted(way), quoted(path)), e);
+            }
+        }
+    }
+
+    /** Where something is about to change. */
+    private static final class Place implements Closeable {
+        private final Rights.Held held;
+        /** The real path of the item, a way to it, and a way to its folder. */
+        final String real, way, folder;
+
+        Place(Rights.Held held, String real, String folder) {
+            this.held = held;
+            this.real = real;
+            this.folder = folder;
+            way = FilePath.join(folder, FilePath.name(real));
+        }
+
+        @Override
+        public void close() {
+            held.close();
+        }
+    }
+
+    /**
+     * Where something that is about to change really is: every link on the way is followed, only the item itself isn't.
+     * Without that, a link could lead a change somewhere else.
+     */
+    private Place change(String path, Set<String> allowed) throws IOException {
+        String parent = FilePath.parent(path), name = FilePath.name(path);
+        if (parent == null) throw new SourceException(SourceException.Kind.DENIED, NAME + " itself can't be changed.");
+        if (!FilePath.isName(name)) throw new SourceException(SourceException.Kind.BAD_NAME, quoted(path) + " isn't a name.");
+        Rights.Held folder;
+        try {
+            folder = hold(parent);
+        } catch (SourceException e) {
+            if (e.kind != SourceException.Kind.NOT_FOUND) throw e;
+            throw new SourceException(e.kind, "The folder for " + quoted(path) + " isn't there any more.", e);
+        }
+        Place p = new Place(folder, FilePath.join(device.pathOf(folder.real()), name), device.pathOf(folder.way()));
+        if (Free.is(p.real)) return p;
+        for (String a : allowed) if (FilePath.isIn(a, p.real)) return p;
+        boolean can = Files.isWritable(folder.way().toPath());
+        p.close();
+        // No question about something that can't be done anyway.
+        if (can) throw new AskFirst(p.real);
+        throw new SourceException(SourceException.Kind.DENIED, quoted(path) + " can't be changed: its folder is in a part of the device that can only be read.");
+    }
+
     // Reading.
 
     private void list(String folder, Line.Pages pages) throws IOException {
@@ -180,29 +281,34 @@ final class Worker {
         ByteArrayOutputStream page = new ByteArrayOutputStream(PAGE + 1024);
         DataOutputStream out = new DataOutputStream(page);
         long[] sent = {System.nanoTime()};
-        device.list(folder, i -> {
-            try {
-                out.writeUTF(i.name);
-                Wire.item(out, i);
-            } catch (IOException e) {
-                throw new IllegalStateException(e); // There is no disk behind it.
-            }
-            if (page.size() < PAGE && System.nanoTime() - sent[0] < WAIT * 1_000_000L) return;
-            if (!pages.page(page.toByteArray())) stop.stop();
-            page.reset();
-            sent[0] = System.nanoTime();
-        }, stop);
+        with(folder, way -> {
+            device.list(way, i -> {
+                try {
+                    out.writeUTF(i.name);
+                    Wire.item(out, i);
+                } catch (IOException e) {
+                    throw new IllegalStateException(e); // There is no disk behind it.
+                }
+                if (page.size() < PAGE && System.nanoTime() - sent[0] < WAIT * 1_000_000L) return;
+                if (!pages.page(page.toByteArray())) stop.stop();
+                page.reset();
+                sent[0] = System.nanoTime();
+            }, stop);
+            return null;
+        });
         stop.check();
         if (page.size() > 0 && !pages.page(page.toByteArray())) throw new StoppedException();
     }
 
     private SeekableByteChannel open(String path) throws IOException {
-        Path p = device.file(path).toPath();
-        // A pipe would wait for ever, and a whole disk as one file is nothing for a viewer.
-        if (Files.exists(p) && !Files.isRegularFile(p) && !Files.isDirectory(p)) {
-            throw new SourceException(SourceException.Kind.UNSUPPORTED, "“" + FilePath.name(path) + "” isn't a file with contents.");
-        }
-        return device.open(path, Stop.NEVER);
+        return with(path, way -> {
+            Path p = device.file(way).toPath();
+            // A pipe would wait for ever, and a whole disk as one file is nothing for a viewer.
+            if (!Files.isRegularFile(p) && !Files.isDirectory(p)) {
+                throw new SourceException(SourceException.Kind.UNSUPPORTED, quoted(path) + " isn't a file with contents.");
+            }
+            return device.open(way, Stop.NEVER);
+        });
     }
 
     private static void read(SeekableByteChannel c, long at, int length, DataOutputStream out) throws IOException {
@@ -229,43 +335,39 @@ final class Worker {
 
     // Changing.
 
-    /**
-     * Where something that is about to change really is: every link on the way is followed, only the item itself isn't.
-     * Without that, a link in an app's folder could lead a change somewhere else.
-     */
-    private String change(String path, Set<String> allowed) throws IOException {
-        String folder = FilePath.parent(path);
-        if (folder == null) throw new SourceException(SourceException.Kind.DENIED, NAME + " itself can't be changed.");
-        String real = device.follow(folder, Stop.NEVER);
-        if (real == null) {
-            throw new SourceException(SourceException.Kind.NOT_FOUND, "The folder for “" + FilePath.name(path) + "” isn't there any more.");
+    /** A new file on its way, and the folder that it goes into. */
+    private static final class Writing implements Closeable {
+        final FileSink sink;
+        private final Place at;
+
+        Writing(FileSink sink, Place at) {
+            this.sink = sink;
+            this.at = at;
         }
-        String item = FilePath.join(real, FilePath.name(path));
-        if (Free.is(item)) return item;
-        for (String a : allowed) if (FilePath.isIn(a, item)) return item;
-        // No question about something that can't be done anyway.
-        if (!Files.isWritable(device.file(real).toPath())) {
-            throw new SourceException(SourceException.Kind.DENIED, "“" + FilePath.name(path) + "” can't be changed: its folder is in a part of the device that can only be read.");
+
+        @Override
+        public void close() throws IOException {
+            try {
+                sink.close();
+            } finally {
+                at.close();
+            }
         }
-        throw new AskFirst(item);
     }
 
-    private FileSink put(String path, long size, boolean replace) throws IOException {
-        FileSink s = device.write(path, size, replace, Stop.NEVER);
+    private Writing put(Place p, long size, boolean replace) throws IOException {
+        FileSink s = null;
         try {
-            FileItem old = device.stat(path, Stop.NEVER);
+            s = device.write(p.way, size, replace, Stop.NEVER);
+            FileItem old = device.stat(p.way, Stop.NEVER);
             boolean replaced = old != null && !old.link;
-            give(replaced ? path : FilePath.parent(path), s.part(), replaced);
-            return s;
+            give(replaced ? p.way : p.folder, s.part(), replaced);
+            return new Writing(s, p);
         } catch (IOException | RuntimeException e) {
-            s.close();
+            if (s != null) s.close();
+            p.close();
             throw e;
         }
-    }
-
-    private void makeFolder(String path) throws IOException {
-        device.makeFolder(path, Stop.NEVER);
-        give(FilePath.parent(path), path, false);
     }
 
     /** An app must be able to use its own file again after it was changed here. For a new file it is only tried. */
@@ -275,16 +377,18 @@ final class Worker {
         } catch (IOException e) {
             if (must) {
                 throw new SourceException(SourceException.Kind.DENIED,
-                        "“" + FilePath.name(model) + "” stays as it was, because its owner and rights can't be kept.", e);
+                        quoted(model) + " stays as it was, because its owner and rights can't be kept.", e);
             }
         }
     }
 
-    private void move(String from, String to) throws IOException {
-        File a = device.file(FilePath.parent(from)), b = device.file(FilePath.parent(to));
-        if (!a.equals(b) && !rights.same(a, b)) {
-            throw new SourceException(SourceException.Kind.UNSUPPORTED, "“" + FilePath.name(from) + "” would keep an owner that doesn't fit there.");
+    private void move(Place from, Place to) throws IOException {
+        boolean same = FilePath.parent(from.real).equals(FilePath.parent(to.real));
+        // The ways to the two don't show that one is in the other.
+        if (!same && FilePath.isIn(from.real, to.real)) throw new SourceException(SourceException.Kind.UNSUPPORTED, "A folder can't go into itself.");
+        if (!same && !rights.same(device.file(from.folder), device.file(to.folder))) {
+            throw new SourceException(SourceException.Kind.UNSUPPORTED, quoted(from.real) + " would keep an owner that doesn't fit there.");
         }
-        device.move(from, to, Stop.NEVER);
+        device.move(from.way, same ? FilePath.join(from.folder, FilePath.name(to.real)) : to.way, Stop.NEVER);
     }
 }

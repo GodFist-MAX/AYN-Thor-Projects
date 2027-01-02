@@ -2,10 +2,15 @@ package dev.thorfiles.elevated;
 
 import dev.thorfiles.Check;
 import dev.thorfiles.Test;
+import dev.thorfiles.fs.Can;
+import dev.thorfiles.fs.DeviceSource;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FileSink;
+import dev.thorfiles.fs.FileSource;
 import dev.thorfiles.fs.SourceContract;
 import dev.thorfiles.fs.SourceException;
+import dev.thorfiles.fs.Sources;
+import dev.thorfiles.fs.Space;
 import dev.thorfiles.fs.Stop;
 import dev.thorfiles.fs.StopSwitch;
 import dev.thorfiles.fs.StoppedException;
@@ -25,12 +30,14 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 /** The source in the app and the worker in the other process, with a folder in place of the device. */
 public class ElevatedSourceTest {
-    private static final String SHARED = "/storage/emulated/0", APP = "/data/data/org.example.app";
+    private static final String SHARED = "/storage/emulated/0", APP = "/data/data/org.example.app", OTHER = "/data/data/org.example.other";
 
     private final File root = Check.folder();
     /** What was asked, and what the user says to it. */
@@ -90,6 +97,33 @@ public class ElevatedSourceTest {
     private final class FakeRights implements Rights {
         final List<String> given = new ArrayList<>();
         boolean refuses;
+        /** A folder that its app replaces with a link to the other app's, as soon as something of it is held. */
+        Path swapped;
+
+        @Override
+        public Held hold(File f) throws IOException {
+            Held h = Rights.super.hold(f);
+            if (swapped == null || !h.real().toPath().startsWith(swapped.toRealPath())) return h;
+            Path now = swapped.resolveSibling("moved"), rest = swapped.toRealPath().relativize(h.real().toPath());
+            Files.move(swapped, now);
+            Files.createSymbolicLink(swapped, path(OTHER));
+            swapped = null;
+            return new Held() {
+                @Override
+                public File real() {
+                    return h.real();
+                }
+
+                @Override
+                public File way() {
+                    return now.resolve(rest).toFile();
+                }
+
+                @Override
+                public void close() {
+                }
+            };
+        }
 
         private String at(File f) {
             String p = f.getPath().substring(realRoot().length());
@@ -275,29 +309,106 @@ public class ElevatedSourceTest {
         Check.same(3, asked.size(), "and now it asks again");
     }
 
+    /** Android's shared storage has no links. */
+    private boolean link(String at, String to) throws IOException {
+        try {
+            Files.createSymbolicLink(path(at), path(to));
+            return true;
+        } catch (IOException | UnsupportedOperationException e) {
+            return false;
+        }
+    }
+
     @Test
     public void aLinkLeadsToNoChangeElsewhere() throws IOException {
         yes = false;
-        try {
-            Files.createSymbolicLink(path(APP + "/files/link"), path("/system/etc"));
-            Files.createSymbolicLink(path(APP + "/hosts"), path("/system/etc/hosts"));
-        } catch (IOException | UnsupportedOperationException e) {
-            return; // Android's shared storage has no links.
-        }
-        Check.fails(SourceException.Kind.DENIED, () -> write(source, APP + "/files/link/hosts", "changed", true));
-        Check.fails(SourceException.Kind.DENIED, () -> source.delete(APP + "/files/link/hosts", Stop.NEVER));
-        Check.fails(SourceException.Kind.DENIED, () -> source.makeFolder(APP + "/files/link/new", Stop.NEVER));
+        if (!link("/data/local/tmp/etc", "/system/etc") || !link("/data/local/tmp/hosts", "/system/etc/hosts")) return;
+        Check.fails(SourceException.Kind.DENIED, () -> write(source, "/data/local/tmp/etc/hosts", "changed", true));
+        Check.fails(SourceException.Kind.DENIED, () -> source.delete("/data/local/tmp/etc/hosts", Stop.NEVER));
+        Check.fails(SourceException.Kind.DENIED, () -> source.makeFolder("/data/local/tmp/etc/new", Stop.NEVER));
         Check.same(3, asked.size());
         for (String s : asked) Check.that(s.startsWith("/system /system/etc/"), "the question names the real place: " + s);
 
-        Check.same("/system/etc/hosts", source.follow(APP + "/hosts", Stop.NEVER));
-        Check.that(source.stat(APP + "/hosts", Stop.NEVER).link, "a link shows as one");
-        Check.same("127.0.0.1 localhost", new String(SourceContract.read(source, APP + "/hosts")));
-        // The link itself lies in the app's folder, so that is what goes away, and not what it leads to.
-        source.delete(APP + "/hosts", Stop.NEVER);
-        source.delete(APP + "/files/link", Stop.NEVER);
+        Check.same("/system/etc/hosts", source.follow("/data/local/tmp/hosts", Stop.NEVER));
+        Check.that(source.stat("/data/local/tmp/hosts", Stop.NEVER).link, "a link shows as one");
+        Check.same("127.0.0.1 localhost", new String(SourceContract.read(source, "/data/local/tmp/hosts")));
+        Check.fails(SourceException.Kind.UNSUPPORTED, () -> source.setTime("/data/local/tmp/hosts", 1000, Stop.NEVER));
+        Check.that(Files.getLastModifiedTime(path("/system/etc/hosts")).toMillis() > 1000, "its time stays");
+        // The link itself lies in a free place, so that is what goes away, and not what it leads to.
+        source.delete("/data/local/tmp/hosts", Stop.NEVER);
+        source.delete("/data/local/tmp/etc", Stop.NEVER);
         Check.same("127.0.0.1 localhost", text("/system/etc/hosts"));
         Check.same(3, asked.size());
+    }
+
+    /** An app could make such a link to get at what only root can read or change. */
+    @Test
+    public void noLinkLeadsOutOfAnAppsFolder() throws IOException {
+        put(OTHER + "/account", "secret");
+        if (!link(APP + "/files/account", OTHER + "/account") || !link(APP + "/files/other", OTHER) || !link(APP + "/files/etc", "/system/etc")) return;
+        SourceException why = Check.fails(SourceException.Kind.DENIED, () -> source.open(APP + "/files/account", Stop.NEVER));
+        Check.that(why.getMessage().startsWith("“account” leads out of the folder of org.example.app, to " + OTHER + "/account."), why.getMessage());
+        Check.fails(SourceException.Kind.DENIED, () -> source.open(APP + "/files/other/account", Stop.NEVER));
+        Check.fails(SourceException.Kind.DENIED, () -> source.open(APP + "/files/etc/hosts", Stop.NEVER));
+        Check.fails(SourceException.Kind.DENIED, () -> source.list(APP + "/files/other", i -> { }, Stop.NEVER));
+        Check.fails(SourceException.Kind.DENIED, () -> write(source, APP + "/files/other/account", "changed", true));
+        Check.fails(SourceException.Kind.DENIED, () -> write(source, APP + "/files/other/new", "new", false));
+        Check.fails(SourceException.Kind.DENIED, () -> write(source, APP + "/files/etc/hosts", "changed", true));
+        Check.fails(SourceException.Kind.DENIED, () -> source.makeFolder(APP + "/files/other/new", Stop.NEVER));
+        Check.fails(SourceException.Kind.DENIED, () -> source.delete(APP + "/files/other/account", Stop.NEVER));
+        Check.fails(SourceException.Kind.DENIED, () -> source.setTime(APP + "/files/other/account", 1000, Stop.NEVER));
+        Check.fails(SourceException.Kind.DENIED, () -> source.move(APP + "/files/other/account", APP + "/files/mine", Stop.NEVER));
+        Check.fails(SourceException.Kind.DENIED, () -> source.move(APP + "/files/settings.xml", APP + "/files/other/settings.xml", Stop.NEVER));
+        Check.same(Collections.emptyList(), asked, "questions about places that the link only pretends to be");
+        Check.same(Collections.singleton("account"), SourceContract.list(source, OTHER).keySet());
+        Check.same("secret", text(OTHER + "/account"));
+        Check.same("127.0.0.1 localhost", text("/system/etc/hosts"));
+
+        // Where it leads can still be seen, and the way there is open for the user.
+        Check.same(OTHER + "/account", source.follow(APP + "/files/account", Stop.NEVER));
+        Check.same("secret", new String(SourceContract.read(source, OTHER + "/account")));
+        source.move(APP + "/files/account", APP + "/files/renamed", Stop.NEVER);
+        source.delete(APP + "/files/renamed", Stop.NEVER);
+        source.delete(APP + "/files/other", Stop.NEVER);
+        Check.same("secret", text(OTHER + "/account"));
+    }
+
+    @Test
+    public void linksInsideAnAppsFolderWork() throws IOException {
+        String shared = SHARED + "/Android/data/org.example.app";
+        if (!link(APP + "/save", shared + "/files/save.dat") || !link(APP + "/more", shared + "/files") || !link(APP + "/settings", APP + "/files/settings.xml")) return;
+        Check.same("level 7", new String(SourceContract.read(source, APP + "/save")));
+        Check.same("<a/>", new String(SourceContract.read(source, APP + "/settings")));
+        Check.same(Collections.singleton("save.dat"), SourceContract.list(source, APP + "/more").keySet());
+        write(source, APP + "/more/new", "new", false);
+        Check.same("new", text(shared + "/files/new"));
+    }
+
+    /** The app has all the time in the world to do that between two calls, and with some luck also within one. */
+    @Test
+    public void aLinkThatComesInBetweenLeadsNowhere() throws Throwable {
+        put(OTHER + "/settings.xml", "secret");
+        if (!link(APP + "/try", OTHER)) return;
+        String folder = APP + "/files", file = folder + "/settings.xml";
+        List<Check.Body> calls = Arrays.asList(
+                () -> Check.same("<a/>", new String(SourceContract.read(source, file))),
+                () -> Check.same(Collections.singleton("settings.xml"), SourceContract.list(source, folder).keySet()),
+                () -> write(source, file, "changed", true),
+                () -> write(source, folder + "/new", "new", false),
+                () -> source.makeFolder(folder + "/folder", Stop.NEVER),
+                // It looks for both places, and the second one leads out by then.
+                () -> Check.fails(SourceException.Kind.DENIED, () -> source.move(file, folder + "/renamed", Stop.NEVER)),
+                () -> source.delete(file, Stop.NEVER));
+        for (Check.Body call : calls) {
+            rights.swapped = path(folder);
+            call.run();
+            Check.that(rights.swapped == null && Files.isSymbolicLink(path(folder)), "the link came in between");
+            Check.same(Collections.singleton("settings.xml"), SourceContract.list(source, OTHER).keySet());
+            Check.same("secret", text(OTHER + "/settings.xml"));
+            Files.delete(path(folder));
+            Files.move(path(APP + "/moved"), path(folder));
+        }
+        Check.same(new TreeSet<>(Arrays.asList("folder", "new")), new TreeSet<>(SourceContract.list(source, folder).keySet()), "what the calls have done");
     }
 
     @Test
@@ -319,6 +430,143 @@ public class ElevatedSourceTest {
             Check.fails(SourceException.Kind.UNSUPPORTED, () -> source.makeFolder(source.volume(p) + "/.thorfiles", Stop.NEVER));
         }
         Check.same(Collections.emptyList(), asked);
+    }
+
+    /** Something that keeps its files in a folder of the shared storage, as an open vault does. */
+    private static final class Keeper implements FileSource {
+        private final DeviceSource files = new DeviceSource("keeper", "Papers", Check.folder(), null);
+        boolean busy;
+        int locks, held;
+
+        @Override
+        public File keptIn() {
+            return new File(SHARED + "/Secret/Papers");
+        }
+
+        @Override
+        public Closeable lock(Stop stop) throws IOException {
+            if (busy) {
+                stop.check();
+                throw new AssertionError("it would wait for ever");
+            }
+            locks++;
+            held++;
+            return () -> held--;
+        }
+
+        @Override
+        public String id() {
+            return files.id();
+        }
+
+        @Override
+        public String name() {
+            return files.name();
+        }
+
+        @Override
+        public Set<Can> can() {
+            return files.can();
+        }
+
+        @Override
+        public FileItem stat(String path, Stop stop) throws IOException {
+            return files.stat(path, stop);
+        }
+
+        @Override
+        public void list(String folder, Consumer<FileItem> out, Stop stop) throws IOException {
+            files.list(folder, out, stop);
+        }
+
+        @Override
+        public SeekableByteChannel open(String path, Stop stop) throws IOException {
+            return files.open(path, stop);
+        }
+
+        @Override
+        public FileSink write(String path, long size, boolean replace, Stop stop) throws IOException {
+            return files.write(path, size, replace, stop);
+        }
+
+        @Override
+        public void makeFolder(String path, Stop stop) throws IOException {
+            files.makeFolder(path, stop);
+        }
+
+        @Override
+        public void move(String from, String to, Stop stop) throws IOException {
+            files.move(from, to, stop);
+        }
+
+        @Override
+        public boolean copyInside(String from, String to, Stop stop) {
+            return false;
+        }
+
+        @Override
+        public void delete(String path, Stop stop) throws IOException {
+            files.delete(path, stop);
+        }
+
+        @Override
+        public void setTime(String path, long modified, Stop stop) throws IOException {
+            files.setTime(path, modified, stop);
+        }
+
+        @Override
+        public Space space(String path, Stop stop) throws IOException {
+            return files.space(path, stop);
+        }
+
+        @Override
+        public Closeable watch(String folder, Runnable changed) {
+            return null;
+        }
+
+        @Override
+        public String follow(String link, Stop stop) throws IOException {
+            return files.follow(link, stop);
+        }
+    }
+
+    /** An open vault can't see what root does to its folder, because Android's shared storage doesn't show it. */
+    @Test
+    public void whatKeepsItsFilesThereIsLockedFirst() throws IOException {
+        String raw = "/data/media/0";
+        for (String f : new String[] {SHARED + "/Secret/Papers/data", SHARED + "/Secrets", raw + "/Secret/Papers/data"}) Files.createDirectories(path(f));
+        put(raw + "/Secret/Papers/vault.key", "the key");
+        Keeper keeper = new Keeper();
+        Sources.put(keeper);
+        try {
+            source.list(raw + "/Secret/Papers", i -> { }, Stop.NEVER);
+            write(source, SHARED + "/Secrets/a", "a", false);
+            source.makeFolder(raw + "/Secret/Papers 2", Stop.NEVER);
+            source.delete(raw + "/Secret/Papers 2", Stop.NEVER);
+            write(source, APP + "/files/a", "a", false);
+            Check.same(0, keeper.locks, "locks for work somewhere else");
+
+            source.delete(raw + "/Secret/Papers/vault.key", Stop.NEVER);
+            Check.same(1, keeper.locks);
+            try (FileSink s = source.write(raw + "/Secret/Papers/vault.key", 1, false, Stop.NEVER)) {
+                Check.same(1, keeper.held, "nobody unlocks it while a file is on its way");
+                s.write(1);
+                s.commit();
+            }
+            source.makeFolder(SHARED + "/Secret/Papers/data/new", Stop.NEVER);
+            source.move(raw + "/Secret", raw + "/Other", Stop.NEVER);
+            source.move(SHARED + "/Secrets", SHARED + "/Secret/Papers/Secrets", Stop.NEVER);
+            Check.same(5, keeper.locks);
+            Check.same(0, keeper.held, "and it can be unlocked again");
+
+            keeper.busy = true;
+            SourceException why = Check.fails(SourceException.Kind.DENIED, () -> source.delete(SHARED + "/Secret/Papers/Secrets", Stop.NEVER));
+            Check.that(why.getMessage().contains("“Papers”"), why.getMessage());
+            Check.fails(SourceException.Kind.DENIED, () -> write(source, SHARED + "/Secret/Papers/vault.key", "x", false));
+            Check.that(Files.exists(path(SHARED + "/Secret/Papers/Secrets")) && !Files.exists(path(SHARED + "/Secret/Papers/vault.key")), "nothing has changed");
+        } finally {
+            Sources.drop(keeper.id());
+        }
     }
 
     // Owners and rights.
