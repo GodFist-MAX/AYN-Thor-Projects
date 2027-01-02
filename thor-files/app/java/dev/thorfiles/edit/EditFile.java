@@ -79,6 +79,11 @@ public final class EditFile {
         return about.name;
     }
 
+    /** The size of the file when it was opened or saved last, or -1. */
+    public long size() {
+        return about.size;
+    }
+
     // ---------- opening ----------
 
     /** Opens a file. as: the encoding that the user picked, or null to find it out. */

@@ -18,17 +18,17 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** A screen with what is read, watched or heard on the top display, and its controls and lists on the bottom one. */
-abstract class DeskScreen extends Screen {
-    Desk desk;
-    Tabs tabs;
+public abstract class DeskScreen extends Screen {
+    private Desk desk;
+    protected Tabs tabs;
     /** The list that the user picked, or null. */
-    String tab;
+    protected String tab;
     /** What shows on a single display: the controls, and the lists beside the content. */
-    boolean bars = true, lists;
-    TextView name, note;
+    protected boolean bars = true, lists;
+    protected TextView name, note;
 
     /** Puts everything in its place. Call it at the end of attach. */
-    final void desk(Kit low, ViewGroup top, ViewGroup bottom, View content, View bar) {
+    protected final void desk(Kit low, ViewGroup top, ViewGroup bottom, View content, View bar) {
         tabs = new Tabs(low, id -> {
             tab = id;
             turned();
@@ -41,7 +41,7 @@ abstract class DeskScreen extends Screen {
      * The controls: the name of what shows with a note, a line to move along, and the buttons. extra: what stands beside
      * the name with two displays. beside: a button that belongs to the note, or null.
      */
-    final View bar(Kit k, boolean one, Row line, LinearLayout keys, Btn beside, View... extra) {
+    protected final View bar(Kit k, boolean one, Row line, LinearLayout keys, Btn beside, View... extra) {
         name = k.text(one ? Type.HEAD : Type.TITLE, "");
         note = k.text(Type.NOTE, "", k.look.dim);
         int wrap = ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -76,7 +76,7 @@ abstract class DeskScreen extends Screen {
     }
 
     /** The buttons next to each other, the one that is used most in the middle and wider than the others. */
-    static LinearLayout keys(Kit k, Btn main, List<? extends View> before, List<? extends View> after) {
+    protected static LinearLayout keys(Kit k, Btn main, List<? extends View> before, List<? extends View> after) {
         LinearLayout l = k.line();
         for (View v : before) l.addView(k.grow(v));
         l.addView(k.gap(4));
@@ -88,37 +88,48 @@ abstract class DeskScreen extends Screen {
     }
 
     /** Another list shows now. */
-    void turned() {
+    protected void turned() {
     }
 
-    final boolean one() {
+    /** Everything is on a single display now. */
+    protected final boolean one() {
         return desk != null && desk.one;
     }
 
-    final void lists() {
+    /** The views are there. */
+    protected final boolean there() {
+        return desk != null;
+    }
+
+    protected final void lists() {
         lists = !lists;
         arrange();
     }
 
-    final void bars(boolean on) {
+    protected final void bars(boolean on) {
         bars = on;
         arrange();
         changed();
     }
 
     /** A tap on what is read or watched: on a single display it brings the controls and takes them away. */
-    final void tapped() {
+    protected final void tapped() {
         if (one()) bars(!bars);
     }
 
-    void arrange() {
+    protected void arrange() {
         if (desk == null) return;
-        desk.show(bars, lists);
+        desk.show(barShows(), lists);
         fullScreen(full());
     }
 
+    /** Whether the controls show, if everything is on one display. */
+    protected boolean barShows() {
+        return bars;
+    }
+
     /** Whether the content has the display for itself, without Android's bars. */
-    boolean full() {
+    protected boolean full() {
         return !desk.one || !bars;
     }
 
@@ -141,7 +152,7 @@ abstract class DeskScreen extends Screen {
     }
 
     /** What its buttons do, with the ones for the lists and the controls behind them. */
-    final List<Hints.Hint> hintsWith(Object... own) {
+    protected final List<Hints.Hint> hintsWith(Object... own) {
         List<Hints.Hint> all = new ArrayList<>(Hints.of(own));
         if (desk == null) return all;
         all.addAll(desk.one ? Hints.of("Select", "Lists", "Start", bars ? "Hide controls" : "Show controls") : Hints.of("Select", "Lists"));

@@ -16,13 +16,13 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 
 /** Several lists in one place, with a button for each of them above. */
-final class Tabs {
-    static final class Tab {
+public final class Tabs {
+    public static final class Tab {
         final String id, label;
         final Icon icon;
         final Function<Kit, View> make;
 
-        Tab(String id, String label, Icon icon, Function<Kit, View> make) {
+        public Tab(String id, String label, Icon icon, Function<Kit, View> make) {
             this.id = id;
             this.label = label;
             this.icon = icon;
@@ -48,7 +48,7 @@ final class Tabs {
     }
 
     /** wanted: the one to show if it is there. Otherwise it stays with the one that shows now, or takes the first one. */
-    void set(List<Tab> tabs, String wanted) {
+    public void set(List<Tab> tabs, String wanted) {
         all = tabs;
         if (find(wanted) != null) now = wanted;
         else if (find(now) == null) now = tabs.isEmpty() ? null : tabs.get(0).id;
@@ -70,8 +70,15 @@ final class Tabs {
         turned.accept(id);
     }
 
+    /** Shows this one, if it is there. */
+    public void turnTo(String id) {
+        if (shows(id) || find(id) == null) return;
+        chips.set(Collections.singleton(id));
+        turn(id);
+    }
+
     /** The next one, and from the last one to the first. */
-    void turn() {
+    public void turn() {
         if (all.size() < 2) return;
         Tab t = all.get((all.indexOf(find(now)) + 1) % all.size());
         chips.set(Collections.singleton(t.id));
@@ -79,18 +86,18 @@ final class Tabs {
     }
 
     /** Builds the one that shows anew. */
-    void fill() {
+    public void fill() {
         Tab t = find(now);
         if (t == null) body.removeAllViews();
         else Kit.fill(body, t.make.apply(k));
     }
 
     /** The one that shows, or null if there is none. */
-    String now() {
+    public String now() {
         return now;
     }
 
-    boolean shows(String id) {
+    public boolean shows(String id) {
         return id.equals(now);
     }
 }

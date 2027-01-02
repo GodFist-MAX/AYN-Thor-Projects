@@ -12,8 +12,8 @@ import java.io.File;
 import java.io.IOException;
 
 /** What the viewers share: the places where films, songs and books go on. */
-final class Keep {
-    static final Encoding.Guess GUESS = new Guesser();
+public final class Keep {
+    public static final Encoding.Guess GUESS = new Guesser();
 
     private static final Object READING = new Object();
     private static volatile Places places;
@@ -41,7 +41,7 @@ final class Keep {
     }
 
     /** Blocks the first time. */
-    static Places places() {
+    public static Places places() {
         if (places != null) return places;
         synchronized (READING) {
             if (places == null) places = new Places(new File(Deck.context().getFilesDir(), "places"));
@@ -59,7 +59,7 @@ final class Keep {
     }
 
     /** Writes the places to the storage in the background. */
-    static void write() {
+    public static void write() {
         Work.run(() -> {
             try {
                 places().write();

@@ -121,7 +121,7 @@ final class MusicScreen extends DeskScreen {
         cover = new CoverView(k, Icons.AUDIO, k.look.kind(Kind.AUDIO));
         cover.setOnClickListener(v -> music.toggle());
         cover.setContentDescription("Play or pause");
-        big = k.text(desk.one ? Type.TITLE : Type.HUGE, "");
+        big = k.text(one() ? Type.TITLE : Type.HUGE, "");
         from = k.text(Type.BODY, "", k.look.dim);
         words = k.column();
         k.pad(words, 0, 12);
@@ -131,9 +131,9 @@ final class MusicScreen extends DeskScreen {
         int match = ViewGroup.LayoutParams.MATCH_PARENT, wrap = ViewGroup.LayoutParams.WRAP_CONTENT;
         LinearLayout l = new LinearLayout(k.context);
         l.setGravity(Gravity.CENTER_VERTICAL);
-        k.pad(l, desk.one ? 20 : 36, desk.one ? 16 : 30);
-        LinearLayout.LayoutParams left = new LinearLayout.LayoutParams(0, wrap, desk.one ? 1 : 0.9f), right = new LinearLayout.LayoutParams(0, match, 1);
-        right.leftMargin = k.dp(desk.one ? 18 : 36);
+        k.pad(l, one() ? 20 : 36, one() ? 16 : 30);
+        LinearLayout.LayoutParams left = new LinearLayout.LayoutParams(0, wrap, one() ? 1 : 0.9f), right = new LinearLayout.LayoutParams(0, match, 1);
+        right.leftMargin = k.dp(one() ? 18 : 36);
         l.addView(cover, left);
         l.addView(texts, right);
         return l;
@@ -168,7 +168,7 @@ final class MusicScreen extends DeskScreen {
 
     /** Brings everything on the displays up to date. */
     private void show() {
-        if (desk == null) return;
+        if (!there()) return;
         Kit k = Kit.of(stage);
         Song s = music.song();
         if (s == null) {
@@ -237,7 +237,7 @@ final class MusicScreen extends DeskScreen {
         verses.setVisibility(n == 0 ? View.GONE : View.VISIBLE);
         for (int i = 0; i < n; i++) {
             Subtitles.Cue c = lyrics.get(i);
-            TextView t = k.pad(k.text(desk.one ? Type.BODY : Type.TITLE, c.text, k.look.dim), 0, 5);
+            TextView t = k.pad(k.text(one() ? Type.BODY : Type.TITLE, c.text, k.look.dim), 0, 5);
             t.setOnClickListener(v -> {
                 music.seek(c.from);
                 music.play();
@@ -250,7 +250,7 @@ final class MusicScreen extends DeskScreen {
 
     private void tick() {
         Work.never(ticks);
-        if (desk == null) return;
+        if (!there()) return;
         long at = music.at();
         time.show(at, music.song() == null || music.problem() != null ? 0 : music.length());
         if (lyrics != null && there) {
@@ -422,7 +422,7 @@ final class MusicScreen extends DeskScreen {
 
     @Override
     protected View first(boolean second) {
-        return desk != null && (second || one()) && music.on() ? toggle : null;
+        return there() && (second || one()) && music.on() ? toggle : null;
     }
 
     @Override

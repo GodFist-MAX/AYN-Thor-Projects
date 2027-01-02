@@ -216,7 +216,7 @@ final class PdfScreen extends FileScreen {
     }
 
     private void build() {
-        if (desk == null) return;
+        if (!there()) return;
         List<Tabs.Tab> all = new ArrayList<>();
         if (count > 0) all.add(new Tabs.Tab(PAGES, "Pages", ViewIcons.PAGES, this::grid));
         all.add(new Tabs.Tab(OPTIONS, "Options", Icons.SETTINGS, this::options));
@@ -225,7 +225,7 @@ final class PdfScreen extends FileScreen {
     }
 
     private void show() {
-        if (desk == null) return;
+        if (!there()) return;
         Kit k = Kit.of(stage);
         name.setText(item().name);
         boolean there = pages != null;
@@ -246,7 +246,7 @@ final class PdfScreen extends FileScreen {
     }
 
     private void turned(int page) {
-        if (desk == null || pages == null) return;
+        if (!there() || pages == null) return;
         slide.set(page + 1);
         before.enabled(page > 0);
         after.enabled(page < count - 1);

@@ -13,7 +13,7 @@ public final class Search {
     public static final class Hit {
         public final int from, to;
 
-        Hit(int from, int to) {
+        public Hit(int from, int to) {
             this.from = from;
             this.to = to;
         }

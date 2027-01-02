@@ -299,10 +299,17 @@ public final class TextDoc {
     /** Ends every line this way, and new ones as well. */
     public void setEnd(LineEnd to) {
         Edits e = toEnds(text, to);
-        if (e.count() > 0) take(e.apply(text), e, e.moved(anchor, false), e.moved(caret, false), to);
+        adoptEnds(text, e.count() > 0 ? e.apply(text) : text, e, to);
+    }
+
+    /** The same with {@link #toEnds} done on another thread. False if the text has changed since then. */
+    public boolean adoptEnds(Rope from, Rope result, Edits e, LineEnd to) {
+        if (from != text) return false;
+        if (e.count() > 0) take(result, e, e.moved(anchor, false), e.moved(caret, false), to);
         else end = to;
         if (log != null) log.ends(to);
         tellState();
+        return true;
     }
 
     /** The encoding to save in. The text stays as it is. */

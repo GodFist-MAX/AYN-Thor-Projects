@@ -214,7 +214,7 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
             ready = true;
             String wish = with.get("sound");
             if (wish != null) for (Player.Sound s : p.sounds()) if (Integer.toString(s.track).equals(wish)) p.setSound(s.track);
-            if (desk != null && tabs.shows(OPTIONS)) tabs.fill();
+            if (there() && tabs.shows(OPTIONS)) tabs.fill();
         }
         show();
     }
@@ -244,7 +244,7 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
         if (player.playing()) pause();
         else if (player.over()) over();
         else play();
-        if (desk != null && desk.one && !bars) view.flash(player.playing() ? "Plays" : "Paused at " + Texts.length(player.at()));
+        if (there() && one() && !bars) view.flash(player.playing() ? "Plays" : "Paused at " + Texts.length(player.at()));
     }
 
     @Override
@@ -273,7 +273,7 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
 
     @Override
     public void tap() {
-        if (desk == null || !desk.one) {
+        if (!there() || !one()) {
             toggle();
             return;
         }
@@ -281,14 +281,14 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
     }
 
     @Override
-    void arrange() {
+    protected void arrange() {
         super.arrange();
         if (view != null) view.ring(!one() || bars);
         fresh = true;
     }
 
     @Override
-    void turned() {
+    protected void turned() {
         touched = 0;
     }
 
@@ -330,7 +330,7 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
 
     /** Shows everything anew that depends on the file. */
     private void build() {
-        if (desk == null) return;
+        if (!there()) return;
         List<Tabs.Tab> all = new ArrayList<>();
         if (subtitles != null) all.add(new Tabs.Tab(LINES, "Subtitles", Icons.SUBTITLES, this::spoken));
         if (files().size() > 1) all.add(new Tabs.Tab(FILMS, "Films", Icons.VIDEO, this::films));
@@ -417,7 +417,7 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
             prefs.put("film.fill", on);
             view.setFit(on ? FilmView.Fit.FILL : FilmView.Fit.ALL);
         }));
-        if (!desk.one) l.addView(k.toggle("Darken this display while it plays", "A touch or any button brings it back", prefs.is("film.dark", false), on -> {
+        if (!one()) l.addView(k.toggle("Darken this display while it plays", "A touch or any button brings it back", prefs.is("film.dark", false), on -> {
             prefs.put("film.dark", on);
             touch();
         }));
@@ -483,7 +483,7 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
     private final class Films extends Lines.Adapter {
         private final List<FileItem> all = files();
         private final Places known = Keep.placesNow(() -> {
-            if (desk != null && tabs.shows(FILMS)) tabs.fill();
+            if (there() && tabs.shows(FILMS)) tabs.fill();
         });
         private final Kit k;
 
@@ -673,7 +673,7 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
 
     @Override
     protected View first(boolean second) {
-        return desk != null && (second || one() && bars) ? toggle : view;
+        return there() && (second || one() && bars) ? toggle : view;
     }
 
     // Its life.

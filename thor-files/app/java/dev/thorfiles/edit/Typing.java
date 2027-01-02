@@ -368,16 +368,25 @@ public final class Typing {
 
     /** Sorts the selected lines, or all of them if nothing is selected, by what they say. */
     public boolean sortLines() {
+        int[] lines = toSort();
+        Edits e = sorted(doc.text(), lines[0], lines[1], doc.end());
+        if (e == null || e.count() == 0) return false;
+        doc.edit(e, e.from(0), e.from(0) + e.with(0).length());
+        return true;
+    }
+
+    /** The first and the last line that {@link #sortLines} is about. */
+    public int[] toSort() {
         Rope t = doc.text();
-        int first = 0, last = t.lines() - 1;
-        if (doc.selected()) {
-            first = t.lineAt(doc.from());
-            last = lastLine();
-        } else if (last > 0 && t.lineStart(last) == t.length()) {
-            last--;
-        }
+        int last = t.lines() - 1;
+        if (doc.selected()) return new int[]{t.lineAt(doc.from()), lastLine()};
+        return new int[]{0, last > 0 && t.lineStart(last) == t.length() ? last - 1 : last};
+    }
+
+    /** Lines in order, as one change, or none if they are. Null if there are too many. Any thread may ask. */
+    public static Edits sorted(Rope t, int first, int last, LineEnd end) {
         int from = t.lineStart(first), to = t.lineEnd(last);
-        if (last - first > MOST_LINES || to - from > 32 << 20 || first == last) return false;
+        if (last - first > MOST_LINES || to - from > 32 << 20) return null;
         List<String> all = new ArrayList<>(last - first + 1);
         for (int i = first; i <= last; i++) all.add(t.text(t.lineStart(i), t.lineEnd(i)));
         List<String> sorted = new ArrayList<>(all);
@@ -385,16 +394,19 @@ public final class Typing {
             int c = a.compareToIgnoreCase(b);
             return c != 0 ? c : a.compareTo(b);
         });
-        if (sorted.equals(all)) return false;
-        String s = String.join(doc.end().text, sorted);
-        doc.edit(new Edits().add(from, to, s), from, from + s.length());
-        return true;
+        return sorted.equals(all) ? new Edits() : new Edits().add(from, to, String.join(end.text, sorted));
     }
 
     /** Takes away spaces and tabs at the ends of all lines. Gives how many lines had some. */
     public int trimEnds() {
-        Rope.Lines lines = new Rope.Lines(doc.text(), 0, Integer.MAX_VALUE);
-        Rope t = doc.text();
+        Edits e = trimmed(doc.text());
+        apply(e);
+        return e.count();
+    }
+
+    /** What {@link #trimEnds} changes. Any thread may ask. */
+    public static Edits trimmed(Rope t) {
+        Rope.Lines lines = new Rope.Lines(t, 0, Integer.MAX_VALUE);
         Edits e = new Edits();
         int i = 0;
         for (String s = lines.next(); s != null; s = lines.next()) {
@@ -406,8 +418,7 @@ public final class Typing {
             }
             i++;
         }
-        apply(e);
-        return e.count();
+        return e;
     }
 
     /** Changes the letters of the selection, or of the word at the caret. */
