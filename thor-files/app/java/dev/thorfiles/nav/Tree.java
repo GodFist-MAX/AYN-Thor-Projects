@@ -277,14 +277,15 @@ final class Tree extends Lines.Adapter {
         boolean hidden = Views.usual().hidden;
         List<Node> now = new ArrayList<>();
         for (FileItem f : folders) {
-            String saved = Spot.save(n.spot.source.id(), f.path);
+            Spot spot = Closed.reach(new Spot(n.spot.source, f.path));
+            String saved = spot.save();
             Node old = before.remove(saved);
             // The pane may be in a hidden folder.
             if (f.hidden() && !hidden && old == null && !way.contains(saved)) continue;
             if (old == null) {
                 old = new Node(n, n.id + "/" + f.name, f.name, Icons.FOLDER);
                 old.saved = saved;
-                old.spot = new Spot(n.spot.source, f.path);
+                old.spot = spot;
             }
             now.add(old);
         }
@@ -315,7 +316,7 @@ final class Tree extends Lines.Adapter {
         if (now == null ? followed == null : now.equals(followed)) return;
         followed = now;
         List<String> up = new ArrayList<>();
-        for (Spot s = now; s != null; s = s.up()) up.add(s.save());
+        for (Spot s = now; s != null; s = Closed.up(s)) up.add(s.save());
         way.clear();
         if (up.isEmpty()) {
             here(null);

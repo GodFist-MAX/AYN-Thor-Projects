@@ -42,15 +42,15 @@ public final class Hints extends Drawn {
         return all;
     }
 
-    private final TextPaint words, sign;
+    private final TextPaint words;
+    private final Caps caps;
     private List<Hint> hints = new ArrayList<>();
     private boolean atEnd;
 
     public Hints(Kit k) {
         super(k, 0);
         words = Type.NOTE.paint(k.context, look.text);
-        sign = Type.HEAD.paint(k.context, look.text);
-        sign.setTextSize(k.dp(11.5));
+        caps = new Caps(k);
     }
 
     public void set(List<Hint> now) {
@@ -71,7 +71,7 @@ public final class Hints extends Drawn {
     }
 
     private float width(Hint h) {
-        return signWidth(h.button) + k.dp(6) + words.measureText(h.text);
+        return caps.width(h.button) + k.dp(6) + words.measureText(h.text);
     }
 
     @Override
@@ -88,37 +88,12 @@ public final class Hints extends Drawn {
         }
         float textY = mid - (words.ascent() + words.descent()) / 2;
         for (Hint h : hints) {
-            float sw = signWidth(h.button), tw = words.measureText(h.text);
+            float sw = caps.width(h.button), tw = words.measureText(h.text);
             // What doesn't fit stays out as a whole. The first ones are the most important.
             if (x + sw + k.dp(6) + tw > end) break;
-            x = sign(c, h.button, x, mid) + k.dp(6);
-            words.setColor(look.text);
+            x = caps.draw(c, h.button, x, mid) + k.dp(6);
             c.drawText(h.text, x, textY, words);
             x += tw + k.dp(16);
         }
-    }
-
-    private float signWidth(String button) {
-        float w = 0;
-        for (String b : button.split(" \\+ ")) w += oneWidth(b) + (w == 0 ? 0 : k.dp(4));
-        return w;
-    }
-
-    private float oneWidth(String b) {
-        return Math.max(k.dp(19), sign.measureText(b) + k.dp(10));
-    }
-
-    private float sign(Canvas c, String button, float x, float mid) {
-        float half = k.dp(9.5), y = mid - (sign.ascent() + sign.descent()) / 2;
-        for (String b : button.split(" \\+ ")) {
-            float w = oneWidth(b);
-            boolean round = b.length() == 1;
-            box(c, x, mid - half, x + w, mid + half, round ? half : k.dp(5), look.press);
-            frame(c, x, mid - half, x + w, mid + half, round ? half : k.dp(5), k.dp(1), look.edge);
-            sign.setColor(look.text);
-            c.drawText(b, x + (w - sign.measureText(b)) / 2, y, sign);
-            x += w + k.dp(4);
-        }
-        return x - k.dp(4);
     }
 }

@@ -98,10 +98,31 @@ final class Openings {
     }
 
     private static void open(Opener o, Spot file, FileItem item, List<FileItem> around, boolean edit, String state) {
-        Work.run(stop -> Sources.hold(file.source), held -> {
+        Work.run(stop -> {
+            FileSource held = Sources.hold(file.source);
+            try {
+                unlock(held, file.path, stop);
+                return held;
+            } catch (IOException | RuntimeException e) {
+                Sources.release(held);
+                throw e;
+            }
+        }, held -> {
             Opening what = new Opening(new Spot(held, file.path), item, around.isEmpty() ? Collections.singletonList(item) : around, edit, state);
             Show.open(o.open(what), "open " + o.id(), held);
         }, Say::failed);
+    }
+
+    /**
+     * The names in an archive can be read without its password. So this asks for it before a screen or another app
+     * needs the content.
+     */
+    static void unlock(FileSource source, String path, Stop stop) throws IOException {
+        if (source.inside() == null) return;
+        Deck.ask(source, () -> {
+            source.open(path, stop).close();
+            return null;
+        }, stop);
     }
 
     static void lookInside(FolderFile f, Spot file, Pane pane) {
@@ -166,7 +187,9 @@ final class Openings {
             } else if (maker.startsWith("open ") && !spot.isEmpty()) {
                 Opener o = byId(maker.substring(5));
                 if (o == null) continue;
-                Work.run(stop -> around(Spot.parse(spot), stop), f -> open(o, f.spot, f.item, f.around, false, state), Say::failed);
+                Work.run(stop -> again(Spot.parse(spot), stop), f -> {
+                    if (f != null) open(o, f.spot, f.item, f.around, false, state);
+                }, Say::failed);
             }
         }
     }
@@ -180,6 +203,22 @@ final class Openings {
             this.spot = spot;
             this.item = item;
             this.around = around;
+        }
+    }
+
+    /** Nobody gets asked for a password just because the app starts. What needs one stays closed: null. */
+    private static Found again(Spot file, Stop stop) throws IOException {
+        Spot held = file.hold();
+        try {
+            FileItem item = held.source.stat(held.path, stop);
+            if (item == null) throw new SourceException(SourceException.Kind.NOT_FOUND, held.name() + " isn't there any more.");
+            if (held.source.inside() != null) held.source.open(held.path, stop).close();
+            return new Found(file, item, Collections.singletonList(item));
+        } catch (SourceException e) {
+            if (e.kind == SourceException.Kind.LOCKED || e.kind == SourceException.Kind.SIGN_IN) return null;
+            throw e;
+        } finally {
+            held.release();
         }
     }
 

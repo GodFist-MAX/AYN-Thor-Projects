@@ -7,7 +7,6 @@ import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Shader;
-import android.view.MotionEvent;
 
 /** One cell of a grid: a picture or an icon, with a name below it. Like a {@link Row}, it is bound again and again. */
 public final class Tile extends Drawn {
@@ -21,8 +20,6 @@ public final class Tile extends Drawn {
     private Bitmap picture;
     private BitmapShader shader;
     private boolean solid, marked, marking, whole;
-    private Runnable onMark;
-    private boolean downOnMark;
 
     Tile(Kit k) {
         super(k, 12);
@@ -96,12 +93,8 @@ public final class Tile extends Drawn {
 
     /** What a tap on that circle does. */
     public Tile onMark(Runnable r) {
-        onMark = r;
+        onPart(r);
         return this;
-    }
-
-    boolean downOnMark() {
-        return downOnMark;
     }
 
     private Tile changed() {
@@ -188,17 +181,7 @@ public final class Tile extends Drawn {
     }
 
     @Override
-    public boolean onTouchEvent(MotionEvent e) {
-        if (onMark != null) {
-            boolean on = (marked || marking) && e.getX() < k.dp(44) && e.getY() < k.dp(44);
-            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) downOnMark = on;
-            if (e.getActionMasked() == MotionEvent.ACTION_UP && downOnMark && on && isPressed()) {
-                setPressed(false);
-                cancelLongPress();
-                onMark.run();
-                return true;
-            }
-        }
-        return super.onTouchEvent(e);
+    boolean isPart(float x, float y) {
+        return (marked || marking) && x < k.dp(44) && y < k.dp(44);
     }
 }
