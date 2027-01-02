@@ -66,27 +66,50 @@ public final class Edits {
             return text;
         }
         // Each change for itself would leave thousands of tiny parts, so what lies close together is written anew.
-        Rope.Builder out = new Rope.Builder();
+        Between between = new Between(text);
         int at = 0;
         for (int i = 0; i < count; i++) {
-            between(text, at, from[i], out);
-            out.add(with[i]);
+            between.add(at, from[i]);
+            between.out.add(with[i]);
             at = to[i];
         }
-        between(text, at, text.length(), out);
-        return out.done();
+        between.add(at, text.length());
+        return between.out.done();
     }
 
-    private static void between(Rope text, int from, int to, Rope.Builder out) {
-        if (from == to) return;
-        if (to - from < Rope.LEAF / 4) {
-            String s = text.text(from, to);
-            // Bytes that can't be read have to stay the bytes they are.
-            if (s.indexOf('\uFFFD') < 0) {
-                out.add(s);
+    /** What stays as it is between the changes, from the first to the last. */
+    private static final class Between {
+        final Rope.Builder out = new Rope.Builder();
+        private final Rope text;
+        private final Rope.Walk walk;
+        private Rope.Leaf leaf;
+        private Rope.Pieces pieces;
+        private int start, end;
+
+        Between(Rope text) {
+            this.text = text;
+            walk = new Rope.Walk(text, 0);
+        }
+
+        void add(int from, int to) {
+            if (to - from >= Rope.LEAF / 4) {
+                out.add(text.part(from, to));
                 return;
             }
+            while (from < to) {
+                while (end <= from) {
+                    leaf = walk.next();
+                    pieces = null;
+                    start = walk.at;
+                    end = start + leaf.chars;
+                }
+                if (pieces == null) pieces = leaf.pieces();
+                int here = Math.min(to, end);
+                Rope.Leaf piece = pieces.next(from - start, here - start);
+                if (piece instanceof Rope.Typed) out.add(piece.text());
+                else out.add(new Rope(piece));
+                from = here;
+            }
         }
-        out.add(text.part(from, to));
     }
 }

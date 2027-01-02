@@ -11,13 +11,15 @@ import dev.thorfiles.ui.Press;
 
 /**
  * Where a viewer's things go. With two displays, what is read or watched has the top one for itself, and its controls and
- * lists have the bottom one. On a single display the controls stand below it and the lists beside it. They never lie
- * over it, and both can be put away.
+ * lists have the bottom one. On a single display the controls stand below it, and the lists beside it or, where that would
+ * leave too little room for both, between the two. They never lie over it, and both can be put away.
  */
 final class Desk {
     /** Everything is on one display. */
     final boolean one;
     private final View bar, side, edge;
+    /** How much of the height the lists get when they stand below the content. */
+    private double share = 0.5;
 
     /** side: the lists; null for none. */
     Desk(Kit k, ViewGroup top, ViewGroup bottom, View content, View bar, View side) {
@@ -30,14 +32,15 @@ final class Desk {
         LinearLayout l = new LinearLayout(k.context);
         l.setOrientation(LinearLayout.VERTICAL);
         if (one) {
-            LinearLayout across = new LinearLayout(k.context);
-            across.addView(content, new LinearLayout.LayoutParams(0, match, 1));
+            LinearLayout both = narrow(k) ? new Below(k) : new LinearLayout(k.context);
+            int line = Math.max(1, k.dp(1));
+            both.addView(content, narrow(k) ? new LinearLayout.LayoutParams(match, 0, 1) : new LinearLayout.LayoutParams(0, match, 1));
             if (side != null) {
-                across.addView(edge, new LinearLayout.LayoutParams(Math.max(1, k.dp(1)), match));
+                both.addView(edge, narrow(k) ? new LinearLayout.LayoutParams(match, line) : new LinearLayout.LayoutParams(line, match));
                 side.setBackgroundColor(k.look.ground);
-                across.addView(side, new LinearLayout.LayoutParams(wide(k), match));
+                both.addView(side, narrow(k) ? new LinearLayout.LayoutParams(match, 0) : new LinearLayout.LayoutParams(wide(k), match));
             }
-            l.addView(across, new LinearLayout.LayoutParams(match, 0, 1));
+            l.addView(both, new LinearLayout.LayoutParams(match, 0, 1));
             bar.setBackgroundColor(k.look.bar);
             l.addView(bar, new LinearLayout.LayoutParams(match, wrap));
             Kit.fill(top, new Around(l, content));
@@ -55,13 +58,39 @@ final class Desk {
         return Math.min(k.dp(380), all * 42 / 100);
     }
 
-    /** What shows on a single display. With two, everything always does. */
-    void show(boolean bars, boolean lists) {
+    /** A single display has too little room for the lists beside the content, and for words on all buttons. */
+    static boolean narrow(Kit k) {
+        return wide(k) < k.dp(300);
+    }
+
+    /** The content above, and the lists below it. */
+    private final class Below extends LinearLayout {
+        private final int least;
+
+        Below(Kit k) {
+            super(k.context);
+            least = k.dp(190);
+            setOrientation(VERTICAL);
+        }
+
+        @Override
+        protected void onMeasure(int w, int h) {
+            int all = MeasureSpec.getSize(h);
+            // While Android's keyboard is there, hardly any room is left, and that belongs to the field it types into.
+            if (side != null) side.getLayoutParams().height = Math.min(all, Math.max((int) (all * share), least));
+            super.onMeasure(w, h);
+        }
+    }
+
+    /** What shows on a single display. With two, everything always does. share: how much of the height the lists get if they stand below. */
+    void show(boolean bars, boolean lists, double share) {
         if (!one) return;
+        this.share = share;
         bar.setVisibility(bars ? View.VISIBLE : View.GONE);
         if (side == null) return;
         side.setVisibility(bars && lists ? View.VISIBLE : View.GONE);
         edge.setVisibility(side.getVisibility());
+        ((View) side.getParent()).requestLayout();
     }
 
     /** Gives the right stick to what is read, if nothing around the focus can use it. */

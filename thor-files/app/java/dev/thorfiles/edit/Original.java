@@ -2,6 +2,11 @@ package dev.thorfiles.edit;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CharsetEncoder;
+import java.util.Arrays;
 
 /**
  * The file as it was opened. Its parts only know which bytes they are and decode them when someone looks, so a file of
@@ -11,9 +16,13 @@ final class Original {
     /** About how many bytes one part has. */
     static final int PART = 4096;
     private static final int KEPT = 512;
+    /** In known: two bytes that are no character, and bytes that stand for something longer than one char. */
+    private static final char NO_PAIR = '\uFFFF', LONG = '\uFFFE';
 
     final Bytes bytes;
     final Encoding encoding;
+    /** For STEPS: what one and two bytes stand for, once it has been looked up. A file with many broken bytes asks for all. */
+    private final char[] known;
     /** The parts whose text is in memory. */
     private final Part[] kept = new Part[KEPT];
     private int next;
@@ -21,6 +30,7 @@ final class Original {
     Original(Bytes bytes, Encoding encoding) {
         this.bytes = bytes;
         this.encoding = encoding;
+        known = encoding.shape == Encoding.Shape.STEPS ? new char[1 << 16] : null;
     }
 
     final class Part extends Rope.Leaf {
@@ -66,6 +76,11 @@ final class Original {
             return t;
         }
 
+        @Override
+        boolean broken() {
+            return broken;
+        }
+
         byte[] raw() {
             byte[] b = new byte[size];
             try {
@@ -78,37 +93,131 @@ final class Original {
 
         @Override
         Rope.Leaf part(int from, int to) {
-            String t = text();
-            String piece = t.substring(from, to);
-            byte[] b = raw();
-            int start = bytesFor(b, 0, from), end = bytesFor(b, 0, to);
-            // In the middle of a pair of surrogates there's no byte to cut at.
-            if (start < 0 || end < 0) return new Rope.Typed(piece);
-            return new Part(at + start, end - start, to - from, Rope.breaks(piece),
-                    !piece.isEmpty() && piece.charAt(0) == '\n', piece.endsWith("\r"), broken);
+            return new Cut(this).part(from, to);
         }
 
-        private int bytesFor(byte[] b, int from, int count) {
-            if (count == 0) return 0;
-            if (count == chars) return size;
+        @Override
+        Rope.Pieces pieces() {
+            return new Cut(this);
+        }
+    }
+
+    /** Goes through the bytes of a part once and cuts pieces out of it. */
+    private final class Cut implements Rope.Pieces {
+        private final Part of;
+        private final String text;
+        private final byte[] b;
+        /** How far it is: so many characters in so many bytes. */
+        private int chars, bytes;
+        /** Whether all of the part would be saved as the same bytes if it were typed. Null until someone asks. */
+        private Boolean exact;
+        private CharsetEncoder encoder;
+
+        Cut(Part of) {
+            this.of = of;
+            text = of.text();
+            b = of.raw();
+        }
+
+        @Override
+        public Rope.Leaf next(int from, int to) {
+            if (exact == null) exact = exact(text, 0, of.size);
+            if (exact) return new Rope.Typed(text.substring(from, to));
+            Rope.Leaf piece = part(from, to);
+            if (!(piece instanceof Part)) return piece;
+            int start = (int) (((Part) piece).at - of.at);
+            String t = text.substring(from, to);
+            return exact(t, start, start + ((Part) piece).size) ? new Rope.Typed(t) : piece;
+        }
+
+        /** Some East Asian characters can be written in two ways, and what can't be read has no way at all. */
+        private boolean exact(String t, int from, int to) {
+            if (t.indexOf('\uFFFD') >= 0) return false;
+            if (encoding.shape == Encoding.Shape.ONE_BYTE || encoding.shape == Encoding.Shape.UTF8) return true;
+            if (encoder == null) encoder = encoding.charset.newEncoder();
+            try {
+                return encoder.encode(CharBuffer.wrap(t)).equals(ByteBuffer.wrap(b, from, to - from));
+            } catch (CharacterCodingException e) {
+                return false;
+            }
+        }
+
+        Rope.Leaf part(int from, int to) {
+            String piece = text.substring(from, to);
+            int start = go(from), end = start < 0 ? -1 : go(to);
+            // In the middle of a pair of surrogates there's no byte to cut at.
+            if (start < 0 || end < 0) return new Rope.Typed(piece);
+            return new Part(of.at + start, end - start, to - from, Rope.breaks(piece),
+                    !piece.isEmpty() && piece.charAt(0) == '\n', piece.endsWith("\r"), of.broken);
+        }
+
+        /** The byte at which this character starts; -1 for the second half of a pair. */
+        private int go(int to) {
+            if (to == of.chars) return of.size;
             switch (encoding.shape) {
-                case ONE_BYTE: return count;
-                case UTF16: return Character.isHighSurrogate(text().charAt(count - 1)) && Character.isLowSurrogate(text().charAt(count)) ? -1 : count * 2;
-                case UTF8: return Utf8.bytesFor(b, from, size, count);
-                case STEPS: return stepBytes(b, count);
+                case ONE_BYTE: return to;
+                case UTF16: return to > 0 && Character.isSurrogatePair(text.charAt(to - 1), text.charAt(to)) ? -1 : to * 2;
+                case UTF8: {
+                    int n = Utf8.bytesFor(b, bytes, of.size, to - chars);
+                    if (n < 0) return -1;
+                    chars = to;
+                    return bytes += n;
+                }
+                case STEPS: {
+                    while (chars < to) {
+                        int n = of.broken ? unit(b, bytes, of.size) : encoding.step(b, bytes, of.size), more = chars(b, bytes, n);
+                        if (chars + more > to) return -1;
+                        chars += more;
+                        bytes += n;
+                    }
+                    return bytes;
+                }
                 default: throw new AssertionError(encoding.shape);
             }
         }
+    }
 
-        private int stepBytes(byte[] b, int count) {
-            int i = 0, n = 0;
-            while (i < size && n < count) {
-                int end = Math.min(size, i + encoding.step(b, i, size));
-                n += b[i] >= 0 && end == i + 1 ? 1 : decode(b, i, end, false).length();
-                i = end;
-            }
-            return n == count ? i : -1;
+    /** For STEPS: how many chars these bytes of one character stand for. */
+    private int chars(byte[] b, int i, int n) {
+        if (n == 1 && b[i] >= 0) return 1;
+        return n <= 2 && look(b, i, n) != LONG ? 1 : new String(b, i, n, encoding.charset).length();
+    }
+
+    /** For STEPS: how many bytes the character that starts at i has. A byte that fits no character stands for itself. */
+    private int unit(byte[] b, int i, int end) {
+        int n = encoding.step(b, i, end);
+        if (n == 1 || i + n > end) return 1;
+        return n == 2 ? look(b, i, 2) == NO_PAIR ? 1 : 2 : fits(new String(b, i, n, encoding.charset), b, i, n) ? n : 1;
+    }
+
+    /** n: 1 or 2. The first byte of two is never 0, so both fit in one table. */
+    private char look(byte[] b, int i, int n) {
+        int at = n == 1 ? b[i] & 0xFF : (b[i] & 0xFF) << 8 | b[i + 1] & 0xFF;
+        char c = known[at];
+        if (c != 0) return c;
+        String s = new String(b, i, n, encoding.charset);
+        c = n == 2 && !fits(s, b, i, 2) ? NO_PAIR : s.length() != 1 || s.charAt(0) >= LONG ? LONG : s.charAt(0);
+        known[at] = c;
+        return c;
+    }
+
+    private boolean fits(String s, byte[] b, int i, int n) {
+        return s.indexOf('\uFFFD') < 0 || Arrays.equals(s.getBytes(encoding.charset), Arrays.copyOfRange(b, i, i + n));
+    }
+
+    /**
+     * Decodes one character after the other, with one replacement character for each byte that fits none. The charset's own
+     * decoder would say something else about the same bytes, depending on where it starts.
+     */
+    private String byUnits(byte[] b, int from, int to) {
+        StringBuilder out = new StringBuilder(to - from);
+        for (int i = from, n; i < to; i += n) {
+            n = unit(b, i, to);
+            char c = n == 1 && b[i] >= 0 ? (char) b[i] : n <= 2 ? look(b, i, n) : LONG;
+            if (c == LONG) out.append(new String(b, i, n, encoding.charset));
+            else out.append(c);
         }
+        return out.toString();
     }
 
     String decode(byte[] b, int from, int to, boolean broken) {
@@ -129,7 +238,7 @@ final class Original {
             case UTF8:
                 return broken ? Utf8.text(b, from, to) : new String(b, from, to - from, encoding.charset);
             case STEPS:
-                return new String(b, from, to - from, encoding.charset);
+                return broken ? byUnits(b, from, to) : new String(b, from, to - from, encoding.charset);
             default:
                 throw new AssertionError(encoding.shape);
         }
@@ -237,20 +346,27 @@ final class Original {
                     int i = from;
                     while (i < to) {
                         int end = i + encoding.step(b, i, filled);
-                        if (end > to && !(last && i == from)) break;
-                        i = Math.min(end, filled);
+                        if (end > to) break;
+                        i = end;
                     }
                     // Half a character at the very end of the file.
                     if (last) i = to;
+                    String s = decode(b, from, i, false);
+                    if (s.indexOf('\uFFFD') >= 0) {
+                        bad = true;
+                        for (i = from; i < to; ) {
+                            int end = i + unit(b, i, last ? to : filled);
+                            if (end > to) break;
+                            i = end;
+                        }
+                        s = decode(b, from, i, true);
+                        for (int k = s.indexOf('\uFFFD'); k >= 0; k = s.indexOf('\uFFFD', k + 1)) broken++;
+                        if (firstBroken < 0) firstBroken = at;
+                    }
                     to = i;
-                    String s = decode(b, from, to, false);
                     chars = s.length();
                     breaks = Rope.breaks(s);
                     count(b, from, to, 1, 0);
-                    if (s.indexOf('\uFFFD') >= 0) {
-                        if (firstBroken < 0) firstBroken = at;
-                        broken++;
-                    }
                     break;
                 }
                 default:

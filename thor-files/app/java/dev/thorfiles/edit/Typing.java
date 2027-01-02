@@ -58,6 +58,7 @@ public final class Typing {
     private final TextDoc doc;
     private final Syntax syntax;
     private Indent indent;
+    private Runnable unreadable;
 
     public Typing(TextDoc doc, Syntax syntax) {
         this.doc = doc;
@@ -225,6 +226,18 @@ public final class Typing {
         });
     }
 
+    /** What to do instead of a change that would write bytes anew that can't be read, and so turn them into other ones. */
+    public void onUnreadable(Runnable r) {
+        unreadable = r;
+    }
+
+    /** Whether these characters can be written anew. */
+    public boolean keeps(int from, int to) {
+        if (!doc.text().unreadable(from, to)) return true;
+        if (unreadable != null) unreadable.run();
+        return false;
+    }
+
     // ---------- whole lines ----------
 
     /** A selection that ends right at the start of a line doesn't mean that line. */
@@ -319,7 +332,7 @@ public final class Typing {
         if (down ? last + 1 >= t.lines() : first == 0) return false;
         int from = t.lineStart(first), to = t.lineEnd(last);
         int other = down ? last + 1 : first - 1, a = t.lineStart(other), b = t.lineEnd(other);
-        if (b - a > 1 << 20) return false;
+        if (b - a > 1 << 20 || !keeps(a, b)) return false;
         String s = t.text(a, b);
         Edits e = new Edits();
         int by;
@@ -343,6 +356,7 @@ public final class Typing {
     public void copyLines() {
         Rope t = doc.text();
         int first = t.lineAt(doc.from()), last = lastLine(), from = t.lineStart(first), to = t.lineEnd(last);
+        if (!keeps(from, to)) return;
         String s = doc.end().text + t.text(from, to);
         doc.edit(new Edits().add(to, to, s), doc.anchor() + s.length(), doc.caret() + s.length());
     }
@@ -369,6 +383,7 @@ public final class Typing {
     /** Sorts the selected lines, or all of them if nothing is selected, by what they say. */
     public boolean sortLines() {
         int[] lines = toSort();
+        if (!keeps(doc.text().lineStart(lines[0]), doc.text().lineEnd(lines[1]))) return false;
         Edits e = sorted(doc.text(), lines[0], lines[1], doc.end());
         if (e == null || e.count() == 0) return false;
         doc.edit(e, e.from(0), e.from(0) + e.with(0).length());
@@ -431,7 +446,7 @@ public final class Typing {
         }
         if (from == to || to - from > 32 << 20) return;
         String s = doc.text().text(from, to), n = upper ? s.toUpperCase(Locale.getDefault()) : s.toLowerCase(Locale.getDefault());
-        if (n.equals(s)) return;
+        if (n.equals(s) || !keeps(from, to)) return;
         boolean back = doc.caret() < doc.anchor();
         int end = from + n.length();
         if (doc.selected()) doc.edit(new Edits().add(from, to, n), back ? end : from, back ? from : end);

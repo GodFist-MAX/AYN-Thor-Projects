@@ -93,7 +93,7 @@ final class PdfPages implements Closeable {
             Bitmap b = null;
             try {
                 b = pdf.draw(p.page, p.width, p.height, p.left, p.top, p.w, p.h);
-            } catch (IOException | RuntimeException e) {
+            } catch (IOException | RuntimeException | OutOfMemoryError e) {
                 // The page stays empty.
             }
             Bitmap got = b;

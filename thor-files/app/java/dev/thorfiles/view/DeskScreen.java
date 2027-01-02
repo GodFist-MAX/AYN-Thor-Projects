@@ -1,5 +1,6 @@
 package dev.thorfiles.view;
 
+import android.text.TextUtils;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
@@ -26,6 +27,9 @@ public abstract class DeskScreen extends Screen {
     /** What shows on a single display: the controls, and the lists beside the content. */
     protected boolean bars = true, lists;
     protected TextView name, note;
+    private Btn main;
+    /** The line to move along. It makes room for the lists where they stand below the content. */
+    private View line;
 
     /** Puts everything in its place. Call it at the end of attach. */
     protected final void desk(Kit low, ViewGroup top, ViewGroup bottom, View content, View bar) {
@@ -46,11 +50,25 @@ public abstract class DeskScreen extends Screen {
         note = k.text(Type.NOTE, "", k.look.dim);
         int wrap = ViewGroup.LayoutParams.WRAP_CONTENT;
         LinearLayout all = k.column();
+        boolean narrow = one && Desk.narrow(k);
+        this.line = narrow ? line : null;
+        name.setMaxLines(2);
+        name.setEllipsize(TextUtils.TruncateAt.END);
         if (one) {
             LinearLayout texts = k.column(name, note);
             texts.setLayoutParams(new LinearLayout.LayoutParams(0, wrap, beside == null ? 0.8f : 0.6f));
-            name.setMaxLines(2);
             keys.setLayoutParams(new LinearLayout.LayoutParams(0, wrap, 1.3f));
+            note.setMaxLines(2);
+            note.setEllipsize(TextUtils.TruncateAt.END);
+            if (narrow) {
+                name.setSingleLine(true);
+                name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                main.iconOnly();
+                if (beside != null) beside.iconOnly();
+                // All but the main button and the gaps around it are icons.
+                keys.setLayoutParams(new LinearLayout.LayoutParams(k.dp(46 * (keys.getChildCount() - 3) + 72), wrap));
+                texts.setLayoutParams(new LinearLayout.LayoutParams(0, wrap, 1));
+            }
             LinearLayout l = k.line(texts, k.gap(8));
             if (beside != null) l.addView(beside);
             l.addView(keys);
@@ -62,21 +80,17 @@ public abstract class DeskScreen extends Screen {
             return k.pad(all, 0, 4);
         }
         LinearLayout head = k.line(k.grow(name));
+        if (beside != null) head.addView(beside);
         for (View v : extra) head.addView(v);
-        LinearLayout under = k.line(k.grow(note));
-        if (beside != null) {
-            under.addView(beside);
-            // The line keeps its height when the button comes and goes.
-            under.setMinimumHeight(k.dp(46));
-        }
-        all.addView(k.pad(k.column(head, under), 14, 8));
+        all.addView(k.pad(k.column(head, note), 14, 8));
         if (line != null) all.addView(line);
         all.addView(k.pad(keys, 10, 2));
         return all;
     }
 
     /** The buttons next to each other, the one that is used most in the middle and wider than the others. */
-    protected static LinearLayout keys(Kit k, Btn main, List<? extends View> before, List<? extends View> after) {
+    protected final LinearLayout keys(Kit k, Btn main, List<? extends View> before, List<? extends View> after) {
+        this.main = main;
         LinearLayout l = k.line();
         for (View v : before) l.addView(k.grow(v));
         l.addView(k.gap(4));
@@ -140,8 +154,14 @@ public abstract class DeskScreen extends Screen {
 
     protected void arrange() {
         if (desk == null) return;
-        desk.show(barShows(), lists);
+        desk.show(barShows(), lists, share());
+        if (line != null) line.setVisibility(lists ? View.GONE : View.VISIBLE);
         fullScreen(full());
+    }
+
+    /** How much of the height the lists get on a narrow display, where they stand below the content. */
+    protected double share() {
+        return 0.5;
     }
 
     /** Whether the controls show, if everything is on one display. */
@@ -160,12 +180,17 @@ public abstract class DeskScreen extends Screen {
             if (!one()) return false;
             bars(!bars);
         } else if (p.is(Press.Key.SELECT)) {
-            if (!one()) tabs.turn();
-            else if (bars) lists();
+            if (!one()) {
+                tabs.turn();
+                return true;
+            }
+            if (bars) lists();
             else {
                 lists = true;
                 bars(true);
             }
+            // The directions may all belong to what is read, so that no other way would lead to the lists.
+            if (lists) tabs.view.post(tabs::focus);
         } else {
             return false;
         }
@@ -191,5 +216,7 @@ public abstract class DeskScreen extends Screen {
     protected void detach() {
         desk = null;
         tabs = null;
+        main = null;
+        line = null;
     }
 }

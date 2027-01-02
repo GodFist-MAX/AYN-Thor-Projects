@@ -63,7 +63,8 @@ final class PhotoScreen extends FileScreen implements PhotoView.Host {
     private FrameLayout stage, over;
     private PhotoView view;
     private PhotoMap map;
-    private Slide slide, size;
+    private Track slide;
+    private Slide size;
     private Btn whole, before, after, play;
     private Lines grid;
     /** The one that is marked in the grid. */
@@ -196,8 +197,7 @@ final class PhotoScreen extends FileScreen implements PhotoView.Host {
         over = new FrameLayout(k.context);
         stage.addView(view);
         stage.addView(over);
-        slide = low.slide("Picture", 1, 2, 1, 1, v -> v + " of " + files().size(), (v, done) -> go((int) v - 1));
-        slide.compact(true);
+        slide = new Track(low, "Picture", null, v -> v + " of " + files().size(), (v, done) -> go((int) v - 1)).range(1, 2, 1);
         before = low.iconButton(Icons.CHEVRON_LEFT, "Previous picture", this::previous);
         after = low.iconButton(Icons.CHEVRON_RIGHT, "Next picture", this::next);
         label = "";
@@ -276,7 +276,7 @@ final class PhotoScreen extends FileScreen implements PhotoView.Host {
         String now = !all ? view.zoom < view.fit() ? "Enlarge" : one ? "Whole" : "Whole picture" : has && Math.abs(view.fit() - 1) < 0.02f ? one ? "Twice" : "Twice as large" : one ? "Original" : "Original size";
         if (now.equals(label)) return;
         label = now;
-        whole.label(label);
+        whole.icon(all ? now.startsWith("Twice") ? ViewIcons.ZOOM_IN : ViewIcons.ORIGINAL : Icons.IMAGE).label(label);
         changed();
     }
 

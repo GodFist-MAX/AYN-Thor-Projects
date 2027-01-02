@@ -55,6 +55,7 @@ final class CodeKeys extends Drawn implements PadView {
 
     private final Out out;
     private final TextPaint ink = Type.BODY.paint(k.context, look.text), small = Type.LABEL.paint(k.context, look.text);
+    private final float large = ink.getTextSize(), label = small.getTextSize();
     private final List<Key> keys = new ArrayList<>();
     private final String often;
     /** One row that stands above Android's keyboard, with what that one lacks. */
@@ -218,6 +219,10 @@ final class CodeKeys extends Drawn implements PadView {
             } else {
                 TextPaint p = key.does == Does.TYPE ? ink : small;
                 p.setColor(color);
+                // No larger than the key, which has less room with large texts and on a small display.
+                p.setTextSize(Math.min(p == ink ? large : label, (b - t) * 0.74f));
+                float wide = p.measureText(key.sign), most = r - l - k.dp(4);
+                if (wide > most) p.setTextSize(p.getTextSize() * most / wide);
                 c.drawText(key.sign, (l + r) / 2 - p.measureText(key.sign) / 2, (t + b) / 2 - (p.ascent() + p.descent()) / 2, p);
             }
         }

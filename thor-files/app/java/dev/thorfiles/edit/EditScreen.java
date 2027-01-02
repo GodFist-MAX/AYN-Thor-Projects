@@ -56,6 +56,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /** Reads and writes text and code: the text on top, and below it keys, search, outline and options. */
 final class EditScreen extends DeskScreen {
@@ -105,6 +106,10 @@ final class EditScreen extends DeskScreen {
     private double part = -1;
 
     private boolean selects, told, drop, closeThen;
+    /** Another screen lies over it. */
+    private boolean covered;
+    /** It is about to ask what to do with the changes. */
+    private boolean asking;
     private StopSwitch saving;
 
     private FrameLayout stage, body;
@@ -171,9 +176,10 @@ final class EditScreen extends DeskScreen {
     /** Android may end the app from now on. */
     static void appHides() {
         for (EditScreen s : OPEN) {
-            if (s.file != null) s.file.keep();
+            if (s.file != null) s.file.keeping();
             s.keepPlace();
         }
+        EditFile.settle();
     }
 
     // ---------- opening ----------
@@ -318,6 +324,7 @@ final class EditScreen extends DeskScreen {
         syntax = picked != null ? picked : Languages.of(called, t.subSequence(0, Math.min(t.length(), 4096)));
         Typing.Indent before = typing == null ? null : typing.indent();
         typing = new Typing(doc, syntax);
+        typing.onUnreadable(() -> Say.it("Some characters here can't be read as " + doc.encoding().label() + ". This would change them, so nothing was done.", "Encoding", this::readAs));
         if (before != null && file != null && typing.indent().size == before.size) typing.setIndent(before);
         colors = new Highlighter(syntax, t, COLORS, SCREEN, () -> {
             if (view != null) view.faded();
@@ -338,6 +345,10 @@ final class EditScreen extends DeskScreen {
 
     /** Reads the file again, and throws away what isn't saved. */
     private void again(Encoding as) {
+        if (saving != null) {
+            Say.it("The text is being saved. Try again in a moment.");
+            return;
+        }
         keepView();
         shut(false);
         open(as);
@@ -351,7 +362,7 @@ final class EditScreen extends DeskScreen {
         if (file != null) file.close(keep);
         file = null;
         doc = null;
-        told = false;
+        told = asking = false;
         if (held != null) held.release();
         held = null;
     }
@@ -461,7 +472,7 @@ final class EditScreen extends DeskScreen {
         if (file == null) {
             note.setText(problem != null ? "" : part > 0 ? "Opening… " + Math.round(part * 100) + " %" : "Opening…");
         } else if (file.problem() != null && doc.unsaved()) {
-            note.setText("Save soon: your changes can't be kept safe until then. " + Say.why(file.problem()));
+            note.setText("Save soon: your changes can't be kept safe until then. " + why(file.problem()));
             ink = Kit.of(note).look.warn;
         } else {
             Rope t = doc.text();
@@ -478,6 +489,7 @@ final class EditScreen extends DeskScreen {
         if (!tabs.shows(KEYS)) keys = null;
         if (!tabs.shows(OUTLINE)) outline = null;
         if (!tabs.shows(FIND)) find.gone();
+        arrange();
         changed();
     }
 
@@ -656,10 +668,18 @@ final class EditScreen extends DeskScreen {
     private void encoding() {
         new Menu("Encoding").note(doc.encoding().label()).icon(ViewIcons.LETTERS, Kit.of(stage).look.dim)
                 .sub(Icons.REFRESH, "Read the file in another encoding", encodings(e -> file.loaded.encoding.equals(e), this::read))
-                .sub(ViewIcons.SAVE, "Save the text in another encoding", encodings(e -> doc.encoding().equals(e), e -> {
-                    doc.setEncoding(e);
-                    refill();
-                })).show();
+                .sub(ViewIcons.SAVE, "Save the text in another encoding", encodings(e -> doc.encoding().equals(e), e -> writeIn(e, this::refill))).show();
+    }
+
+    /** What can't be read only stays as it is in the encoding that the file has. */
+    private void writeIn(Encoding e, Runnable then) {
+        Runnable go = () -> {
+            doc.setEncoding(e);
+            then.run();
+        };
+        if (e.charset.equals(file.loaded.encoding.charset) || !doc.text().unreadable(0, doc.text().length())) go.run();
+        else new Ask("Some characters can't be read").icon(Icons.WARNING).text("Saving as " + e.label() + " turns each of them into a “\uFFFD”. Only " + file.loaded.encoding.label() + " keeps them as they are in the file.")
+                .danger("Save as " + e.label(), go).cancel("Cancel").show();
     }
 
     private void readAs() {
@@ -923,6 +943,12 @@ final class EditScreen extends DeskScreen {
         return i != null && i.isVisible(WindowInsets.Type.ime());
     }
 
+    /** The keys need more height than a list. */
+    @Override
+    protected double share() {
+        return tabs.shows(KEYS) ? 0.68 : super.share();
+    }
+
     /** Next to Android's keyboard there is only room for the text and one row of keys. */
     @Override
     protected boolean barShows() {
@@ -1012,6 +1038,7 @@ final class EditScreen extends DeskScreen {
 
     private void sort() {
         int[] lines = typing.toSort();
+        if (!typing.keeps(doc.text().lineStart(lines[0]), doc.text().lineEnd(lines[1]))) return;
         LineEnd end = doc.end();
         change(t -> Typing.sorted(t, lines[0], lines[1], end), (t, r, e) -> e.count() == 0 || doc.adopt(t, r, e, e.from(0), e.from(0) + e.with(0).length()));
     }
@@ -1156,8 +1183,8 @@ final class EditScreen extends DeskScreen {
         EditFile f = file;
         EditFile.Saving s = f.saving();
         write(f, s, f.source(), stop -> {
-            if (!sure && f.now(stop) == EditFile.Now.CHANGED) return false;
-            s.run(stop);
+            if (!sure) return s.run(stop);
+            s.runAnyway(stop);
             return true;
         }, () -> changedBefore(then), then);
     }
@@ -1186,10 +1213,11 @@ final class EditScreen extends DeskScreen {
             }
         }, done -> {
             saving = null;
+            boolean close = closeThen;
+            closeThen = false;
             if (!done) {
-                closeThen = false;
-                if (isOpen()) ask.run();
-                else f.close(true);
+                if (!isOpen()) f.close(true);
+                else if (f == file) ask.run();
                 show();
                 return;
             }
@@ -1200,16 +1228,17 @@ final class EditScreen extends DeskScreen {
                 f.close(true);
                 return;
             }
-            moved(f);
+            // The screen shows something else by now, which has closed this one.
+            if (f == file) moved(f);
             show();
+            if (f != file) return;
             if (then != null) {
                 then.run();
-            } else if (closeThen && !doc.unsaved()) {
+            } else if (close && !doc.unsaved()) {
                 close();
             } else {
                 Say.it("Saved");
             }
-            closeThen = false;
         }, e -> {
             saving = null;
             closeThen = false;
@@ -1218,7 +1247,8 @@ final class EditScreen extends DeskScreen {
                 return;
             }
             show();
-            cantSave(e, then);
+            if (f == file) cantSave(e, then);
+            else Say.failed(e);
         });
         show();
     }
@@ -1232,6 +1262,7 @@ final class EditScreen extends DeskScreen {
             if (file != null) {
                 file.moved(there);
                 moved(file);
+                look();
                 return;
             }
             spot = there;
@@ -1271,10 +1302,8 @@ final class EditScreen extends DeskScreen {
     private void cantSave(Exception e, Runnable then) {
         if (e instanceof Save.Unknown) {
             Save.Unknown u = (Save.Unknown) e;
-            new Ask("“" + u.character + "” doesn't exist in " + doc.encoding().label()).icon(ViewIcons.LETTERS).text("UTF-8 has every letter and sign there is.").main("Save as UTF-8", () -> {
-                doc.setEncoding(Encoding.UTF_8);
-                save(then);
-            }).button("Show it", () -> {
+            new Ask("“" + u.character + "” doesn't exist in " + doc.encoding().label()).icon(ViewIcons.LETTERS).text("UTF-8 has every letter and sign there is.")
+                    .main("Save as UTF-8", () -> writeIn(Encoding.UTF_8, () -> save(then))).button("Show it", () -> {
                 doc.select(u.at, u.at + u.character.length());
                 view.reveal(u.at, true);
             }).cancel("Cancel").show();
@@ -1286,7 +1315,23 @@ final class EditScreen extends DeskScreen {
             });
             return;
         }
-        new Ask("It couldn't be saved").icon(Icons.WARNING).text(Say.why(e) + "\n\nNothing is lost: the text is kept in the app until it is saved.").main("Save as…", () -> saveAs(then)).cancel("Close").show();
+        kept(full -> new Ask("It couldn't be saved").icon(Icons.WARNING).text(Say.why(e) + "\n\n" + (full == null ? "Nothing is lost: the text is kept in the app until it is saved."
+                : "Save it somewhere else before you close it. The app can't keep it for later either.")).main("Save as…", () -> saveAs(then)).cancel("Back to the text").show());
+    }
+
+    /** Finds out whether the app can keep what isn't saved, without holding up the screen. then gets why it can't, or null. */
+    private void kept(Consumer<IOException> then) {
+        EditFile f = file;
+        Supplier<IOException> end = f.keeping();
+        Work.run(stop -> end.get(), full -> {
+            if (f == file) then.accept(full);
+        }, e -> {
+            if (f == file) then.accept(new IOException(e));
+        });
+    }
+
+    private static String why(IOException full) {
+        return Say.why(full.getCause() instanceof OutOfMemoryError ? full.getCause() : full);
     }
 
     private void saveAs(Runnable then) {
@@ -1295,11 +1340,14 @@ final class EditScreen extends DeskScreen {
         Deck.saveAs("Save the text", spot == null ? null : spot.up(), called, to -> {
             if (f != file || saving != null) return;
             EditFile.Saving s = f.saving();
+            boolean own = spot != null && to.equals(spot);
             write(f, s, to.source, stop -> {
-                if (to.source.stat(to.path, stop) != null && !(spot != null && to.equals(spot))) return false;
-                s.run(to.source, to.path, to.name(), true, stop);
+                if (own) return s.run(stop);
+                if (to.source.stat(to.path, stop) != null) return false;
+                s.run(to.source, to.path, to.name(), false, stop);
                 return true;
-            }, () -> new Ask("Replace “" + to.name() + "”?").icon(Icons.WARNING).text("There is a file with this name already.").danger("Replace", () -> {
+            }, () -> new Ask("Replace “" + to.name() + "”?").icon(Icons.WARNING)
+                    .text(own ? "It changed outside the editor. Those other changes will be gone." : "There is a file with this name already.").danger("Replace", () -> {
                 EditFile.Saving again = f.saving();
                 write(f, again, to.source, stop -> {
                     again.run(to.source, to.path, to.name(), true, stop);
@@ -1309,12 +1357,12 @@ final class EditScreen extends DeskScreen {
         });
     }
 
-    /** Whether somebody else changed the file. */
+    /** Whether somebody else changed the file. A screen above this one may be reading its text, so nothing changes until it is gone. */
     private void look() {
         if (file == null || saving != null || file.source() == null) return;
         EditFile f = file;
         Work.run(f::now, now -> {
-            if (f != file || saving != null || told || now != EditFile.Now.CHANGED) return;
+            if (f != file || saving != null || told || covered || now != EditFile.Now.CHANGED) return;
             if (!doc.unsaved()) {
                 again(null);
                 return;
@@ -1411,11 +1459,24 @@ final class EditScreen extends DeskScreen {
             return false;
         }
         if (file == null || !doc.unsaved()) return true;
-        new Ask("Save the changes?").icon(ViewIcons.SAVE).text(called).main("Save", () -> save(this::close)).button("Keep them for later", this::keepForLater).danger("Discard them", () -> {
+        if (asking) return false;
+        asking = true;
+        kept(full -> {
+            asking = false;
+            ask(full);
+        });
+        return false;
+    }
+
+    /** full: why the app can't keep the changes for later; null if it can. */
+    private void ask(IOException full) {
+        if (saving != null || !doc.unsaved()) return;
+        Ask a = new Ask("Save the changes?").icon(ViewIcons.SAVE).text(full == null ? called : called + "\n\nThe app can't keep them for later. " + why(full)).main("Save", () -> save(this::close));
+        if (full == null) a.button("Keep them for later", this::keepForLater);
+        a.danger("Discard them", () -> {
             drop = true;
             close();
         }).cancel("Cancel").show();
-        return false;
     }
 
     private void keepForLater() {
@@ -1433,8 +1494,9 @@ final class EditScreen extends DeskScreen {
 
     @Override
     protected void covered(boolean now) {
+        covered = now;
         if (!now) look();
-        else if (file != null) file.keep();
+        else if (file != null) file.keeping();
     }
 
     @Override

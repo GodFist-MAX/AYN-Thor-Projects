@@ -25,11 +25,17 @@ final class Typist extends BaseInputConnection {
         void run(TextDoc d);
     }
 
+    /** What a keyboard app asked for can come when the view is gone already and the file is closed. It gets an empty text then. */
+    private TextDoc doc() {
+        return view.isAttachedToWindow() ? view.doc() : new TextDoc(Rope.EMPTY, Encoding.UTF_8, LineEnd.LF);
+    }
+
     private boolean change(Change c) {
+        if (!view.isAttachedToWindow()) return false;
         view.byKeyboard = true;
         beginBatchEdit();
         try {
-            c.run(view.doc());
+            c.run(doc());
         } finally {
             view.byKeyboard = false;
             endBatchEdit();
@@ -68,25 +74,25 @@ final class Typist extends BaseInputConnection {
 
     @Override
     public CharSequence getTextBeforeCursor(int n, int flags) {
-        TextDoc d = view.doc();
+        TextDoc d = doc();
         return d.text().text(Math.max(0, d.from() - Math.min(n, AROUND)), d.from());
     }
 
     @Override
     public CharSequence getTextAfterCursor(int n, int flags) {
-        TextDoc d = view.doc();
+        TextDoc d = doc();
         return d.text().text(d.to(), Math.min(d.text().length(), d.to() + Math.min(n, AROUND)));
     }
 
     @Override
     public CharSequence getSelectedText(int flags) {
-        TextDoc d = view.doc();
+        TextDoc d = doc();
         return !d.selected() || d.to() - d.from() > AROUND * 10 ? null : d.text().text(d.from(), d.to());
     }
 
     @Override
     public SurroundingText getSurroundingText(int before, int after, int flags) {
-        TextDoc d = view.doc();
+        TextDoc d = doc();
         int a = Math.max(0, d.from() - Math.min(before, AROUND)), z = Math.min(d.text().length(), d.to() + Math.min(after, AROUND));
         if (z - a > AROUND * 20) return null;
         return new SurroundingText(d.text().text(a, z), d.from() - a, d.to() - a, a);
@@ -94,14 +100,14 @@ final class Typist extends BaseInputConnection {
 
     @Override
     public int getCursorCapsMode(int types) {
-        TextDoc d = view.doc();
+        TextDoc d = doc();
         CharSequence s = getTextBeforeCursor(200, 0);
         return d.from() == 0 ? TextUtils.getCapsMode("", 0, types) : TextUtils.getCapsMode(s, s.length(), types);
     }
 
     @Override
     public ExtractedText getExtractedText(ExtractedTextRequest request, int flags) {
-        TextDoc d = view.doc();
+        TextDoc d = doc();
         int a = Math.max(0, d.from() - AROUND), z = Math.min(d.text().length(), d.to() + AROUND);
         if (z - a > AROUND * 20) return null;
         ExtractedText t = new ExtractedText();

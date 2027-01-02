@@ -10,6 +10,7 @@ public final class ViewIcons {
     public static final Icon FORWARD_10 = new Icon("M19.5 12a7.5 7.5 0 1 1-2.3-5.4L19.5 9 M19.5 4v5h-5" + TEN);
     public static final Icon ZOOM_IN = new Icon("M10.5 4a6.5 6.5 0 1 0 .01 0z M15.3 15.3l5.2 5.2 M10.5 7.7v5.6 M7.7 10.5h5.6");
     public static final Icon ZOOM_OUT = new Icon("M10.5 4a6.5 6.5 0 1 0 .01 0z M15.3 15.3l5.2 5.2 M7.7 10.5h5.6");
+    public static final Icon ORIGINAL = new Icon("M4.800 8.300L7.800 6.500V17.500 M16.200 8.300L19.200 6.500V17.500", "M13 9a1.3 1.3 0 1 0 .01 0z M13 13.300a1.3 1.3 0 1 0 .01 0z");
     public static final Icon SPEED = new Icon("M5.2 18.5a9 9 0 1 1 13.6 0 M12 13.5l3.8-4.7", "M12 12a1.6 1.6 0 1 0 .01 0z");
     public static final Icon LETTERS = new Icon("M2.8 18.5L7.6 6l4.8 12.5 M4.5 14.3h6.2 M14 18.5l3.3-8.5 3.3 8.5 M15.2 15.7h4.3");
     public static final Icon FILL = new Icon("M4.5 5.5h15a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17V7a1.5 1.5 0 0 1 1.5-1.5z M7 12h10 M9.2 9.6L6.8 12l2.4 2.4 M14.8 9.6l2.4 2.4-2.4 2.4");
