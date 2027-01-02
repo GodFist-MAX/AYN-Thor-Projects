@@ -25,7 +25,8 @@ final class Buttons implements Pad.Target {
     private static Hints line;
 
     static void start() {
-        hintsOn = Style.hintsOn();
+        hintsOn = ButtonsPage.hintsOn();
+        ButtonsPage.start();
         Stages.listen(new Buttons());
         Stages.onUse(Buttons::moved);
     }
@@ -74,8 +75,14 @@ final class Buttons implements Pad.Target {
             s.press(p);
             return;
         }
-        if (c.press(p) || s.press(p)) return;
-        if (p.again) return;
+        if (c.press(p)) return;
+        Stage o = Stages.of(!s.top);
+        if (o != null && Show.on(o) == c && s.isEmpty() && !o.isEmpty()) {
+            // The screen has its buttons on the other display.
+            Stages.use(o);
+            s = o;
+        }
+        if (s.press(p) || p.again) return;
         if (p.is(Press.Key.R2) || !p.second && across(s, p.key)) {
             other(s);
         } else if (p.is(Press.Key.B)) {

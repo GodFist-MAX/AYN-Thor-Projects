@@ -103,13 +103,13 @@ public final class Home extends Screen implements Tree.Taps {
         String s = prefs().text(TABS + p.first, null);
         try {
             JSONArray all = s == null || !PanesPage.goesOn() ? new JSONArray() : new JSONArray(s);
-            for (int i = 0; i + 1 < all.length(); i += 2) p.add().restore(all.getString(i), all.getString(i + 1));
+            for (int i = 0; i + 1 < all.length(); i += 2) p.add().restore(all.getString(i), all.getString(i + 1), false);
         } catch (JSONException e) {
             // Then it starts like the first time.
         }
         if (p.tabs.isEmpty()) {
             p.add();
-            if (p.first && s == null) p.tab().restore(new Spot(Volumes.all().get(0), "/").save(), Volumes.all().get(0).name());
+            if (p.first && s == null) p.tab().restore(new Spot(Volumes.all().get(0), "/").save(), Volumes.all().get(0).name(), false);
         }
         p.front((int) Math.max(0, Math.min(p.tabs.size() - 1, prefs().number(AT + p.first, 0))));
     }
@@ -336,6 +336,15 @@ public final class Home extends Screen implements Tree.Taps {
         if (tree != null) tree.fill();
     }
 
+    /** Also the names of the other tabs can come from a private place. */
+    @Override
+    protected boolean isPrivate() {
+        for (PaneModel p : panes()) {
+            for (Tab t : p.tabs) if (t.spot() != null && t.spot().isPrivate()) return true;
+        }
+        return false;
+    }
+
     private void lock(String source) {
         for (PaneModel p : panes()) {
             for (Tab t : p.tabs) {
@@ -538,7 +547,7 @@ public final class Home extends Screen implements Tree.Taps {
             return;
         }
         leaving = now;
-        Say.it("Once more to leave FileDeck");
+        Say.it("Once more to leave " + Deck.name());
     }
 
     void swap() {

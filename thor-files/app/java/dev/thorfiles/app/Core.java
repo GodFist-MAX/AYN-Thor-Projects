@@ -27,7 +27,13 @@ final class Core {
         r.settings(new Style());
         r.settings(new PanesPage());
         r.settings(new ToolsPage());
+        r.settings(new ButtonsPage());
         PaneActions.register(r);
+    }
+
+    /** What comes after everything that the parts have added. */
+    static void last(Registry r) {
+        r.settings(new AboutPage());
     }
 
     /** The built-in storage, its best known folders, and the SD card. */

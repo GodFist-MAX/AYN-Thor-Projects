@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 
+import dev.thorfiles.R;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.FileSource;
@@ -194,6 +195,11 @@ public final class Deck {
         }
     }
 
+    /** What the app is called. */
+    public static String name() {
+        return context().getString(R.string.app_name);
+    }
+
     /** Asks for a permission of Android. Say first what it is for. */
     public static void permission(String name, Consumer<Boolean> done) {
         DeckActivity a = deckActivity();
@@ -204,7 +210,7 @@ public final class Deck {
     /** Starts another app's activity on the display in use. Done gets its result code and data, and can be null. */
     public static void start(Intent i, BiConsumer<Integer, Intent> done) {
         DeckActivity a = deckActivity();
-        if (a == null) Say.it("FileDeck has to be open for that.");
+        if (a == null) Say.it(name() + " has to be open for that.");
         else Results.start(a, i, done);
     }
 

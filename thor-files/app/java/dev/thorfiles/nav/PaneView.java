@@ -392,7 +392,7 @@ final class PaneView extends LinearLayout implements FileRows.Taps, Crumbs.Taps,
 
     private void states(Tab t, Listing l, Spot spot) {
         if (!Access.has() && spot.source.file("/") != null) {
-            state("access", Icons.LOCK, "FileDeck can't see your files yet", "Android asks you to allow it once. Nothing leaves the device.",
+            state("access", Icons.LOCK, Deck.name() + " can't see your files yet", "Android asks you to allow it once. Nothing leaves the device.",
                     k.mainButton(null, "Allow access", Access::ask));
             return;
         }
@@ -402,9 +402,14 @@ final class PaneView extends LinearLayout implements FileRows.Taps, Crumbs.Taps,
         }
         Exception e = l.problem();
         if (e != null) {
-            boolean locked = Deck.canSolve(spot.source, e);
-            state("problem " + e.getMessage(), locked ? Icons.LOCK : Icons.WARNING, locked ? "Locked" : "This folder can't be shown", Say.why(e),
-                    k.mainButton(locked ? Icons.UNLOCK : Icons.REFRESH, locked ? "Unlock" : "Try again", () -> retry(e)));
+            SourceException.Kind kind = Deck.canSolve(spot.source, e) ? SourceException.kind(e) : null;
+            if (kind == SourceException.Kind.LOCKED) {
+                state("locked", Icons.LOCK, "Locked", Say.why(e), k.mainButton(Icons.UNLOCK, "Unlock", () -> retry(e)));
+            } else if (kind == SourceException.Kind.SIGN_IN) {
+                state("sign in", Icons.KEY, "You are signed out", Say.why(e), k.mainButton(Icons.KEY, "Sign in", () -> retry(e)));
+            } else {
+                state("problem " + e.getMessage(), Icons.WARNING, "This folder can't be shown", Say.why(e), k.mainButton(Icons.REFRESH, "Try again", () -> retry(e)));
+            }
         } else if (!l.loaded()) {
             noState();
         } else if (t.mode().filters()) {

@@ -34,6 +34,7 @@ abstract class DeckActivity extends Activity {
         Show.open(Deck.home(), null, null);
         ArrayList<String> saved = state == null ? null : state.getStringArrayList(SCREENS);
         if (saved != null) Openings.restore(saved);
+        else if (Welcome.due()) Show.open(new Welcome(), null, null);
     }
 
     private void make() {

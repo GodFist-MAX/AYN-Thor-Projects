@@ -33,5 +33,6 @@ public final class Access {
         Volumes.look();
         for (FileSource s : Volumes.all()) Events.changed(s.id(), "/");
         Deck.home().access();
+        for (Show.Entry e : Show.stack()) if (e.screen instanceof Welcome) ((Welcome) e.screen).access();
     }
 }

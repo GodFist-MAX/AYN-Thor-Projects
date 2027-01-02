@@ -405,6 +405,12 @@ public final class Stage extends FrameLayout {
         if (v != null || focus != null) setFocus(v, null);
     }
 
+    /** Whether nothing on it can have the focus. */
+    public boolean isEmpty() {
+        ensureFocus();
+        return focus == null && front() == null;
+    }
+
     private List<View> candidates() {
         List<View> all = new ArrayList<>();
         collect(root(), all);

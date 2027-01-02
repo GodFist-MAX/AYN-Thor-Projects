@@ -22,6 +22,7 @@ public final class App extends Application {
         Thumbs.start();
         Core.register(Registry.get());
         Registry.load();
+        Core.last(Registry.get());
         Style.start(this);
         Theme.onChange(Show::look);
         Buttons.start();

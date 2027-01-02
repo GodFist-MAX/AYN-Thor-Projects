@@ -54,7 +54,7 @@ final class PaneModel implements Pane, Tab.Owner {
     void newTab(Spot folder, boolean toFront) {
         Tab t = new Tab(this);
         tabs.add(at + 1, t);
-        if (folder != null) t.restore(folder.save(), folder.name());
+        if (folder != null) t.restore(folder.save(), folder.name(), true);
         if (toFront) front(at + 1);
         else changed(tab());
     }
