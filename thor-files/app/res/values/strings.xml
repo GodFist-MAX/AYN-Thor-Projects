@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The app's visible name. It stands only here. -->
+    <string name="app_name">FileDeck</string>
+</resources>

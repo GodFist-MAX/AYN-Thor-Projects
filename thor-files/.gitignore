@@ -1,0 +1,10 @@
+# This folder also builds outside of the repository, so it has its own list.
+keys/
+build/
+libs/out/
+*.apk
+*.jks
+*.keystore
+*.pass
+*.idsig
+.DS_Store
