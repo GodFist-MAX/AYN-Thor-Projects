@@ -5,6 +5,7 @@ import java.util.List;
 
 /** One step of a plan, for one file or folder. */
 final class Entry {
+    /** In the plan by its number, also in those of earlier versions. So a new one only goes at the end, and there is room for 31. */
     enum Act {
         /** Makes "to" unless it is there. What follows up to its END goes into it. Without a "to", the contents are deleted for good. */
         FOLDER,

@@ -1,0 +1,45 @@
+device	/.thorfiles	
+device	/.thorfiles/trash	
+device	/.thorfiles/trash/20270102T123946824Z-1798893586823	
+device	/.thorfiles/trash/20270102T123946824Z-1798893586823/1	
+device	/.thorfiles/trash/20270102T123946824Z-1798893586823/1/old.txt	10000000	an old text
+device	/.thorfiles/trash/20270102T123946824Z-1798893586823/1.from	1798893586824	Download\n
+device	/Download	
+device	/Download/Maps	
+device	/Download/Maps/locked.png	9000000	nobody can read it
+device	/Download/Maps/world.png	8000000	a map
+device	/Download/manual.pdf	6000000	the new manual
+device	/Download/notes.txt	12000000	some notes
+device	/Pictures	
+device	/Pictures/1.png	16000000	was two
+device	/Pictures/2.png	14000000	was one
+device	/Roms	
+device	/Roms/c.gba	22000000	game c, newer
+device	/Roms/d.gba	24000000	game d
+card	/.thorfiles	
+card	/.thorfiles/trash	
+card	/.thorfiles/trash/20270102T123946821Z-1798893586819	
+card	/.thorfiles/trash/20270102T123946821Z-1798893586819/1	
+card	/.thorfiles/trash/20270102T123946821Z-1798893586819/1/box.png	1000000	the old box
+card	/.thorfiles/trash/20270102T123946821Z-1798893586819/1.from	1798893586821	Games\n
+card	/.thorfiles/trash/20270102T123946830Z-1798893586829	
+card	/.thorfiles/trash/20270102T123946830Z-1798893586829/1	
+card	/.thorfiles/trash/20270102T123946830Z-1798893586829/1/c.gba	4000000	game c, older
+card	/.thorfiles/trash/20270102T123946830Z-1798893586829/1.from	1798893586830	Roms\n
+card	/Docs	
+card	/Docs/Maps	
+card	/Docs/Maps/world.png	8000000	a map
+card	/Docs/manual (1).pdf	6000000	the new manual
+card	/Docs/manual.pdf	2000000	the old manual
+card	/Games	
+card	/Games/Saves	
+card	/Games/Saves/empty	
+card	/Games/Saves/old	
+card	/Games/Saves/old/mario.srm	2000000	save of mario
+card	/Games/Saves/zelda.srm	1000000	save of zelda
+card	/Games/box.png	4000000	the new box
+card	/Roms	
+card	/Roms/.e960a9ff56cab306.thorfiles-part	22000000	game c, newer
+card	/Roms/GBA	
+card	/Roms/GBA/a.gba	18000000	game a
+card	/Roms/GBA/b.gba	20000000	game b

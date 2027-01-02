@@ -11,6 +11,7 @@ import java.io.IOException;
 
 /** Small files of the app's own that are written as a whole or not at all. */
 final class SmallFile {
+    /** Another form gets another number. The earlier ones have to stay readable, because tasks can be undone after an update too. */
     private static final int FORMAT = 1;
 
     interface Writer {

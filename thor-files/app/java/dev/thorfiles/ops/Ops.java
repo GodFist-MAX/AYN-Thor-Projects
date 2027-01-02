@@ -1133,10 +1133,7 @@ public final class Ops {
                 undo = false;
             }
         }
-        job.effects(undo);
-        job.worked = history.worked();
-        job.binned = history.binned();
-        job.erased = history.erased();
+        job.did(history, undo);
     }
 
     private Job.State work(Job job) {
@@ -1234,19 +1231,22 @@ public final class Ops {
 
     private void load() {
         List<Job> old = new ArrayList<>(), open = new ArrayList<>();
+        long last = 0;
         File[] all = new File(home, JOBS).listFiles();
         if (all != null) {
             Arrays.sort(all, Comparator.comparing(File::getName));
             for (File folder : all) {
                 try {
+                    last = Math.max(last, Long.parseLong(folder.getName()));
                     Job job = new Job(Long.parseLong(folder.getName()), Order.read(new File(folder, REQUEST)), false, this);
                     job.keepIn(folder);
-                    if (job.summed()) job.readSummary();
+                    if (job.summed()) job.read();
                     else open.add(job);
                     old.add(job);
                 } catch (IOException | RuntimeException e) {
-                    // Cut off before its request was complete, and with that before its first step.
-                    SmallFile.delete(folder);
+                    // Cut off before its request was complete, and with that before its first step. Anything else stays, because
+                    // a later version may be able to read it.
+                    if (!new File(folder, REQUEST).exists()) SmallFile.delete(folder);
                 }
             }
         }
@@ -1263,7 +1263,7 @@ public final class Ops {
         synchronized (this) {
             jobs.addAll(old);
             jobs.sort(Comparator.comparingLong(j -> j.id));
-            for (Job j : old) lastId = Math.max(lastId, j.id);
+            lastId = Math.max(lastId, last);
             // New jobs with the same files wait until these are cleaned up. All others can begin.
             for (Job j : open) takeTurn(j);
             loaded = true;

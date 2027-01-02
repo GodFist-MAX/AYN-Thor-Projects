@@ -2,6 +2,7 @@ package dev.thorfiles.ops;
 
 /** One line of a job's log: what is about to happen, or what has happened and how to take it back. */
 final class Record {
+    /** In the log by its number, also in those of earlier versions. So a new one only goes at the end. */
     enum Type {
         /** An answer: for all conflicts of one sort, or for one entry of the plan. */
         RULE, CHOICE,

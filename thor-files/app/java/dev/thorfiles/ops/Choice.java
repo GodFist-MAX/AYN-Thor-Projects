@@ -1,6 +1,9 @@
 package dev.thorfiles.ops;
 
-/** What the user can answer to a question. */
+/**
+ * What the user can answer to a question. Orders and logs have it by its number, also those of earlier versions. So a new
+ * one only goes at the end.
+ */
 public enum Choice {
     /** Puts the new one in place of the old one, which goes to the trash where there is one. */
     REPLACE,

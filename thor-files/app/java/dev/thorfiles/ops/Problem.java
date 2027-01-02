@@ -8,6 +8,7 @@ import java.util.Locale;
 
 /** One item that needs a word afterwards. Whatever went wrong, its file is still where it was. */
 public final class Problem {
+    /** Logs and summaries have it by its name, also those of earlier versions. So a name stays as it is. */
     public enum Why {
         NOT_FOUND, DENIED, LOCKED, EXISTS, NO_SPACE, TOO_BIG, BAD_NAME, OFFLINE, SIGN_IN, DAMAGED, UNSUPPORTED,
         /** It was written to while it was read, or since it was looked at. */
@@ -94,6 +95,12 @@ public final class Problem {
             super(why.name());
             this.why = why;
         }
+    }
+
+    /** A reason from the disk. Whatever another version called it, its job can still be undone. */
+    static Why named(String name) {
+        for (Why w : Why.values()) if (w.name().equals(name)) return w;
+        return Why.OTHER;
     }
 
     /** What to tell the user beyond the reason, or null. */

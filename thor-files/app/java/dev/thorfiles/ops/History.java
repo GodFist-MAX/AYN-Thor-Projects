@@ -16,7 +16,7 @@ import java.util.function.Consumer;
 
 /** What a job's log says: the answers, what is done, and what was begun but not finished. */
 final class History {
-    /** Conflicts that one answer can cover together. */
+    /** Conflicts that one answer can cover together. In the log by its number, so a new one only goes at the end. */
     enum Sort {
         FILES, FOLDERS, MIXED;
 
@@ -137,7 +137,7 @@ final class History {
             if (r.type != Record.Type.TOLD) return;
             int line = r.text.indexOf('\n');
             List<String> ids = job.order.sources;
-            out.accept(new Problem(Problem.Why.valueOf(line < 0 ? r.text : r.text.substring(0, line)), ids.get(r.a), r.from,
+            out.accept(new Problem(Problem.named(line < 0 ? r.text : r.text.substring(0, line)), ids.get(r.a), r.from,
                     r.to == null ? null : ids.get(r.b), r.to, line < 0 ? null : r.text.substring(line + 1)));
         });
     }

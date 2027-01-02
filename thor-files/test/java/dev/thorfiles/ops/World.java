@@ -53,10 +53,18 @@ final class World {
     }
 
     World(int threads) {
+        this(threads, IDS.incrementAndGet());
+    }
+
+    private World(int threads, int n) {
+        this(threads, "a" + n + "-", "b" + n + "-");
+    }
+
+    /** With two places that have these ids. */
+    World(int threads, String one, String two) {
         this.threads = threads;
-        int n = IDS.incrementAndGet();
-        a = new MemorySource("a" + n + "-", script);
-        b = new MemorySource("b" + n + "-", script);
+        a = new MemorySource(one, script);
+        b = new MemorySource(two, script);
         Sources.put(a);
         Sources.put(b);
         begin();
@@ -114,7 +122,7 @@ final class World {
         copy(home, saved);
     }
 
-    private static void copy(File from, File to) {
+    static void copy(File from, File to) {
         File[] all = from.listFiles();
         if (all == null) return;
         for (File f : all) {

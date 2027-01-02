@@ -12,6 +12,7 @@ import java.util.List;
 
 /** One piece of work in the queue: what the user asked for, how far it is, and what it wants to know. */
 public final class Job {
+    /** On disk by its number, also from earlier versions. So a new one only goes at the end. */
     public enum Kind {
         COPY, MOVE, RENAME, NEW_FOLDER, NEW_FILE,
         /** To the trash, or for good where there is none. */
@@ -25,6 +26,7 @@ public final class Job {
         WORK
     }
 
+    /** On disk by its number, also from earlier versions. So a new one only goes at the end. */
     public enum State {
         /** An earlier job is working on the same files. */
         QUEUED,
@@ -54,6 +56,7 @@ public final class Job {
     }
 
     private static final int PROBLEMS = 500;
+    private static final String SUMMARY = "summary";
 
     public final long id;
     public final Kind kind;
@@ -423,8 +426,12 @@ public final class Job {
         problemCount = noteCount = 0;
     }
 
-    synchronized void effects(boolean any) {
-        effects = any;
+    /** What it has done, as its log says, and whether that can be taken back. */
+    synchronized void did(History h, boolean undo) {
+        effects = undo;
+        worked = h.worked();
+        binned = h.binned();
+        erased = h.erased();
     }
 
     synchronized boolean effects() {
@@ -455,7 +462,7 @@ public final class Job {
             effects = this.effects;
         }
         if (home == null) return;
-        SmallFile.write(new File(home, "summary"), out -> {
+        SmallFile.write(new File(home, SUMMARY), out -> {
             out.writeByte(end.ordinal());
             out.writeLong(ended);
             out.writeBoolean(effects);
@@ -482,29 +489,53 @@ public final class Job {
     }
 
     boolean summed() {
-        return home != null && new File(home, "summary").exists();
+        return home != null && new File(home, SUMMARY).exists();
     }
 
-    synchronized void readSummary() throws IOException {
-        try (DataInputStream in = SmallFile.read(new File(home, "summary"))) {
-            state = State.values()[in.readUnsignedByte()];
-            ended = in.readLong();
-            effects = in.readBoolean();
-            worked = in.readBoolean();
-            untidy = in.readBoolean();
-            binned = in.readInt();
-            erased = in.readInt();
-            int items = in.readInt(), allItems = in.readInt();
+    /** What is left of a job from before. A summary only saves time: if it can't be read, the log says the same. */
+    void read() throws IOException {
+        try {
+            readSummary();
+        } catch (IOException | RuntimeException e) {
+            readLog();
+        }
+    }
+
+    private synchronized void readLog() throws IOException {
+        if (kind == Kind.WORK) throw new IOException("only its summary knows what came of it");
+        History h = History.of(this);
+        state = h.ended() ? State.STOPPED : problemCount > 0 && !h.worked() ? State.FAILED : State.DONE;
+        ended = new File(home, SUMMARY).lastModified();
+        untidy = !h.unfinished().isEmpty();
+        did(h, h.effects());
+    }
+
+    private synchronized void readSummary() throws IOException {
+        try (DataInputStream in = SmallFile.read(new File(home, SUMMARY))) {
+            State end = State.values()[in.readUnsignedByte()];
+            if (!end.ended()) throw new IOException("a summary of a job that hasn't ended");
+            long at = in.readLong();
+            boolean effects = in.readBoolean(), worked = in.readBoolean(), untidy = in.readBoolean();
+            int binned = in.readInt(), erased = in.readInt(), items = in.readInt(), allItems = in.readInt();
             long bytes = in.readLong(), allBytes = in.readLong();
+            int bad = in.readInt(), notes = in.readInt();
+            List<Problem> all = new ArrayList<>();
+            for (int n = in.readInt(); n > 0; n--) {
+                all.add(new Problem(Problem.named(in.readUTF()), SmallFile.text(in), SmallFile.text(in), SmallFile.text(in),
+                        SmallFile.text(in), SmallFile.text(in)));
+            }
+            state = end;
+            ended = at;
+            this.effects = effects;
+            this.worked = worked;
+            this.untidy = untidy;
+            this.binned = binned;
+            this.erased = erased;
             progress.total(allItems, allBytes, 0);
             progress.done(items, bytes, 0);
             progress.phase(Progress.Phase.ENDING);
-            int bad = in.readInt(), notes = in.readInt();
             clearProblems();
-            for (int n = in.readInt(); n > 0; n--) {
-                problems.add(new Problem(Problem.Why.valueOf(in.readUTF()), SmallFile.text(in), SmallFile.text(in), SmallFile.text(in),
-                        SmallFile.text(in), SmallFile.text(in)));
-            }
+            problems.addAll(all);
             problemCount = bad;
             noteCount = notes;
         }
