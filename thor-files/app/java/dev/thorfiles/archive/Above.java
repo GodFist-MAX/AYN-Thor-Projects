@@ -53,7 +53,7 @@ final class Above implements ArchiveSource.Talk {
     }
 
     private static void details(ArchiveSource a) {
-        Ask q = new Ask(a.name()).icon(Icons.WARNING);
+        Ask q = new Ask(PageBox.brief(a.name())).icon(Icons.WARNING);
         for (String s : all(a)) q.view(k -> k.text(Type.BODY, s));
         if (a.charset() != null) q.button("Change the names' encoding", () -> NameChoice.ask(a));
         q.main("OK", null).show();

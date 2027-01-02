@@ -5,6 +5,7 @@ import android.content.ClipboardManager;
 import android.content.res.Resources;
 import android.text.Spannable;
 import android.text.SpannableString;
+import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
 import android.view.View;
@@ -37,6 +38,9 @@ final class XmlPage extends Screen {
     interface From {
         String read(Stop stop) throws IOException;
     }
+
+    /** A long name goes on in the next row after one of these. */
+    private static final String BREAKS = "./_-:;,|\"=";
 
     private final String title;
     private final Spot file;
@@ -134,6 +138,9 @@ final class XmlPage extends Screen {
         }
         TextView name = k.text(Type.TITLE, title);
         name.setAccessibilityHeading(true);
+        // All of it stands on the page that this one came from.
+        name.setMaxLines(2);
+        name.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout head = k.line(k.grow(name), k.gap(12), k.button(Icons.COPY, "Copy all", this::copyAll));
         wide = 0;
         Lines list = new Lines(k, new Text());
@@ -156,18 +163,25 @@ final class XmlPage extends Screen {
             int in = 0;
             while (in < s.length() && s.charAt(in) == ' ') in++;
             in = Math.min(in, most / 2);
-            for (int from = 0, more = 0; ; more = Math.min(in + 4, most / 2)) {
+            int then = Math.min(in + 4, most / 2);
+            for (int from = 0, more = 0; ; more = then) {
                 int to = Math.min(s.length(), from + most - more);
-                if (to < s.length()) {
-                    int space = s.lastIndexOf(' ', to);
-                    if (space > from + (most - more) / 2) to = space + 1;
-                }
+                if (to < s.length()) to = end(s, from == 0 ? in : from, to, most - then);
                 rows.add(new int[] {i, from, to, more});
                 if (to >= s.length()) break;
                 from = to;
             }
         }
         return true;
+    }
+
+    /** Where a row ends that begins at from and has room until to: before an attribute, or else after a part of a name. */
+    private static int end(String s, int from, int to, int roomBelow) {
+        int space = s.lastIndexOf(' ', to), next = s.indexOf(' ', to);
+        // What is too long for the row below as well begins in this one.
+        if (space > from && (space > (from + to) / 2 || (next < 0 ? s.length() : next) - space - 1 <= roomBelow)) return space + 1;
+        for (int i = to; i > from + (to - from) * 2 / 3; i--) if (BREAKS.indexOf(s.charAt(i - 1)) >= 0) return i;
+        return to;
     }
 
     /** Names in the accent's color and values in another one. */

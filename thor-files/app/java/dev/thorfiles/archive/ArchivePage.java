@@ -218,7 +218,7 @@ final class ArchivePage extends Screen {
         if (inner == null) {
             waiting = k.row(Icons.CLOCK, "Reading the list", "");
             body.addView(waiting);
-        } else if (k.context.getResources().getConfiguration().screenWidthDp >= 720) {
+        } else if (PageBox.wide(k)) {
             LinearLayout l = k.line(k.grow(inside()), k.gap(20), k.grow(about()));
             l.setGravity(Gravity.TOP);
             body.addView(warnings());
@@ -229,16 +229,14 @@ final class ArchivePage extends Screen {
             body.addView(inside());
         }
         main = k.mainButton(Icons.ARCHIVE, "Look inside", this::lookInside);
-        LinearLayout end = k.line(k.grow(k.text(Type.NOTE, "", k.look.dim)), k.button(Icons.SHIELD, "Test", this::test), k.gap(8), k.button(Icons.UNPACK, "Unpack…", this::unpack), k.gap(8), main);
-        end.setBackgroundColor(k.look.bar);
-        Kit.fill(top, k.column(k.pad(head(), 16, 10), k.growDown(k.scroll(k.pad(body, 16, 4))), k.pad(end, 16, 8)));
+        Kit.fill(top, new PageBox(k, head(), body, null, k.button(Icons.SHIELD, "Test", this::test), k.button(Icons.UNPACK, "Unpack…", this::unpack), main));
         heard();
     }
 
     private View head() {
         TextView name = k.text(Type.TITLE, file.name());
         name.setAccessibilityHeading(true);
-        kind = k.text(Type.NOTE, "", k.look.dim);
+        kind = k.text(Type.NOTE, " ", k.look.dim);
         return k.column(name, kind);
     }
 

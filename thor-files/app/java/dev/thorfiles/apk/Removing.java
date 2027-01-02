@@ -4,6 +4,7 @@ import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.content.pm.VersionedPackage;
 
+import dev.thorfiles.archive.PageBox;
 import dev.thorfiles.fs.Stop;
 import dev.thorfiles.ui.Ask;
 import dev.thorfiles.ui.Icons;
@@ -29,7 +30,7 @@ final class Removing {
             if (a.done()) {
                 Say.it(Phone.installed(id) == null ? "“" + label + "” is uninstalled." : "The updates of “" + label + "” are uninstalled.");
             } else if (!a.refused()) {
-                Ask q = new Ask("“" + label + "” is still there").icon(Icons.WARNING).text(Said.why(a.status, a.words));
+                Ask q = new Ask("“" + PageBox.brief(label) + "” is still there").icon(Icons.WARNING).text(Said.why(a.status, a.words));
                 if (a.words != null) q.mono(a.words);
                 q.main("OK", null).show();
             }

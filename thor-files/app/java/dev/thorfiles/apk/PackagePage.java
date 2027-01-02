@@ -8,6 +8,7 @@ import android.widget.LinearLayout;
 
 import dev.thorfiles.app.Deck;
 import dev.thorfiles.app.Registry;
+import dev.thorfiles.archive.PageBox;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.FileSource;
@@ -361,7 +362,7 @@ final class PackagePage extends AppPage {
 
     private void replace() {
         String s = facts.state == Facts.State.OLDER ? "Android doesn't go back to an older version." : "Android doesn't put an app over one that somebody else signed.";
-        new Ask("Replace “" + facts.label + "”?").icon(Icons.WARNING)
+        new Ask("Replace “" + PageBox.brief(facts.label) + "”?").icon(Icons.WARNING)
                 .text(s + " The installed app has to go first, and everything that it has saved goes with it: settings, accounts, saved games.\n\nAfter that you can install this one.")
                 .danger("Uninstall the old one", () -> Removing.start(facts.apk.id, facts.label)).cancel("Keep it").show();
     }

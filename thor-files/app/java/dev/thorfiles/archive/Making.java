@@ -234,10 +234,9 @@ final class Making extends Screen {
     protected void attach(ViewGroup top, ViewGroup bottom) {
         k = Kit.of(top);
         top.setBackgroundColor(k.look.ground);
-        boolean wide = k.context.getResources().getConfiguration().screenWidthDp >= 720;
         LinearLayout what = k.column(what()), how = k.column(how());
         View form;
-        if (wide) {
+        if (PageBox.wide(k)) {
             LinearLayout l = k.line(k.grow(k.pad(what, 0, 0)), k.gap(20), k.grow(k.pad(how, 0, 0)));
             l.setGravity(Gravity.TOP);
             form = l;
@@ -246,9 +245,7 @@ final class Making extends Screen {
         }
         summary = k.text(Type.NOTE, "", k.look.dim);
         make = k.mainButton(Icons.PACK, "Make it", this::start);
-        LinearLayout end = k.line(k.grow(summary), k.gap(12), k.button("Cancel", this::close), k.gap(8), make);
-        end.setBackgroundColor(k.look.bar);
-        Kit.fill(top, k.column(k.pad(k.line(k.text(Type.TITLE, "Make an archive")), 16, 10), k.growDown(k.scroll(k.pad(form, 16, 4))), k.pad(end, 16, 8)));
+        Kit.fill(top, new PageBox(k, k.line(k.text(Type.TITLE, "Make an archive")), form, summary, k.button("Cancel", this::close), make));
         update();
     }
 
@@ -470,7 +467,7 @@ final class Making extends Screen {
             return;
         }
         int n = p.left().size();
-        new Ask(Texts.count(n, "thing isn't", "things aren't") + " in “" + name + "”").icon(Icons.WARNING).text(ready).view(k -> {
+        new Ask(Texts.count(n, "thing isn't", "things aren't") + " in “" + PageBox.brief(name) + "”").icon(Icons.WARNING).text(ready).view(k -> {
             LinearLayout l = k.column();
             for (int i = 0; i < n && i < MOST_ROWS; i++) l.addView(k.row(Icons.WARNING, p.left().get(i).name, p.left().get(i).why));
             if (n > MOST_ROWS) l.addView(k.row(null, "And " + (n - MOST_ROWS) + " more", null));

@@ -13,6 +13,7 @@ import dev.thorfiles.app.Deck;
 import dev.thorfiles.app.FolderFile;
 import dev.thorfiles.app.Registry;
 import dev.thorfiles.app.Screen;
+import dev.thorfiles.archive.PageBox;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.Stop;
@@ -191,11 +192,10 @@ abstract class AppPage extends Screen {
                     : k.empty(Icons.WARNING, "This app can't be read", Say.why(fault), folder() == null ? null : k.button(Icons.ARCHIVE, "Look inside", this::lookInside)));
             return;
         }
-        boolean wide = k.context.getResources().getConfiguration().screenWidthDp >= 720;
         warnings = k.column();
         View wants = wants(), origin = origin(), parts = parts(), files = files(), more = more();
         LinearLayout body;
-        if (wide) {
+        if (PageBox.wide(k)) {
             LinearLayout l = k.line(k.grow(k.column(wants)), k.gap(20), k.grow(k.column(origin, parts, files, more)));
             l.setGravity(Gravity.TOP);
             body = k.column(warnings, l);
@@ -205,14 +205,12 @@ abstract class AppPage extends Screen {
         sum = k.text(Type.NOTE, "", k.look.dim);
         second = k.button("", this::second);
         main = k.mainButton(Icons.APP, "", this::main);
-        LinearLayout end = k.line(k.grow(sum), k.gap(12), second, k.gap(8), main);
-        end.setBackgroundColor(k.look.bar);
-        Kit.fill(top, k.column(k.pad(head(), 16, 10), k.growDown(k.scroll(k.pad(body, 16, 4))), k.pad(end, 16, 8)));
+        Kit.fill(top, new PageBox(k, head(), body, sum, second, main));
         update();
     }
 
     private View head() {
-        state = k.text(Type.NOTE, "");
+        state = k.text(Type.NOTE, " ");
         TextView name = k.text(Type.TITLE, facts.label);
         name.setAccessibilityHeading(true);
         LinearLayout texts = k.column(name, k.text(Type.NOTE, "Version " + facts.version + " · " + facts.apk.id, k.look.dim), state);
@@ -267,7 +265,7 @@ abstract class AppPage extends Screen {
     private Row grant(Grants.Grant g) {
         Row r = k.row(g.icon, g.title, g.note).end(end(g));
         r.run(() -> {
-            Ask a = new Ask(g.title).icon(g.icon);
+            Ask a = new Ask(PageBox.brief(g.title)).icon(g.icon);
             if (g.note != null) a.text(g.note);
             a.mono(g.name);
             if (g.from != null) a.text(g.from);
