@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -199,6 +200,18 @@ final class Place implements FileSource {
             find(at).kids.forEach((name, k) -> {
                 if (k.kids != null) all.add(FilePath.join(at, name));
             });
+        }
+        return all;
+    }
+
+    /** Everything in there, itself left out, in the order of the paths. */
+    synchronized Set<String> all(String folder) {
+        Set<String> all = new TreeSet<>();
+        if (find(folder) == null) return all;
+        for (String f : folders(folder)) {
+            boolean hidden = false;
+            for (String d : denied) hidden |= FilePath.isIn(d, f);
+            if (!hidden) find(f).kids.forEach((name, k) -> all.add(item(FilePath.join(f, name), k).toString()));
         }
         return all;
     }

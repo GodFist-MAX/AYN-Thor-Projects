@@ -524,7 +524,7 @@ public final class FolderSizesTest {
     /** Everything at once, in any order. At the end, each number has to be right. */
     @Test(seconds = 300)
     public void anything() throws Exception {
-        for (int seed = 0; seed < 60; seed++) {
+        for (int seed = 0; seed < Integer.getInteger("test.seeds", 60); seed++) {
             pace.folders = seed % 3 == 0 ? 60 : 100_000;
             pace.settle = seed % 5;
             pace.tell = 5;

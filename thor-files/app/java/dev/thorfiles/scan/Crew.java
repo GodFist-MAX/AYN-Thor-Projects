@@ -1,0 +1,196 @@
+package dev.thorfiles.scan;
+
+import dev.thorfiles.fs.SourceException;
+import dev.thorfiles.fs.Stop;
+import dev.thorfiles.fs.StopSwitch;
+import dev.thorfiles.fs.StoppedException;
+
+import java.io.Closeable;
+import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * A few threads that work through a list in the background. What one job gives back is done next, before those that wait
+ * already. A job that fails doesn't end the work, and a place that is gone only ends the work in there.
+ */
+abstract class Crew<T> implements Closeable {
+    private final String name;
+    private final int most;
+    private final ArrayDeque<T> waiting = new ArrayDeque<>();
+    /** One for each place, so that the work in one of them can end at once. */
+    private final Map<String, StopSwitch> stops = new HashMap<>();
+    /** Places that turned out to be gone or locked. Nobody has to try the other jobs there. */
+    private final Set<String> gone = new HashSet<>();
+    private Held held;
+    private int threads, working;
+    private boolean closed;
+
+    Crew(String name, int threads) {
+        this.name = name;
+        most = threads;
+    }
+
+    /** Where the job reads. All jobs with the same answer fail together once that is gone. */
+    protected abstract String place(T job);
+
+    /** Does the job, and gives back those that come next. It gets its sources from what is held, and ends soon after the stop. */
+    protected abstract Collection<T> work(T job, Held held, Stop stop) throws IOException;
+
+    /** This job failed, and the work goes on. */
+    protected void failed(T job, IOException why) {
+    }
+
+    /** The whole place can't be read any more. The work goes on in the other ones. Comes once for each place. */
+    protected void lost(T job, IOException why) {
+    }
+
+    /** Nothing is left to do. A later {@link #go} begins again. */
+    protected void over() {
+    }
+
+    /** Whether the whole place can't be read, and not only this file or folder. */
+    static boolean isGone(IOException why) {
+        SourceException.Kind k = SourceException.kind(why);
+        return k == SourceException.Kind.OFFLINE || k == SourceException.Kind.LOCKED || k == SourceException.Kind.SIGN_IN;
+    }
+
+    static Thread thread(String name, Runnable work) {
+        Thread t = new Thread(work, name);
+        t.setDaemon(true);
+        return t;
+    }
+
+    /** For work that nobody waits for. On Android, this priority is the one of the background. */
+    static Thread quiet(String name, Runnable work) {
+        Thread t = thread(name, work);
+        t.setPriority(Thread.NORM_PRIORITY - 1);
+        return t;
+    }
+
+    final void go(T job) {
+        go(Collections.singletonList(job));
+    }
+
+    /** Does these as well, the first one first. */
+    final synchronized void go(Collection<T> jobs) {
+        if (closed) return;
+        if (threads == 0) {
+            held = new Held(true);
+            gone.clear();
+        }
+        add(jobs);
+    }
+
+    private void add(Collection<T> jobs) {
+        List<T> all = new ArrayList<>(jobs);
+        for (int i = all.size() - 1; i >= 0; i--) if (gone.isEmpty() || !gone.contains(place(all.get(i)))) waiting.push(all.get(i));
+        Held mine = held;
+        while (threads < most && threads < working + waiting.size()) {
+            threads++;
+            thread(name, () -> run(mine)).start();
+        }
+        notifyAll();
+    }
+
+    /** Whether something is being done or waits for it. */
+    final synchronized boolean runs() {
+        return threads > 0;
+    }
+
+    final synchronized boolean isClosed() {
+        return closed;
+    }
+
+    /** Gives up everything in this place at once, for example because it is being taken out. */
+    final void leave(String place) {
+        StopSwitch stop;
+        synchronized (this) {
+            gone.add(place);
+            waiting.removeIf(t -> place(t).equals(place));
+            stop = stops.remove(place);
+            notifyAll();
+        }
+        if (stop != null) stop.stop();
+    }
+
+    /** Ends it for good, also in the middle of a job. Returns at once, and nothing more is handed over. */
+    @Override
+    public final void close() {
+        List<StopSwitch> all;
+        synchronized (this) {
+            closed = true;
+            waiting.clear();
+            all = new ArrayList<>(stops.values());
+            notifyAll();
+        }
+        for (StopSwitch s : all) s.stop();
+    }
+
+    private void run(Held mine) {
+        boolean[] last = {false};
+        StopSwitch[] stop = {null};
+        for (T job; (job = take(stop, last)) != null; ) {
+            Collection<T> next = Collections.emptyList();
+            IOException bad = null;
+            try {
+                next = work(job, mine, stop[0]);
+            } catch (IOException e) {
+                bad = e;
+            } catch (RuntimeException e) {
+                bad = new IOException(e.toString(), e); // One file that confuses its source isn't the end of the app.
+            }
+            if (bad == null || bad instanceof StoppedException || stop[0].stopped()) {
+                done(next);
+            } else if (!isGone(bad)) {
+                failed(job, bad);
+                done(next);
+            } else if (done(place(job))) {
+                lost(job, bad);
+            }
+        }
+        if (!last[0]) return;
+        mine.close();
+        if (!isClosed()) over();
+    }
+
+    /** The next job, or null if the thread isn't needed any more. */
+    private synchronized T take(StopSwitch[] stop, boolean[] last) {
+        while (waiting.isEmpty() && working > 0 && !closed) {
+            try {
+                wait();
+            } catch (InterruptedException e) {
+                // Nobody interrupts these threads. What ends them is the stop.
+            }
+        }
+        if (!waiting.isEmpty() && !closed) {
+            working++;
+            T job = waiting.pop();
+            stop[0] = stops.computeIfAbsent(place(job), p -> new StopSwitch());
+            return job;
+        }
+        last[0] = --threads == 0;
+        return null;
+    }
+
+    private synchronized void done(Collection<T> next) {
+        working--;
+        if (!closed) add(next);
+        else notifyAll();
+    }
+
+    private synchronized boolean done(String lost) {
+        working--;
+        boolean first = gone.add(lost);
+        if (first) waiting.removeIf(t -> place(t).equals(lost));
+        notifyAll();
+        return first;
+    }
+}

@@ -9,11 +9,17 @@ import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
 
-/** The sources that some work reads from. They stay open until it is over, and a vault among them doesn't lock itself. */
+/** The sources that somebody works with. They stay open until it is over. */
 final class Held implements Closeable {
+    private final boolean busy;
     private final Map<String, FileSource> open = new HashMap<>();
-    private final Map<FileSource, Closeable> busy = new HashMap<>();
+    private final Map<FileSource, Closeable> work = new HashMap<>();
     private boolean closed;
+
+    /** With "busy", a vault among them doesn't lock itself meanwhile. */
+    Held(boolean busy) {
+        this.busy = busy;
+    }
 
     /** The source to work with. It can be another object than the one that was given, if that one is closed by now. */
     synchronized FileSource get(FileSource s) throws IOException {
@@ -22,7 +28,7 @@ final class Held implements Closeable {
         if (held == null) {
             held = Sources.hold(s);
             open.put(s.id(), held);
-            busy.put(held, held.busy());
+            if (busy) work.put(held, held.busy());
         }
         return held;
     }
@@ -30,15 +36,15 @@ final class Held implements Closeable {
     @Override
     public synchronized void close() {
         closed = true;
-        for (FileSource s : open.values()) {
+        for (Closeable c : work.values()) {
             try {
-                busy.get(s).close();
+                c.close();
             } catch (IOException ignored) {
                 // The source is gone, and with it what it kept open.
             }
-            Sources.release(s);
         }
+        for (FileSource s : open.values()) Sources.release(s);
         open.clear();
-        busy.clear();
+        work.clear();
     }
 }

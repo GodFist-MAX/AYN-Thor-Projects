@@ -1,0 +1,342 @@
+package dev.thorfiles.scan;
+
+import dev.thorfiles.Check;
+import dev.thorfiles.Test;
+import dev.thorfiles.fs.Can;
+import dev.thorfiles.fs.DeviceSource;
+import dev.thorfiles.fs.Events;
+import dev.thorfiles.fs.FilePath;
+import dev.thorfiles.fs.FileSink;
+import dev.thorfiles.fs.SourceException;
+import dev.thorfiles.fs.Sources;
+import dev.thorfiles.fs.Spot;
+import dev.thorfiles.fs.Stop;
+import dev.thorfiles.ops.Job;
+import dev.thorfiles.ops.Ops;
+import dev.thorfiles.ops.Way;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.List;
+import java.util.Random;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicInteger;
+
+public final class IndexTest {
+    private final AtomicInteger changes = new AtomicInteger();
+
+    static void await(String what, Callable<Boolean> done) throws Exception {
+        long end = System.nanoTime() + 20_000_000_000L;
+        while (!done.call()) {
+            if (System.nanoTime() > end) throw new AssertionError("never: " + what);
+            Thread.sleep(1);
+        }
+    }
+
+    private Index index(Spot... places) throws Exception {
+        Index x = new Index(Arrays.asList(places), false, null, changes::incrementAndGet);
+        x.start();
+        await("it ends", () -> !x.runs());
+        return x;
+    }
+
+    /** What the index knows of a place, in the same words as {@link Place#all}. */
+    static Set<String> all(Index x, String source) {
+        Set<String> all = new TreeSet<>();
+        synchronized (x.table) {
+            for (int top : x.tops()) {
+                if (x.table.source(top).id().equals(source) && !x.table.is(top, FileTable.GONE)) x.table.all(top, r -> {
+                    if (r != top) all.add(x.table.item(r).toString());
+                });
+            }
+        }
+        return all;
+    }
+
+    private static void right(Index x, Place p) throws Exception {
+        right(x, p, "/");
+    }
+
+    private static void right(Index x, Place p, String folder) throws Exception {
+        long end = System.nanoTime() + 10_000_000_000L;
+        while (!all(x, p.id()).equals(p.all(folder))) {
+            if (System.nanoTime() > end) Check.same(p.all(folder).toString(), all(x, p.id()).toString());
+            Thread.sleep(5);
+        }
+    }
+
+    @Test
+    public void eachFileOnce() throws Exception {
+        Place a = new Place("index"), b = new Place("index");
+        a.fill("/", 3, 4, 3, 5);
+        b.fill("/", 2, 4, 3, 5);
+        a.link("/folder 1/loop", "/").file("/.1.thorfiles-part", 4);
+        Index x = index(a.spot("/folder 1/folder 2"), a.spot("/folder 1"), a.spot("/folder 1"), b.spot("/"), a.spot("/folder 2"));
+        Check.same(3, x.tops().size());
+        Set<String> want = new TreeSet<>(a.all("/folder 1"));
+        want.addAll(a.all("/folder 2"));
+        Check.same(want.toString(), all(x, a.id()).toString());
+        right(x, b);
+        Check.same(0, a.looks.getOrDefault("/", 0));
+        Check.same(1, a.looks.get("/folder 1/folder 2"));
+        Check.that(changes.get() > 10, "it says that there is something new");
+        x.close();
+        Index parts = new Index(Collections.singletonList(a.spot("/")), true, null, () -> { });
+        parts.start();
+        await("it ends", () -> !parts.runs());
+        Check.that(parts.table.is(parts.table.find(a.id(), "/.1.thorfiles-part"), FileTable.PART), "unfinished files, if somebody wants them");
+        parts.close();
+    }
+
+    @Test
+    public void followsTheNews() throws Exception {
+        Place p = new Place("index");
+        p.fill("/", 2, 4, 3, 5);
+        Index x = index(p.spot("/"));
+        p.file("/folder 1/new", 7).remove("/folder 1/file 1.dat").file("/folder 1/file 2.dat", 77, 5);
+        Events.changed(p.id(), "/folder 1");
+        right(x, p);
+        p.fill("/folder 2/a/b", 1, 2, 2, 9);
+        Events.changed(p.id(), "/folder 2/a/b");
+        right(x, p);
+        p.remove("/folder 3");
+        Events.changed(p.id(), "/folder 3/folder 1");
+        // The folder isn't there, so the one around it is read again.
+        right(x, p);
+        // The same with the queue, which tells of folders directly.
+        int looks = p.looks();
+        int row = x.table.find(p.id(), "/folder 2/folder 3");
+        p.move("/folder 2", "/folder 1/two");
+        x.moved(p.id(), "/folder 2", p.id(), "/folder 1/two");
+        right(x, p);
+        Check.same("/folder 1/two/folder 3", x.table.path(row));
+        Thread.sleep(50);
+        Check.that(p.looks() - looks <= 1, "what is in it isn't read for that");
+        p.remove("/folder 1/two");
+        x.moved(p.id(), "/folder 1/two", "elsewhere", "/two");
+        right(x, p);
+        p.remove("/folder 0");
+        x.gone(p.id(), "/folder 0");
+        right(x, p);
+        x.moved(p.id(), "/no/such", p.id(), "/folder 1/x");
+        x.gone(p.id(), "/no/such");
+        Events.changed("elsewhere", "/");
+        Thread.sleep(100);
+        right(x, p);
+        x.close();
+    }
+
+    @Test
+    public void watchesWhatTheUserSees() throws Exception {
+        Place p = new Place("index", Can.WATCH);
+        p.fill("/", 2, 4, 3, 5);
+        Index x = index(p.spot("/"));
+        // Something has happened since the walk, and nobody has told.
+        p.file("/folder 1/new", 7);
+        int f = x.table.find(p.id(), "/folder 1");
+        x.watch(Collections.singletonList(f));
+        right(x, p);
+        for (int i = 0; i < 5; i++) {
+            p.file("/folder 1/more " + i, i).remove("/folder 1/" + (i == 0 ? "new" : "more " + (i - 1)));
+            right(x, p);
+        }
+        int looks = p.looks.get("/folder 1");
+        for (int i = 0; i < 1000; i++) p.file("/folder 1/many " + i, i);
+        right(x, p);
+        Check.that(p.looks.get("/folder 1") - looks < 5, "a thousand changes aren't a thousand looks: " + (p.looks.get("/folder 1") - looks));
+        p.move("/folder 1", "/folder 2/moved");
+        x.moved(p.id(), "/folder 1", p.id(), "/folder 2/moved");
+        right(x, p);
+        x.watch(Collections.singletonList(x.table.find(p.id(), "/folder 2/moved")));
+        await("the new place is watched", () -> p.watched().contains("/folder 2/moved"));
+        x.close();
+        await("nothing is watched", () -> p.watched().isEmpty() && p.busy.get() == 0);
+    }
+
+    /** Files come, go and move while it walks and after it. In the end it knows exactly what is there. */
+    @Test(seconds = 300)
+    public void anything() throws Exception {
+        for (int seed = 0; seed < Integer.getInteger("test.seeds", 25); seed++) {
+            Random random = new Random(seed);
+            Place p = new Place("index");
+            p.fill("/", 3, 4, 2, 100);
+            p.delay = random.nextInt(2);
+            Index x = new Index(Collections.singletonList(p.spot("/")), false, null, () -> { });
+            x.start();
+            for (int step = 0; step < 120; step++) {
+                List<String> folders = p.folders("/");
+                String a = folders.get(random.nextInt(folders.size())), b = folders.get(random.nextInt(folders.size()));
+                String name = "n" + random.nextInt(50), to = FilePath.join(b, name);
+                switch (random.nextInt(6)) {
+                    case 0:
+                    case 1:
+                        p.file(FilePath.join(a, name + ".txt"), random.nextInt(1000));
+                        Events.changed(p.id(), a);
+                        break;
+                    case 2:
+                        if (folders.size() < 120) p.fill(to, 1, 3, 2, 50);
+                        Events.changed(p.id(), b);
+                        break;
+                    case 3:
+                        if (a.equals("/") || folders.size() < 50) break;
+                        p.remove(a);
+                        if (random.nextBoolean()) x.gone(p.id(), a);
+                        Events.changed(p.id(), FilePath.parent(a));
+                        break;
+                    case 4:
+                        if (a.equals("/") || FilePath.isIn(a, b) || folders.contains(to)) break;
+                        p.move(a, to);
+                        if (random.nextBoolean()) x.moved(p.id(), a, p.id(), to);
+                        Events.changed(p.id(), FilePath.parent(a));
+                        Events.changed(p.id(), b);
+                        break;
+                    default:
+                        Thread.sleep(random.nextInt(10));
+                }
+            }
+            try {
+                right(x, p);
+            } catch (AssertionError e) {
+                throw new AssertionError("seed " + seed, e);
+            }
+            x.close();
+            await("all is given back", () -> p.busy.get() == 0);
+        }
+    }
+
+    @Test
+    public void whatCantBeRead() throws Exception {
+        Place p = new Place("index"), gone = new Place("index");
+        p.fill("/", 2, 3, 3, 5);
+        gone.fill("/", 2, 3, 3, 5);
+        gone.closed = SourceException.Kind.OFFLINE;
+        p.denied.add("/folder 1");
+        Index x = index(p.spot("/"), gone.spot("/"), p.spot("/nowhere"));
+        right(x, p);
+        Check.that(x.table.is(x.table.find(p.id(), "/folder 1"), FileTable.CLOSED), "it says so");
+        Check.same("[" + gone.id() + "]", x.lost().keySet().toString());
+        p.denied.clear();
+        Events.changed(p.id(), "/folder 1");
+        right(x, p);
+        p.denied.add("/folder 2");
+        Events.changed(p.id(), "/folder 2");
+        right(x, p);
+        gone.closed = null;
+        p.denied.clear();
+        x.again();
+        right(x, p);
+        right(x, gone);
+        Check.same(0, x.lost().size());
+        x.close();
+    }
+
+    @Test
+    public void lockedForgottenAndTakenOut() throws Exception {
+        Place vault = new Place("index", Can.PRIVATE), zip = new Place("indexzip"), deep = new Place("indexzip"), card = new Place("index");
+        for (Place p : Arrays.asList(vault, zip, deep, card)) p.fill("/", 2, 3, 3, 5);
+        zip.inside = vault.spot("/folder 1/a.zip");
+        deep.inside = zip.spot("/folder 2/b.zip");
+        Index x = index(vault.spot("/"), zip.spot("/"), deep.spot("/"), card.spot("/"));
+        Events.forget(vault.id(), "/folder 2/file 1.dat");
+        vault.remove("/folder 2/file 1.dat");
+        right(x, vault);
+        Events.forget(vault.id(), "/folder 1");
+        await("what was in there is gone", () -> all(x, zip.id()).isEmpty() && all(x, deep.id()).isEmpty());
+        vault.remove("/folder 1");
+        right(x, vault);
+        Events.locked(vault.id());
+        await("all is gone", () -> all(x, vault.id()).isEmpty());
+        right(x, card);
+        card.hangs.add("/folder 1");
+        Events.changed(card.id(), "/folder 1");
+        int looks = card.looks.get("/folder 1");
+        await("it is read", () -> card.looks.get("/folder 1") > looks);
+        x.leave(card.id());
+        await("nothing works with it", () -> card.busy.get() == 0 && card.atOnce.get() == 0);
+        await("nothing is left of it", () -> all(x, card.id()).isEmpty() && !x.runs());
+        x.close();
+        await("the archives are closed", () -> zip.shut && deep.shut);
+    }
+
+    /** With a real queue and real files. */
+    @Test
+    public void withTheQueue() throws Exception {
+        File root = Check.folder();
+        DeviceSource s = new DeviceSource("index-device", "Disk", root, null);
+        Sources.put(s);
+        WalkerTest.fill(root, 500);
+        Ops ops = new Ops(null);
+        // The app does the same: what the queue says goes to everybody.
+        ops.listen(new Ops.Listener() {
+            @Override
+            public void changed(String source, String folder) {
+                Events.changed(source, folder);
+            }
+        });
+        Index x = new Index(Collections.singletonList(new Spot(s, "/")), false, ops, changes::incrementAndGet);
+        x.start();
+        await("it ends", () -> !x.runs());
+        Check.same(500, count(x));
+        int row = x.table.find(s.id(), "/part 1/group 0/folder 1/file number 30.dat");
+        end(ops.move(s.id(), Collections.singletonList("/part 1/group 0"), s.id(), "/"));
+        await("the same row is at the new place", () -> x.table.path(row).equals("/group 0/folder 1/file number 30.dat"));
+        end(ops.copy(s.id(), Collections.singletonList("/part 2"), s.id(), "/part 3"));
+        end(ops.trash(s.id(), Collections.singletonList("/part 4")));
+        end(ops.transfer(Job.Kind.COPY, Collections.singletonList(Way.of(s.id(), "/part 5/group 0/folder 5/file number 125.dat").to(s.id(), "/one.dat"))));
+        await("it knows what is there", () -> all(x, s.id()).equals(real(s, root)));
+        // What is in the trash is there as well, but it is marked.
+        int[] trash = {0};
+        for (int r = 0; r < x.table.rows(); r++) if (!x.table.is(r, FileTable.GONE) && x.table.is(r, FileTable.TRASH) && x.table.name(r).endsWith(".dat")) trash[0]++;
+        Check.same(50, trash[0]);
+        x.close();
+        Sources.drop(s.id());
+    }
+
+    private static int count(Index x) {
+        int n = 0;
+        for (int r = 0; r < x.table.rows(); r++) if (!x.table.is(r, FileTable.GONE | FileTable.FOLDER)) n++;
+        return n;
+    }
+
+    private static void end(Job j) throws Exception {
+        await("the job ends", () -> j.state().ended());
+    }
+
+    private static Set<String> real(DeviceSource s, File root) throws Exception {
+        Set<String> all = new TreeSet<>();
+        List<String> left = new ArrayList<>(Collections.singletonList("/"));
+        while (!left.isEmpty()) {
+            Collection<String> in = new ArrayList<>();
+            s.list(left.remove(0), i -> {
+                if (FileSink.isPart(i.name)) return;
+                all.add(i.toString());
+                if (i.folder) in.add(i.path);
+            }, Stop.NEVER);
+            left.addAll(in);
+        }
+        return all;
+    }
+
+    @Test
+    public void stopsAtOnce() throws Exception {
+        Place p = new Place("index");
+        p.fill("/", 3, 15, 2, 1);
+        p.hangs.addAll(Arrays.asList("/folder 1", "/folder 2"));
+        Index x = new Index(Collections.singletonList(p.spot("/")), false, null, () -> { });
+        x.start();
+        await("it hangs", () -> p.looks.containsKey("/folder 1") && p.looks.containsKey("/folder 2"));
+        long began = System.nanoTime();
+        x.close();
+        await("it ends", () -> p.atOnce.get() == 0 && p.busy.get() == 0);
+        long ms = (System.nanoTime() - began) / 1_000_000;
+        Check.that(ms < 100, "it took " + ms + " ms");
+        x.close();
+        x.again();
+        Events.changed(p.id(), "/");
+    }
+}
