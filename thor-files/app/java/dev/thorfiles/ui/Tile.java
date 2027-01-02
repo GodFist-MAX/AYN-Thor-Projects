@@ -181,7 +181,7 @@ public final class Tile extends Drawn {
     }
 
     @Override
-    boolean isPart(float x, float y) {
+    protected boolean isPart(float x, float y) {
         return (marked || marking) && x < k.dp(44) && y < k.dp(44);
     }
 }

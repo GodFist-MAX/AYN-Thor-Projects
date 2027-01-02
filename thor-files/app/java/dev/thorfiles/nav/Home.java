@@ -397,10 +397,9 @@ public final class Home extends Screen implements Tree.Taps {
     }
 
     private void lock(String source) {
+        if (look != null && look.shows(source)) endLook();
         for (PaneModel p : panes()) {
-            for (Tab t : p.tabs) {
-                if (t.spot() != null && t.spot().source.id().equals(source)) t.forget();
-            }
+            for (Tab t : p.tabs) t.lock(source);
         }
     }
 
@@ -512,6 +511,12 @@ public final class Home extends Screen implements Tree.Taps {
 
     void otherPane() {
         focusList(opposite(forTools()));
+    }
+
+    /** Whoever has made or found an item with a button in one of the bars goes on with it in the files. */
+    void toItem(PaneModel p) {
+        View f = p == front && p.view() != null && Stages.front() != null ? Stages.front().focus() : null;
+        if (f != null && f != p.view().target() && (within(f, tools) || within(f, p.view()))) focusList(p);
     }
 
     private void inUse(PaneModel p) {

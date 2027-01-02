@@ -29,6 +29,8 @@ import dev.thorfiles.ui.Say;
 import dev.thorfiles.ui.Type;
 import dev.thorfiles.ui.Work;
 
+import java.io.Closeable;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -47,12 +49,21 @@ final class Chooser extends Overlay {
     private PlaceRows places;
     private Spot shown;
     private Kit kit;
+    private final Closeable heard;
 
     Chooser(String title, Spot start, String name, Consumer<Spot> chosen) {
         this.title = title;
         this.name = name;
         this.chosen = chosen;
         if (start != null) tab.go(start, null);
+        heard = Events.listen(new Events.Listener() {
+            @Override
+            public void locked(String source) {
+                Work.main(() -> {
+                    if (tab.spot() != null && tab.spot().isIn(source)) tab.places();
+                });
+            }
+        });
     }
 
     /** Only the folders, because nothing else can be chosen. */
@@ -200,6 +211,11 @@ final class Chooser extends Overlay {
     @Override
     protected void closed() {
         tab.close();
+        try {
+            heard.close();
+        } catch (IOException ignored) {
+            // It only stops telling.
+        }
     }
 
     @Override

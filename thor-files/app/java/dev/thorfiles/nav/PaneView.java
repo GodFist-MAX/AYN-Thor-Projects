@@ -263,7 +263,7 @@ final class PaneView extends LinearLayout implements FileRows.Taps, Crumbs.Taps,
             if (i >= 0) {
                 list.row(i);
                 t.wanted = null;
-            } else if (l.loaded()) {
+            } else if (l.settled()) {
                 t.wanted = null;
             }
         }
@@ -520,7 +520,6 @@ final class PaneView extends LinearLayout implements FileRows.Taps, Crumbs.Taps,
 
     @Override
     public void held(FileItem i) {
-        pane.current = i;
         // The menu waits until the finger is up, because it may be about to drag what is marked.
         menuNext = pane.tab().marked.contains(i.path);
         if (!menuNext) mark(i);
@@ -586,7 +585,6 @@ final class PaneView extends LinearLayout implements FileRows.Taps, Crumbs.Taps,
 
     @Override
     public void heldIcon(FileItem i) {
-        pane.current = i;
         pane.tab().markUpTo(i);
         pane.changed();
     }

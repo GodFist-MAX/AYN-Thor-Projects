@@ -180,4 +180,36 @@ public class DeviceSourceTest {
         }
         Check.that(Math.abs(s.stat("/old photo.jpg", Stop.NEVER).modified - t) <= 2000, "the time that was set before the first byte");
     }
+
+    /** On Android's shared storage, only root sees whether the disk has the same dates as the source. */
+    @Test
+    public void filesKeepTheirTimes() throws IOException {
+        long first = 1_400_000_000_000L, second = 1_300_000_000_000L;
+        write("/a.txt", first, false);
+        write("/there.txt", second, false);
+        s.move("/a.txt", "/b.txt", Stop.NEVER);
+        from(first, "/b.txt", "moved");
+        s.move("/b.txt", "/B.TXT", Stop.NEVER);
+        from(first, "/B.TXT", "only its letters changed");
+        write("/there.txt", first, true);
+        from(first, "/there.txt", "replaced by a newer one");
+        write("/there.txt", second, true);
+        from(second, "/there.txt", "replaced by an older one");
+        write("/there.txt", -1, true);
+        from(System.currentTimeMillis(), "/there.txt", "saved without a time");
+        from(first, "/B.TXT", "the other one");
+    }
+
+    private void write(String path, long time, boolean replace) throws IOException {
+        try (FileSink out = s.write(path, 1, replace, Stop.NEVER)) {
+            out.write(1);
+            if (time >= 0) out.setTime(time);
+            out.commit();
+        }
+    }
+
+    private void from(long time, String path, String what) throws IOException {
+        long got = s.stat(path, Stop.NEVER).modified;
+        Check.that(Math.abs(got - time) <= 2000, what + ": " + got + " and not " + time);
+    }
 }

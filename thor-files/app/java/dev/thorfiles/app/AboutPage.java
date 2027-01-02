@@ -37,6 +37,7 @@ final class AboutPage implements SettingsPage {
         why(Manifest.permission.USE_BIOMETRIC, "Fingerprint", "To open the vault or the app, if you turn it on.");
         why(Manifest.permission.POST_NOTIFICATIONS, "Notifications", "How far a copy is while you do something else.");
         why(Manifest.permission.FOREGROUND_SERVICE, "Go on in the background", "So that a long copy isn't cut off.");
+        why(Manifest.permission.FOREGROUND_SERVICE_DATA_SYNC, "Copy in the background", "Newer versions of Android ask what goes on there.");
         why(Manifest.permission.WAKE_LOCK, "Keep the device awake", "Until a copy is done.");
         why(Manifest.permission.FOREGROUND_SERVICE_DATA_SYNC, "Move files in the background", "Also while the browser covers the app, when you sign in to an account.");
         why(Manifest.permission.RECEIVE_BOOT_COMPLETED, "Start with the device", "So that your rules go on after a restart, without the app being opened first.");

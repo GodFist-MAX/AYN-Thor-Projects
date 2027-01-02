@@ -36,6 +36,10 @@ final class Tab {
             this.spot = spot;
             this.place = place;
         }
+
+        boolean isIn(String source) {
+            return spot != null && spot.isIn(source);
+        }
     }
 
     /** The pane that it is in. Swapping the panes changes it. */
@@ -185,6 +189,8 @@ final class Tab {
         Spot to = Closed.reach(folder);
         if (to.equals(spot)) {
             wanted = item;
+            // What was made just now may not be in the list yet.
+            if (item != null && !has(item)) listing.soon();
             changed();
             return;
         }
@@ -271,19 +277,30 @@ final class Tab {
         return true;
     }
 
-    /** The source is locked now: everything that is known of it goes. Whoever has locked it doesn't want to be asked for the password at once. */
-    void forget() {
-        back.clear();
-        forward.clear();
+    /**
+     * The source is locked now, and everything that is known of it goes. A tab in it stays at its top folder. Whoever has
+     * locked it doesn't want to be asked for the password at once.
+     */
+    void lock(String source) {
+        back.removeIf(v -> v.isIn(source));
+        forward.removeIf(v -> v.isIn(source));
+        if (spot == null || !spot.isIn(source)) return;
+        Spot in = spot;
+        while (!in.source.id().equals(source)) in = in.source.inside();
         place = null;
         wanted = null;
-        show(new Spot(spot.source, "/"), false);
+        show(new Spot(in.source, "/"), false);
     }
 
     // What is in it.
 
     List<FileItem> items() {
         return listing == null ? Collections.emptyList() : listing.shown();
+    }
+
+    private boolean has(String path) {
+        for (FileItem i : items()) if (i.path.equals(path)) return true;
+        return false;
     }
 
     List<FileItem> marked() {

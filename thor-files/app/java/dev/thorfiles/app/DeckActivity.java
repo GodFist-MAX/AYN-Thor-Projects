@@ -17,7 +17,7 @@ abstract class DeckActivity extends Activity {
     private static final String SCREENS = "screens";
 
     private Stage stage;
-    private boolean alone;
+    private boolean alone, inRecents = true;
 
     Stage stage() {
         return stage;
@@ -81,6 +81,13 @@ abstract class DeckActivity extends Activity {
         super.onDestroy();
         Show.gone(this);
         if (isFinishing() && !alone) Screens.leave();
+    }
+
+    /** Whether Android's list of recent apps may show what is on this display. */
+    void inRecents(boolean on) {
+        if (on == inRecents) return;
+        inRecents = on;
+        setRecentsScreenshotEnabled(on);
     }
 
     /** Ends only this one. The app stays on the other display. */
