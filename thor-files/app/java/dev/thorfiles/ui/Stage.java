@@ -15,11 +15,14 @@ import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
+import android.view.ViewTreeObserver;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -62,14 +65,16 @@ public final class Stage extends FrameLayout {
     private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG), edgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final DecelerateInterpolator ease = new DecelerateInterpolator(1.6f);
     private final Outline outline = new Outline();
-    private final Rect rect = new Rect(), from = new Rect();
+    private final Rect rect = new Rect(), from = new Rect(), drawnAt = new Rect();
     private final RectF ring = new RectF(), glideFrom = new RectF(), drawn = new RectF();
     private final float density;
     private View focus;
-    private boolean ringOn, fullScreen;
+    private boolean ringOn, fullScreen, wasInSight;
     private long glideStart;
+    private final ViewTreeObserver.OnPreDrawListener follow = this::follow;
     private Runnable onFocus;
     private Supplier<View> first;
+    private View low;
     private Grip grip;
     /** The view that had the gesture before knows that it is over for it. */
     private boolean handedOver;
@@ -209,15 +214,85 @@ public final class Stage extends FrameLayout {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        getViewTreeObserver().addOnPreDrawListener(follow);
         bars();
+    }
+
+    /** Before each frame: views were built again or went away, or moved because something around them scrolls. */
+    private boolean follow() {
+        ensureFocus();
+        if (ringOn && focus != null && ringRect(focus, rect) && !rect.equals(drawnAt)) invalidate();
+        if (inSight() != wasInSight) {
+            wasInSight = !wasInSight;
+            post(this::tell);
+        }
+        return true;
+    }
+
+    private void tell() {
+        wasInSight = inSight();
+        if (onFocus != null) onFocus.run();
+    }
+
+    private boolean inSight() {
+        return focus != null && ringRect(focus, rect) && hider(focus, rect, false) == null;
+    }
+
+    /** The view around it that has scrolled it out of sight, all of it or most of it. Null if there is none. */
+    private View hider(View v, Rect r, boolean wholly) {
+        Rect box = new Rect();
+        for (ViewParent p = v.getParent(); p != null && p != this; p = p.getParent()) {
+            if (!scrolls(p)) continue;
+            ((View) p).getDrawingRect(box);
+            offsetDescendantRectToMyCoords((View) p, box);
+            int part = wholly ? 1 : 2;
+            if (!box.intersect(r) || box.width() < r.width() / part || box.height() < r.height() / part) return (View) p;
+        }
+        return null;
+    }
+
+    private static boolean scrolls(ViewParent p) {
+        return p instanceof ScrollView || p instanceof HorizontalScrollView;
+    }
+
+    /** The focus goes along with what can be seen after everything has moved. */
+    private void along() {
+        Rect at = new Rect(), r = new Rect();
+        if (!usable(focus) || !ringRect(focus, at)) return;
+        View in = hider(focus, at, false), best = null;
+        if (in == null) return;
+        int least = Integer.MAX_VALUE;
+        for (View v : candidates()) {
+            if (!within(v, (ViewParent) in) || !ringRect(v, r) || hider(v, r, true) != null) continue;
+            int far = Math.abs(r.centerX() - at.centerX()) + Math.abs(r.centerY() - at.centerY());
+            if (far >= least) continue;
+            least = far;
+            best = v;
+        }
+        if (best == null) return;
+        if (focus instanceof PadView) ((PadView) focus).leave();
+        focus = best;
+        if (best instanceof PadView) ((PadView) best).enter(null, null);
+        invalidate();
+        tell();
     }
 
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        getViewTreeObserver().removeOnPreDrawListener(follow);
         letGo();
         effects.removeAllViews();
         Stages.out(this);
+    }
+
+    /** Android brings keys only to a window in which some view has its focus, and a text field that is done leaves none. */
+    @Override
+    public void clearChildFocus(View child) {
+        super.clearChildFocus(child);
+        post(() -> {
+            if (findFocus() == null) requestFocus();
+        });
     }
 
     @Override
@@ -252,6 +327,7 @@ public final class Stage extends FrameLayout {
     void keyboard(Overlay keys, int height) {
         column.setPadding(0, 0, 0, height);
         cover.setPadding(0, 0, 0, height);
+        messages.setPadding(0, 0, 0, height);
         for (Overlay o : overlays) {
             if (o != keys) o.holder().setPadding(0, 0, 0, height);
         }
@@ -273,12 +349,23 @@ public final class Stage extends FrameLayout {
         return all;
     }
 
+    /** Messages stand above this view, such as a bar with buttons at the bottom of a screen. Null for none. */
+    public void messagesAbove(View bar) {
+        low = bar;
+    }
+
     /** Shows one short message at the bottom, in place of the one before. Null takes it away. */
     void message(View v) {
         messages.removeAllViews();
         if (v == null) return;
         LayoutParams p = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        p.setMargins(dp(16), dp(16), dp(16), dp(72));
+        int bottom = dp(72);
+        if (low != null && low.isShown()) {
+            rect.set(0, 0, low.getWidth(), low.getHeight());
+            offsetDescendantRectToMyCoords(low, rect);
+            bottom = Math.max(bottom, getHeight() - getPaddingBottom() - rect.top + dp(12));
+        }
+        p.setMargins(dp(16), dp(16), dp(16), bottom);
         messages.addView(v, p);
         v.setTranslationY(dp(16));
         v.setAlpha(0);
@@ -311,12 +398,44 @@ public final class Stage extends FrameLayout {
         setFocus(v, null);
     }
 
-    void showRing(boolean on) {
+    /** Where in there the focus is, for {@link #focusAt}. Null if it is somewhere else. */
+    public int[] focusIn(ViewGroup in) {
+        List<Integer> way = new ArrayList<>();
+        for (View v = focus; v != in; ) {
+            ViewParent p = v == null ? null : v.getParent();
+            if (!(p instanceof ViewGroup)) return null;
+            way.add(0, ((ViewGroup) p).indexOfChild(v));
+            v = (ViewGroup) p;
+        }
+        return way.stream().mapToInt(i -> i).toArray();
+    }
+
+    /** Gives the focus to what stands in this place now, after the same views were built again. */
+    public void focusAt(ViewGroup in, int[] way) {
+        if (way == null) return;
+        View v = in;
+        for (int i : way) {
+            if (!(v instanceof ViewGroup) || i >= ((ViewGroup) v).getChildCount()) return;
+            v = ((ViewGroup) v).getChildAt(i);
+        }
+        if (firstIn(v) != v) return;
+        setFocus(v, null);
+        View now = v;
+        // Nothing has a size yet, so it can't scroll to it before the next frame.
+        post(() -> {
+            if (focus == now) reveal(now);
+        });
+    }
+
+    /** The ring around what has the focus shows while the user works with the buttons. */
+    public void showRing(boolean on) {
         if (ringOn == on) return;
         ringOn = on;
+        if (on) along();
+        if (on && focus instanceof PadView && usable(focus)) ((PadView) focus).ringShows();
         glideStart = 0;
         invalidate();
-        if (onFocus != null) onFocus.run();
+        tell();
     }
 
     private void setFocus(View v, Press.Key way) {
@@ -330,7 +449,7 @@ public final class Stage extends FrameLayout {
         }
         if (ringOn && had && v != null) glide(from);
         invalidate();
-        if (onFocus != null) onFocus.run();
+        tell();
     }
 
     /** The stage that a view is on, or null. */
@@ -354,7 +473,7 @@ public final class Stage extends FrameLayout {
             glide(from);
         }
         invalidate();
-        if (onFocus != null) onFocus.run();
+        tell();
     }
 
     private void glide(Rect start) {
@@ -405,6 +524,21 @@ public final class Stage extends FrameLayout {
         if (v != null || focus != null) setFocus(v, null);
     }
 
+    /** Whether nothing on it can have the focus. */
+    public boolean isEmpty() {
+        ensureFocus();
+        return focus == null && front() == null;
+    }
+
+    /** The first one in there that can have the focus, also before anything was laid out. Null if there is none. */
+    public static View firstIn(View v) {
+        if (v.getVisibility() != VISIBLE || !v.isEnabled()) return null;
+        if (v instanceof PadView && ((PadView) v).takesFocus() || v.isClickable()) return v;
+        View found = null;
+        for (int i = 0; v instanceof ViewGroup && found == null && i < ((ViewGroup) v).getChildCount(); i++) found = firstIn(((ViewGroup) v).getChildAt(i));
+        return found;
+    }
+
     private List<View> candidates() {
         List<View> all = new ArrayList<>();
         collect(root(), all);
@@ -443,7 +577,10 @@ public final class Stage extends FrameLayout {
             if (v == focus) continue;
             v.getDrawingRect(c);
             offsetDescendantRectToMyCoords(v, c);
-            double s = score(r, c, way);
+            boolean beside = beside(focus, v);
+            // What stands in another column is neither above nor below.
+            if (beside && (way == Press.Key.UP || way == Press.Key.DOWN)) continue;
+            double s = score(r, c, way, beside);
             if (s < least) {
                 least = s;
                 best = v;
@@ -452,8 +589,33 @@ public final class Stage extends FrameLayout {
         return best;
     }
 
+    /** Whether the two are in different parts of a line, such as two columns. */
+    private static boolean beside(View a, View b) {
+        for (ViewParent p = a.getParent(); p != null; p = p.getParent()) {
+            if (!within(b, p)) continue;
+            return p instanceof LinearLayout && ((LinearLayout) p).getOrientation() == LinearLayout.HORIZONTAL;
+        }
+        return false;
+    }
+
+    private static boolean within(View v, ViewParent in) {
+        for (ViewParent p = v.getParent(); p != null; p = p.getParent()) if (p == in) return true;
+        return false;
+    }
+
+    /** What scrolls out of sight takes its part of the ring along. */
+    private void clip(Canvas c) {
+        for (ViewParent p = focus.getParent(); p != this; p = p.getParent()) {
+            if (!scrolls(p)) continue;
+            View v = (View) p;
+            v.getDrawingRect(rect);
+            offsetDescendantRectToMyCoords(v, rect);
+            c.clipRect(rect);
+        }
+    }
+
     /** How far it is from one rectangle to the other in this direction; endless if it lies elsewhere. */
-    static double score(Rect r, Rect c, Press.Key way) {
+    private static double score(Rect r, Rect c, Press.Key way, boolean beside) {
         boolean upright = way == Press.Key.UP || way == Press.Key.DOWN;
         boolean back = way == Press.Key.UP || way == Press.Key.LEFT;
         int near = upright ? r.top : r.left, far = upright ? r.bottom : r.right;
@@ -466,7 +628,7 @@ public final class Stage extends FrameLayout {
         int ca = upright ? c.left : c.top, cb = upright ? c.right : c.bottom;
         int aside = Math.max(0, Math.max(ca - b, a - cb));
         // Sideways only to what is beside it, or a press at the end of a row would jump to another corner.
-        if (!upright && aside > (b - a) / 2) return Double.MAX_VALUE;
+        if (!upright && !beside && aside > (b - a) / 2) return Double.MAX_VALUE;
         return gap + aside * 2.5 + Math.abs((ca + cb) - (a + b)) * 0.06;
     }
 
@@ -488,6 +650,10 @@ public final class Stage extends FrameLayout {
         if (hidden && !p.second && (p.key.isWay() || p.key == Press.Key.A)) return true;
         Overlay o = front();
         if (o != null && o.press(p)) return true;
+        if (p.is(Press.Key.A) && focus != null && !inSight()) {
+            reveal(focus);
+            return true;
+        }
         for (View v = focus; v != null && v != this; v = v.getParent() instanceof View ? (View) v.getParent() : null) {
             if (v instanceof PadView && ((PadView) v).press(p)) return true;
         }
@@ -543,20 +709,17 @@ public final class Stage extends FrameLayout {
         ensureFocus();
         for (View v = focus; v != null && v != this; v = v.getParent() instanceof View ? (View) v.getParent() : null) {
             if (v instanceof PadView && ((PadView) v).scroll(dx, dy)) return;
-            if (dy != 0 && v.canScrollVertically(dy > 0 ? 1 : -1)) {
-                v.scrollBy(0, Math.round(dy));
-                return;
-            }
-            if (dx != 0 && v.canScrollHorizontally(dx > 0 ? 1 : -1)) {
-                v.scrollBy(Math.round(dx), 0);
-                return;
-            }
+            boolean down = dy != 0 && v.canScrollVertically(dy > 0 ? 1 : -1);
+            if (!down && (dx == 0 || !v.canScrollHorizontally(dx > 0 ? 1 : -1))) continue;
+            v.scrollBy(down ? 0 : Math.round(dx), down ? Math.round(dy) : 0);
+            along();
+            return;
         }
     }
 
     /** What the A button does now, in words, or null. */
     public String hint() {
-        if (focus == null) return null;
+        if (!usable(focus) || !inSight()) return null;
         String h = focus instanceof PadView ? ((PadView) focus).hint() : null;
         if (h != null) return h;
         CharSequence d = focus.getContentDescription();
@@ -586,6 +749,11 @@ public final class Stage extends FrameLayout {
         letGo();
         grip = g;
         handedOver = false;
+    }
+
+    /** Whether a finger holds something, see {@link #grab}. Until it is up, the B button ends that, and all others do nothing. */
+    public boolean isHeld() {
+        return grip != null;
     }
 
     private void letGo() {
@@ -656,14 +824,10 @@ public final class Stage extends FrameLayout {
     @Override
     protected void dispatchDraw(Canvas c) {
         super.dispatchDraw(c);
-        if (!ringOn) return;
-        if (!usable(focus)) {
-            // Views were built again or went away. The next frame finds the focus a new place.
-            post(this::ensureFocus);
-            return;
-        }
+        if (!ringOn || !usable(focus) || !ringRect(focus, rect)) return;
+        drawnAt.set(rect);
         // A list keeps the focus while its rows are on the way, but there is nothing to show it on.
-        if (focus instanceof PadView && !((PadView) focus).takesFocus() || !ringRect(focus, rect)) return;
+        if (focus instanceof PadView && !((PadView) focus).takesFocus()) return;
         ring.set(rect);
         float in = dp(2.5) / 2f + dp(1);
         ring.inset(in, in);
@@ -676,8 +840,11 @@ public final class Stage extends FrameLayout {
             drawn.set(ring);
         }
         float radius = radius(focus);
+        c.save();
+        if (t >= 1) clip(c);
         c.drawRoundRect(drawn, radius, radius, edgePaint);
         c.drawRoundRect(drawn, radius, radius, ringPaint);
+        c.restore();
     }
 
     private static float mix(float a, float b, float k) {

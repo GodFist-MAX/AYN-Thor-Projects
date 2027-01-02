@@ -23,6 +23,7 @@ import dev.thorfiles.app.Registry;
 import dev.thorfiles.app.Screen;
 import dev.thorfiles.app.Tool;
 import dev.thorfiles.app.Volumes;
+import dev.thorfiles.fs.DeviceSource;
 import dev.thorfiles.fs.Events;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
@@ -85,6 +86,7 @@ public final class Home extends Screen implements Tree.Taps {
         load(first);
         load(second);
         for (PlaceGroup g : groups()) g.listen(this::placesChanged);
+        Volumes.onChange(this::volumesChanged);
         Events.listen(new Events.Listener() {
             @Override
             public void locked(String source) {
@@ -103,13 +105,13 @@ public final class Home extends Screen implements Tree.Taps {
         String s = prefs().text(TABS + p.first, null);
         try {
             JSONArray all = s == null || !PanesPage.goesOn() ? new JSONArray() : new JSONArray(s);
-            for (int i = 0; i + 1 < all.length(); i += 2) p.add().restore(all.getString(i), all.getString(i + 1));
+            for (int i = 0; i + 1 < all.length(); i += 2) p.add().restore(all.getString(i), all.getString(i + 1), false);
         } catch (JSONException e) {
             // Then it starts like the first time.
         }
         if (p.tabs.isEmpty()) {
             p.add();
-            if (p.first && s == null) p.tab().restore(new Spot(Volumes.all().get(0), "/").save(), Volumes.all().get(0).name());
+            if (p.first && s == null) p.tab().restore(new Spot(Volumes.all().get(0), "/").save(), Volumes.all().get(0).name(), false);
         }
         p.front((int) Math.max(0, Math.min(p.tabs.size() - 1, prefs().number(AT + p.first, 0))));
     }
@@ -160,6 +162,9 @@ public final class Home extends Screen implements Tree.Taps {
             l.addView(width < HINTS ? tools : toolsAndHints(k));
             Kit.fill(top, l);
         }
+        Stage.of(tools).messagesAbove(tools);
+        // The display of the pane in use, unless the user is busy with a screen above the panes.
+        if (isFront()) Stages.use(Stage.of(front.view()));
         show();
     }
 
@@ -249,6 +254,8 @@ public final class Home extends Screen implements Tree.Taps {
         }
         if (tree != null) tree.close();
         tree = null;
+        Stage at = tools == null ? null : Stage.of(tools);
+        if (at != null) at.messagesAbove(null);
         tools = null;
         hintsPlace = null;
         switches = null;
@@ -332,8 +339,29 @@ public final class Home extends Screen implements Tree.Taps {
     }
 
     private void placesChanged() {
-        for (PaneModel p : panes()) if (p.view() != null) p.view().fillPlaces();
+        for (PaneModel p : panes()) {
+            p.tab().tryClosed();
+            if (p.view() != null) p.view().fillPlaces();
+        }
         if (tree != null) tree.fill();
+    }
+
+    /** What was open on a card or a drive says that it is gone now, or shows its files again. */
+    private void volumesChanged() {
+        for (PaneModel p : panes()) {
+            for (Tab t : p.tabs) {
+                if (t.listing() != null && t.spot().source instanceof DeviceSource && !t.spot().source.id().equals(Volumes.INTERNAL)) t.listing().soon();
+            }
+        }
+    }
+
+    /** Also the names of the other tabs can come from a private place. */
+    @Override
+    protected boolean isPrivate() {
+        for (PaneModel p : panes()) {
+            for (Tab t : p.tabs) if (t.spot() != null && t.spot().isPrivate()) return true;
+        }
+        return false;
     }
 
     private void lock(String source) {
@@ -395,7 +423,15 @@ public final class Home extends Screen implements Tree.Taps {
     protected void focusMoved() {
         Stage s = Stages.front();
         View f = s == null ? null : s.focus();
+        // Behind another screen, a message with a button may have taken the place of the list that had the focus.
+        for (PaneModel p : panes()) {
+            if (p.view() != null && f != null && p.view().isCovered(f)) {
+                s.focus(p.view().target());
+                return;
+            }
+        }
         PaneModel now = within(f, first.view()) || tree != null && f == tree.list() ? first : within(f, second.view()) ? second : front;
+        if (ringShows() && now.view() != null && f == now.view().target()) now.pointed = true;
         if (now != front) {
             front = now;
             show();
@@ -428,7 +464,15 @@ public final class Home extends Screen implements Tree.Taps {
 
     /** The user touches something in this pane. */
     void use(PaneModel p) {
+        leaving = 0;
         if (p != front) focusList(p);
+    }
+
+    /** The user touches the files of this pane. */
+    void touched(PaneModel p) {
+        if (!p.pointed) return;
+        p.pointed = false;
+        if (tools != null) tools.update();
     }
 
     private static void focus(View v) {
@@ -449,8 +493,9 @@ public final class Home extends Screen implements Tree.Taps {
     protected boolean press(Press p) {
         PaneView v = front.view();
         if (v == null) return false;
+        if (!p.is(Press.Key.B)) leaving = 0;
         boolean inList = inList();
-        if (p.is(Press.Key.X) && inList) {
+        if (p.is(Press.Key.X) && inList && (front.spot() == null || front.pointed)) {
             if (front.spot() != null) v.markCurrent(p.again);
             return true;
         }
@@ -470,7 +515,7 @@ public final class Home extends Screen implements Tree.Taps {
             case UP:
             case DOWN:
                 // Straight from list to list, past the bars between them. Start and L3 lead to those.
-                if (!inList || !Deck.onBoth() || k != (front.first ? Press.Key.DOWN : Press.Key.UP) || !v.list().atEnd(k)) return false;
+                if (!inList || !ringShows() || !Deck.onBoth() || k != (front.first ? Press.Key.DOWN : Press.Key.UP) || !v.list().atEnd(k)) return false;
                 focusList(opposite(front));
                 return true;
             case B:
@@ -482,7 +527,7 @@ public final class Home extends Screen implements Tree.Taps {
                 else if (!front.up()) leave();
                 return true;
             case Y:
-                if (!inList) return false;
+                if (!inList || front.spot() != null && !front.pointed && front.marked().isEmpty()) return false;
                 if (front.spot() == null) v.placeMenu();
                 else menuHere();
                 return true;
@@ -538,7 +583,7 @@ public final class Home extends Screen implements Tree.Taps {
             return;
         }
         leaving = now;
-        Say.it("Once more to leave FileDeck");
+        Say.it("Once more to leave " + Deck.name());
     }
 
     void swap() {
@@ -711,6 +756,10 @@ public final class Home extends Screen implements Tree.Taps {
                 case KeyEvent.KEYCODE_W:
                     front.close(front.at());
                     return true;
+                case KeyEvent.KEYCODE_L:
+                    // The action for it needs a folder, and the places are none.
+                    GoTo.show(front);
+                    return true;
                 default:
                     return false;
             }
@@ -726,13 +775,14 @@ public final class Home extends Screen implements Tree.Taps {
         typed = (now - typedAt < TYPING ? typed : "") + new String(Character.toChars(c));
         typedAt = now;
         front.view().find(typed);
+        Stages.front().showRing(true);
         return true;
     }
 
     @Override
     protected List<Hints.Hint> hints(boolean second) {
         List<Hints.Hint> all = new ArrayList<>();
-        Pick pick = front.pick(), folder = front.pickFolder();
+        Pick pick = front.pick(front.current), folder = front.pickFolder();
         for (Action a : Registry.get().actions()) {
             Pick what = a.items ? pick : folder;
             if (a.button() == null || a.button().second != second || what == null || !a.fits(what)) continue;
@@ -749,7 +799,10 @@ public final class Home extends Screen implements Tree.Taps {
         else if (!inList()) own.addAll(Hints.of("B", "To the files"));
         else if (front.spot() == null) own.addAll(Hints.of("B", "Leave", "R2", "Other pane"));
         else own.addAll(Hints.of("B", front.marked().isEmpty() ? "Up" : "Unmark"));
-        if (front.spot() != null && inList()) own.addAll(Hints.of("X", "Mark", "Y", "Menu", "R2", "Other pane"));
+        if (front.spot() != null && inList()) {
+            if (pick != null && !pick.items.isEmpty()) own.addAll(Hints.of("X", "Mark"));
+            own.addAll(Hints.of("Y", "Menu", "R2", "Other pane"));
+        }
         own.addAll(Hints.of("L2", "More"));
         own.addAll(all);
         return own;

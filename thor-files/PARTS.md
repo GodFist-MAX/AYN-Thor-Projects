@@ -19,6 +19,8 @@ Engines import nothing from `android.*`. What needs Android sits in classes of i
 - `./test.sh` runs all tests on a plain JVM, `./test.sh archive.Zip` only those with that in their class or method name. Code that a test uses and that imports `android.*` doesn't compile there.
 - `./test.sh --device` runs the same tests on the connected Android device, in `/sdcard`. Do that for everything that touches files, threads or ciphers: Android's shared storage refuses names with `:` or `?`, has no links, and renames in its own way.
 
+- `TEST_AT=/storage/1234-ABCD ./test.sh --device DeviceSource` runs them on an SD card. Cards and USB drives have FAT32 or exFAT, which keep no exact times and no upper and lower case apart. FAT32 takes no file of 4 GB or more.
+
 A test is a method with `@Test` in a class whose name ends with `Test`. Each one gets a new object and 60 seconds (`@Test(seconds = 300)` for more). `Check` has `that`, `same` and `fails`, `Check.folder()` gives a new empty folder that is deleted afterwards, and `Check.sample("archive/split.z01")` a file from `test/files/`.
 
 `SourceContract` checks what every `FileSource` has to keep to: `writing(source, folder)` and `reading(source, files)`. Call them from a test of your own source.
@@ -43,7 +45,7 @@ public final class ArchivePart implements Part {
 
 | Call on `Registry` | Adds |
 |---|---|
-| `action(Action)` | An entry in the menus and the tool bar, with a button and a key if it has one |
+| `action(Action)` | An entry in the menus and the tool bar, with a button and a key if it has one. The first one of the group `MAKE` that fits is also the button of an empty folder |
 | `places(PlaceGroup)` | A group in the list of places, such as servers, with its own "Add…" |
 | `sources(prefix, maker)` | The sources whose ids start with `prefix:` or `prefix-` |
 | `opener(Opener)` | A way to open files, for a tap and for "Open as…" |
@@ -66,6 +68,7 @@ Ids (`"archive.pack"`, `"view.image"`) never change, because settings and tool b
 - Views, screens, overlays, `Deck` and the registry belong to the main thread. Where a comment says "from any thread", it means it.
 - `Work.run(stop -> …, result -> …, error -> …)` does something in the background and comes back to the main thread. It returns a switch that stops it. `Say::failed` is a good third argument: it shows the sentence of a `SourceException` and nothing for `StoppedException`.
 - `Deck.ask(source, () -> source.list(…), stop)` in the background makes a call to a source and, if the source is locked or signed out, asks the user and makes it again.
+- An `Opener` gets a file that can be read: for a file in an archive that needs a password, the app has asked for it before `open` is called, and also before another app gets the file. Neighbours in `Opening.around` can still be locked when an archive has more than one password.
 
 ## Storage
 
@@ -75,6 +78,7 @@ Everything that holds files is a `FileSource`. Its comments say exactly what eac
 - `Sources.maker("smb", id -> …)` says which ids a part makes. Making a source opens no connection. A source inside another one, such as an archive in an archive, holds the outer one in its maker and releases it in its `close()`.
 - A `Spot` is a source and a path in it. `save()` and `Spot.parse()` turn it into text and back, `hold()` and `release()` do the same as for its source.
 - `Volumes.all()` are the device's own volumes, each a source of its own, so a file never moves between volumes inside one source. `Volumes.spot(file)` finds the source and path of a real file, `source.file(path)` the real file of a path.
+- A card or a drive that is pulled out is gone from `Volumes.all()`, and the screens with a file of it close.
 - A source that shows the inside of a file says so with `inside()`.
 - `commit()` returns when the file is on the storage for good: written, its size checked, renamed, and the folder's list written too. Until then it has a name for which `FileSink.isPart(name)` is true. After a crash, such files can be deleted.
 - A `SourceException` has a kind and one short sentence for the user. `StoppedException` means that the user stopped the work, so it is shown to nobody.
@@ -83,14 +87,19 @@ Everything that holds files is a `FileSource`. Its comments say exactly what eac
 
 `Deck.front()` is the pane in use and `Deck.other()` the one across. A `Pane` says where it is, what is in it and what is marked, and can `go` somewhere. `Deck.show(folder)` and `Deck.showItem(file)` close all screens and go there.
 
-An `Action` gets a `Pick`: the source, the folder, the chosen items, and with `other` the folder of the pane across. `when` decides whether it shows, from what is in the pick alone, because it is asked all the time.
+A pane never asks for a password by itself. After a start, and after a lock, it says "Locked" with a button, and the question comes when the user presses it or goes there.
+
+An `Action` gets a `Pick`: the source, the folder, the chosen items, and with `other` the folder of the pane across. Without marks, the chosen item is the one with the ring. After a touch nobody can see which one that is, so the pick has none until the ring shows again. `when` decides whether it shows, from what is in the pick alone, because it is asked all the time.
 
 Whatever changes files goes through `Registry.get().jobs()`. It asks about conflicts, shows its progress, can undo, and tells the panes. Only what a file means to your part alone, such as saving a text, is written directly. Call `Events.changed(source id, folder)` after that.
 
 - Ask the registry for it each time, also inside the part that made it. A copy that starts there shows how the files move from one pane to the other.
 - A job that leaves a file out and goes on says so with `Progress.problem(spot, why)`.
+- After a job of a part that ended well, the queue says nothing. The part knows best what came out of it, and says it.
 - When `list` hands over items and then throws `DAMAGED`, the pane keeps what it got, and the folder counts as shown. What is wrong belongs into `notes`.
 - `Thumbs.get(source, item, pixels, then)` is the small picture of a file, or null until `then` runs. Those of private files stay in memory. For files on servers there are some only if the user wants them.
+
+- For a folder that Android keeps closed, the pane asks the `Helper`. With a source from `forPath` it goes on there, and without one it shows `advice`.
 
 The tool bar holds the actions that the user picked, by their ids. `brief("Move")` is the word under the icon.
 
@@ -104,7 +113,7 @@ A `Screen` covers the panes. `Deck.open(screen)` shows it, an `Opener` or a `Too
 - `back()` is asked before it closes. Return false to ask about unsaved work, and call `close()` after the answer.
 - `save()` gives a short text with which it comes back after Android has ended the app.
 - `spot()` is the file it shows. When that source is locked, the screen closes by itself.
-- `fullScreen`, `keepOn`, `again` and `changed` are for the screen to call.
+- `fullScreen`, `keepOn`, `again` and `changed` are for the screen to call, and `isFront()` says whether it is the one on top. After `again` the focus is back in the same place, as long as the same views stand there.
 - `stick(dx, dy)` gets the right stick before the lists do. `repeats(key)` says which buttons go on while they are held, besides the directions. `hintsPlace()` is a place of your own for the line about the buttons.
 
 An `Opening` has the file, its source (held for as long as the screen is open) and `around`, the files of the folder in the order of the pane.
@@ -149,7 +158,9 @@ Above a screen, for a short time:
 
 An overlay goes over to the other display when its own goes dark, and waits while the app doesn't show. `make` can therefore run again: what the user has typed or chosen belongs into fields.
 
-A settings page gets a `Form`, whose lines store their values by themselves: `f.toggle(prefs, "checks", true, "Check copies", "Reads each file again", null)`.
+A settings page gets a `Form`, whose lines store their values by themselves: `f.toggle(prefs, "checks", true, "Check copies", "Reads each file again", null)`. On a wide display, pages show while the user walks down their list, so `build` has to be quick. Read in the background what takes time, and call `f.update()` when it is there.
+
+`HintList` shows many buttons with their words, in columns. `Deck.name()` is the name of the app, which nothing else spells out.
 
 ### Dragging
 
@@ -173,6 +184,12 @@ Never use a color of your own without asking whether it can be read.
 ### Focus
 
 The ring is the app's own. Every view that can be clicked gets it, and the D-pad moves it to the nearest one. A view that does more with the buttons, such as a canvas or a timeline, implements `PadView`. `Screen.first` says where the focus starts. Without that, it is the first list, or else the first button.
+
+- Up and down stay in a column: they never lead to another view of a `line`. Left and right do.
+- When something scrolls, the focus goes along to what can be seen. Nothing is pressed out of sight.
+- After a touch the ring is gone, and the first direction or A only brings it back.
+- Never take Android's own focus away with `clearFocus()`. Without it a window gets no buttons any more. `Field` knows how to end typing.
+- `stage.messagesAbove(bar)` keeps short messages off a bar at the bottom of your screen.
 
 ## Buttons
 
@@ -252,7 +269,7 @@ name | version | https address of the .jar or .aar | SHA-256 | license | use
 
 ## Manifest
 
-`app/manifest/<part>.xml` is a small manifest of its own. `build.sh` puts what stands outside `<application>` in front of the app's, and what stands inside into it. `<application>` and `</application>` each need a line of their own. A permission that several parts name is written once. Each permission has a comment that says what it is for.
+`app/manifest/<part>.xml` is a small manifest of its own. `build.sh` puts what stands outside `<application>` in front of the app's, and what stands inside into it. `<application>` and `</application>` each need a line of their own. A permission that several parts name is written once. Each permission has a comment that says what it is for, and a line in `WHY` in `app/AboutPage.java`, where the user reads it.
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
