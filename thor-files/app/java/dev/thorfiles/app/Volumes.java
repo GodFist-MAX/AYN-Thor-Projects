@@ -12,6 +12,7 @@ import android.os.storage.StorageVolume;
 import dev.thorfiles.fs.DeviceSource;
 import dev.thorfiles.fs.Sources;
 import dev.thorfiles.fs.Spot;
+import dev.thorfiles.fs.Watches;
 
 import java.io.Closeable;
 import java.io.File;
@@ -26,10 +27,11 @@ public final class Volumes {
     public static final String INTERNAL = "device";
 
     private static final String CARD = "card";
+    private static final int GONE = FileObserver.DELETE_SELF | FileObserver.MOVE_SELF;
     private static final int CHANGES = FileObserver.CREATE | FileObserver.DELETE | FileObserver.MOVED_FROM
-            | FileObserver.MOVED_TO | FileObserver.CLOSE_WRITE | FileObserver.ATTRIB
-            | FileObserver.DELETE_SELF | FileObserver.MOVE_SELF;
+            | FileObserver.MOVED_TO | FileObserver.CLOSE_WRITE | FileObserver.ATTRIB;
 
+    private static final Watches WATCHES = new Watches(Volumes::watch);
     private static final List<Runnable> LISTENERS = new CopyOnWriteArrayList<>();
     private static volatile List<DeviceSource> all = Collections.emptyList();
     private static Context app;
@@ -84,7 +86,7 @@ public final class Volumes {
             boolean mounted = Environment.MEDIA_MOUNTED.equals(v.getState()) || Environment.MEDIA_MOUNTED_READ_ONLY.equals(v.getState());
             if (root == null || !mounted || !v.isPrimary() && root.list() == null) continue;
             DeviceSource s = (DeviceSource) Sources.put(v.isPrimary()
-                    ? new DeviceSource(INTERNAL, "Internal storage", root, Volumes::watch) : card(CARD + "-" + root.getName(), root));
+                    ? new DeviceSource(INTERNAL, "Internal storage", root, WATCHES) : card(CARD + "-" + root.getName(), root));
             if (v.isPrimary()) now.add(0, s);
             else now.add(s);
         }
@@ -96,14 +98,15 @@ public final class Volumes {
     }
 
     private static DeviceSource card(String id, File root) {
-        return new DeviceSource(id, "SD card", root, Volumes::watch);
+        return new DeviceSource(id, "SD card", root, WATCHES);
     }
 
-    private static Closeable watch(File folder, Runnable changed) {
-        FileObserver o = new FileObserver(folder, CHANGES) {
+    private static Closeable watch(File folder, Runnable changed, Runnable gone) {
+        FileObserver o = new FileObserver(folder, CHANGES | GONE) {
             @Override
             public void onEvent(int event, String path) {
-                if ((event & CHANGES) != 0) changed.run();
+                if ((event & GONE) != 0) gone.run();
+                else if ((event & CHANGES) != 0) changed.run();
             }
         };
         o.startWatching();

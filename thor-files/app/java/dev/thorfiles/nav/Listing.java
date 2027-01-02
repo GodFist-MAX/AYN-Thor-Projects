@@ -119,7 +119,7 @@ final class Listing {
         loading = true;
         waiting = false;
         lastRead = System.currentTimeMillis();
-        boolean first = !loaded;
+        boolean first = !loaded, look = watch == null && notes == null;
         Order by = order;
         Predicate<FileItem> keep = filter;
         reading = Work.run(stop -> {
@@ -133,7 +133,7 @@ final class Listing {
                 });
             }
             FileSource from = s;
-            if (first) start(from, stop);
+            if (look) start(from, stop);
             Map<String, FileItem> found = new LinkedHashMap<>();
             long[] next = {System.currentTimeMillis() + STEP};
             Deck.ask(from, () -> {
@@ -166,6 +166,10 @@ final class Listing {
             loading = false;
             problem = e;
             all = shown = Collections.emptyList();
+            // The folder may come back as another one under the same path.
+            shut(watch);
+            shut(notes);
+            watch = notes = null;
             version++;
             changed.run();
             if (waiting) soon();

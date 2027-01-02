@@ -40,6 +40,8 @@ public final class Registry {
     private Remover remover;
     private Jobs jobs = new NoJobs();
     private Sizes sizes = new NoSizes();
+    /** How to take back what the part that registers now has added so far. */
+    private final List<Runnable> undo = new ArrayList<>();
 
     private Registry() {
     }
@@ -49,85 +51,108 @@ public final class Registry {
     }
 
     static void load() {
-        for (String name : PARTS) {
-            try {
-                ((Part) Class.forName("dev.thorfiles." + name).getDeclaredConstructor().newInstance()).register(IT);
-            } catch (ClassNotFoundException e) {
-                // This build doesn't have it.
-            } catch (ReflectiveOperationException | RuntimeException e) {
-                // One part that can't start must not take the others with it.
-                Log.e("FileDeck", name + " can't start", e);
-            }
+        for (String name : PARTS) IT.load(name);
+    }
+
+    /** One part that can't start must not take the others with it, and nothing stays of it that would fail later. */
+    private void load(String name) {
+        undo.clear();
+        try {
+            ((Part) Class.forName("dev.thorfiles." + name).getDeclaredConstructor().newInstance()).register(this);
+        } catch (ClassNotFoundException e) {
+            // This build doesn't have it.
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            Log.e("FileDeck", name + " can't start", e);
+            for (int i = undo.size() - 1; i >= 0; i--) undo.get(i).run();
         }
+    }
+
+    private <T> void add(List<T> to, T what) {
+        to.add(what);
+        undo.add(() -> to.remove(what));
+    }
+
+    private <T> void put(Map<String, T> to, String key, T what) {
+        T old = to.put(key, what);
+        undo.add(() -> to.put(key, old));
     }
 
     // Adding. Only from Part.register.
 
     public void action(Action a) {
-        actions.add(a);
+        add(actions, a);
     }
 
     public void places(PlaceGroup g) {
-        places.add(g);
+        add(places, g);
     }
 
     /** The same as {@link Sources#maker}. */
     public void sources(String prefix, Sources.Maker m) {
-        Sources.maker(prefix, m);
+        Sources.Maker old = Sources.maker(prefix, m);
+        undo.add(() -> Sources.maker(prefix, old));
     }
 
     public void opener(Opener o) {
-        openers.add(o);
+        add(openers, o);
     }
 
     public void folderFile(FolderFile f) {
-        folderFiles.add(f);
+        add(folderFiles, f);
     }
 
     public void thumbs(ThumbMaker t) {
-        thumbs.add(t);
+        add(thumbs, t);
     }
 
     public void tool(Tool t) {
-        tools.add(t);
+        add(tools, t);
     }
 
     public void settings(SettingsPage p) {
-        settings.add(p);
+        add(settings, p);
     }
 
     /** For the sources whose ids start with this prefix. */
     public void solver(String prefix, Solver s) {
-        solvers.put(prefix, s);
+        put(solvers, prefix, s);
     }
 
     public void dress(String prefix, Dress d) {
-        dresses.put(prefix, d);
+        put(dresses, prefix, d);
     }
 
     public void life(Life l) {
-        lives.add(l);
+        add(lives, l);
     }
 
     public void gate(Gate g) {
+        Gate old = gate;
         gate = g;
+        undo.add(() -> gate = old);
     }
 
     /** The first one that answers counts. */
     public void helper(Helper h) {
-        helpers.add(h);
+        add(helpers, h);
     }
 
     public void remover(Remover r) {
+        Remover old = remover;
         remover = r;
+        undo.add(() -> remover = old);
     }
 
     public void jobs(Jobs j) {
+        Jobs old = jobs;
         jobs = j;
+        undo.add(() -> jobs = old);
     }
 
     public void sizes(Sizes s) {
+        Sizes old = sizes;
         sizes = s;
+        undo.add(() -> sizes = old);
     }
 
     // Using.
