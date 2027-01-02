@@ -44,8 +44,9 @@ final class Order {
     long created = System.currentTimeMillis();
     final List<String> sources = new ArrayList<>();
     final List<Item> items = new ArrayList<>();
-    /** UNDO: the job that it takes back. */
+    /** UNDO: the job that it takes back, and what that did in the first place. */
     long undoes;
+    Job.Kind of;
     /** The job that did not get through with everything, and whose rest this one does. */
     long again;
     /** UNDO: it takes back an undo, so that the work is done again. */
@@ -89,6 +90,7 @@ final class Order {
             out.writeBoolean(redo);
             out.writeBoolean(confirmed);
             out.writeByte(fixed == null ? -1 : fixed.ordinal());
+            out.writeByte(of == null ? -1 : of.ordinal());
             SmallFile.text(out, title);
             out.writeInt(sources.size());
             for (String s : sources) out.writeUTF(s);
@@ -125,6 +127,8 @@ final class Order {
             o.confirmed = in.readBoolean();
             int fixed = in.readByte();
             o.fixed = fixed < 0 ? null : Choice.values()[fixed];
+            int of = in.readByte();
+            o.of = of < 0 ? null : Job.Kind.values()[of];
             o.title = SmallFile.text(in);
             for (int n = in.readInt(); n > 0; n--) o.sources.add(in.readUTF());
             for (int n = in.readInt(); n > 0; n--) {

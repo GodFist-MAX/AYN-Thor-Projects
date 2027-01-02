@@ -5,6 +5,7 @@ import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.FileSink;
 import dev.thorfiles.fs.FileSource;
 import dev.thorfiles.fs.SourceException;
+import dev.thorfiles.fs.Stop;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -87,7 +88,18 @@ public final class Trash {
     }
 
     /** Everything in the trash of this volume. Folders that can't be read are left out. */
-    public static List<Item> list(FileSource s, String volume, Halt halt) throws IOException {
+    public static List<Item> list(FileSource s, String volume, Stop stop) throws IOException {
+        Halt halt = new Halt();
+        Runnable end = halt::stop;
+        stop.onStop(end);
+        try {
+            return list(s, volume, halt);
+        } finally {
+            stop.forget(end);
+        }
+    }
+
+    static List<Item> list(FileSource s, String volume, Halt halt) throws IOException {
         List<Item> all = new ArrayList<>();
         try (Halt.Call call = halt.call()) {
             String home = home(volume);

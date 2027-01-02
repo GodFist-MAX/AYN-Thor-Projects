@@ -7,6 +7,7 @@ import java.io.DataInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /** One piece of work in the queue: what the user asked for, how far it is, and what it wants to know. */
@@ -57,6 +58,8 @@ public final class Job {
     public final long id;
     public final Kind kind;
     final Order order;
+
+    private final boolean secret;
 
     final Halt halt = new Halt();
     final Progress progress = new Progress();
@@ -109,9 +112,10 @@ public final class Job {
         }
     }
 
-    Job(long id, Order order, Ops ops) {
+    Job(long id, Order order, boolean secret, Ops ops) {
         this.id = id;
         this.order = order;
+        this.secret = secret;
         this.ops = ops;
         kind = order.kind;
         claims = Claims.of(order);
@@ -139,6 +143,16 @@ public final class Job {
         return question;
     }
 
+    /** Whether it works with a private place. Then none of its names may be written down or show in a notification. */
+    public boolean secret() {
+        return secret;
+    }
+
+    /** The ids of the places that it works with. */
+    public List<String> sources() {
+        return Collections.unmodifiableList(order.sources);
+    }
+
     /** When it was asked for. */
     public long created() {
         return order.created;
@@ -157,6 +171,11 @@ public final class Job {
     /** UNDO: it takes back an undo, so that the work is done again. */
     public boolean redo() {
         return order.redo;
+    }
+
+    /** UNDO: what the work was that it takes back or does again. Otherwise its own kind. */
+    public Kind of() {
+        return order.of == null ? kind : order.of;
     }
 
     /** How many things were picked. */

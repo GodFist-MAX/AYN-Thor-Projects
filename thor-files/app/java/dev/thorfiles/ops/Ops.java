@@ -52,7 +52,10 @@ public final class Ops {
         default void gone(String source, String path) {
         }
 
-        /** A file went into a private place. What is still known about it outside has to go as well. */
+        /**
+         * What the user has picked went into a private place, or is on its way. What is still known about it outside has to
+         * go as well. For a folder, this comes with its first file and once more at the end.
+         */
         default void vanished(String source, String path) {
         }
     }
@@ -299,6 +302,7 @@ public final class Ops {
         o.sources.addAll(done.order.sources);
         o.items.addAll(done.order.items);
         o.undoes = done.id;
+        o.of = done.of();
         o.redo = done.kind == Job.Kind.UNDO && !done.order.redo;
         o.confirmed = true;
         return add(o);
@@ -317,6 +321,7 @@ public final class Ops {
             o.sources.addAll(old.order.sources);
             o.items.addAll(old.order.items);
             o.undoes = old.order.undoes;
+            o.of = old.of();
             o.redo = old.order.redo;
             return add(o);
         }
@@ -420,6 +425,17 @@ public final class Ops {
         return add(order(kind, ways));
     }
 
+    private static boolean secret(Order o) {
+        for (String id : o.sources) {
+            try {
+                if (Ground.secret(Sources.get(id))) return true;
+            } catch (IOException e) {
+                return true; // A place that nobody knows any more could have been a private one.
+            }
+        }
+        return false;
+    }
+
     private static Order order(Job.Kind kind, List<Way> ways) {
         Order o = new Order(kind);
         for (Way p : ways) o.add(p);
@@ -428,9 +444,10 @@ public final class Ops {
 
     private Job add(Order o) {
         Job job, old;
+        boolean secret = secret(o);
         synchronized (this) {
             lastId = Math.max(lastId + 1, System.currentTimeMillis());
-            job = new Job(lastId, o, this);
+            job = new Job(lastId, o, secret, this);
             jobs.add(job);
             old = job(o.again != 0 ? o.again : o.undoes);
         }
@@ -563,10 +580,14 @@ public final class Ops {
      * went into the vault. That work can't be undone any more.
      */
     public void forget(String source, String path) {
+        forget(source, path, null);
+    }
+
+    private void forget(String source, String path, Job except) {
         List<Job> gone = new ArrayList<>();
         synchronized (this) {
             for (Job j : jobs) {
-                if (!j.claims.meets(source, path)) continue;
+                if (j == except || !j.claims.meets(source, path)) continue;
                 j.forget = true;
                 if (!j.alive) gone.add(j);
             }
@@ -616,7 +637,9 @@ public final class Ops {
         tell(l -> l.gone(s.id(), path));
     }
 
-    void vanished(FileSource s, String path) {
+    /** The job itself may still have something to say. It knows that nothing of it may be written down. */
+    void vanished(Job job, FileSource s, String path) {
+        forget(s.id(), path, job);
         tell(l -> l.vanished(s.id(), path));
     }
 
@@ -860,6 +883,7 @@ public final class Ops {
             }
             boolean smooth = end == Job.State.DONE && job.failed() == 0 && !again && runner.smooth();
             if (!smooth) tidyUp(job, runner, history, end != Job.State.INTERRUPTED);
+            runner.vanished();
             effects(job, history, access);
             job.worked = history.worked();
             return end;
@@ -964,6 +988,7 @@ public final class Ops {
                 Runner runner = new Runner(job, access, new Ground(job, history), history, this);
                 boolean over = end || job.quiet() || state.ended() || history.ended();
                 tidyUp(job, runner, history, over);
+                runner.vanished();
                 effects(job, history, access);
                 job.worked = history.worked();
                 // Without its plan, the rest can't be done any more. What was done can still be undone.
@@ -1074,14 +1099,7 @@ public final class Ops {
 
     /** Gives the job a folder of its own, unless nothing of it may be written down or there is no room for that. */
     private void keep(Job job) {
-        if (home == null || job.home != null) return;
-        for (String id : job.order.sources) {
-            try {
-                if (Ground.secret(Sources.get(id))) return;
-            } catch (IOException e) {
-                return; // A place that nobody knows any more could have been a private one.
-            }
-        }
+        if (home == null || job.home != null || job.secret()) return;
         File folder = new File(new File(home, JOBS), String.valueOf(job.id));
         try {
             if (!folder.mkdirs()) return;
@@ -1099,7 +1117,7 @@ public final class Ops {
             Arrays.sort(all, Comparator.comparing(File::getName));
             for (File folder : all) {
                 try {
-                    Job job = new Job(Long.parseLong(folder.getName()), Order.read(new File(folder, REQUEST)), this);
+                    Job job = new Job(Long.parseLong(folder.getName()), Order.read(new File(folder, REQUEST)), false, this);
                     job.keepIn(folder);
                     if (job.summed()) job.readSummary();
                     else open.add(job);

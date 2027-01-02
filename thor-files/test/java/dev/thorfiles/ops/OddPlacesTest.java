@@ -230,7 +230,7 @@ public final class OddPlacesTest {
         Check.same(Question.Why.INTO_PRIVATE, w.asked.get(0).why, "it says so before it starts");
         is("b/vault/in/diary.txt=secret, b/vault/in/more/photo=600000 bytes " + Arrays.hashCode(BIG));
         Check.same(list("/in/diary.txt", "/in/more/photo"), removed);
-        Check.same(removed, vanished);
+        Check.same(list("/in", "/in"), vanished, "the news is about what was picked, at the start and at the end");
         Check.that(!job.canUndo(), "only its own screen takes something out again");
         String[] written = new File(w.home, "jobs").list();
         Check.that(written == null || written.length == 0, "nothing is written down");

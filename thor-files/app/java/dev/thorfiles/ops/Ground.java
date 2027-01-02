@@ -5,6 +5,7 @@ import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.FileSink;
 import dev.thorfiles.fs.FileSource;
+import dev.thorfiles.fs.Spot;
 
 import java.io.IOException;
 import java.util.HashMap;
@@ -42,8 +43,9 @@ final class Ground {
         return writable(s) && s.can().contains(Can.MOVE);
     }
 
+    /** Also an archive that lies in a private place. */
     static boolean secret(FileSource s) {
-        return s.can().contains(Can.PRIVATE);
+        return new Spot(s, "/").isPrivate();
     }
 
     /** Whether the place itself keeps what is deleted. Then it goes there, and not into a trash of ours. */

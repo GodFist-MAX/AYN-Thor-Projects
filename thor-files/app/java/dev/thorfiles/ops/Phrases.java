@@ -1,0 +1,221 @@
+package dev.thorfiles.ops;
+
+import dev.thorfiles.fs.FilePath;
+import dev.thorfiles.fs.Sources;
+import dev.thorfiles.ui.Texts;
+
+import java.io.IOException;
+
+/** A job in words: what it does, how far it is, what came of it. Nothing of a secret job has a name in here. */
+public final class Phrases {
+    private Phrases() {
+    }
+
+    /** "Copying 3 items to “Movies”", or "3 items copied to “Movies”" once it is over. */
+    public static String title(Job j) {
+        return j.state().ended() ? past(j) : now(j, what(j));
+    }
+
+    /** One line while it isn't over: "Copying 12 of 40 items to “Movies” · 2 minutes left". */
+    public static String line(Job j) {
+        Progress.Now p = j.progress();
+        switch (j.state()) {
+            case QUEUED: return title(j) + " · after an earlier task";
+            case COUNTING: return title(j) + " · " + (p.allItems == 0 ? "counting" : Texts.number(p.allItems) + " counted");
+            case ASKING: return "A question: " + title(j);
+            case WAITING: return title(j) + " · waits for its turn";
+            case PAUSED: return "Paused: " + title(j);
+            case OFFLINE: return "Waits for a place that is gone: " + title(j);
+            case INTERRUPTED: return "Interrupted: " + title(j);
+            case RUNNING: return now(j, p.allItems > 1 && p.items < p.allItems ? Texts.number(p.items) + " of " + items(p.allItems) : what(j)) + left(p);
+            default: return title(j);
+        }
+    }
+
+    private static String left(Progress.Now p) {
+        return p.secondsLeft < 0 ? "" : " · " + Texts.about(p.secondsLeft * 1000) + " left";
+    }
+
+    /** What to tell the user when it is over, or null if nothing has to be said. */
+    public static String end(Job j) {
+        int failed = j.failed();
+        if (j.state() == Job.State.INTERRUPTED) return now(j, what(j)) + " was interrupted. Nothing is lost.";
+        if (j.state() == Job.State.STOPPED) return j.worked ? "Stopped. " + (j.canUndo() ? "What is done can be undone." : "What is done stays done.") : null;
+        if (failed == 0) return past(j) + (j.notes() > 0 ? ". There is something to know about " + (j.notes() == 1 ? "it" : "them") + "." : "");
+        Problem first = first(j);
+        if (failed == 1 && first != null) return (first.path == null || j.secret() ? "" : name(first.path) + ": ") + why(first);
+        return items(failed) + " couldn't be " + done(j) + ".";
+    }
+
+    private static Problem first(Job j) {
+        for (Problem p : j.problems()) if (!p.why.note()) return p;
+        return null;
+    }
+
+    // What it works on, and where
+
+    private static String items(long n) {
+        return Texts.count(n, "item", "items");
+    }
+
+    private static String name(String path) {
+        return "“" + FilePath.name(path) + "”";
+    }
+
+    private static String what(Job j) {
+        return j.count() != 1 || j.secret() || j.first() == null ? items(j.count()) : name(j.first());
+    }
+
+    /** A folder as somebody would call it: "“Movies”", or the name of the whole place for its top folder. */
+    public static String place(String source, String folder) {
+        if (folder != null && FilePath.parent(folder) != null) return name(folder);
+        try {
+            return Sources.get(source).name();
+        } catch (IOException e) {
+            return "a place that is gone";
+        }
+    }
+
+    private static String to(Job j) {
+        if (j.toFolder() == null) return "";
+        if (j.secret()) return secretPlace(j.toSource()) ? " into a private place" : " out of a private place";
+        return " to " + place(j.toSource(), j.toFolder());
+    }
+
+    private static boolean secretPlace(String source) {
+        try {
+            return Ground.secret(Sources.get(source));
+        } catch (IOException e) {
+            return true;
+        }
+    }
+
+    private static String from(Job j) {
+        return j.secret() || j.first() == null || FilePath.parent(j.first()) == null ? "" : " to " + place(j.fromSource(), FilePath.parent(j.first()));
+    }
+
+    /** It makes a second copy next to the first one. */
+    private static boolean beside(Job j) {
+        return !j.secret() && j.first() != null && j.toFolder() != null && j.fromSource().equals(j.toSource()) && j.toFolder().equals(FilePath.parent(j.first()));
+    }
+
+    // What it does
+
+    private static String now(Job j, String what) {
+        if (j.kind == Job.Kind.WORK) return j.title();
+        if (j.kind == Job.Kind.UNDO && !j.redo()) return back(j, what);
+        String again = j.kind == Job.Kind.UNDO ? " again" : "";
+        switch (j.of()) {
+            case COPY: return (beside(j) ? "Making a copy of " + what : "Copying " + what + to(j)) + again;
+            case MOVE: return "Moving " + what + to(j) + again;
+            case RENAME: return "Renaming " + what + again;
+            case NEW_FOLDER: return "Making a folder" + again;
+            case NEW_FILE: return "Making a file" + again;
+            case TRASH: return "Moving " + what + " into the trash" + again;
+            case DELETE: return "Deleting " + what;
+            case RESTORE: return "Bringing back " + what + again;
+            default: return "Working on " + what;
+        }
+    }
+
+    private static String back(Job j, String what) {
+        switch (j.of()) {
+            case COPY: return "Undo: removing the copy of " + what;
+            case MOVE: return "Undo: moving " + what + " back" + from(j);
+            case RENAME: return "Undo: giving " + what + " the old name";
+            case TRASH: return "Undo: bringing back " + what;
+            case RESTORE: return "Undo: moving " + what + " into the trash";
+            default: return "Undo: " + what;
+        }
+    }
+
+    private static String past(Job j) {
+        if (j.kind == Job.Kind.WORK) return j.title();
+        String what = what(j);
+        boolean several = j.count() != 1;
+        if (j.kind == Job.Kind.UNDO && !j.redo()) {
+            switch (j.of()) {
+                case COPY: return "Undone: the " + (several ? "copies" : "copy") + " of " + what + (several ? " are gone" : " is gone");
+                case MOVE: case TRASH: return "Undone: " + what + (several ? " are back" : " is back");
+                case RENAME: return "Undone: " + what + (several ? " have their old names" : " has its old name") + " again";
+                case RESTORE: return "Undone: " + what + (several ? " are" : " is") + " in the trash again";
+                default: return "Undone: " + what + (several ? " are gone" : " is gone");
+            }
+        }
+        String again = j.kind == Job.Kind.UNDO ? " again" : "";
+        switch (j.of()) {
+            case COPY: return (beside(j) ? "A copy of " + what + " made" : what + " copied" + to(j)) + again;
+            case MOVE: return what + " moved" + to(j) + again;
+            case RENAME: return several || j.secret() || j.firstTarget() == null ? what + " renamed" + again : what + " is now " + name(j.firstTarget()) + again;
+            case NEW_FOLDER: return (j.secret() ? "Folder" : "Folder " + what) + " made" + again;
+            case NEW_FILE: return (j.secret() ? "File" : "File " + what) + " made" + again;
+            case TRASH: return what + (j.canUndo() || j.undone() ? " moved into the trash" + again : " deleted");
+            case DELETE: return what + " deleted for good";
+            case RESTORE: return what + " brought back" + again;
+            default: return what + " done";
+        }
+    }
+
+    /** "3 items couldn't be …" */
+    private static String done(Job j) {
+        if (j.kind == Job.Kind.UNDO && !j.redo()) return "undone";
+        switch (j.of()) {
+            case COPY: return "copied";
+            case MOVE: return "moved";
+            case RENAME: return "renamed";
+            case NEW_FOLDER: case NEW_FILE: return "made";
+            case TRASH: case DELETE: return "deleted";
+            case RESTORE: return "brought back";
+            default: return "done";
+        }
+    }
+
+    // What went wrong
+
+    /** One sentence about one item, for the user. */
+    public static String why(Problem p) {
+        return why(p.why, p.to, p.detail);
+    }
+
+    public static String why(Ops.Result r) {
+        return why(r.why, r.to, r.detail);
+    }
+
+    private static String why(Problem.Why why, String to, String detail) {
+        // What a place says about its own trouble is made for the user.
+        if (detail != null && why.ordinal() <= Problem.Why.UNSUPPORTED.ordinal()) return detail;
+        switch (why) {
+            case NOT_FOUND: return "It isn't there any more.";
+            case DENIED: return "That isn't allowed in this place.";
+            case LOCKED: return "The place is locked.";
+            case EXISTS: return "Something with this name is already there.";
+            case NO_SPACE: return "There isn't enough room.";
+            case TOO_BIG: return "The place can't hold a file this big.";
+            case BAD_NAME: return "The place doesn't take this name.";
+            case OFFLINE: return "The place can't be reached.";
+            case SIGN_IN: return "The place wants you to sign in again.";
+            case DAMAGED: return "The file is damaged.";
+            case UNSUPPORTED: return "The place can't do that.";
+            case CHANGED: return "It was changed in the meantime, so it stays as it is.";
+            case CHECK_FAILED: return "The copy wasn't the same as the original, so it was deleted again. The original is still there.";
+            case INTO_ITSELF: return "A folder can't go into itself.";
+            case LINK: return "It is a link, and a link can't go to another place.";
+            case LAST_COPY: return "No other copy is left, so this one stays.";
+            case ORIGINAL_STAYS: return "It was copied, but the original couldn't be deleted. Both are there now.";
+            case HOLDS_TRASH: return "The trash lies in this folder, so it stays.";
+            case TOO_DEEP: return "It lies in too many folders inside each other.";
+            case NO_TRASH: return "There is no trash in this place, so it stays.";
+            case NOT_WHOLE: return "Not everything in the folder could be copied, so all of it is still there.";
+            case KEPT_BOTH: return "Something else has this name now, so both are there.";
+            case KEPT_CHANGED: return "It was changed since then, so it stays as it is.";
+            case ALREADY_GONE: return "It wasn't there any more.";
+            case NEW_NAME: return to == null ? "The place doesn't take its name, so it got the closest one." : "The place doesn't take its name, so it is now " + name(to) + ".";
+            case NOT_EMPTY: return "Something new came into the folder in the meantime, so the folder is still there.";
+            case SAME_FILE: return "Both paths lead to the same file, so there was nothing to do.";
+            case OWN_TRASH: return "It is in the trash of the place itself. Only the place's own app can bring it back.";
+            case LEFT_OUT: return "Some of it was left out, so the folder is still there.";
+            case STILL_IN_TRASH: return "The originals are in the trash of the place that they came from. To be rid of them, empty it there.";
+            default: return detail != null ? detail : "That didn't work.";
+        }
+    }
+}

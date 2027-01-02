@@ -26,6 +26,9 @@ class Repair extends Desk {
     final ThreadLocal<byte[]> buffers = ThreadLocal.withInitial(() -> new byte[BUFFER]);
     /** Folders that were looked through for unfinished files. */
     private final Set<String> swept = ConcurrentHashMap.newKeySet();
+    /** The folders that were picked and whose files go into a private place one by one, each after the number of its source. */
+    private final Set<String> vanishing = ConcurrentHashMap.newKeySet();
+    private Set<String> picked;
 
     Repair(Job job, Access access, Ground ground, History history, Ops ops) {
         super(job, access, ground, history, ops);
@@ -234,11 +237,34 @@ class Repair extends Desk {
         return null;
     }
 
-    /** It is private now, so nothing outside may know of it any more. */
+    /** It is private now, so nothing outside may know of it any more. The news is about what was picked, not about each file in it. */
     void vanished(int source, String path) throws IOException {
         FileSource a = access.get(source);
         if (Ground.keeps(a) && ground.leftovers(a, path)) tell(Problem.Why.STILL_IN_TRASH, source, null, source, null, null);
-        ops.vanished(a, path);
+        String from = picked(source, path);
+        if (from.equals(path) || vanishing.add(source + from)) ops.vanished(job, a, from);
+    }
+
+    /** Once more when the work is over, because somebody may have looked at a folder while its files went. */
+    void vanished() {
+        for (String s : vanishing) {
+            int path = s.indexOf('/');
+            try {
+                ops.vanished(job, access.get(Integer.parseInt(s.substring(0, path))), s.substring(path));
+            } catch (IOException e) {
+                // Its place is closed for good, and so nobody shows anything of it.
+            }
+        }
+        vanishing.clear();
+    }
+
+    private synchronized String picked(int source, String path) {
+        if (picked == null) {
+            picked = new HashSet<>();
+            for (Order.Item i : job.order.items) if (i.from != null) picked.add(i.a + i.from);
+        }
+        for (String p = path; p != null; p = FilePath.parent(p)) if (picked.contains(source + p)) return p;
+        return path;
     }
 
     /** After something left a trash: the folder that only held it goes as well. Nothing depends on that. */
