@@ -171,10 +171,21 @@ public final class BundleTest {
             Check.same(1 + SPLITS.length, b.parts.size());
             Check.same("app config.arm64_v8a config.de config.xxhdpi levels levels.config.de levels.config.xhdpi", chosen(new Fit(b, THOR)));
         }
-        // The app itself doesn't look around as long as it doesn't say that it needs more.
-        try (Bundle b = Bundle.open(spot(s, "/base.apk"), around, THOR, Stop.NEVER)) {
+        // Without a list of what lies beside it, it looks for itself.
+        try (Bundle b = Bundle.open(spot(s, "/base.apk"), null, THOR, Stop.NEVER)) {
+            Check.same(1 + SPLITS.length, b.parts.size());
+        }
+        // Any other app doesn't look around as long as it doesn't say that it needs more.
+        s.files.put("/garden.apk", part(ID, 1204, null));
+        try (Bundle b = Bundle.open(spot(s, "/garden.apk"), null, THOR, Stop.NEVER)) {
             Check.same(1, b.parts.size());
         }
+        s.files.put("/garden.apk", MadeApk.apk(MadeApk.manifest(ID, 1204, null, "android:requiredSplitTypes", "base__abi").add(MadeApk.sdk(24, 34))));
+        try (Bundle b = Bundle.open(spot(s, "/garden.apk"), around, THOR, Stop.NEVER)) {
+            Check.same("/garden.apk", b.base().spot.path);
+            Check.same(1 + SPLITS.length, b.parts.size());
+        }
+        s.files.remove("/garden.apk");
         s.files.remove("/base.apk");
         around.clear();
         s.list("/", around::add, Stop.NEVER);

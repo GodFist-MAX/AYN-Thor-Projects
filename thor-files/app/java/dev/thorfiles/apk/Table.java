@@ -5,7 +5,7 @@ import dev.thorfiles.fs.SourceException;
 import java.util.ArrayList;
 import java.util.List;
 
-/** The resources of an app: what a number such as 0x7f100023 in its other files stands for. */
+/** The resources of an app: what a number such as 0x7f100023 in its other files stands for. They can come from several files. */
 final class Table {
     private static final int TEXTS = 0x0001, PACKAGE = 0x0200, TYPE = 0x0201;
     private static final int SPARSE = 1, SHORT = 2;
@@ -25,7 +25,8 @@ final class Table {
 
     private static final class Pack {
         int id, firstType;
-        Strings types, keys;
+        /** Values are numbers in the first one, which all packs of a file share. */
+        Strings texts, types, keys;
         final List<Type> all = new ArrayList<>();
     }
 
@@ -38,16 +39,24 @@ final class Table {
     }
 
     private final List<Pack> packs = new ArrayList<>();
-    private Strings texts;
 
     Table(byte[] file) throws SourceException {
+        add(file);
+    }
+
+    /** What another part of the same app has, such as its texts in one language. */
+    void add(byte[] file) throws SourceException {
         Raw all = new Raw(file);
+        List<Pack> some = new ArrayList<>();
+        Strings texts = null;
         for (long at = all.u16(2), end = Math.min(all.size(), all.u32(4)); at + 8 <= end; ) {
             Raw chunk = chunk(all, at, end);
             at += chunk.size();
             if (chunk.u16(0) == TEXTS && texts == null) texts = new Strings(chunk);
-            else if (chunk.u16(0) == PACKAGE) packs.add(pack(chunk));
+            else if (chunk.u16(0) == PACKAGE) some.add(pack(chunk));
         }
+        for (Pack p : some) p.texts = texts;
+        packs.addAll(some);
     }
 
     private static Raw chunk(Raw in, long at, long end) throws SourceException {
@@ -107,16 +116,16 @@ final class Table {
     }
 
     /** The value at this place, or null if it is a whole group of them, such as a style. */
-    private Value value(Raw r, long at) throws SourceException {
+    private static Value value(Pack p, Raw r, long at) throws SourceException {
         int flags = r.u16(at + 2);
-        if ((flags & COMPACT) != 0) return value(flags >> 8, r.i32(at + 4));
+        if ((flags & COMPACT) != 0) return value(p, flags >> 8, r.i32(at + 4));
         if ((flags & COMPLEX) != 0) return null;
         long v = at + r.u16(at);
-        return value(r.u8(v + 3), r.i32(v + 4));
+        return value(p, r.u8(v + 3), r.i32(v + 4));
     }
 
-    private Value value(int type, int data) throws SourceException {
-        return new Value(type, data, type == Value.TEXT && texts != null ? texts.get(data) : null);
+    private static Value value(Pack p, int type, int data) throws SourceException {
+        return new Value(type, data, type == Value.TEXT && p.texts != null ? p.texts.get(data) : null);
     }
 
     /** All values of this resource. */
@@ -127,7 +136,7 @@ final class Table {
             for (Type t : p.all) {
                 if (t.id != (id >> 16 & 0xFF)) continue;
                 long at = entry(t, id & 0xFFFF);
-                Value v = at < 0 ? null : value(t.r, at);
+                Value v = at < 0 ? null : value(p, t.r, at);
                 if (v != null) some.add(new Choice(t.config, v));
             }
         }

@@ -15,7 +15,8 @@ import java.util.Set;
 
 /** What an .apk says about itself in its manifest. */
 final class Apk {
-    private static final int LARGEST = 16 << 20;
+    static final String MANIFEST = "AndroidManifest.xml";
+    static final int LARGEST_MANIFEST = 16 << 20;
     private static final String DELIVERY = "http://schemas.android.com/apk/distribution";
     /** Android's numbers for its attributes. */
     static final int NAME = 0x01010003;
@@ -68,7 +69,7 @@ final class Apk {
     final boolean assets;
 
     Apk(ApkFile file) throws IOException {
-        byte[] b = file.file("AndroidManifest.xml", LARGEST);
+        byte[] b = file.file(MANIFEST, LARGEST_MANIFEST);
         if (b == null) throw new SourceException(SourceException.Kind.UNSUPPORTED, "There is no app in this file.");
         manifest = Xml.read(b);
         if (!manifest.name.equals("manifest")) throw Raw.damaged();

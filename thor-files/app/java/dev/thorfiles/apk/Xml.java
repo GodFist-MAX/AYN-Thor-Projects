@@ -15,7 +15,6 @@ final class Xml {
     private static final int DEEPEST = 200, MOST = 300_000;
 
     /** What it starts with. */
-    private static final int HEAD = 0x0008_0003;
 
     static final class Attribute {
         /** Android knows its own attributes by this number alone. 0 if it has none. */
@@ -48,8 +47,8 @@ final class Xml {
     }
 
     /** Whether a file that starts like this is one of these. */
-    static boolean fits(byte[] head) throws SourceException {
-        return head.length >= 8 && new Raw(head).i32(0) == HEAD;
+    static boolean fits(byte[] head) {
+        return head.length >= 8 && head[0] == 3 && head[1] == 0 && head[2] == 8 && head[3] == 0;
     }
 
     static Xml read(byte[] file) throws SourceException {

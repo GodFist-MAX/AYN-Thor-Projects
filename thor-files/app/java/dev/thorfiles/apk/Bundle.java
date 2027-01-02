@@ -85,7 +85,8 @@ final class Bundle implements Closeable {
     /**
      * Reads what an app is made of.
      *
-     * @param around the files beside it, in which its other parts are looked for if it has some
+     * @param around the files beside it, in which its other parts are looked for if it has some. Null if they aren't known:
+     *         then the folder is read if need be
      */
     static Bundle open(Spot file, List<FileItem> around, Device device, Stop stop) throws IOException {
         Bundle b = new Bundle(file.hold());
@@ -129,7 +130,7 @@ final class Bundle implements Closeable {
         try {
             Part one = part(file, null, stop);
             if (one.apk != null) {
-                if (one.apk.part != null || one.apk.needsParts) beside(one, around, stop);
+                if (several(one)) beside(one, around, stop);
                 else parts.add(one);
                 return;
             }
@@ -242,11 +243,26 @@ final class Bundle implements Closeable {
         return null;
     }
 
+    /** Whether others belong to it. Android calls an installed app's main part "base.apk", and that can have parts that it doesn't need. */
+    private static boolean several(Part p) {
+        return p.apk.part != null || p.apk.needsParts || !p.apk.neededTypes.isEmpty() || p.name.equals("base.apk");
+    }
+
     /** Parts of the same version that lie beside it. */
     private void beside(Part one, List<FileItem> around, Stop stop) throws IOException {
         List<Part> all = new ArrayList<>();
         all.add(one);
-        for (FileItem i : around) {
+        List<FileItem> folder = around == null ? new ArrayList<>() : around;
+        if (around == null) {
+            try {
+                file.source.list(FilePath.parent(file.path), folder::add, stop);
+            } catch (StoppedException e) {
+                throw e;
+            } catch (SourceException e) {
+                // Then nobody knows what lies beside it.
+            }
+        }
+        for (FileItem i : folder) {
             if (i.folder || i.path.equals(file.path) || !Formats.isPackage(i.name) || all.size() == MOST) continue;
             try {
                 Part p = part(new Spot(file.source, i.path), null, stop);

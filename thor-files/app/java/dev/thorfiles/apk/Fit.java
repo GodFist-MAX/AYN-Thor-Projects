@@ -40,6 +40,8 @@ final class Fit {
         /** The feature that it belongs to, or "" for the app itself. */
         final String of;
         boolean on;
+        /** Whether it was chosen at first. */
+        boolean fits;
         /** Why it is chosen, or why it isn't. */
         String why;
 
@@ -83,6 +85,7 @@ final class Fit {
                 l.on = false;
                 l.why = "Belongs to “" + l.of + "”, which isn't chosen";
             }
+            l.fits = l.on;
         }
     }
 
@@ -91,7 +94,7 @@ final class Fit {
         if (main) {
             Line l = new Line(p, Kind.MAIN, "", "");
             l.on = true;
-            l.why = a.part == null ? "The app itself" : "A part without its app";
+            l.why = a.part == null ? "Always needed" : "A part without its app";
             return l;
         }
         String wrong = a == null ? p.fault : !a.id.equals(base.id) ? "Belongs to another app, " + a.id : a.part == null ? "A second main part. An app has only one"

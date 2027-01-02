@@ -1,29 +1,54 @@
 package dev.thorfiles.apk;
 
+import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.StoppedException;
 
 import java.io.IOException;
+import java.util.List;
 
 /** What an app is called, and what its icon is: the texts and pictures that its manifest points to. */
 final class Looks {
-    private static final int LARGEST = 64 << 20, LONGEST = 200;
+    static final String TABLE = "resources.arsc";
+    static final int LARGEST_TABLE = 64 << 20;
+    private static final int LONGEST = 200;
 
     final Config.Want want;
     /** Null if the app has none, or none that can be read. */
     final Table table;
+    private final List<ApkFile> files;
 
-    Looks(ApkFile file, Config.Want want) throws IOException {
+    /** @param files the app's main part, and then those that bring texts and pictures for this device */
+    Looks(List<ApkFile> files, Config.Want want) throws IOException {
+        this.files = files;
         this.want = want;
         Table t = null;
-        try {
-            byte[] b = file.file("resources.arsc", LARGEST);
-            t = b == null ? null : new Table(b);
-        } catch (StoppedException e) {
-            throw e;
-        } catch (IOException e) {
-            // Then it is shown without.
+        for (ApkFile f : files) {
+            try {
+                byte[] b = f.file(TABLE, LARGEST_TABLE);
+                if (b == null) continue;
+                if (t == null) t = new Table(b);
+                else t.add(b);
+            } catch (StoppedException e) {
+                throw e;
+            } catch (SourceException e) {
+                if (e.kind == SourceException.Kind.OFFLINE || e.kind == SourceException.Kind.LOCKED) throw e;
+                // Damaged. Then it is shown without.
+            }
         }
         table = t;
+    }
+
+    Looks(ApkFile file, Config.Want want) throws IOException {
+        this(List.of(file), want);
+    }
+
+    /** A file that a resource names, or null. */
+    byte[] file(String path, int most) throws IOException {
+        for (ApkFile f : files) {
+            byte[] b = f.file(path, most);
+            if (b != null) return b;
+        }
+        return null;
     }
 
     Value solve(Value v) throws IOException {

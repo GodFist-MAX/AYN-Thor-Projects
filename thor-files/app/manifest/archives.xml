@@ -1,0 +1,52 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- To install apps from .apk, .apks, .xapk and .apkm files. Android asks the user before each one, and only after the user has allowed this app to ask. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- To uninstall apps. Android asks the user before each one. -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- To list the installed apps so that they can be backed up, and to say whether an app in a file is installed already. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+
+    <application>
+        <!-- Writes an app's large files into Android/obb. Android opens that folder only for processes that start after the user has allowed installing, so this is one of its own. -->
+        <provider
+            android:name=".apk.Large"
+            android:authorities="dev.thorfiles.large"
+            android:exported="false"
+            android:process=":large" />
+
+        <activity-alias
+            android:name=".apk.OpenApp"
+            android:targetActivity=".app.MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/vnd.android.package-archive" />
+                <data android:mimeType="application/vnd.apkm" />
+                <data android:mimeType="application/xapk-package-archive" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".archive.OpenArchive"
+            android:targetActivity=".app.MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/x-tar" />
+                <data android:mimeType="application/gzip" />
+                <data android:mimeType="application/x-gzip" />
+                <data android:mimeType="application/x-compressed-tar" />
+                <data android:mimeType="application/x-xz" />
+                <data android:mimeType="application/x-bzip2" />
+                <data android:mimeType="application/x-7z-compressed" />
+                <data android:mimeType="application/vnd.comicbook+zip" />
+            </intent-filter>
+        </activity-alias>
+    </application>
+</manifest>

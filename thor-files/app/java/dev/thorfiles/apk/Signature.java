@@ -50,7 +50,7 @@ final class Signature {
         this.detail = detail;
     }
 
-    private static Signature wrong(String fault, String detail) {
+    static Signature wrong(String fault, String detail) {
         return new Signature(Collections.emptyList(), Collections.emptyList(), true, fault, detail);
     }
 
