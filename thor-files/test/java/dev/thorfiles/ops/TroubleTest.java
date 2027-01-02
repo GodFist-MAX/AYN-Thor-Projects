@@ -20,6 +20,9 @@ public final class TroubleTest {
     private static void full(Cases.Case c, int room, int way) throws Exception {
         String when = c.name + ", room for " + room + " bytes, way " + way;
         World w = c.world();
+        // Without one and without room for it, nothing could be replaced, and the user is asked something else.
+        w.a.folder("/.thorfiles/trash");
+        w.b.folder("/.thorfiles/trash");
         w.room(room);
         Function<Question, Choice> user = w.user;
         w.all = way == 1;
