@@ -131,6 +131,11 @@ public final class Kit {
         return new Btn(this, Btn.Style.QUIET, icon, name).iconOnly().run(run);
     }
 
+    /** A label without a fill around it, for bars. The icon can be null. */
+    public Btn flatButton(Icon icon, String label, Runnable run) {
+        return new Btn(this, Btn.Style.QUIET, icon, label).slim().run(run);
+    }
+
     /** An icon with a small label below it, for tool bars. */
     public Btn toolButton(Icon icon, String label, Runnable run) {
         return new Btn(this, Btn.Style.QUIET, icon, label).upright().run(run);
