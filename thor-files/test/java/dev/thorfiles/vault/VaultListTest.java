@@ -229,6 +229,8 @@ public class VaultListTest {
         File a = vault("vault");
         Known k = list.find(a);
         File b = renamed(a, "Vault");
+        // The app lists the folder after such a rename, too. Without that, Android's shared storage takes a moment to find the new name.
+        Check.that(Arrays.asList(place.list()).contains("Vault"), "the new name");
         Check.same(k.id, list.at(b).id);
         Check.same(k.id, list.find(b).id);
         Check.same(b, later(k).folder);
@@ -245,7 +247,7 @@ public class VaultListTest {
         Check.that(!list.moved(new File(place, "Things/a/data/x"), new File(place, "x")), "only a file in a vault");
         Check.that(!list.moved(new File(place, "nothing"), new File(place, "x")), "nothing known");
 
-        File trash = new File(place, ".thorfiles/trash/20270102T032455123Z-7/1/a");
+        File trash = renamed(new File(place, "Safe/a"), ".thorfiles/trash/20270102T032455123Z-7/1/a");
         Check.that(list.moved(new File(place, "Things/a"), trash), "into the trash");
         Check.that(later(a).gone && VaultList.isInTrash(later(a).folder), "gone");
         Check.same(null, list.at(trash));
@@ -265,6 +267,106 @@ public class VaultListTest {
         Check.that(list.moved(a, new File(place, "b")), "moved");
         Check.same(a, later(first).folder);
         Check.same(new File(place, "b"), later(second).folder);
+    }
+
+    /** The app says that a folder has changed before it says where the vault in it went, and somebody can look in between. */
+    @Test
+    public void aLookBeforeTheNewsOfAMove() throws IOException {
+        Known k = list.find(vault("a"));
+        File b = renamed(k.folder, "b");
+        Check.that(list.refresh() && later(k).gone, "it seems to be gone");
+        Check.that(list.moved(k.folder, b), "it goes along");
+        Check.same(b, later(k).folder);
+        Check.that(!later(k).gone, "it is there");
+        Check.that(!list.refresh(), "nothing new");
+    }
+
+    /** Both entries knew the vault at the old place, but only one of them can stand for it at the new one. */
+    @Test
+    public void aLookBeforeTheNewsWithTwoEntriesForOneVault() throws IOException {
+        File a = vault("a"), copy = new File(place, "copy");
+        Copies.copy(a, copy);
+        Known first = list.find(a), second = list.find(copy);
+        renamed(a, "app/a");
+        list.refresh();
+        renamed(copy, "a");
+        Check.that(list.moved(copy, a), "the copy went to the old place of the first one");
+        File b = renamed(a, "b");
+        list.refresh();
+        Check.that(later(first).gone && later(second).gone, "both seem to be gone");
+        Check.that(list.moved(a, b), "it goes along");
+        Check.same(1L, new VaultList(file).all().stream().filter(k -> !k.gone).count());
+        Check.same(1L, new VaultList(file).all().stream().filter(k -> k.folder.equals(b)).count());
+    }
+
+    /** A look takes its time. What somebody has told meanwhile is newer than what it saw. */
+    @Test
+    public void newsInTheMiddleOfALook() throws IOException {
+        Known k = list.find(vault("a"));
+        File b = renamed(k.folder, "b");
+        Check.that(!list.refresh(x -> !list.moved(k.folder, b)), "the look changes nothing");
+        Check.same(b, later(k).folder);
+        Check.that(!later(k).gone, "it is there");
+    }
+
+    @Test
+    public void whileTheFolderIsOnTheWay() throws IOException {
+        Known k = list.find(vault("a")), other = list.find(vault("other"));
+        renamed(k.folder, "app/a");
+        renamed(other.folder, "app/other");
+        Check.that(list.refresh(x -> x.id.equals(k.id)), "the other one");
+        Check.that(!later(k).gone && later(other).gone, "nobody can say yet where it is");
+        Check.that(list.refresh() && later(k).gone, "now somebody can");
+    }
+
+    /** The app only says that something in a folder has changed, and not what. */
+    @Test
+    public void aFolderThatComesAndGoesIsNews() throws IOException {
+        Known k = list.find(vault("Safe/a"));
+        Check.that(!list.hasNews(place), "nothing has happened");
+        File away = renamed(k.folder, "app/a");
+        Check.that(!list.hasNews(away.getParentFile()), "no vault of the list was ever there");
+        Check.that(list.hasNews(new File(place, "Safe")), "it went");
+        Check.that(!list.hasNews(place), "that isn't new any more");
+        Check.that(list.refresh() && later(k).gone, "gone");
+        Check.that(!list.hasNews(place), "still nothing new");
+        renamed(away, "Safe/a");
+        Check.that(list.hasNews(place), "it came back");
+        Check.that(list.refresh() && !later(k).gone, "there");
+        Check.that(!list.hasNews(place), "that isn't new any more either");
+    }
+
+    /** After a start of the app, only the list knows how it was. */
+    @Test
+    public void itIsNewsAfterAStartToo() throws IOException {
+        Known k = list.find(vault("a"));
+        File away = renamed(k.folder, "app/a");
+        Check.that(new VaultList(file).hasNews(place), "it went");
+        list.refresh();
+        Check.that(!new VaultList(file).hasNews(place), "it was gone before");
+        renamed(away, "a");
+        Check.that(new VaultList(file).hasNews(place), "it came back");
+    }
+
+    @Test
+    public void theTrashWasEmptied() throws IOException {
+        Known k = list.find(vault("Things/a"));
+        File backup = new File(place, "Backup of a");
+        Copies.copy(k.folder, backup);
+        File trash = renamed(k.folder, ".thorfiles/trash/20270102T032455123Z-7/1/a");
+        Check.that(list.moved(k.folder, trash), "into the trash");
+        Check.that(!list.hasNews(place) || !list.refresh(), "it is in there");
+        Check.that(VaultList.isInTrash(later(k).folder), "in the trash");
+
+        delete(trash);
+        Check.that(list.hasNews(trash.getParentFile().getParentFile()), "it went");
+        Check.that(list.refresh(), "something new");
+        Check.same(new File(place, "a"), later(k).folder);
+        Check.that(later(k).gone, "not in the trash any more, but gone");
+        Check.same(k.key, later(k).key);
+        Check.that(!list.refresh(), "nothing new");
+        Check.same(backup, list.again(list.get(k.id)).folder);
+        Check.that(!later(k).gone, "the copy takes its place");
     }
 
     /** Otherwise two vaults that don't know of each other would be open in the same folder. */

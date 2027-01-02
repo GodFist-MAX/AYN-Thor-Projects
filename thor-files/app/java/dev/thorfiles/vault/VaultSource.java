@@ -79,7 +79,10 @@ public final class VaultSource implements FileSource, Notes {
     private volatile File opened;
     private volatile KeyFile key;
     private volatile Consumer<String> lost;
-    private int busy, held;
+    private volatile Runnable free;
+    private int busy;
+    /** How many are just moving its folder. Whoever reads this may not have to wait for an unlock, so it is volatile. */
+    private volatile int held;
     private boolean lockSoon;
 
     /** A locked vault that lies in this folder. Nothing is read before {@link #unlock}. */
@@ -227,9 +230,14 @@ public final class VaultSource implements FileSource, Notes {
     public Closeable lock(Stop stop) throws IOException {
         AtomicBoolean ended = new AtomicBoolean();
         Closeable hold = () -> {
+            boolean now;
             synchronized (this) {
-                if (ended.compareAndSet(false, true)) held--;
+                if (!ended.compareAndSet(false, true)) return;
+                held--;
+                now = held == 0;
             }
+            Runnable told = free;
+            if (now && told != null) told.run();
         };
         boolean good = false;
         synchronized (this) {
@@ -255,6 +263,16 @@ public final class VaultSource implements FileSource, Notes {
         } finally {
             if (!good) hold.close();
         }
+    }
+
+    /** Whether somebody is just moving, renaming or deleting its folder. */
+    boolean isHeld() {
+        return held > 0;
+    }
+
+    /** Runs when that is over. On any thread. */
+    void onFree(Runnable told) {
+        free = told;
     }
 
     /** Hears why, in one sentence, when the vault has locked itself because its folder is gone. On any thread. */

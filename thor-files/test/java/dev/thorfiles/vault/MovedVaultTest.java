@@ -262,8 +262,10 @@ public class MovedVaultTest {
         File folder = new File(place, "Mine");
         VaultSource s = fill(made(folder, PASSWORD));
         Check.same(folder, s.keptIn());
+        List<Boolean> free = new ArrayList<>();
+        s.onFree(() -> free.add(!s.isHeld()));
         Closeable one = s.lock(Stop.NEVER), two = s.lock(Stop.NEVER);
-        Check.that(!s.isUnlocked(), "locked");
+        Check.that(!s.isUnlocked() && s.isHeld(), "locked");
         Check.same(folder, s.keptIn());
         Check.fails(Kind.DENIED, () -> s.unlock(PASSWORD, null));
         one.close();
@@ -271,7 +273,10 @@ public class MovedVaultTest {
         Check.fails(Kind.DENIED, () -> s.unlock(PASSWORD, null));
         File now = renamed(folder, "Yours");
         s.folder(now);
+        Check.same(0, free.size());
         two.close();
+        two.close();
+        Check.same(Arrays.asList(true), free);
         Check.that(!s.isUnlocked(), "only the user unlocks it");
         Check.that(s.unlock(PASSWORD, null), "opens at the new place");
         Check.same(70_000L, s.stat("/b", Stop.NEVER).size);

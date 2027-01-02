@@ -53,6 +53,13 @@ final class Vaults implements Life {
                 tell();
             }
 
+            /** Where a vault was deleted, nothing else says so. */
+            @Override
+            public void changed(String source, String folder) {
+                File f = file(source, folder);
+                if (f != null && list.hasNews(f)) Work.run(Vaults.this::look);
+            }
+
             @Override
             public void moved(String source, String from, String toSource, String to) {
                 File a = file(source, from), b = file(toSource, to);
@@ -74,9 +81,14 @@ final class Vaults implements Life {
     void look() {
         // A card that was pulled out comes back with somebody who may not know the password.
         for (VaultSource v : sources()) if (Volumes.spot(v.folder()) == null) v.lock();
-        list.refresh();
+        list.refresh(Vaults::isOnTheWay);
         settle();
         tell();
+    }
+
+    private static boolean isOnTheWay(Known k) {
+        for (VaultSource v : sources()) if (v.id().equals(k.id)) return v.isHeld();
+        return false;
     }
 
     /** Another app can have moved or deleted their folders in the meantime. */
@@ -121,6 +133,7 @@ final class Vaults implements Life {
             Say.it(why);
             Work.run(this::look);
         });
+        made.onFree(() -> Work.run(this::look));
         return made;
     }
 

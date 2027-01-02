@@ -16,7 +16,11 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 /**
  * The vaults that the app knows, each with the app's own copy of its key file. A vault that isn't in here opens from its
@@ -63,6 +67,8 @@ final class VaultList {
     private List<Known> all;
     /** Whoever looks into folders holds this, so that the others don't have to wait for a slow card. */
     private final Object search = new Object();
+    /** Whether the folder of each vault was there when {@link #hasNews} was asked last. */
+    private final Map<String, Boolean> there = new ConcurrentHashMap<>();
 
     VaultList(File file) {
         this(file, f -> true);
@@ -223,42 +229,92 @@ final class VaultList {
         return false;
     }
 
-    /** Looks which vaults are in their folders, for the list that the user sees. Returns whether there was anything new. */
     boolean refresh() {
+        return refresh(k -> false);
+    }
+
+    /**
+     * Looks which vaults are in their folders, for the list that the user sees. Returns whether there was anything new.
+     * Nobody can say that of one whose folder is just on the way to another place, so the caller names those.
+     */
+    boolean refresh(Predicate<Known> onTheWay) {
         synchronized (search) {
             boolean any = false;
             for (Known k : all()) {
-                if (isInTrash(k.folder) || !isThere.test(k.folder)) continue;
-                boolean gone;
-                try {
-                    gone = isTaken(k) || !isHere(k.folder, k.key);
-                } catch (IOException e) {
-                    continue;
+                if (!isThere.test(k.folder)) continue;
+                Known now;
+                if (isInTrash(k.folder)) {
+                    if (k.folder.exists()) continue;
+                    // The trash was emptied. A copy of the vault, if there is one, lies where people can see it.
+                    now = k.in(outOfTrash(k.folder), true);
+                } else {
+                    try {
+                        now = k.in(k.folder, isTaken(k) || !isHere(k.folder, k.key));
+                    } catch (IOException e) {
+                        continue;
+                    }
+                    if (now.gone == k.gone) continue;
                 }
-                if (gone == k.gone) continue;
-                place(k, k.folder, gone);
-                any = true;
+                // In this order: whoever moves a folder says where it is before it lets go of the vault.
+                if (!onTheWay.test(k) && replace(k, now)) any = true;
             }
             return any;
         }
     }
 
-    /** The app has given a folder another place, and the vaults in it go along. Returns whether there were any. */
-    synchronized boolean moved(File from, File to) {
+    /** False if the entry is another one by now, because somebody knew more than the one who wants to change it. */
+    private synchronized boolean replace(Known before, Known now) {
+        if (get(before.id) != before) return false;
+        keep(changed(now));
+        return true;
+    }
+
+    /**
+     * For when something in this folder has changed: whether that was the coming or going of a vault's folder, so that
+     * {@link #refresh} has something to do. Reads nothing, because this can be asked a few times a second.
+     */
+    boolean hasNews(File folder) {
+        boolean any = false;
+        for (Known k : known()) {
+            if (!isIn(folder, k.folder)) continue;
+            boolean now = k.folder.isDirectory();
+            Boolean before = there.put(k.id, now);
+            any |= now != (before == null ? !k.gone : before);
+        }
+        return any;
+    }
+
+    /** The app has given a folder another place, and the vaults in it go along. Returns whether there were any. In the background. */
+    boolean moved(File from, File to) {
+        synchronized (search) {
+            List<Known> go = new ArrayList<>();
+            for (Known k : known()) if (isIn(from, k.folder) && (!k.gone || isInTrash(k.folder))) go.add(k);
+            // Somebody can have looked at the old place before this news came. Then the vault counts as gone, but it has only moved.
+            for (Known k : known()) {
+                if (!isIn(from, k.folder) || go.stream().anyMatch(o -> same(o.key, k.key) && isPath(o, k.folder))) continue;
+                if (isHereNow(along(k.folder, from, to), k.key)) go.add(k);
+            }
+            return !go.isEmpty() && go(go.stream().map(k -> k.id).collect(Collectors.toSet()), from, to);
+        }
+    }
+
+    private synchronized boolean go(Set<String> ids, File from, File to) {
         List<Known> stay = all(), along = new ArrayList<>();
         for (Known k : known()) {
-            boolean fromTrash = isInTrash(k.folder);
-            if (!isIn(from, k.folder) || k.gone && !fromTrash) continue;
-            File now = new File(to.getPath() + k.folder.getPath().substring(from.getPath().length()));
+            if (!ids.contains(k.id)) continue;
+            File now = along(k.folder, from, to);
             stay.remove(k);
             along.add(k.in(now, isInTrash(now)));
         }
-        if (along.isEmpty()) return false;
         // A vault that was there before was replaced. If it is still there, the next look finds it.
         stay.replaceAll(o -> along.stream().anyMatch(k -> isPath(o, k.folder)) ? o.in(o.folder, true) : o);
         stay.addAll(along);
         keep(stay);
-        return true;
+        return !along.isEmpty();
+    }
+
+    private static File along(File folder, File from, File to) {
+        return new File(to.getPath() + folder.getPath().substring(from.getPath().length()));
     }
 
     /** Whether it is the folder itself or something in it. */
@@ -269,7 +325,15 @@ final class VaultList {
 
     /** Whether the app's own trash is around it. */
     static boolean isInTrash(File folder) {
-        return folder.getPath().toLowerCase(Locale.ROOT).contains("/.thorfiles/trash/");
+        return trashOf(folder) >= 0;
+    }
+
+    private static int trashOf(File folder) {
+        return folder.getPath().toLowerCase(Locale.ROOT).indexOf("/.thorfiles/trash/");
+    }
+
+    private static File outOfTrash(File folder) {
+        return new File(folder.getPath().substring(0, trashOf(folder)), folder.getName());
     }
 
     /** Whether another vault lies in the same folder, after somebody has copied the one over the other. */
@@ -339,6 +403,14 @@ final class VaultList {
         } catch (SourceException e) {
             if (e.kind == Kind.OFFLINE || e.kind == Kind.DENIED) throw e;
             return new File(folder, Vault.DATA).isDirectory();
+        }
+    }
+
+    private static boolean isHereNow(File folder, KeyFile key) {
+        try {
+            return holds(VaultSource.lookAll(folder), key);
+        } catch (IOException e) {
+            return false;
         }
     }
 
