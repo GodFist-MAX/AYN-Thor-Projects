@@ -353,6 +353,25 @@ public class VaultSourceTest {
         Check.same("4 3", top + " " + a, "its files are back");
     }
 
+    /** A list that was refused, because the vault was locked, has nothing that watches. */
+    @Test
+    public void tellsWhoWasRefusedThatItIsOpen() throws IOException {
+        s.lock();
+        Check.fails(Kind.LOCKED, () -> SourceContract.list(s, "/"));
+        List<String> told = new CopyOnWriteArrayList<>();
+        try (Closeable c = Events.listen(new Events.Listener() {
+            @Override
+            public void changed(String source, String folder) {
+                told.add(source + " " + folder + (s.isUnlocked() ? " open" : " locked"));
+            }
+        })) {
+            Check.that(!s.unlock("not this".toCharArray(), null), "a wrong password");
+            Check.same(Arrays.asList(), told);
+            Check.that(s.unlock(PASSWORD, null), "opens again");
+            Check.same(Arrays.asList("vault-1 / open"), told);
+        }
+    }
+
     /** Each lock is told once, and only if there was something to lock. */
     private List<String> locks() {
         List<String> all = new CopyOnWriteArrayList<>();

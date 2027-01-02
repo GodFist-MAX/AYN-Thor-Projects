@@ -80,7 +80,7 @@ public final class VaultSource implements FileSource, Notes {
             vault = Vault.open(new FolderDisk(folder), password, spare);
             if (vault == null) return false;
         }
-        changedAnywhere();
+        unlocked();
         return true;
     }
 
@@ -94,7 +94,7 @@ public final class VaultSource implements FileSource, Notes {
             vault = Vault.open(new FolderDisk(folder), master, known);
             if (vault == null) return false;
         }
-        changedAnywhere();
+        unlocked();
         return true;
     }
 
@@ -348,6 +348,12 @@ public final class VaultSource implements FileSource, Notes {
 
     private void changedAnywhere() {
         for (Watch w : watches) w.changed.run();
+    }
+
+    private void unlocked() {
+        changedAnywhere();
+        // Whoever was told that it is locked doesn't watch any more, and is at the top since then.
+        Events.changed(id, "/");
     }
 
     private static String clean(String path) {
