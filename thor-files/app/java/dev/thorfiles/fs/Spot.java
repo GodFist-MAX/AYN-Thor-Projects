@@ -60,4 +60,14 @@ public final class Spot {
     public String toString() {
         return source.id() + ":" + path;
     }
+
+    /** The same spot with its source held, see {@link Sources#hold}. Its {@link #release} gives it back. */
+    public Spot hold() throws IOException {
+        FileSource held = Sources.hold(source);
+        return held == source ? this : new Spot(held, path);
+    }
+
+    public void release() {
+        Sources.release(source);
+    }
 }
