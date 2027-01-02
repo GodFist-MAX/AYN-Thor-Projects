@@ -12,6 +12,7 @@ import dev.thorfiles.ui.Kit;
 import dev.thorfiles.ui.Lines;
 import dev.thorfiles.ui.Menu;
 import dev.thorfiles.ui.Row;
+import dev.thorfiles.ui.Type;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -112,7 +113,7 @@ final class PlaceRows extends Lines.Adapter {
 
     @Override
     public int height(int kind, int width) {
-        return kind == HEAD ? k.dp(40) : Row.height(k, false) + k.dp(4);
+        return kind == HEAD ? Math.round(Type.HEAD.size(k.context) * 1.35f) + k.dp(22) : Row.height(k, false) + k.dp(4);
     }
 
     @Override

@@ -18,7 +18,7 @@ public final class Btn extends Drawn {
     private final Style style;
     private final Words words;
     private Icon icon;
-    private boolean upright, on, tight, slim, showLabel = true;
+    private boolean upright, on, tight, slim, narrow, showLabel = true;
     private int ink, iconInk;
     private String badge;
 
@@ -77,6 +77,21 @@ public final class Btn extends Drawn {
         return this;
     }
 
+    /** An {@link #upright} one that takes no more room than its label needs. For bars that are short of it, from their onMeasure. */
+    public Btn narrow(boolean b) {
+        if (narrow == b) return this;
+        narrow = b;
+        forceLayout();
+        return this;
+    }
+
+    /** How wide an {@link #upright} one gets. */
+    public int width(boolean narrow) {
+        int sides = 2 * k.dp(narrow ? 4 : 8);
+        int wanted = Math.max(Math.min(k.dp(96), (int) Math.ceil(words.whole()) + sides), (int) Math.ceil(words.longest()) + sides);
+        return Math.max(k.dp(narrow ? 48 : 64), wanted);
+    }
+
     /** Whether what it stands for is on. */
     public Btn on(boolean b) {
         if (on != b) {
@@ -126,7 +141,7 @@ public final class Btn extends Drawn {
     }
 
     private int side() {
-        return tight ? k.dp(4) : showLabel && !upright && !slim ? k.dp(16) : k.dp(8);
+        return tight || narrow ? k.dp(4) : showLabel && !upright && !slim ? k.dp(16) : k.dp(8);
     }
 
     private int iconSize() {
@@ -146,9 +161,7 @@ public final class Btn extends Drawn {
             width = Math.max(least, iconSize() + sides);
             height = least;
         } else if (upright) {
-            int wanted = Math.max(Math.min(k.dp(96), (int) Math.ceil(words.whole()) + sides), (int) Math.ceil(words.longest()) + sides);
-            width = Math.max(k.dp(64), wanted);
-            if (MeasureSpec.getMode(w) == MeasureSpec.EXACTLY) width = most;
+            width = MeasureSpec.getMode(w) == MeasureSpec.EXACTLY ? most : width(narrow);
             words.fit(width - sides);
             height = Math.max(k.dp(56), (int) Math.ceil(iconSize() + gap() + words.height()) + k.dp(14));
         } else {

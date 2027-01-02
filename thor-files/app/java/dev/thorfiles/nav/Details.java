@@ -170,7 +170,7 @@ final class Details {
 
     private static TextView fact(Kit k, LinearLayout to, String label, String text) {
         TextView name = k.text(Type.NOTE, label, k.look.dim), value = k.text(Type.BODY, text);
-        name.setWidth(k.dp(84));
+        name.setWidth(Math.round(Type.NOTE.size(k.context) * 6.6f));
         LinearLayout l = k.line(name, k.grow(value));
         l.setPadding(0, k.dp(5), 0, k.dp(5));
         to.addView(l);

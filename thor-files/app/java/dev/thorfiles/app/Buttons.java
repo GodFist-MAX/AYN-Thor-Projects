@@ -151,17 +151,23 @@ final class Buttons implements Pad.Target {
         Screen c = current();
         if (!second && s.hint() != null) all.add(new Hints.Hint("A", s.hint()));
         if (c == null) {
-            if (!second && s.front() != null && !"Close".equals(s.hint())) all.add(new Hints.Hint("B", "Close"));
+            if (second || s.front() == null) return all;
+            List<Hints.Hint> own = s.front().hints();
+            if (!tellsB(own) && !"Close".equals(s.hint())) all.add(new Hints.Hint("B", "Close"));
+            all.addAll(own);
             return all;
         }
         List<Hints.Hint> own = c.hints(second);
-        boolean back = second;
-        for (Hints.Hint h : own) back |= h.button.equals("B");
-        if (!back) all.add(new Hints.Hint("B", "Back"));
+        if (!second && !tellsB(own)) all.add(new Hints.Hint("B", "Back"));
         all.addAll(own);
         // What several buttons do alike stands there once.
         Set<String> there = new HashSet<>();
         all.removeIf(h -> !there.add(h.text));
         return all;
+    }
+
+    private static boolean tellsB(List<Hints.Hint> all) {
+        for (Hints.Hint h : all) if (h.button.equals("B")) return true;
+        return false;
     }
 }

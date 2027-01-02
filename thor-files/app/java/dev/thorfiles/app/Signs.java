@@ -33,6 +33,7 @@ final class Signs {
             for (Sign s : signs) {
                 Row r = k.row(s.icon == null ? Icons.REFRESH : s.icon, "", null).compact(true);
                 if (s.tap != null) r.run(s.tap);
+                r.does("Open");
                 Btn stop = k.iconButton(Icons.CLOSE, "Stop", () -> {
                     if (s.stop != null) s.stop.run();
                 });

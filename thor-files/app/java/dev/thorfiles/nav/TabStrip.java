@@ -73,7 +73,9 @@ final class TabStrip extends Drawn implements PadView {
     }
 
     private int each() {
-        return Math.max(k.dp(96), Math.min(k.dp(190), (getWidth() - plus()) / Math.max(1, names.size())));
+        float letter = Type.LABEL.size(k.context);
+        int rest = k.dp(44), least = rest + Math.round(letter * 5), most = rest + Math.round(letter * 10.5f);
+        return Math.max(least, Math.min(most, (getWidth() - plus()) / Math.max(1, names.size())));
     }
 
     private int most() {

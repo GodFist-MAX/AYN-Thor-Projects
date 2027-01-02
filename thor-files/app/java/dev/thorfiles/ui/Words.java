@@ -84,7 +84,8 @@ public final class Words {
                 continue;
             }
             int to = at + Math.max(1, fits), strong = -1, weak = -1;
-            for (int i = to; i > at + fits / 2 && strong < 0; i--) {
+            // A name may break anywhere rather than leave half a line empty. Words stay whole.
+            for (int i = to; i > at + (middle ? fits / 2 : 0) && strong < 0; i--) {
                 if (i < end && s.charAt(i) == ' ' || BREAKS.indexOf(s.charAt(i - 1)) >= 0) strong = i;
                 // The dot goes along with the ending.
                 else if (weak < 0 && i < end && WEAK.indexOf(s.charAt(i)) >= 0) weak = i;

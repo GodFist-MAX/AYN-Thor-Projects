@@ -25,6 +25,7 @@ public abstract class Drawn extends View {
     private long glowFrom;
     private Runnable onPart;
     private boolean downOnPart;
+    private String does;
 
     /** The radius in dp is that of the view's corners, for the ring around it. */
     protected Drawn(Kit k, double radius) {
@@ -41,6 +42,15 @@ public abstract class Drawn extends View {
         setDefaultFocusHighlightEnabled(false);
         setFocusable(false);
         setSoundEffectsEnabled(false);
+    }
+
+    /** What the A button does here, for the line with the buttons, where the view's own name would say something else. */
+    public final void does(String s) {
+        does = s;
+    }
+
+    final String does() {
+        return does;
     }
 
     protected float radius() {

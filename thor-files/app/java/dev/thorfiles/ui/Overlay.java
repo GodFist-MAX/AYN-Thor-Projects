@@ -8,6 +8,9 @@ import android.widget.FrameLayout;
 
 import dev.thorfiles.fs.Spot;
 
+import java.util.Collections;
+import java.util.List;
+
 /**
  * Something above the screen that is in use: a question, a menu, the keyboard for the controller. It is no window of
  * its own, so it can go over to the other display or wait until the app shows again.
@@ -18,6 +21,7 @@ import dev.thorfiles.fs.Spot;
 public abstract class Overlay {
     private Stage stage;
     private Holder holder;
+    private int keys;
     private View before, content;
     /** Where the user was when it opened, or null. Once that place is locked, it closes: there can be names from it in here. */
     Spot where;
@@ -65,6 +69,11 @@ public abstract class Overlay {
     /** Whether it says itself what the buttons do, so that the line at the bottom has nothing to add. */
     public boolean ownHints() {
         return false;
+    }
+
+    /** What buttons other than A do, for that line. Without a B in here, that one closes it. */
+    public List<Hints.Hint> hints() {
+        return Collections.emptyList();
     }
 
     /** It is gone for good. */
@@ -124,6 +133,12 @@ public abstract class Overlay {
         return holder;
     }
 
+    /** How much of the bottom the app's own keyboard covers. */
+    final void keyboard(int height) {
+        keys = height;
+        holder.requestLayout();
+    }
+
     /** What gets the focus when it opens. Null if that is for the stage to find. */
     final View start() {
         return first();
@@ -168,6 +183,23 @@ public abstract class Overlay {
 
         Holder() {
             super(stage.getContext());
+        }
+
+        /** What it holds ends above the keyboard, or above the line that says what the buttons do. */
+        @Override
+        protected void onMeasure(int w, int h) {
+            int low = keys > 0 || ownHints() ? keys : stage == null ? getPaddingBottom() : stage.foot().getMeasuredHeight();
+            if (low != getPaddingBottom()) setPadding(0, 0, 0, low);
+            super.onMeasure(w, h);
+        }
+
+        @Override
+        protected void measureChildWithMargins(View v, int w, int usedW, int h, int usedH) {
+            LayoutParams p = (LayoutParams) v.getLayoutParams();
+            int most = MeasureSpec.getSize(h) - getPaddingBottom() - p.topMargin - p.bottomMargin;
+            // With a keyboard there is so little room that its top may go out of sight instead.
+            if (keys > 0 || p.height <= most) super.measureChildWithMargins(v, w, usedW, h, usedH);
+            else v.measure(getChildMeasureSpec(w, p.leftMargin + p.rightMargin, p.width), MeasureSpec.makeMeasureSpec(most, MeasureSpec.EXACTLY));
         }
 
         @Override

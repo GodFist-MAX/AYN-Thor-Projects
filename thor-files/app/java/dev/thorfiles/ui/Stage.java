@@ -69,7 +69,7 @@ public final class Stage extends FrameLayout {
     private final RectF ring = new RectF(), glideFrom = new RectF(), drawn = new RectF();
     private final float density;
     private View focus;
-    private boolean ringOn, fullScreen, wasInSight;
+    private boolean ringOn, ringDrawn, fullScreen, wasInSight;
     /** Will be scrolled to as soon as it has a size. */
     private View late;
     /** The message was there before the overlay in front opened, so it lies behind that. */
@@ -346,7 +346,7 @@ public final class Stage extends FrameLayout {
         cover.setPadding(0, 0, 0, height);
         messages.setPadding(0, 0, 0, height);
         for (Overlay o : overlays) {
-            if (o != keys) o.holder().setPadding(0, 0, 0, height);
+            if (o != keys) o.keyboard(height);
         }
     }
 
@@ -568,15 +568,21 @@ public final class Stage extends FrameLayout {
         if (stays(focus)) return;
         Overlay o = front();
         View v = o != null ? o.start() : first == null || cover.getVisibility() == VISIBLE ? null : first.get();
-        if (!usable(v)) {
-            v = null;
-            for (View c : candidates()) {
-                boolean now = c instanceof PadView && ((PadView) c).comesFirst();
-                if (v == null || now) v = c;
-                if (now) break;
-            }
-        }
+        if (!usable(v)) v = begin();
         if (v != null || focus != null) setFocus(v, null);
+    }
+
+    /** Where to start when nobody says it: with what wants to come first, or else in the middle and not with a line at the edge. */
+    private View begin() {
+        View best = null;
+        int most = -1;
+        for (View v : candidates()) {
+            int rank = v instanceof PadView && ((PadView) v).comesFirst() ? 2 : within(v, body) ? 1 : 0;
+            if (rank <= most) continue;
+            most = rank;
+            best = v;
+        }
+        return best;
     }
 
     /** Whether nothing on it can have the focus. */
@@ -777,6 +783,7 @@ public final class Stage extends FrameLayout {
     public String hint() {
         if (!usable(focus) || !inSight()) return null;
         String h = focus instanceof PadView ? ((PadView) focus).hint() : null;
+        if (h == null && focus instanceof Drawn) h = ((Drawn) focus).does();
         if (h != null) return h;
         CharSequence d = focus.getContentDescription();
         return d == null ? null : d.toString();
@@ -877,14 +884,39 @@ public final class Stage extends FrameLayout {
         for (View v : candidates()) {
             v.getDrawingRect(r);
             offsetDescendantRectToMyCoords(v, r);
-            if (r.contains(x, y)) best = v;
+            if (r.contains(x, y) && !covered(v, x, y)) best = v;
         }
         return best;
     }
 
+    /** Whether the view has scrolled out of sight there, so that the finger is on something else. */
+    private boolean covered(View v, int x, int y) {
+        Rect box = new Rect();
+        for (ViewParent p = v.getParent(); p != this; p = p.getParent()) {
+            if (!scrolls(p)) continue;
+            ((View) p).getDrawingRect(box);
+            offsetDescendantRectToMyCoords((View) p, box);
+            if (!box.contains(x, y) || p instanceof Belt && ((Belt) p).arrowAt(x - box.left) != 0) return true;
+        }
+        return false;
+    }
+
     @Override
     protected void dispatchDraw(Canvas c) {
+        ringDrawn = false;
         super.dispatchDraw(c);
+        if (!ringDrawn) ring(c);
+    }
+
+    @Override
+    protected boolean drawChild(Canvas c, View child, long time) {
+        // A message lies over the ring as well, unless the ring is in it.
+        if (child == messages && !messageBehind && focus != null && !within(focus, messages)) ring(c);
+        return super.drawChild(c, child, time);
+    }
+
+    private void ring(Canvas c) {
+        ringDrawn = true;
         if (!ringOn || !stays(focus) || !ringRect(focus, rect)) return;
         drawnAt.set(rect);
         // A list keeps the focus while its rows are on the way, but there is nothing to show it on.

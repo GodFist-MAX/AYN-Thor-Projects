@@ -20,6 +20,7 @@ abstract class DeckActivity extends Activity {
     private boolean alone, inRecents = true;
     /** The density and the width of the display that the views were made for. */
     private int density, width;
+    private float letters;
 
     Stage stage() {
         return stage;
@@ -124,15 +125,16 @@ abstract class DeckActivity extends Activity {
             make();
             Show.replaced(old, this);
         }
-        if (resized(c) && !Theme.update(this)) Show.look();
-        else Theme.update(this);
+        boolean resized = resized(c);
+        if (!Theme.update(this) && resized) Show.look();
     }
 
-    /** Whether the views need other sizes, for example because the user has changed Android's display size. */
+    /** Whether the views need other sizes, for example because the user has changed Android's text size. Each display hears of it in its own time. */
     private boolean resized(Configuration c) {
-        if (c.densityDpi == density && c.screenWidthDp == width) return false;
+        if (c.densityDpi == density && c.screenWidthDp == width && c.fontScale == letters) return false;
         density = c.densityDpi;
         width = c.screenWidthDp;
+        letters = c.fontScale;
         return true;
     }
 

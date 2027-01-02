@@ -2,11 +2,11 @@ package dev.thorfiles.nav;
 
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 
 import dev.thorfiles.app.Deck;
 import dev.thorfiles.app.Prefs;
+import dev.thorfiles.ui.Belt;
 import dev.thorfiles.ui.Btn;
 import dev.thorfiles.ui.Icon;
 import dev.thorfiles.ui.Icons;
@@ -36,6 +36,9 @@ final class ToolBar extends LinearLayout {
     private final Btn[] panes;
     private final Btn menu;
     private final View edge;
+    private final LinearLayout line;
+    private final Belt belt;
+    private boolean narrow;
 
     ToolBar(Kit k, Home home, boolean bothPanes) {
         super(k.context);
@@ -47,8 +50,7 @@ final class ToolBar extends LinearLayout {
         panes = bothPanes ? new Btn[] {paneButton(false), paneButton(true)} : new Btn[0];
         for (Btn b : panes) addView(b);
         if (bothPanes) addView(rule());
-        LinearLayout l = k.line();
-        k.pad(l, 4, 1);
+        line = k.pad(k.line(), 4, 1);
         Map<String, Command> all = home.commands();
         for (String id : ids()) {
             Command c = all.get(id);
@@ -60,17 +62,31 @@ final class ToolBar extends LinearLayout {
             });
             tools.add(c);
             buttons.add(b);
-            l.addView(b);
+            line.addView(b);
         }
-        HorizontalScrollView scroll = new HorizontalScrollView(k.context);
-        scroll.setHorizontalScrollBarEnabled(false);
-        scroll.setFocusable(false);
-        scroll.setEdgeEffectColor(k.accent);
-        scroll.addView(l);
-        addView(scroll, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+        belt = k.belt(line, k.look.bar);
+        addView(belt, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
         addView(rule());
         menu = k.toolButton(Icons.MORE, "Menu", home::menuHere);
         addView(menu);
+    }
+
+    /** Where not all tools have room, each of them gives a little, so that as many as possible can be seen. */
+    @Override
+    protected void onMeasure(int w, int h) {
+        int wide = line.getPaddingLeft() + line.getPaddingRight() + menu.width(false) + k.dp(2);
+        for (Btn b : buttons) wide += b.width(false);
+        for (Btn b : panes) if (b.getVisibility() == VISIBLE) wide += b.width(false) + k.dp(8);
+        boolean now = wide > MeasureSpec.getSize(w);
+        if (now != narrow) {
+            narrow = now;
+            menu.narrow(now);
+            for (Btn b : buttons) b.narrow(now);
+            for (Btn b : panes) b.narrow(now);
+            line.forceLayout();
+            belt.forceLayout();
+        }
+        super.onMeasure(w, h);
     }
 
     private Btn paneButton(boolean second) {

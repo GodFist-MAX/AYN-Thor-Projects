@@ -9,11 +9,14 @@ final class Caps {
 
     private final Kit k;
     private final TextPaint sign;
+    /** They grow with the text beside them, but don't get smaller than this. */
+    private final float unit;
 
     Caps(Kit k) {
         this.k = k;
         sign = Type.HEAD.paint(k.context, k.look.text);
-        sign.setTextSize(k.dp(11.5));
+        unit = Math.max(k.dp(1f), sign.getTextSize() / 13.5f);
+        sign.setTextSize(11.5f * unit);
     }
 
     float width(String button) {
@@ -23,14 +26,14 @@ final class Caps {
     }
 
     private float one(String b) {
-        return Math.max(k.dp(19), sign.measureText(b) + k.dp(10));
+        return Math.max(19 * unit, sign.measureText(b) + 10 * unit);
     }
 
     /** Returns where it ends. */
     float draw(Canvas c, String button, float x, float mid) {
-        float half = k.dp(9.5), y = mid - (sign.ascent() + sign.descent()) / 2;
+        float half = 9.5f * unit, y = mid - (sign.ascent() + sign.descent()) / 2;
         for (String b : button.split(AND)) {
-            float w = one(b), radius = b.length() == 1 ? half : k.dp(5);
+            float w = one(b), radius = b.length() == 1 ? half : 5 * unit;
             Drawn.box(c, x, mid - half, x + w, mid + half, radius, k.look.press);
             Drawn.frame(c, x, mid - half, x + w, mid + half, radius, k.dp(1), k.look.edge);
             c.drawText(b, x + (w - sign.measureText(b)) / 2, y, sign);

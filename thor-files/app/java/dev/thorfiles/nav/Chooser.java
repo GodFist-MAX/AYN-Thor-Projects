@@ -19,6 +19,7 @@ import dev.thorfiles.fs.Spot;
 import dev.thorfiles.ui.Ask;
 import dev.thorfiles.ui.Btn;
 import dev.thorfiles.ui.Field;
+import dev.thorfiles.ui.Hints;
 import dev.thorfiles.ui.Icons;
 import dev.thorfiles.ui.Kit;
 import dev.thorfiles.ui.Lines;
@@ -201,11 +202,26 @@ final class Chooser extends Overlay {
         chosen.accept(end);
     }
 
+    /** Start does the same as the button below the list, because the list can be long. */
     @Override
     public boolean press(Press p) {
-        if (!p.is(Press.Key.B) || Field.typing()) return false;
-        if (!tab.up()) close();
+        if (Field.typing()) return false;
+        if (p.is(Press.Key.START)) {
+            if (ok.isEnabled()) choose();
+        } else if (p.is(Press.Key.B)) {
+            if (!tab.up()) close();
+        } else {
+            return false;
+        }
         return true;
+    }
+
+    @Override
+    public List<Hints.Hint> hints() {
+        List<Hints.Hint> all = new ArrayList<>();
+        if (tab.spot() != null) all.add(new Hints.Hint("B", "Up"));
+        if (ok.isEnabled()) all.add(new Hints.Hint("Start", name == null ? "This folder" : "Save here"));
+        return all;
     }
 
     @Override
@@ -221,6 +237,34 @@ final class Chooser extends Overlay {
     @Override
     protected View first() {
         return list;
+    }
+
+    /** The buttons at the bottom. Where they have no room beside each other, the first one is only its icon. */
+    private static final class End extends LinearLayout {
+        private final Btn first;
+        private final View between;
+        private boolean small;
+
+        End(Kit k, Btn first, Btn cancel, Btn main) {
+            super(k.context);
+            setGravity(Gravity.CENTER_VERTICAL);
+            this.first = first;
+            between = k.grow(k.gap(1));
+            addView(first);
+            addView(between);
+            addView(cancel);
+            addView(k.gap(8));
+            addView(main);
+        }
+
+        @Override
+        protected void onMeasure(int w, int h) {
+            super.onMeasure(w, h);
+            if (small || between.getMeasuredWidth() > 0) return;
+            small = true;
+            first.iconOnly();
+            super.onMeasure(w, h);
+        }
     }
 
     @Override
@@ -260,8 +304,7 @@ final class Chooser extends Overlay {
         }
         ok = k.mainButton(Icons.CHECK, name == null ? "This folder" : "Save here", this::choose);
         make = k.button(Icons.NEW_FOLDER, "New folder", this::makeFolder);
-        LinearLayout end = k.line(make, k.grow(k.gap(1)), k.button("Cancel", this::close), k.gap(8), ok);
-        l.addView(k.pad(end, 20, 8));
+        l.addView(k.pad(new End(k, make, k.button("Cancel", this::close), ok), 20, 8));
         changed();
         return l;
     }

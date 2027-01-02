@@ -20,6 +20,7 @@ import dev.thorfiles.ui.Lines;
 import dev.thorfiles.ui.Menu;
 import dev.thorfiles.ui.Press;
 import dev.thorfiles.ui.Say;
+import dev.thorfiles.ui.Type;
 import dev.thorfiles.ui.Work;
 
 import java.io.Closeable;
@@ -423,7 +424,7 @@ final class Tree extends Lines.Adapter {
 
     @Override
     public int height(int kind, int width) {
-        return kind == HEAD ? k.dp(34) : TreeRow.height(k, kind - LINE);
+        return kind == HEAD ? Math.round(Type.HEAD.size(k.context) * 1.35f) + k.dp(16) : TreeRow.height(k, kind - LINE);
     }
 
     @Override

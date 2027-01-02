@@ -58,6 +58,8 @@ public final class Say {
         TextView t = k.text(Type.BODY, text, k.look.on(fill));
         t.setMaxWidth(k.dp(420));
         k.pad(t, 6, 6);
+        // The button keeps its room, and the text takes another line.
+        t.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         LinearLayout l = k.line(t);
         l.setBackground(k.box(fill, 14));
         l.setPadding(k.dp(12), k.dp(4), k.dp(button == null ? 12 : 6), k.dp(4));

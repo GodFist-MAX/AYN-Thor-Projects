@@ -294,6 +294,11 @@ public final class Kit {
         return s;
     }
 
+    /** A line that scrolls sideways where it has no room. The color is the one behind it. */
+    public Belt belt(View line, int ground) {
+        return new Belt(this, line, ground);
+    }
+
     /** Empty room. In a line, {@link #grow} makes it push what comes after it to the end. */
     public View gap(double dp) {
         View v = new Gap(context, dp(dp));

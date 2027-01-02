@@ -43,6 +43,7 @@ import dev.thorfiles.ui.Say;
 import dev.thorfiles.ui.Stage;
 import dev.thorfiles.ui.Stages;
 import dev.thorfiles.ui.Texts;
+import dev.thorfiles.ui.Type;
 import dev.thorfiles.ui.Work;
 
 import org.json.JSONArray;
@@ -150,7 +151,9 @@ public final class Home extends Screen implements Tree.Taps {
         Kit k = Kit.of(top), low = bottom == null ? k : Kit.of(bottom);
         PaneView a = new PaneView(k, first), b = new PaneView(low, second);
         int width = width(top);
-        tools = new ToolBar(low, this, bottom != null || width >= BOTH);
+        // Side by side, very large text would leave nothing of most names.
+        boolean beside = width >= BOTH * Math.max(1, Type.BODY.size(k.context) / k.dp(15) / 1.3);
+        tools = new ToolBar(low, this, bottom != null || beside);
         if (bottom != null) {
             lookPlace[0] = frame(k, width >= TREE && PanesPage.tree() ? withTree(k, a) : a);
             lookPlace[1] = frame(low, b);
@@ -162,8 +165,8 @@ public final class Home extends Screen implements Tree.Taps {
             Kit.fill(bottom, l);
         } else {
             LinearLayout l = k.column();
-            if (width < BOTH) l.addView(switches(k));
-            l.addView(k.growDown(width < BOTH ? oneOf(k, a, b) : beside(k, a, b)));
+            if (!beside) l.addView(switches(k));
+            l.addView(k.growDown(beside ? beside(k, a, b) : oneOf(k, a, b)));
             l.addView(tools.edge());
             l.addView(width < HINTS ? tools : toolsAndHints(k));
             Kit.fill(top, l);
