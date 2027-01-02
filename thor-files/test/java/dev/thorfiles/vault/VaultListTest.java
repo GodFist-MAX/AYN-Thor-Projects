@@ -267,6 +267,62 @@ public class VaultListTest {
         Check.same(new File(place, "b"), later(second).folder);
     }
 
+    /** Otherwise two vaults that don't know of each other would be open in the same folder. */
+    @Test
+    public void twoEntriesAreNeverTheSameVaultInTheSameFolder() throws IOException {
+        File a = vault("a"), b = new File(place, "b");
+        Copies.copy(a, b);
+        Known first = list.find(a), second = list.find(b);
+        Check.that(!first.id.equals(second.id), "a copy is a vault of its own");
+
+        // The app replaces the copy with a newer one.
+        delete(b);
+        renamed(a, "b");
+        list.moved(a, b);
+        Check.that(!later(first).gone && later(second).gone, "only one of them is there");
+        Check.same(b, later(first).folder);
+        list.refresh();
+        Check.same(null, list.again(list.get(second.id)));
+        Check.that(!later(first).gone && later(second).gone, "still");
+        Check.same(first.id, list.find(b).id);
+
+        // The same by another app, and somebody opens the key file there.
+        Copies.copy(b, a);
+        Check.same(second.id, list.find(a).id);
+        delete(b);
+        list.refresh();
+        renamed(a, "b");
+        Check.same(second.id, list.find(b).id);
+        list.refresh();
+        Check.same(null, list.again(list.get(first.id)));
+        Check.that(later(first).gone && !later(second).gone, "now it is the other one");
+        Check.same(2, list.all().size());
+    }
+
+    @Test
+    public void twoVaultsInOneFolderGoAlongTogether() throws IOException {
+        File a = vault("a"), b = vault("b");
+        Known first = list.find(a), second = list.find(b);
+        Copies.merge(b, a, Copies.There.KEEP_BOTH);
+        delete(b);
+        list.refresh();
+        Check.that(later(second).gone, "gone");
+        Check.that(!list.isShared(list.get(first.id)), "nobody knows the other one in there yet");
+        Known shared = list.opened(first.id, second.key);
+        Check.same(second.id, shared.id, "it has its entry already");
+        Check.same(a, later(second).folder);
+        Check.same(2, list.all().size());
+        Check.same(first.id, list.find(a).id);
+        Check.that(list.isShared(list.get(first.id)) && list.isShared(shared), "both are in there");
+        File to = renamed(a, "c");
+        Check.that(list.moved(a, to), "moved");
+        Check.same(to, later(first).folder);
+        Check.same(to, later(shared).folder);
+        Check.that(!later(first).gone && !later(shared).gone, "both are there");
+        list.refresh();
+        Check.that(!later(first).gone && !later(shared).gone, "both are there");
+    }
+
     @Test
     public void looksWhoIsThere() throws IOException {
         File a = vault("a");

@@ -52,7 +52,7 @@ final class VaultSettings implements SettingsPage {
         form = f;
         f.text("A vault is a folder whose files are encrypted. Only its password opens it, or your fingerprint if you want that.");
         for (Known k : vaults.all()) {
-            f.link(Icons.SAFE, k.folder.getName(), vaults.says(k.id), () -> vaults.with(k.id, v -> VaultPage.open(vaults, v)));
+            f.link(Icons.SAFE, k.folder.getName(), vaults.says(k), () -> vaults.with(k.id, v -> VaultPage.open(vaults, v)));
         }
         f.link(Icons.PLUS, "Make a new vault", (String) null, () -> Deck.open(new NewVault(vaults, null)));
         f.link(Icons.FOLDER, "Open one that is there already", "For example on a card, or a copy from another device", () -> VaultPlaces.openOther(vaults));

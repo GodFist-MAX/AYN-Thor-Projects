@@ -4,6 +4,7 @@ import android.os.Process;
 import android.os.SystemClock;
 
 import dev.thorfiles.app.Deck;
+import dev.thorfiles.app.Life;
 import dev.thorfiles.app.Prefs;
 import dev.thorfiles.app.Volumes;
 import dev.thorfiles.fs.Events;
@@ -31,11 +32,11 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
 /** The vaults of the app, and what its screens do with them. */
-final class Vaults {
+final class Vaults implements Life {
     static final Prefs PREFS = Prefs.of("vault");
     private static final String MANUAL = "https://github.com/GodFist-MAX/AYN-Thor-Projects/blob/main/thor-files/VAULT.md";
 
-    private final VaultList list = new VaultList(new File(Deck.context().getNoBackupFilesDir(), "vaults"));
+    private final VaultList list = new VaultList(new File(Deck.context().getNoBackupFilesDir(), "vaults"), f -> Volumes.spot(f) != null);
     private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
     private final Map<String, Long> lockedAt = new ConcurrentHashMap<>();
     /** What the last check of a vault found. It has names in it, so it goes when the vault is locked. */
@@ -50,12 +51,37 @@ final class Vaults {
                 checked.remove(source);
                 tell();
             }
+
+            @Override
+            public void moved(String source, String from, String toSource, String to) {
+                File a = file(source, from), b = file(toSource, to);
+                if (a == null || b == null || !list.moved(a, b)) return;
+                settle();
+                tell();
+            }
         });
+        Volumes.onChange(() -> Work.run(this::look));
+    }
+
+    /** What the app has moved lies in a source that is still open. */
+    private static File file(String source, String path) {
+        for (FileSource s : Sources.open()) if (s.id().equals(source)) return s.file(path);
+        return null;
+    }
+
+    /** Looks which vaults are in their folders. In the background, and first when the app starts. */
+    void look() {
         // A card that was pulled out comes back with somebody who may not know the password.
-        Volumes.onChange(() -> {
-            for (VaultSource v : open()) if (Volumes.spot(v.folder()) == null) v.lock();
-            tell();
-        });
+        for (VaultSource v : sources()) if (Volumes.spot(v.folder()) == null) v.lock();
+        list.refresh();
+        settle();
+        tell();
+    }
+
+    /** Another app can have moved or deleted their folders in the meantime. */
+    @Override
+    public void front() {
+        Work.run(this::look);
     }
 
     /** Runs on the main thread when a vault was added, removed, locked or unlocked. */
@@ -88,7 +114,13 @@ final class Vaults {
 
     FileSource make(String id) {
         Known k = list.get(id);
-        return k == null ? null : new VaultSource(id, k.folder, v -> VaultPage.open(this, v).check());
+        if (k == null) return null;
+        VaultSource made = new VaultSource(id, k.folder, v -> VaultPage.open(this, v).check());
+        made.onLost(why -> {
+            Say.it(why);
+            Work.run(this::look);
+        });
+        return made;
     }
 
     /** Hands over the source of a vault, on the main thread. */
@@ -96,30 +128,53 @@ final class Vaults {
         Work.run(stop -> (VaultSource) Sources.get(id), then, Say::failed);
     }
 
-    private static List<VaultSource> open() {
+    private static List<VaultSource> sources() {
         List<VaultSource> all = new ArrayList<>();
         for (FileSource s : Sources.open()) if (s instanceof VaultSource) all.add((VaultSource) s);
         return all;
     }
 
     boolean isUnlocked(String id) {
-        for (VaultSource v : open()) if (v.id().equals(id)) return v.isUnlocked();
+        for (VaultSource v : sources()) if (v.id().equals(id)) return v.isUnlocked();
         return false;
     }
 
-    String says(String id) {
-        return isUnlocked(id) ? "Unlocked" : "Locked";
+    /** What is with a vault, in a few words for the second line under its name. */
+    String says(Known k) {
+        String trouble = trouble(k);
+        if (trouble != null) return trouble;
+        String s = isUnlocked(k.id) ? "Unlocked" : "Locked";
+        Spot at = Volumes.spot(k.folder);
+        if (at != null && !at.source.id().equals(Volumes.INTERNAL)) s += ", " + at.source.name();
+        // Both have the same name and the same place then, but not the same key file.
+        return list.isShared(k) ? s + ", key file " + Vault.ownKey(k.key.vault) : s;
+    }
+
+    boolean isShared(Known k) {
+        return list.isShared(k);
+    }
+
+    /** Why a vault can't be opened where the app knows it, or null. */
+    static String trouble(Known k) {
+        if (VaultList.isInTrash(k.folder)) return "It is in the trash";
+        if (Volumes.spot(k.folder) == null) return "Its card isn't in the device";
+        return k.gone ? "It isn't in its folder any more" : null;
     }
 
     /** Finds out which vault lies in a folder, and adds it if it is a new one. Returns its id. In the background. */
     String find(Spot folder) throws IOException {
+        File f = real(folder);
+        if (VaultList.isInTrash(f)) throw inTrash();
         try {
-            String id = list.find(real(folder)).id;
-            settle();
-            return id;
+            return list.find(f).id;
         } finally {
+            settle();
             tell();
         }
+    }
+
+    private static SourceException inTrash() {
+        return new SourceException(SourceException.Kind.NOT_FOUND, "This vault is in the trash. Bring it back first.");
     }
 
     /** Everything that reads a vault needs plain files that it can read and change in any order. */
@@ -130,12 +185,20 @@ final class Vaults {
                 "A vault has to lie on this device, on a card or on a USB drive. Copy its whole folder there first.");
     }
 
-    /** The sources go along with what the list says now. */
+    /**
+     * The sources go along with what the list says now. Each vault has one all the time, because whoever moves its folder
+     * has to find it there, to keep it locked until that is done.
+     */
     private void settle() {
-        for (VaultSource v : open()) {
-            Known k = list.get(v.id());
-            if (k == null) Sources.drop(v.id());
-            else v.folder(k.folder);
+        for (VaultSource v : sources()) if (list.get(v.id()) == null) Sources.drop(v.id());
+        for (Known k : list.all()) {
+            try {
+                VaultSource v = (VaultSource) Sources.get(k.id);
+                if (k.gone) v.lock();
+                v.folder(k.folder);
+            } catch (IOException e) {
+                // The user has just taken it off the list.
+            }
         }
     }
 
@@ -143,7 +206,10 @@ final class Vaults {
     void forget(String id) throws IOException {
         list.remove(id);
         settle();
+        // The same vault gets the same id when somebody adds it again.
         Finger.forget(id);
+        lockedAt.remove(id);
+        checked.remove(id);
         tell();
     }
 
@@ -151,8 +217,8 @@ final class Vaults {
 
     /** In the background, and it takes a few seconds. The vault is unlocked then. */
     VaultSource create(Spot in, String name, char[] password) throws IOException {
-        for (Known k : all()) {
-            if (real(in).toPath().startsWith(k.folder.toPath())) {
+        for (Known k : list.all()) {
+            if (!k.gone && VaultList.isIn(k.folder, real(in))) {
                 throw new SourceException(SourceException.Kind.DENIED, "This place is inside of the vault “" + k.folder.getName() + "”. Choose another one.");
             }
         }
@@ -164,6 +230,7 @@ final class Vaults {
         try (Vault made = atOnce(() -> Vault.create(new FolderDisk(folder), password, SlowKey.measure(), readMe()))) {
             master = made.master();
             Known k = list.find(folder);
+            settle();
             VaultSource v = (VaultSource) Sources.get(k.id);
             v.unlock(master, k.key);
             done = true;
@@ -188,7 +255,8 @@ final class Vaults {
                 + "Everything in it is encrypted. To open it, go to this folder in " + app + ", choose vault.key and type the password.\n"
                 + "Nobody can open it without the password, not even the makers of the app.\n\n"
                 + "Don't change, rename or delete single files in here, because each of them is a piece of the vault.\n"
-                + "For a backup, copy the whole folder. The copy opens in the same way, also on another device.\n\n"
+                + "For a backup, copy the whole folder. The copy opens in the same way, also on another device.\n"
+                + "The next time, replace that copy or keep both. Never merge the two folders, because that mixes old pieces with new ones.\n\n"
                 + "How the files are encrypted, for anybody who wants to read them with another program:\n" + MANUAL + "\n";
     }
 
@@ -208,12 +276,17 @@ final class Vaults {
 
     // Unlocking. All of it in the background.
 
-    /** False if it is the wrong password. */
-    boolean unlock(VaultSource v, char[] password) throws IOException {
+    /** False if it is the wrong password. Anyway is for a vault that is {@link Vault.Unsure}, once the user has read why. */
+    boolean unlock(VaultSource v, char[] password, boolean anyway) throws IOException {
         Known k = now(v);
-        if (!atOnce(() -> v.unlock(password, k.key))) return false;
-        // Only a password proves that a key file is the right one, so this is when the app takes it over.
-        list.put(k.with(v.keyFile()));
+        if (!atOnce(() -> v.unlock(password, list.keys(k), anyway))) return false;
+        Known now = list.opened(k.id, v.keyFile());
+        if (now != null && !now.id.equals(k.id)) {
+            v.lock();
+            settle();
+            tell();
+            throw new SourceException(SourceException.Kind.DENIED, "Two vaults share this folder, and this password opens the other one. You find both in the list of vaults now.");
+        }
         opened(v);
         return true;
     }
@@ -225,11 +298,17 @@ final class Vaults {
         return true;
     }
 
-    /** The entry of a vault, also if its folder has got another name. */
-    private Known now(VaultSource v) throws IOException {
+    /** The entry of a vault, also if its folder has got another name. Throws if it isn't there, and says what helps. */
+    Known now(VaultSource v) throws IOException {
         Known k = list.get(v.id());
         if (k == null) throw new SourceException(SourceException.Kind.NOT_FOUND, "This vault isn't in the app's list any more.");
+        if (VaultList.isInTrash(k.folder)) throw inTrash();
         k = list.again(k);
+        if (k == null) {
+            tell();
+            throw new SourceException(SourceException.Kind.NOT_FOUND, "This vault isn't in its folder any more. If it was renamed or moved, go to its new place and open the file “"
+                    + Vault.KEY + "” there. The app knows it again then, and it goes on as before.");
+        }
         v.folder(k.folder);
         return k;
     }
@@ -237,7 +316,7 @@ final class Vaults {
     private void opened(VaultSource v) {
         tell();
         Work.run(v::tidy, back -> {
-            if (back > 0) Say.it(Texts.count(back, "file is", "files are") + " back in “" + v.name() + "”. The app had ended before the last step.");
+            if (back > 0) Say.it(Texts.count(back, "file is", "files are") + " back in “" + v.name() + "” that had lost " + (back == 1 ? "its" : "their") + " place.");
         }, e -> { });
     }
 
@@ -249,14 +328,23 @@ final class Vaults {
 
     // Settings of one vault. In the background.
 
-    /** False if the first one isn't the password. After that the vault is unlocked, also if it wasn't before. */
+    /** Whether this is the password. The vault is unlocked after that, also if it wasn't before. */
+    boolean isPassword(VaultSource v, char[] typed) throws IOException {
+        try {
+            return v.isUnlocked() ? atOnce(() -> v.knows(typed)) : unlock(v, typed, false);
+        } catch (Vault.Unsure e) {
+            throw new SourceException(e.kind, e.getMessage() + " Unlock the vault before you go on here.", e);
+        }
+    }
+
+    /** False if the first one isn't the password. */
     boolean changePassword(VaultSource v, char[] now, char[] next) throws IOException {
-        if (v.isUnlocked() ? !atOnce(() -> v.knows(now)) : !unlock(v, now)) return false;
+        if (!isPassword(v, now)) return false;
         atOnce(() -> {
             v.changePassword(next);
             return null;
         });
-        list.put(list.get(v.id()).with(v.keyFile()));
+        list.opened(v.id(), v.keyFile());
         return true;
     }
 
@@ -265,7 +353,11 @@ final class Vaults {
         return k != null && k.sealed != null;
     }
 
-    /** Asks for the finger, and from then on it opens this vault. On the main thread, with the vault unlocked. Done runs in any case. */
+    /**
+     * Asks for the finger, and from then on it opens this vault. On the main thread, with the vault unlocked. Done runs in
+     * any case. Whoever calls this has just asked for the password: with an unlocked device alone, nobody gets a way in
+     * that lasts.
+     */
     void useFinger(VaultSource v, Runnable done) {
         Consumer<Exception> failed = e -> {
             Say.failed(e);
@@ -295,14 +387,15 @@ final class Vaults {
     }
 
     private void fingerprint(String id, byte[] sealed) throws IOException {
-        Known k = list.get(id);
-        if (k != null) list.put(k.with(sealed));
+        list.seal(id, sealed);
         tell();
     }
 
     Checkup.Result check(VaultSource v, Checkup.Progress progress, Stop stop) throws IOException {
         Checkup.Result r = v.check(progress, stop);
         checked.put(v.id(), r);
+        // A lock can have waited for the end of the check.
+        if (!v.isUnlocked()) checked.remove(v.id());
         tell();
         return r;
     }
@@ -326,7 +419,7 @@ final class Vaults {
 
     /** All of them, but each one only once nothing works with it any more. */
     static void lockAll() {
-        for (VaultSource v : open()) v.lockSoon();
+        for (VaultSource v : sources()) v.lockSoon();
     }
 
     /** For the button. On the main thread. */

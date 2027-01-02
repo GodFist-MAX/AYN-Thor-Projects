@@ -151,7 +151,8 @@ final class Original implements Remover {
         List<String> all = new ArrayList<>(half);
         for (String f : now) if (!half.contains(f)) all.add(f);
         try {
-            if (memory != null) memory.write(all);
+            // A card that never comes back must not keep its folders in the list for ever.
+            if (memory != null) memory.write(all.subList(Math.max(0, all.size() - 2 * MOST), all.size()));
         } catch (IOException e) {
             // That only matters if the app ends before this file is gone.
         }

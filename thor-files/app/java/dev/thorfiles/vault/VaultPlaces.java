@@ -3,7 +3,6 @@ package dev.thorfiles.vault;
 import dev.thorfiles.app.Deck;
 import dev.thorfiles.app.Place;
 import dev.thorfiles.app.PlaceGroup;
-import dev.thorfiles.app.Volumes;
 import dev.thorfiles.fs.Spot;
 import dev.thorfiles.ui.Icons;
 import dev.thorfiles.ui.Menu;
@@ -29,10 +28,7 @@ final class VaultPlaces extends PlaceGroup {
         List<Place> all = new ArrayList<>();
         for (Known k : vaults.all()) {
             Place p = new Place(k.id, k.folder.getName(), Icons.SAFE).at(k.id, "/").menu(m -> fill(m, k));
-            Spot s = Volumes.spot(k.folder);
-            if (s == null) p.warning("Its card isn't in the device");
-            else p.note(vaults.says(k.id) + (s.source.id().equals(Volumes.INTERNAL) ? "" : ", " + s.source.name()));
-            all.add(p);
+            all.add(Vaults.trouble(k) == null ? p.note(vaults.says(k)) : p.warning(vaults.says(k)));
         }
         return all;
     }

@@ -3,6 +3,7 @@ package dev.thorfiles.vault;
 import dev.thorfiles.app.Solver;
 import dev.thorfiles.fs.FileSource;
 import dev.thorfiles.fs.SourceException;
+import dev.thorfiles.ui.Ask;
 import dev.thorfiles.ui.Icons;
 import dev.thorfiles.ui.Say;
 import dev.thorfiles.ui.Work;
@@ -23,12 +24,14 @@ final class Unlock implements Solver {
     @Override
     public void solve(FileSource source, SourceException why, Consumer<Boolean> done) {
         VaultSource v = (VaultSource) source;
-        Known k = vaults.get(v.id());
         if (v.isUnlocked()) done.accept(true);
         else if (vaults.wasJustLocked(v.id())) done.accept(false);
-        // Android's own question would lie over the lock of the app.
-        else if (k != null && k.sealed != null) lock.whenOpen(() -> byFinger(v, k, done));
-        else byPassword(v, null, done);
+        // Nobody should type a password for a vault that isn't there.
+        else Work.run(stop -> vaults.now(v), k -> {
+            // Android's own question would lie over the lock of the app.
+            if (k.sealed != null) lock.whenOpen(() -> byFinger(v, k, done));
+            else byPassword(v, null, done);
+        }, e -> new Ask("“" + v.name() + "” doesn't open").icon(Icons.SAFE).text(Say.why(e)).cancel("Close").onCancel(() -> done.accept(false)).show());
     }
 
     private void byFinger(VaultSource v, Known k, Consumer<Boolean> done) {
@@ -40,7 +43,7 @@ final class Unlock implements Solver {
             }
         }, ok -> {
             if (ok) done.accept(true);
-            else byPassword(v, "The password of this vault was changed somewhere else, or its key file was. This time it takes the password.", done);
+            else byPassword(v, "The key file of this vault isn't the one that the app knows. Maybe the password was changed somewhere else. This time it takes the password.", done);
         }, e -> {
             Say.failed(e);
             done.accept(false);
@@ -68,8 +71,14 @@ final class Unlock implements Solver {
     private void byPassword(VaultSource v, String note, Consumer<Boolean> done) {
         PasswordForm f = new PasswordForm("Unlock “" + v.name() + "”", Icons.LOCK, "Unlock");
         if (note != null) f.text(note);
+        boolean[] anyway = new boolean[1];
         f.now("Password").show((now, next, stop) -> {
-            if (!vaults.unlock(v, now)) return "This is not the password of this vault.";
+            try {
+                if (!vaults.unlock(v, now, anyway[0])) return "This is not the password of this vault.";
+            } catch (Vault.Unsure e) {
+                anyway[0] = true;
+                return e.getMessage() + " To open it all the same, press “Unlock” once more.";
+            }
             if (stop.stopped()) v.lock();
             return null;
         }, () -> done.accept(true), () -> {

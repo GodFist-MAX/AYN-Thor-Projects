@@ -95,7 +95,8 @@ final class NewVault extends Screen {
         say(k, l, "A file that you move in leaves no copy that can be seen. But flash storage can keep old contents for a while in places that no app reaches."
                 + " What is stored in the vault from the start leaves nothing like that behind.", k.look.text);
         l.addView(k.head("A backup"));
-        say(k, l, "Copy the vault's whole folder to a card or a computer. The copy opens with the same password, on any device with this app.", k.look.text);
+        say(k, l, "Copy the vault's whole folder to a card or a computer. The copy opens with the same password, on any device with this app."
+                + " The next time, replace that copy or keep both, but never merge the two.", k.look.text);
         return l;
     }
 
@@ -107,7 +108,7 @@ final class NewVault extends Screen {
         field = k.field("Name of the vault", name).onChange(s -> name = s);
         make = k.mainButton(Icons.SAFE, "", this::make);
         bar = k.bar(-1);
-        where = k.link(Icons.FOLDER, "Where", where(), this::choose);
+        where = k.link(Icons.FOLDER, "Where", VaultPage.where(place), this::choose);
         LinearLayout l = k.column(
                 k.pad(k.text(Type.TITLE, "New vault"), 14, 4),
                 k.pad(k.column(field), 14, 4),
@@ -121,10 +122,6 @@ final class NewVault extends Screen {
                 k.pad(k.column(k.flow(make), k.gap(12), bar), 14, 8));
         show();
         return l;
-    }
-
-    private String where() {
-        return place.source.name() + (place.path.equals("/") ? "" : place.path.replace("/", "  ›  "));
     }
 
     private void show() {
@@ -142,7 +139,7 @@ final class NewVault extends Screen {
                 return;
             }
             place = s;
-            where.note(where());
+            where.note(VaultPage.where(place));
         });
     }
 

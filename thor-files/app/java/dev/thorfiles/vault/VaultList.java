@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Predicate;
@@ -142,8 +143,11 @@ final class VaultList {
                 if (holds(keys, here.key)) return place(here, folder);
                 place(here, here.folder, true);
             }
+            List<Known> all = all();
+            // An entry that is in its folder comes before one that is free to take it, or both would stand for one vault.
+            all.sort(Comparator.comparing(k -> k.gone));
             for (KeyFile key : keys) {
-                for (Known k : known()) {
+                for (Known k : all) {
                     if (!same(k.key, key)) continue;
                     // The same vault in two folders is a copy, and each of them gets an entry of its own.
                     if (k.gone || VaultSource.isSame(k.folder, folder) || isThere.test(k.folder) && !isHere(k.folder, key)) return place(k, folder);
@@ -174,7 +178,7 @@ final class VaultList {
     Known again(Known k) throws IOException {
         if (!isThere.test(k.folder)) throw new SourceException(Kind.OFFLINE, "The storage that this vault is on isn't in the device. Is it on a card?");
         synchronized (search) {
-            if (isHere(k.folder, k.key)) return place(k, k.folder);
+            if (!isTaken(k) && isHere(k.folder, k.key)) return place(k, k.folder);
             File found = null;
             for (File f : near(k.folder)) {
                 if (at(f) != null || !has(f, k.key)) continue;
@@ -227,7 +231,7 @@ final class VaultList {
                 if (isInTrash(k.folder) || !isThere.test(k.folder)) continue;
                 boolean gone;
                 try {
-                    gone = !isHere(k.folder, k.key);
+                    gone = isTaken(k) || !isHere(k.folder, k.key);
                 } catch (IOException e) {
                     continue;
                 }
@@ -241,21 +245,24 @@ final class VaultList {
 
     /** The app has given a folder another place, and the vaults in it go along. Returns whether there were any. */
     synchronized boolean moved(File from, File to) {
-        List<Known> next = all();
-        boolean any = false;
-        for (int i = 0; i < next.size(); i++) {
-            Known k = next.get(i);
+        List<Known> stay = all(), along = new ArrayList<>();
+        for (Known k : known()) {
             boolean fromTrash = isInTrash(k.folder);
             if (!isIn(from, k.folder) || k.gone && !fromTrash) continue;
             File now = new File(to.getPath() + k.folder.getPath().substring(from.getPath().length()));
-            next.set(i, k.in(now, isInTrash(now)));
-            any = true;
+            stay.remove(k);
+            along.add(k.in(now, isInTrash(now)));
         }
-        if (any) keep(next);
-        return any;
+        if (along.isEmpty()) return false;
+        // A vault that was there before was replaced. If it is still there, the next look finds it.
+        stay.replaceAll(o -> along.stream().anyMatch(k -> isPath(o, k.folder)) ? o.in(o.folder, true) : o);
+        stay.addAll(along);
+        keep(stay);
+        return true;
     }
 
-    private static boolean isIn(File folder, File f) {
+    /** Whether it is the folder itself or something in it. */
+    static boolean isIn(File folder, File f) {
         String a = folder.getPath().toLowerCase(Locale.ROOT), b = f.getPath().toLowerCase(Locale.ROOT);
         return b.equals(a) || b.startsWith(a + "/");
     }
@@ -263,6 +270,20 @@ final class VaultList {
     /** Whether the app's own trash is around it. */
     static boolean isInTrash(File folder) {
         return folder.getPath().toLowerCase(Locale.ROOT).contains("/.thorfiles/trash/");
+    }
+
+    /** Whether another vault lies in the same folder, after somebody has copied the one over the other. */
+    boolean isShared(Known k) {
+        for (Known o : known()) if (!o.id.equals(k.id) && !o.gone && !k.gone && isPath(o, k.folder)) return true;
+        return false;
+    }
+
+    /** For a vault that seems to be gone: whether another entry stands for the one that is in its folder. */
+    private boolean isTaken(Known k) {
+        for (Known o : known()) {
+            if (k.gone && !o.gone && same(o.key, k.key) && VaultSource.isSame(o.folder, k.folder)) return true;
+        }
+        return false;
     }
 
     /** The key files that the app has for the vault in this folder: its own first, then those of vaults that were there before. */
@@ -280,20 +301,19 @@ final class VaultList {
      */
     Known opened(String id, KeyFile key) {
         synchronized (search) {
-            Known k = get(id);
-            if (k != null && !same(k.key, key)) {
-                Known asked = k;
-                k = known().stream().filter(o -> same(o.key, key) && VaultSource.isSame(o.folder, asked.folder)).findFirst().orElse(null);
-                if (k == null) return add(asked.folder, key);
-            }
-            return k == null ? null : take(k.id, key);
+            Known asked = get(id);
+            if (asked == null) return null;
+            if (same(asked.key, key)) return take(id, asked.folder, key);
+            Known other = known().stream().filter(o -> same(o.key, key) && (o.gone || VaultSource.isSame(o.folder, asked.folder)))
+                    .min(Comparator.comparing(o -> o.gone)).orElse(null);
+            return other == null ? add(asked.folder, key) : take(other.id, asked.folder, key);
         }
     }
 
-    private synchronized Known take(String id, KeyFile key) {
+    private synchronized Known take(String id, File folder, KeyFile key) {
         Known k = get(id);
         if (k == null) return null;
-        k = k.in(k.folder, false).with(key);
+        k = k.in(folder, false).with(key);
         keep(changed(k));
         return k;
     }

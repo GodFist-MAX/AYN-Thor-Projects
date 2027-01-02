@@ -38,7 +38,7 @@ import java.util.List;
  */
 final class AppLock implements Gate, Life {
     private static final Prefs PREFS = Prefs.of("lock");
-    private static final String TRIES = "tries";
+    private static final String TRIES = "tries", WRONG = "This is not the password.";
     /** What the key for the fingerprint is called. */
     static final String FINGER = "app";
 
@@ -55,7 +55,7 @@ final class AppLock implements Gate, Life {
     private StopSwitch work;
     private boolean asking;
 
-    /** Whether the user wants this lock at all, also while it is open. */
+    @Override
     public boolean isOn() {
         return on;
     }
@@ -192,14 +192,27 @@ final class AppLock implements Gate, Life {
         return Settings.Global.getInt(Deck.context().getContentResolver(), Settings.Global.BOOT_COUNT, 0);
     }
 
+    /** How long it still takes until the next try, in one sentence. Null if there is nothing to wait for. */
+    private static String pause() {
+        long left = new Patience(PREFS.text(TRIES, "")).left(starts(), SystemClock.elapsedRealtime());
+        return left <= 0 ? null : "Too many wrong passwords. The next try is possible in " + Texts.length(left + 999) + ".";
+    }
+
+    /** For right before each try, so that it doesn't help to end the app while it checks. */
+    private static void tried() {
+        Patience p = new Patience(PREFS.text(TRIES, ""));
+        p.tried(starts(), SystemClock.elapsedRealtime());
+        PREFS.put(TRIES, p.save());
+    }
+
     /** Shows how long it still takes until the next try. True if there is anything to wait for. */
     private boolean count() {
         Work.never(clock);
         if (field == null) return false;
-        long left = new Patience(PREFS.text(TRIES, "")).left(starts(), SystemClock.elapsedRealtime());
-        wait.setVisibility(left > 0 ? View.VISIBLE : View.GONE);
-        if (left <= 0) return false;
-        wait.setText("Too many wrong passwords. The next try is possible in " + Texts.length(left + 999) + ".");
+        String pause = pause();
+        wait.setVisibility(pause == null ? View.GONE : View.VISIBLE);
+        if (pause == null) return false;
+        wait.setText(pause);
         Work.later(500, clock);
         return true;
     }
@@ -210,10 +223,7 @@ final class AppLock implements Gate, Life {
             NewPassword.wrong(field, "Type the password.");
             return;
         }
-        // Counted before, so that it doesn't help to end the app while it checks.
-        Patience p = new Patience(PREFS.text(TRIES, ""));
-        p.tried(starts(), SystemClock.elapsedRealtime());
-        PREFS.put(TRIES, p.save());
+        tried();
         char[] typed = field.chars();
         bar.setVisibility(View.VISIBLE);
         work = Work.run(stop -> isPassword(typed), this::checked, e -> {
@@ -230,15 +240,28 @@ final class AppLock implements Gate, Life {
             open();
         } else if (field != null) {
             bar.setVisibility(View.INVISIBLE);
-            NewPassword.wrong(field, "This is not the password.");
+            NewPassword.wrong(field, WRONG);
             count();
         }
     }
 
     // What the settings do with it. In the background.
 
+    /**
+     * Null if this is the password, and otherwise what is wrong. It counts together with what is typed into the lock
+     * itself, or this would be the place to try passwords without an end.
+     */
+    String wrong(char[] typed) throws IOException {
+        String pause = pause();
+        if (pause != null) return pause;
+        tried();
+        if (!isPassword(typed)) return WRONG;
+        PREFS.remove(TRIES);
+        return null;
+    }
+
     /** Overwrites what was typed. */
-    boolean isPassword(char[] typed) throws IOException {
+    private boolean isPassword(char[] typed) throws IOException {
         try {
             byte[] key = Vaults.atOnce(() -> KeyFile.read(Files.readAllBytes(file.toPath())).open(typed));
             Crypto.wipe(key);
@@ -256,6 +279,7 @@ final class AppLock implements Gate, Life {
             open = true;
             on = true;
             PREFS.remove(TRIES);
+            Deck.gate();
         });
     }
 
@@ -263,6 +287,7 @@ final class AppLock implements Gate, Life {
         on = false;
         file.delete();
         withoutFinger();
+        Deck.gate();
     }
 
     boolean hasFinger() {

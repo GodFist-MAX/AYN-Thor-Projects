@@ -28,13 +28,10 @@ final class VaultFolder implements FolderFile {
         return Icons.SAFE;
     }
 
-    private static boolean isKey(String name) {
-        return name.equals(Vault.KEY) || name.equals(Vault.COPY);
-    }
-
     @Override
     public boolean fits(FileSource source, FileItem item) {
-        if (!item.folder) return isKey(item.name);
+        // Other programs have files with such names too, but not with exactly this size.
+        if (!item.folder) return item.size == KeyFile.SIZE && Vault.isKey(item.name);
         File f = source.file(item.path);
         return f != null && vaults.at(f) != null;
     }
@@ -46,6 +43,6 @@ final class VaultFolder implements FolderFile {
 
     @Override
     public String source(Spot file) throws IOException {
-        return vaults.find(isKey(file.name()) ? file.up() : file);
+        return vaults.find(Vaults.real(file).isDirectory() ? file : file.up());
     }
 }

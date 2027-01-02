@@ -4,7 +4,6 @@ import dev.thorfiles.app.Action;
 import dev.thorfiles.app.Deck;
 import dev.thorfiles.app.Pick;
 import dev.thorfiles.app.Registry;
-import dev.thorfiles.app.Volumes;
 import dev.thorfiles.fs.Can;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.ui.Ask;
@@ -31,7 +30,7 @@ final class MoveIn {
 
     private void start(Pick p) {
         List<Known> all = vaults.all();
-        all.removeIf(k -> Volumes.spot(k.folder) == null);
+        all.removeIf(k -> Vaults.trouble(k) != null);
         if (all.isEmpty()) {
             new Ask("There is no vault yet").icon(Icons.SAFE)
                     .text("A vault is a folder whose files are encrypted. Only its password opens it. Once you have made one, these files move into it.")
@@ -40,7 +39,7 @@ final class MoveIn {
             into(p, all.get(0));
         } else {
             Menu m = new Menu("Into which vault?").icon(Icons.SAFE, 0);
-            for (Known k : all) m.add(Icons.SAFE, k.folder.getName(), () -> into(p, k));
+            for (Known k : all) m.add(Icons.SAFE, k.folder.getName() + (vaults.isShared(k) ? " (" + Vault.ownKey(k.key.vault) + ")" : ""), () -> into(p, k));
             m.line().add(Icons.PLUS, "A new one", () -> make(p)).show();
         }
     }
@@ -52,7 +51,7 @@ final class MoveIn {
     private void into(Pick p, Known k) {
         for (FileItem i : p.items) {
             File f = p.source.file(i.path);
-            if (f != null && (k.folder.toPath().startsWith(f.toPath()) || f.toPath().startsWith(k.folder.toPath()))) {
+            if (f != null && (VaultList.isIn(f, k.folder) || VaultList.isIn(k.folder, f))) {
                 Say.it("The vault “" + k.folder.getName() + "” can't go into itself.");
                 return;
             }

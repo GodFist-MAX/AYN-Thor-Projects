@@ -11,7 +11,6 @@ import java.util.Arrays;
 
 final class LockSettings implements SettingsPage {
     private static final int LEAST = 4;
-    private static final String WRONG = "This is not the password.";
 
     private final AppLock lock;
 
@@ -65,7 +64,7 @@ final class LockSettings implements SettingsPage {
     }
 
     private void turnOff(Form f) {
-        new PasswordForm("Turn the lock off", Icons.UNLOCK, "Turn it off").now("Password").show((now, next, stop) -> lock.isPassword(now) ? null : WRONG, () -> {
+        new PasswordForm("Turn the lock off", Icons.UNLOCK, "Turn it off").now("Password").show((now, next, stop) -> lock.wrong(now), () -> {
             lock.turnOff();
             f.again();
         }, f::again);
@@ -73,9 +72,9 @@ final class LockSettings implements SettingsPage {
 
     private void change(Form f) {
         new PasswordForm("Change the password", Icons.KEY, "Change it").now("Present password").next(LEAST).show((now, next, stop) -> {
-            if (!lock.isPassword(now)) return WRONG;
-            lock.password(next);
-            return null;
+            String wrong = lock.wrong(now);
+            if (wrong == null) lock.password(next);
+            return wrong;
         }, () -> Say.it("The app has its new password."), null);
     }
 
@@ -86,17 +85,22 @@ final class LockSettings implements SettingsPage {
                 lock.withoutFinger();
                 return;
             }
-            byte[] key = Crypto.random(Crypto.KEY);
-            Finger.seal(AppLock.FINGER, key, "Use the fingerprint for this app", sealed -> {
-                Arrays.fill(key, (byte) 0);
-                Work.run(stop -> {
-                    lock.finger(sealed);
-                    return null;
-                }, x -> f.again(), Say::failed);
-            }, (how, why) -> {
-                if (why != null) Say.it(why);
-                f.again();
-            });
+            new PasswordForm("Open with the fingerprint", Icons.FINGERPRINT, "Go on").text("First the password of this app. Otherwise anybody who holds the device while the app is open could add a finger.")
+                    .now("Password").show((now, next, stop) -> lock.wrong(now), () -> useFinger(f), f::again);
         }));
+    }
+
+    private void useFinger(Form f) {
+        byte[] key = Crypto.random(Crypto.KEY);
+        Finger.seal(AppLock.FINGER, key, "Use the fingerprint for this app", sealed -> {
+            Arrays.fill(key, (byte) 0);
+            Work.run(stop -> {
+                lock.finger(sealed);
+                return null;
+            }, x -> f.again(), Say::failed);
+        }, (how, why) -> {
+            if (why != null) Say.it(why);
+            f.again();
+        });
     }
 }
