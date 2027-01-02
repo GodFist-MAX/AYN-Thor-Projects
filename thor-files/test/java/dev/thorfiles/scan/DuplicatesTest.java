@@ -481,7 +481,7 @@ public class DuplicatesTest {
     @Test(seconds = 120)
     public void anything() throws Exception {
         long[] sizes = {0, 10, 1000, 50_000, 50_000};
-        String[] folders = {"a", ".b", "c", "trash", ".thorfiles"};
+        String[] folders = {"a", ".b", "c", "trash", ".thorfiles", "data", "new", Place.piece(1), Place.piece(2)};
         for (int seed = 0; seed < Integer.getInteger("test.seeds", 25); seed++) {
             Random random = new Random(seed);
             Place p = new Place("copies");
@@ -496,7 +496,7 @@ public class DuplicatesTest {
                 switch (random.nextInt(7)) {
                     case 6:
                         if (in.equals("/")) break;
-                        p.key(in, "vault-copy.key");
+                        p.key(in, "Vault.KEY");
                         Events.changed(p.id(), in);
                         break;
                     case 0:
@@ -504,7 +504,8 @@ public class DuplicatesTest {
                     case 2:
                         int kind = random.nextInt(sizes.length);
                         Place.Bytes b = bytes(random.nextInt(3));
-                        p.file(FilePath.join(in, (random.nextInt(4) == 0 ? "." : "") + random.nextInt(6)), sizes[kind], ++clock, kind == 4 ? but(b, 20_000) : b);
+                        String name = random.nextInt(4) == 0 ? "." + random.nextInt(6) : random.nextInt(6) == 0 ? Place.piece(random.nextInt(3)) : "" + random.nextInt(6);
+                        p.file(FilePath.join(in, name), sizes[kind], ++clock, kind == 4 ? but(b, 20_000) : b);
                         Events.changed(p.id(), in);
                         break;
                     case 3:

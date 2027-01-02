@@ -138,6 +138,17 @@ public final class FolderSizesTest {
         await("the source is given back", () -> p.busy.get() == 0);
     }
 
+    /** A vault is one thing for others, but it takes up room like any folder. */
+    @Test
+    public void whatVaultsTakeUp() throws Exception {
+        Place p = new Place("sizes");
+        p.file("/Safe/vault.key", Place.KEY).file("/Safe/data/" + Place.piece(1) + "/ab/1", 1000).file("/Half/data/" + Place.piece(1) + "/1", 500).file("/Half/new/" + Place.piece(2), 20);
+        sizes().show(p, "/", x -> { });
+        sizes().show(p, "/Half", x -> { });
+        await("all of it", () -> idle(p));
+        Check.same("1168 in 2, 520 in 2, 500 in 1, 20 in 1", get(p, "/Safe") + ", " + get(p, "/Half") + ", " + get(p, "/Half/data") + ", " + get(p, "/Half/new"));
+    }
+
     @Test
     public void theNextFolderIsKnownAlready() throws Exception {
         Place p = new Place("sizes");

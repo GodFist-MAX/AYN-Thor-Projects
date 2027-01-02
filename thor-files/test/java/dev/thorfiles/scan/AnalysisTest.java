@@ -162,13 +162,13 @@ public class AnalysisTest {
     @Test
     public void aVaultIsOneThing() throws Exception {
         Place p = new Place("analysis");
-        p.file("/Safe/vault.key", 10).file("/Safe/d/ab/cd/1.mp4", 90_000).file("/Safe/d/ab/ef/2", 500).file("/Safe/d/xy/3", 500);
-        p.file("/films/a.mp4", 7000).file("/films/b", 500, 20_000).file("/old/c", 500, 10_000).file("/.thorfiles/trash/1/1/Old safe/vault-copy.key", 30);
+        p.file("/Safe/vault.key", Place.KEY).file("/Safe/d/ab/cd/1.mp4", 90_000).file("/Safe/d/ab/ef/2", 500).file("/Safe/d/xy/3", 500);
+        p.file("/films/a.mp4", 7000).file("/films/b", 500, 20_000).file("/old/c", 500, 10_000).file("/.thorfiles/trash/1/1/Old safe/vault.key", Place.KEY);
         Analysis a = analysis(p.spot("/"));
         IndexTest.await("the copies as well", () -> !a.results().runs && !a.duplicates().results().runs);
-        gives("all 99040 in 8, VIDEOS 7000 in 1, OTHER 1000 in 2, trash 30 in 1, whole 91010 in 4, folders 8", () -> words(a.results()));
-        Check.same("/Safe 91010 in 4", folder(a, a.results().wholes));
-        Check.same("/Safe 91010 in 4, /films 7500 in 2, /old 500 in 1", folder(a, a.results().heaviest));
+        gives("all 99336 in 8, VIDEOS 7000 in 1, OTHER 1000 in 2, trash 168 in 1, whole 91168 in 4, folders 8", () -> words(a.results()));
+        Check.same("/Safe 91168 in 4", folder(a, a.results().wholes));
+        Check.same("/Safe 91168 in 4, /films 7500 in 2, /old 500 in 1", folder(a, a.results().heaviest));
         Check.same("/films/a.mp4, /films/b, /old/c", paths(a, a.results().largest()));
         Duplicates.Results copies = a.duplicates().results();
         Check.same("1 group, 2 files: /films/b, /old/c", copies.groups() + " group, " + copies.files() + " files: " + paths(a, new int[]{copies.row(0), copies.row(1)}));
@@ -188,7 +188,7 @@ public class AnalysisTest {
         // Its size follows what happens in it.
         p.file("/Safe/d/zz/4", 1000);
         Events.changed(p.id(), "/Safe/d/zz");
-        gives("/Safe 92010 in 5", () -> folder(a, a.results().wholes));
+        gives("/Safe 92168 in 5", () -> folder(a, a.results().wholes));
         p.key("/Safe", "vault.key");
         Events.changed(p.id(), "/Safe");
         gives("/Safe/d/ab/cd/1.mp4, /films/a.mp4, /Safe/d/zz/4, /Safe/d/ab/ef/2, /Safe/d/xy/3, /films/b, /old/c", () -> paths(a, a.results().largest()));
@@ -207,6 +207,37 @@ public class AnalysisTest {
         Check.same(0, in.results().largest().length + in.results().heaviest.size());
         in.close();
         IndexTest.await("all is given back", () -> p.busy.get() == 0);
+    }
+
+    /** The copy of a vault has no key yet, or somebody has taken it away. */
+    @Test
+    public void halfAVault() throws Exception {
+        Place p = new Place("analysis");
+        String one = Place.piece(1), two = Place.piece(2);
+        p.file("/Safe/data/" + one + "/ab/1", 90_000).file("/Safe/data/" + two + "/2", 500).file("/Safe/new/" + one, 500).file("/Safe/new/" + two, 500);
+        p.file("/Safe/vault.key", Place.KEY + 1).file("/films/a.mp4", 7000).file("/films/b", 500).file("/data/c", 500);
+        Analysis a = analysis(p.spot("/"));
+        IndexTest.await("the copies as well", () -> !a.results().runs && !a.duplicates().results().runs);
+        gives("/Safe/data 90500 in 2, /Safe/new 1000 in 2", () -> folder(a, a.results().wholes));
+        Check.same("/films/a.mp4, /films/b, /data/c, /Safe/vault.key", paths(a, a.results().largest()));
+        Duplicates.Results copies = a.duplicates().results();
+        Check.same("1 group, 2 files: /films/b, /data/c", copies.groups() + " group, " + copies.files() + " files: " + paths(a, new int[]{copies.row(0), copies.row(1)}));
+        Check.that(p.opened.keySet().stream().noneMatch(f -> f.contains(one) || f.contains(two)), "nobody reads the pieces: " + p.opened);
+
+        p.key("/Safe", "vault (2).key");
+        Events.changed(p.id(), "/Safe");
+        gives("/Safe 91837 in 6", () -> folder(a, a.results().wholes));
+        Check.same("/films/a.mp4, /films/b, /data/c", paths(a, a.results().largest()));
+        a.close();
+
+        for (String from : new String[]{"/Half/data", "/Half/data/" + one, "/Half/data/" + one + "/ab"}) {
+            p.file("/Half/data/" + one + "/ab/1", 90_000).file("/Half/data/" + one + "/ab/2", 90_000);
+            Analysis in = analysis(p.spot(from));
+            ends(in);
+            gives("all 180000 in 2, whole 180000 in 2, folders 0", () -> words(in.results()));
+            Check.same(0, in.results().largest().length + in.duplicates().results().files());
+            in.close();
+        }
     }
 
     @Test
@@ -270,8 +301,8 @@ public class AnalysisTest {
     /** Whatever happens, the numbers are those of what is there. */
     @Test(seconds = 120)
     public void anything() throws Exception {
-        String[] names = {"a.jpg", "b.mp4", "c.zip", "d.txt", "e.iso", ".f.mp3", "g.xyz", "." + "h"};
-        String[] folders = {"roms", "b", ".thorfiles", "trash", "c"};
+        String[] names = {"a.jpg", "b.mp4", "c.zip", "d.txt", "e.iso", ".f.mp3", "g.xyz", "." + "h", Place.piece(1), Place.piece(2)};
+        String[] folders = {"roms", "b", ".thorfiles", "trash", "c", "data", "new", Place.piece(1), Place.piece(2)};
         for (int seed = 0; seed < Integer.getInteger("test.seeds", 25); seed++) {
             Random random = new Random(seed);
             Place p = new Place("analysis");

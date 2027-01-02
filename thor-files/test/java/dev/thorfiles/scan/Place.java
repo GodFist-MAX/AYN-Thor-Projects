@@ -10,12 +10,14 @@ import dev.thorfiles.fs.Sources;
 import dev.thorfiles.fs.Space;
 import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.Stop;
+import dev.thorfiles.ops.OneThing;
 
 import java.io.Closeable;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
@@ -23,6 +25,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -34,6 +37,9 @@ import java.util.function.Function;
 /** A place in memory that only tests change. It can be big, slow, watched, broken, locked or gone. */
 final class Place implements FileSource {
     private static final AtomicInteger IDS = new AtomicInteger();
+
+    /** The key of a vault has exactly so many bytes. */
+    static final int KEY = 168;
 
     /** What a file is made of, so that a big one needs no memory. */
     interface Bytes {
@@ -224,11 +230,25 @@ final class Place implements FileSource {
         return all;
     }
 
-    /** Folders with the key of a vault. Nobody may see what is in them. */
+    /** A name as a vault gives it to a piece of its own: sixteen bytes in letters of five bits each. */
+    static String piece(byte[] sixteen) {
+        StringBuilder s = new StringBuilder();
+        BigInteger bits = new BigInteger(1, sixteen).shiftLeft(2);
+        for (int i = 25; i >= 0; i--) s.append("abcdefghijklmnopqrstuvwxyz234567".charAt(bits.shiftRight(5 * i).intValue() & 31));
+        return s.toString();
+    }
+
+    static String piece(int number) {
+        byte[] b = new byte[16];
+        new Random(number).nextBytes(b);
+        return piece(b);
+    }
+
+    /** Folders that are one thing. Nobody may see what is in them. */
     synchronized List<String> vaults() {
         List<String> all = new ArrayList<>();
         for (String f : folders("/")) find(f).kids.forEach((name, k) -> {
-            if (k.kids == null && name.matches("(?i)vault(-copy)?\\.key") && !all.contains(f)) all.add(f);
+            if (OneThing.marks(item(FilePath.join(f, name), k)) && !all.contains(f)) all.add(f);
         });
         return all;
     }
@@ -239,7 +259,7 @@ final class Place implements FileSource {
         synchronized (this) {
             there = find(FilePath.join(folder, name)) != null;
         }
-        return there ? remove(FilePath.join(folder, name)) : file(FilePath.join(folder, name), 1);
+        return there ? remove(FilePath.join(folder, name)) : file(FilePath.join(folder, name), KEY);
     }
 
     /** Everything in there that can be read, itself left out. */

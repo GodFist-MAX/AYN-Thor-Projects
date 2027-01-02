@@ -273,7 +273,7 @@ public class CompareTest {
     @Test
     public void onlyTheTopLevel() throws Exception {
         a.file("/both/only", 5).file("/mine/x", 5).file("/a", 1).file("/b", 1);
-        b.file("/both/other", 5).file("/yours/vault.key", 5).file("/b", 1);
+        b.file("/both/other", 5).file("/yours/vault.key", Place.KEY).file("/b", 1);
         Compare c = compare(a.spot("/"), b.spot("/"), false, false);
         says("/: ONLY_LEFT mine, ONLY_RIGHT yours, ONLY_LEFT a", () -> words(c));
         Check.same("[/]", a.looks.keySet().toString());
@@ -285,20 +285,20 @@ public class CompareTest {
     /** A vault only works as a whole. So nothing in it is ever mixed with another one, copied over it or deleted. */
     @Test
     public void vaultsStayWhole() throws Exception {
-        for (Place p : Arrays.asList(a, b)) p.file("/Safe/vault.key", 1).file("/Safe/d/1", 10).file("/Mixed/d/1", 10).file("/Other/vault-copy.key", 1).file("/x", 1);
-        a.file("/Safe/d/2", 99, 9_000_000).file("/Mixed/vault.key", 1).file("/New/in/vault.key", 1).file("/New/in/d/1", 50);
-        b.file("/Old/in/vault.key", 1).file("/Old/2", 3).file("/Gone/vault.key", 1).file("/Plain/1", 1);
+        for (Place p : Arrays.asList(a, b)) p.file("/Safe/vault.key", Place.KEY).file("/Safe/d/1", 10).file("/Mixed/d/1", 10).file("/Other/vault.key", Place.KEY).file("/x", 1);
+        a.file("/Safe/d/2", 99, 9_000_000).file("/Mixed/vault.key", Place.KEY).file("/New/in/vault.key", Place.KEY).file("/New/in/d/1", 50);
+        b.file("/Old/in/vault.key", Place.KEY).file("/Old/2", 3).file("/Gone/vault.key", Place.KEY).file("/Plain/1", 1);
         Compare c = compare(true);
-        says("/: ONLY_RIGHT Gone 1 in 1, DIFFERENT Mixed 11 in 2, ONLY_LEFT New 51 in 2, ONLY_RIGHT Old 4 in 2, UNKNOWN Other 1 in 1, ONLY_RIGHT Plain 1 in 1,"
-                + " DIFFERENT Safe 110 in 3", () -> words(c));
+        says("/: ONLY_RIGHT Gone 168 in 1, DIFFERENT Mixed 178 in 2, ONLY_LEFT New 218 in 2, ONLY_RIGHT Old 171 in 2, UNKNOWN Other 168 in 1, ONLY_RIGHT Plain 1 in 1,"
+                + " DIFFERENT Safe 277 in 3", () -> words(c));
         Compare.Results r = c.results();
         Check.that(r.why(2).startsWith("This folder belongs to a vault.") && r.why(5).equals(r.why(2)) && r.why(3) == null, r.why(2));
         Check.same("[/x]", a.opened.keySet().toString());
         Check.same("[/x]", b.opened.keySet().toString());
         // A whole one that isn't there yet can be copied.
-        Check.same("1 ways, 51 in 2 and 0, 0 over others, drops [], leaves 0", plan(c.copy(r, true, null)));
-        Check.same("1 ways, 51 in 2 and 0, 0 over others, drops [], leaves 3", plan(c.copy(r, true, row -> true)));
-        Check.same("1 ways, 51 in 2 and 0, 0 over others, drops [/Plain], leaves 5", plan(c.mirror(r, true)));
+        Check.same("1 ways, 218 in 2 and 0, 0 over others, drops [], leaves 0", plan(c.copy(r, true, null)));
+        Check.same("1 ways, 218 in 2 and 0, 0 over others, drops [], leaves 3", plan(c.copy(r, true, row -> true)));
+        Check.same("1 ways, 218 in 2 and 0, 0 over others, drops [/Plain], leaves 5", plan(c.mirror(r, true)));
         c.close();
         IndexTest.await("all is given back", () -> a.busy.get() + b.busy.get() == 0);
 
@@ -320,6 +320,28 @@ public class CompareTest {
         says("/Safe/d: ONLY_LEFT 2", () -> words(safes));
         safes.close();
         Check.that(!a.opened.containsKey("/Safe/vault.key") && !b.opened.containsKey("/Old/2"), "nobody has read the others: " + a.opened + b.opened);
+    }
+
+    /** While somebody copies a vault, one side has pieces without a key. They stay as they are as well. */
+    @Test
+    public void halfAVault() throws Exception {
+        String one = "/data/" + Place.piece(1), two = "/data/" + Place.piece(2);
+        a.file("/Safe/vault.key", Place.KEY).file("/Safe" + one + "/1", 10).file("/Half" + one + "/1", 10).file("/Half/x", 1).file("/Next" + one + "/1", 10);
+        b.file("/Safe" + one + "/1", 10).file("/Half" + one + "/1", 10).file("/Half" + two + "/2", 20).file("/Half/y", 1).file("/Old/new/" + Place.piece(3), 5);
+        for (Place p : Arrays.asList(a, b)) p.file("/Both" + one + "/1", 10).file("/Both/z", 1);
+        Compare c = compare(true);
+        says("/: ONLY_LEFT Next 10 in 1, ONLY_RIGHT Old 5 in 1, DIFFERENT Safe 178 in 2 /Both: UNKNOWN data 10 in 1 /Half: DIFFERENT data 10 in 1, ONLY_LEFT x, ONLY_RIGHT y", () -> words(c));
+        Compare.Results r = c.results();
+        Check.same("2 ways, 11 in 2 and 0, 0 over others, drops [], leaves 3", plan(c.copy(r, true, row -> true)));
+        Check.same("2 ways, 6 in 2 and 0, 0 over others, drops [], leaves 3", plan(c.copy(r, false, row -> true)));
+        Check.same("2 ways, 11 in 2 and 0, 0 over others, drops [/Half/y], leaves 4", plan(c.mirror(r, true)));
+        Check.same("2 ways, 6 in 2 and 0, 0 over others, drops [/Half/x], leaves 4", plan(c.mirror(r, false)));
+        Check.that(!(a.opened + "" + b.opened).contains(Place.piece(1)), "nobody reads the pieces");
+        c.close();
+
+        Compare in = compare(a.spot("/Half/data"), b.spot("/Half"), true, true);
+        says("The left folder belongs to a vault. Its files only work together, so they can't be compared one by one.", () -> words(in));
+        in.close();
     }
 
     @Test
@@ -567,7 +589,7 @@ public class CompareTest {
     /** Whatever happens on both sides, in the end it says what there is. */
     @Test(seconds = 120)
     public void anything() throws Exception {
-        String[] names = {"a", "A", "b.txt", "B.txt", "c", ".h", ".thorfiles"};
+        String[] names = {"a", "A", "b.txt", "B.txt", "c", ".h", ".thorfiles", "data", "Data", "new", Place.piece(1), Place.piece(2)};
         for (int seed = 0; seed < Integer.getInteger("test.seeds", 25); seed++) {
             Random random = new Random(seed);
             boolean content = random.nextBoolean(), hidden = random.nextBoolean();

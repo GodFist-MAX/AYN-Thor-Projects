@@ -7,6 +7,7 @@ import dev.thorfiles.fs.DeviceSource;
 import dev.thorfiles.fs.Events;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
+import dev.thorfiles.fs.FileSource;
 import dev.thorfiles.fs.Kind;
 import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.Sources;
@@ -246,7 +247,7 @@ public class SearchTest {
     @Test
     public void aVaultIsOneThing() throws Exception {
         Place p = new Place("search", Can.WATCH);
-        p.text("/Safe box/vault.key", "needle").text("/Safe box/d/ab/cd/piece 1", "needle " + "x".repeat(9000));
+        p.text("/Safe box/vault.key", "needle".repeat(Place.KEY / 6)).text("/Safe box/d/ab/cd/piece 1", "needle " + "x".repeat(9000));
         p.text("/Safe box/d/ab/ef/piece 2", "the needle").text("/Safe box/d/xy/piece 3", "the needle");
         p.text("/notes/piece 4", "the needle").text("/notes/deep/piece 5", "a needle").file("/box/vault.key/x", 1);
         Query name = Query.ALL.name("piece").hidden(true);
@@ -270,7 +271,7 @@ public class SearchTest {
 
         // A key comes, and another one goes.
         s.ask(name);
-        p.key("/notes", "VAULT-COPY.key");
+        p.key("/notes", "VAULT.key");
         Events.changed(p.id(), "/notes");
         finds(s);
         p.key("/Safe box", "vault.key");
@@ -284,13 +285,58 @@ public class SearchTest {
         finds(s, "/Safe box/d/xy/piece 3");
         finds(inside.get(1));
         finds(inside.get(2), "/Safe box/d/xy/piece 3");
-        // What is above it is never read, but the key there counts.
+        // Nobody searches above it, but the key there counts.
         p.key("/Safe box", "vault.key");
         Events.changed(p.id(), "/Safe box");
         finds(inside.get(2));
         IndexTest.await("it says why", () -> inside.get(2).results().wrong != null);
         for (Search t : inside) t.close();
         s.close();
+    }
+
+    /** Whoever copies a vault may bring its pieces first, and then nothing but their names says what they are. */
+    @Test
+    public void halfAVault() throws Exception {
+        Place p = new Place("search");
+        String one = Place.piece(1), two = Place.piece(2);
+        p.text("/Safe/data/" + one + "/needle 1", "needle").text("/Safe/data/" + two + "/ab/needle 2", "needle").text("/Safe/New/" + one, "needle").text("/Safe/New/needle 3", "needle");
+        p.text("/Safe/needle 4", "needle").text("/Safe/vault.key", "needle").text("/data/needle 5", "needle").text("/new/needle 6", "needle");
+        Query name = Query.ALL.name("needle").hidden(true), text = Query.ALL.inside("needle").hidden(true);
+        Search s = search(name, p.spot("/"));
+        Check.same("[/Safe/needle 4, /data/needle 5, /new/needle 6]", sorted(found(s, name)));
+        Check.same("[/Safe/needle 4, /Safe/vault.key, /data/needle 5, /new/needle 6]", sorted(ask(s, text)));
+        Check.same("[/Safe/New, /new]", sorted(ask(s, Query.ALL.name("new"))));
+        Check.that(!p.looks.toString().contains(one) && !p.opened.toString().contains(one), "nobody looks into a piece: " + p.looks + p.opened);
+        for (String from : new String[]{"/Safe/data", "/Safe/data/" + one, "/Safe/data/" + two + "/ab", "/Safe/New"}) {
+            Search t = search(name, p.spot(from));
+            IndexTest.await("it says why", () -> t.results().wrong != null && !t.results().runs);
+            Check.same("0 This folder belongs to a vault. Open the vault to search in it.", t.results().size() + " " + t.results().wrong);
+            t.close();
+        }
+
+        p.key("/Safe", "vault-abcdefgh.key");
+        Events.changed(p.id(), "/Safe");
+        IndexTest.await("the key is there", () -> sorted(ask(s, text)).equals("[/data/needle 5, /new/needle 6]"));
+        s.close();
+    }
+
+    /** What is in an open vault is a place of its own, although its pieces lie in a folder that is one thing. */
+    @Test
+    public void anOpenVault() throws Exception {
+        Place disk = new Place("search"), vault = new Place("vault", Can.WRITE, Can.PRIVATE);
+        disk.file("/Safe/vault.key", Place.KEY).file("/Safe/data/" + Place.piece(1) + "/1", 100);
+        vault.inside = disk.spot("/Safe/vault.key");
+        vault.text("/needle 1", "needle").text("/letters/needle 2", "a needle").text("/letters/b", "needle");
+        // Otherwise it would be closed after the first search.
+        FileSource open = Sources.hold(vault);
+        for (String from : new String[]{"/", "/letters"}) {
+            Search s = search(Query.ALL.name("needle"), vault.spot(from));
+            Check.same(from.equals("/") ? "[/letters/needle 2, /needle 1]" : "[/letters/needle 2]", sorted(found(s)));
+            Check.same(from.equals("/") ? 3 : 2, ask(s, Query.ALL.inside("needle")).size());
+            s.close();
+        }
+        Check.that(disk.looks.isEmpty(), "nobody looks around it");
+        Sources.release(open);
     }
 
     private static String sorted(List<String> paths) {
@@ -319,7 +365,7 @@ public class SearchTest {
     /** Whatever happens meanwhile, the answer is what one walk at the end would find. */
     @Test(seconds = 300)
     public void anything() throws Exception {
-        String[] words = {"cat", "Cat 2", "dog", "Café", "a", ".b", "x1.txt", "x10.txt", "x2.md", "photo.jpg", "film.mp4", "roms"};
+        String[] words = {"cat", "Cat 2", "dog", "Café", "a", ".b", "x1.txt", "x10.txt", "x2.md", "photo.jpg", "film.mp4", "roms", "new", "data"};
         String[] texts = {"", "the cat", "a dog\nand a cat", "nothing", "CATS", "x"};
         for (int seed = 0; seed < Integer.getInteger("test.seeds", 40); seed++) {
             Random random = new Random(seed);
@@ -341,7 +387,7 @@ public class SearchTest {
                         break;
                     case 0:
                         String in = folder(p, random);
-                        p.text(in + "/" + words[random.nextInt(words.length)] + "-" + i, texts[random.nextInt(texts.length)]);
+                        p.text(in + "/" + (random.nextInt(5) == 0 ? Place.piece(random.nextInt(3)) : words[random.nextInt(words.length)] + "-" + i), texts[random.nextInt(texts.length)]);
                         Events.changed(p.id(), in.isEmpty() ? "/" : in);
                         break;
                     case 1:
@@ -379,7 +425,7 @@ public class SearchTest {
     private static String folder(Place p, Random random) {
         List<String> all = p.folders("/");
         String f = all.get(random.nextInt(all.size()));
-        if (random.nextInt(4) == 0) f = FilePath.join(f, random.nextInt(9) == 0 ? "roms" : "f" + random.nextInt(4));
+        if (random.nextInt(4) == 0) f = FilePath.join(f, random.nextInt(9) == 0 ? "roms" : random.nextInt(3) == 0 ? IndexTest.ODD[random.nextInt(IndexTest.ODD.length)] : "f" + random.nextInt(4));
         return f.equals("/") ? "" : f;
     }
 

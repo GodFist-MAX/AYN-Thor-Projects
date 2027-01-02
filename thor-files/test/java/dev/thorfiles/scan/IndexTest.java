@@ -5,6 +5,7 @@ import dev.thorfiles.Test;
 import dev.thorfiles.fs.Can;
 import dev.thorfiles.fs.DeviceSource;
 import dev.thorfiles.fs.Events;
+import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.FileSink;
 import dev.thorfiles.fs.SourceException;
@@ -29,6 +30,8 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class IndexTest {
+    /** Names that mean something if they are in the right place. */
+    static final String[] ODD = {"data", "Data", "new", Place.piece(1), Place.piece(2), Place.piece(3)};
     private static final Set<Index.With> NOTHING = EnumSet.noneOf(Index.With.class), ALL = EnumSet.of(Index.With.LEFTOVERS, Index.With.WHOLES);
 
     private final AtomicInteger changes = new AtomicInteger();
@@ -94,7 +97,7 @@ public final class IndexTest {
         want.addAll(a.all("/folder 2"));
         Check.same(want.toString(), all(x, a.id()).toString());
         right(x, b);
-        Check.same(0, a.looks.getOrDefault("/", 0));
+        Check.same(2, a.looks.get("/"), "once for each place, because a vault can be around it");
         Check.same(1, a.looks.get("/folder 1/folder 2"));
         Check.that(changes.get() > 10, "it says that there is something new");
         x.close();
@@ -241,21 +244,24 @@ public final class IndexTest {
             for (int step = 0; step < 120; step++) {
                 List<String> folders = p.folders("/");
                 String a = folders.get(random.nextInt(folders.size())), b = folders.get(random.nextInt(folders.size()));
-                String name = "n" + random.nextInt(50), to = FilePath.join(b, name);
+                String name = random.nextInt(3) > 0 ? "n" + random.nextInt(50) : ODD[random.nextInt(ODD.length)], to = FilePath.join(b, name);
+                FileItem there = p.stat(to, Stop.NEVER);
                 switch (random.nextInt(7)) {
                     case 0:
                     case 1:
-                        p.file(FilePath.join(a, name + ".txt"), random.nextInt(1000));
+                        p.file(FilePath.join(a, name.startsWith("n") ? name + ".txt" : name), random.nextInt(1000));
                         Events.changed(p.id(), a);
                         break;
                     case 6:
                         // In the top folder, it would hide all others.
                         if (a.equals("/")) break;
-                        p.key(a, random.nextBoolean() ? "vault.key" : "Vault-Copy.KEY");
+                        // Somebody may still be writing it.
+                        if (random.nextInt(4) == 0) p.file(FilePath.join(a, "vault.key"), random.nextInt(Place.KEY));
+                        else p.key(a, random.nextBoolean() ? "vault.key" : "Vault (1).KEY");
                         Events.changed(p.id(), a);
                         break;
                     case 2:
-                        if (folders.size() < 120) p.fill(to, 1, 3, 2, 50);
+                        if (folders.size() < 120 && (there == null || there.folder)) p.fill(to, 1, 3, 2, 50);
                         Events.changed(p.id(), b);
                         break;
                     case 3:
@@ -265,7 +271,7 @@ public final class IndexTest {
                         Events.changed(p.id(), FilePath.parent(a));
                         break;
                     case 4:
-                        if (a.equals("/") || FilePath.isIn(a, b) || folders.contains(to)) break;
+                        if (a.equals("/") || FilePath.isIn(a, b) || there != null) break;
                         p.move(a, to);
                         if (random.nextBoolean()) x.moved(p.id(), a, p.id(), to);
                         Events.changed(p.id(), FilePath.parent(a));
@@ -289,22 +295,22 @@ public final class IndexTest {
     @Test
     public void aVaultIsOneThing() throws Exception {
         Place p = new Place("index");
-        p.file("/a/Safe/vault.key", 5).file("/a/Safe/d/e/1", 100).file("/a/b/2", 20).file("/c/3", 3);
+        p.file("/a/Safe/vault.key", Place.KEY).file("/a/Safe/d/e/1", 100).file("/a/b/2", 20).file("/c/3", 3);
         Index x = new Index(Collections.singletonList(p.spot("/")), ALL, null, () -> { });
         x.start();
         await("it ends", () -> !x.runs());
         right(x, p);
-        Check.same("105 in 2", whole(x, p, "/a/Safe"));
+        Check.same("268 in 2", whole(x, p, "/a/Safe"));
         p.move("/a", "/c/a");
         x.moved(p.id(), "/a", p.id(), "/c/a");
         await("it is at the new place", () -> x.table.find(p.id(), "/c/a/Safe") != FileTable.NONE);
-        Check.same("105 in 2", whole(x, p, "/c/a/Safe"));
+        Check.same("268 in 2", whole(x, p, "/c/a/Safe"));
         await("somebody looks once more", () -> p.looks.containsKey("/c/a") && !x.runs());
         p.hangs.add("/Safe 2/d");
         p.move("/c/a/Safe", "/Safe 2");
         x.moved(p.id(), "/c/a/Safe", p.id(), "/Safe 2");
         await("somebody counts again", () -> p.looks.containsKey("/Safe 2/d"));
-        Check.same("105 in 2", whole(x, p, "/Safe 2"));
+        Check.same("268 in 2", whole(x, p, "/Safe 2"));
         p.hangs.clear();
 
         // Something comes into it, and something else gets out.
@@ -315,15 +321,60 @@ public final class IndexTest {
         right(x, p);
         Check.that(!p.looks.containsKey("/Safe 2/b"), "nobody looks into it");
         Events.changed(p.id(), "/Safe 2");
-        await("it is larger", () -> whole(x, p, "/Safe 2").equals("125 in 3"));
+        await("it is larger", () -> whole(x, p, "/Safe 2").equals("288 in 3"));
         p.move("/Safe 2/d", "/d");
         x.moved(p.id(), "/Safe 2/d", p.id(), "/d");
         Events.changed(p.id(), "/Safe 2");
         Events.changed(p.id(), "/");
         right(x, p);
-        await("it is smaller", () -> whole(x, p, "/Safe 2").equals("25 in 2"));
+        await("it is smaller", () -> whole(x, p, "/Safe 2").equals("188 in 2"));
         x.close();
         await("all is given back", () -> p.busy.get() == 0);
+    }
+
+    /** A key that somebody is still writing has its name before it has its size. */
+    @Test
+    public void aKeyThatGrows() throws Exception {
+        Place p = new Place("index", Can.WATCH);
+        p.file("/Safe/d/1", 100);
+        Index x = index(p.spot("/"));
+        for (int size : new int[]{0, 100, Place.KEY, 100, Place.KEY}) {
+            p.file("/Safe/vault.key", size);
+            Events.changed(p.id(), "/Safe");
+            right(x, p);
+        }
+        Check.same(FileTable.NONE, x.table.find(p.id(), "/Safe/d/1"));
+        x.close();
+    }
+
+    /** Whoever copies a vault may bring its pieces first and its keys last. */
+    @Test
+    public void aVaultThatComes() throws Exception {
+        Place p = new Place("index");
+        p.file("/Safe/x", 5);
+        Index x = new Index(Collections.singletonList(p.spot("/")), ALL, null, () -> { });
+        x.start();
+        await("it ends", () -> !x.runs());
+        p.file("/Safe/new/" + Place.piece(1), 50).file("/Safe/data/" + Place.piece(2) + "/1", 100).file("/Safe/data/" + Place.piece(3) + "/a/2", 200);
+        Events.changed(p.id(), "/Safe");
+        right(x, p);
+        await("the pieces", () -> whole(x, p, "/Safe/new").equals("50 in 1") && whole(x, p, "/Safe/data").equals("300 in 2"));
+        Check.that(x.table.find(p.id(), "/Safe/x") != FileTable.NONE, "the rest is like anywhere else");
+
+        // The name of the folder is a part of it.
+        for (String[] names : new String[][]{{"data", "other"}, {"other", "DATA"}}) {
+            p.move("/Safe/" + names[0], "/Safe/" + names[1]);
+            x.moved(p.id(), "/Safe/" + names[0], p.id(), "/Safe/" + names[1]);
+            right(x, p);
+        }
+        await("it is one thing again", () -> whole(x, p, "/Safe/DATA").equals("300 in 2"));
+
+        p.key("/Safe", "vault-abcdefgh.key");
+        Events.changed(p.id(), "/Safe");
+        right(x, p);
+        await("all of it", () -> whole(x, p, "/Safe").equals("523 in 5"));
+        Check.same(FileTable.NONE, x.table.find(p.id(), "/Safe/DATA"));
+        x.close();
     }
 
     private static String whole(Index x, Place p, String folder) {
