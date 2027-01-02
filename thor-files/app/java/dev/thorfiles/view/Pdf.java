@@ -15,6 +15,7 @@ import android.os.ProxyFileDescriptorCallback;
 import android.os.RemoteException;
 import android.os.storage.StorageManager;
 import android.system.ErrnoException;
+import android.system.Os;
 import android.system.OsConstants;
 
 import dev.thorfiles.app.Deck;
@@ -25,6 +26,7 @@ import dev.thorfiles.fs.StoppedException;
 
 import java.io.Closeable;
 import java.io.File;
+import java.io.FileDescriptor;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.concurrent.CountDownLatch;
@@ -34,6 +36,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 /** An open PDF file. All calls block, and one thread after the other may make them. {@link PdfService} does the work. */
 final class Pdf implements Closeable {
     private static final String DAMAGED = "This page is damaged.";
+    /** The largest file that is read as a whole when Android can't hand it over piece by piece. */
+    private static final long MOST_IN_MEMORY = 256 << 20;
 
     private static final AtomicInteger NUMBER = new AtomicInteger();
     private static Handler readers;
@@ -127,7 +131,7 @@ final class Pdf implements Closeable {
             while (comes && !l.there.await(200, TimeUnit.MILLISECONDS)) stop.check();
             if (closed) throw new StoppedException();
             if (l.binder == null) throw new SourceException(SourceException.Kind.UNSUPPORTED, "Android didn't start the process that draws PDF files.");
-            try (ParcelFileDescriptor file = file()) {
+            try (ParcelFileDescriptor file = file(stop)) {
                 call(PdfService.OPEN, in -> {
                     in.writeCharArray(password);
                     file.writeToParcel(in, 0);
@@ -178,10 +182,44 @@ final class Pdf implements Closeable {
         connect(Stop.NEVER);
     }
 
-    private ParcelFileDescriptor file() throws IOException {
+    private ParcelFileDescriptor file(Stop stop) throws IOException {
         File real = spot.source.file(spot.path);
         if (real != null) return ParcelFileDescriptor.open(real, ParcelFileDescriptor.MODE_READ_ONLY);
         Feed feed = new Feed(spot);
+        try {
+            return pieces(feed);
+        } catch (IOException | RuntimeException e) {
+            try (feed) {
+                return whole(feed, stop);
+            }
+        }
+    }
+
+    /** For an Android that can't do {@link #pieces}. Only in memory, because the file can be a private one. */
+    private ParcelFileDescriptor whole(Feed feed, Stop stop) throws IOException {
+        long n = feed.size();
+        if (n > MOST_IN_MEMORY) throw new SourceException(SourceException.Kind.UNSUPPORTED, "This PDF file is too large to open from here. A copy of it on the device opens.");
+        try {
+            FileDescriptor f = Os.memfd_create("pdf", 0);
+            try {
+                byte[] b = new byte[1 << 20];
+                int r;
+                for (long at = 0; (r = feed.read(at, b, 0, b.length)) > 0; at += r) {
+                    stop.check();
+                    if (closed) throw new StoppedException();
+                    for (int done = 0; done < r; ) done += Os.write(f, b, done, r - done);
+                }
+                return ParcelFileDescriptor.dup(f);
+            } finally {
+                Os.close(f);
+            }
+        } catch (ErrnoException e) {
+            throw e.rethrowAsIOException();
+        }
+    }
+
+    /** What the process reads is asked for here, piece by piece. */
+    private ParcelFileDescriptor pieces(Feed feed) throws IOException {
         return context.getSystemService(StorageManager.class).openProxyFileDescriptor(ParcelFileDescriptor.MODE_READ_ONLY, new ProxyFileDescriptorCallback() {
             @Override
             public long onGetSize() throws ErrnoException {
