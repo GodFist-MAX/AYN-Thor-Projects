@@ -156,14 +156,22 @@ final class FileTable {
         int at = blocks[row >> BITS].name[row & MASK];
         byte[] p = pages[at >>> 16];
         at &= 0xffff;
-        boolean wide = (p[at] & WIDE) != 0;
-        int n = length(p, at + 1);
-        char[] s = new char[n];
-        copy(p, at + 4, n, wide, s);
+        char[] s = new char[length(p, at + 1)];
+        copy(p, at + 4, s.length, (p[at] & WIDE) != 0, s);
         return new String(s);
     }
 
-    /** Writes the name into the array, the way {@link Fold} makes it, and returns how long it is. Makes no garbage. */
+    /** Writes the name into the array, and returns how long it is. Makes no garbage. */
+    int letters(int row, char[] into) {
+        int at = blocks[row >> BITS].name[row & MASK];
+        byte[] p = pages[at >>> 16];
+        at &= 0xffff;
+        int n = length(p, at + 1);
+        copy(p, at + 4, n, (p[at] & WIDE) != 0, into);
+        return n;
+    }
+
+    /** The same with the name that {@link Fold} makes of it. */
     int folded(int row, char[] into) {
         int at = blocks[row >> BITS].name[row & MASK];
         byte[] p = pages[at >>> 16];

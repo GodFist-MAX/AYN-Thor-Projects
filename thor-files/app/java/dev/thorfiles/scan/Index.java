@@ -46,6 +46,7 @@ final class Index implements Events.Listener, Ops.Listener, Closeable {
     private final Pulse pulse = new Pulse("thorfiles-index", 50, this::work);
     private final ConcurrentLinkedQueue<Runnable> inbox = new ConcurrentLinkedQueue<>();
     private final List<Closeable> ears = new ArrayList<>();
+    private final List<Crew<?>> friends = new CopyOnWriteArrayList<>();
     private final Map<String, IOException> lost = new ConcurrentHashMap<>();
     private volatile boolean starting = true;
 
@@ -190,9 +191,19 @@ final class Index implements Events.Listener, Ops.Listener, Closeable {
         });
     }
 
+    /** These work with the same files, so they also have to stop when a place goes away. */
+    void join(Crew<?> friend) {
+        friends.add(friend);
+    }
+
+    void part(Crew<?> friend) {
+        friends.remove(friend);
+    }
+
     /** Ends everything that works with this source, because it is being taken out or was locked. */
     void leave(String source) {
         walk.leave(source);
+        for (Crew<?> c : friends) c.leave(source);
         send(() -> {
             for (int top : tops) if (isIn(table.source(top), source, "/")) table.drop(top);
             lost.putIfAbsent(source, new SourceException(SourceException.Kind.OFFLINE, "That place isn't there any more."));

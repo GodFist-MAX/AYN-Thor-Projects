@@ -44,6 +44,14 @@ abstract class Crew<T> implements Closeable {
     /** Does the job, and gives back those that come next. It gets its sources from what is held, and ends soon after the stop. */
     protected abstract Collection<T> work(T job, Held held, Stop stop) throws IOException;
 
+    /**
+     * What to do when nothing waits any more, or null. So somebody with a long list can always give the job that matters
+     * most by now. It is asked with the lock of the crew, and has to answer at once.
+     */
+    protected T next() {
+        return null;
+    }
+
     /** This job failed, and the work goes on. */
     protected void failed(T job, IOException why) {
     }
@@ -87,6 +95,12 @@ abstract class Crew<T> implements Closeable {
             gone.clear();
         }
         add(jobs);
+    }
+
+    /** There is something new for {@link #next}. */
+    final synchronized void wake() {
+        for (T job; !closed && threads < most && (job = next()) != null; ) go(job);
+        notifyAll();
     }
 
     private void add(Collection<T> jobs) {
@@ -163,7 +177,7 @@ abstract class Crew<T> implements Closeable {
 
     /** The next job, or null if the thread isn't needed any more. */
     private synchronized T take(StopSwitch[] stop, boolean[] last) {
-        while (waiting.isEmpty() && working > 0 && !closed) {
+        while (!closed && !isMore() && working > 0) {
             try {
                 wait();
             } catch (InterruptedException e) {
@@ -178,6 +192,11 @@ abstract class Crew<T> implements Closeable {
         }
         last[0] = --threads == 0;
         return null;
+    }
+
+    private boolean isMore() {
+        for (T job; waiting.isEmpty() && (job = next()) != null; ) if (!gone.contains(place(job))) waiting.push(job);
+        return !waiting.isEmpty();
     }
 
     private synchronized void done(Collection<T> next) {

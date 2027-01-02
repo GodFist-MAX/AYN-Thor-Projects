@@ -204,16 +204,31 @@ final class Place implements FileSource {
         return all;
     }
 
-    /** Everything in there, itself left out, in the order of the paths. */
-    synchronized Set<String> all(String folder) {
-        Set<String> all = new TreeSet<>();
+    /** Everything in there that can be read, itself left out. */
+    synchronized List<FileItem> items(String folder) {
+        List<FileItem> all = new ArrayList<>();
         if (find(folder) == null) return all;
         for (String f : folders(folder)) {
             boolean hidden = false;
             for (String d : denied) hidden |= FilePath.isIn(d, f);
-            if (!hidden) find(f).kids.forEach((name, k) -> all.add(item(FilePath.join(f, name), k).toString()));
+            if (!hidden) find(f).kids.forEach((name, k) -> all.add(item(FilePath.join(f, name), k)));
         }
         return all;
+    }
+
+    /** The same in words, in the order of the paths. */
+    Set<String> all(String folder) {
+        Set<String> all = new TreeSet<>();
+        for (FileItem i : items(folder)) all.add(i.toString());
+        return all;
+    }
+
+    /** What is in a file, or "" if it isn't there. */
+    synchronized String read(String path) {
+        Node n = find(path);
+        byte[] b = new byte[n == null ? 0 : (int) n.size];
+        for (int i = 0; i < b.length; i++) b[i] = n.bytes.at(i);
+        return new String(b, StandardCharsets.UTF_8);
     }
 
     Spot spot(String path) {
