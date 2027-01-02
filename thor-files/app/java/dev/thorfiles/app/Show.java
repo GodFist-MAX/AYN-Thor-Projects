@@ -250,6 +250,10 @@ final class Show {
         return new ArrayList<>(STACK);
     }
 
+    static boolean isFront(Entry e) {
+        return !STACK.isEmpty() && STACK.get(STACK.size() - 1) == e;
+    }
+
     /** The screen that can be seen on this display, or null. */
     static Screen on(Stage s) {
         for (int i = STACK.size() - 1; i >= 0; i--) {

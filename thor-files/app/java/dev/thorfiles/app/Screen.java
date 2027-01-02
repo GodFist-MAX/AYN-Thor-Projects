@@ -133,6 +133,11 @@ public abstract class Screen {
         return entry != null;
     }
 
+    /** Whether no other screen lies above this one. */
+    protected final boolean isFront() {
+        return entry != null && Show.isFront(entry);
+    }
+
     /** Builds the views again. */
     protected final void again() {
         if (entry != null) entry.again();

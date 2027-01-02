@@ -136,7 +136,10 @@ final class PaneView extends LinearLayout implements FileRows.Taps, Crumbs.Taps,
     /** Any touch makes this the pane in use, also one where nothing is. */
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
-        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) pane.home.use(pane);
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            pane.home.use(pane);
+            if (e.getY() >= middle.getTop()) pane.home.touched(pane);
+        }
         return super.dispatchTouchEvent(e);
     }
 
@@ -148,7 +151,9 @@ final class PaneView extends LinearLayout implements FileRows.Taps, Crumbs.Taps,
         return list;
     }
 
+    /** The path bar, at its end, where the open folder is. */
     View path() {
+        path.toEnd();
         return path;
     }
 

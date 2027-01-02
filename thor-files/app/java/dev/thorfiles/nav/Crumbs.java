@@ -233,7 +233,12 @@ final class Crumbs extends Drawn implements PadView {
     @Override
     public void enter(Press.Key way, Rect from) {
         fit();
-        chosen = way == Press.Key.RIGHT ? 0 : shown.size() - 1;
+        // Back from a menu, it stays at the part that the menu was for.
+        if (way != null) chosen = way == Press.Key.RIGHT ? 0 : shown.size() - 1;
+    }
+
+    void toEnd() {
+        chosen = -1;
     }
 
     @Override

@@ -89,6 +89,12 @@ abstract class DeckActivity extends Activity {
         finish();
     }
 
+    /** The stage uses Back like the B button. Only when no view had the focus does it come here, and it must not end the app. */
+    @Override
+    public void onBackPressed() {
+        stage.requestFocus();
+    }
+
     @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);

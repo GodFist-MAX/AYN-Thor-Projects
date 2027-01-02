@@ -162,6 +162,9 @@ public final class Home extends Screen implements Tree.Taps {
             l.addView(width < HINTS ? tools : toolsAndHints(k));
             Kit.fill(top, l);
         }
+        Stage.of(tools).messagesAbove(tools);
+        // The display of the pane in use, unless the user is busy with a screen above the panes.
+        if (isFront()) Stages.use(Stage.of(front.view()));
         show();
     }
 
@@ -251,6 +254,8 @@ public final class Home extends Screen implements Tree.Taps {
         }
         if (tree != null) tree.close();
         tree = null;
+        Stage at = tools == null ? null : Stage.of(tools);
+        if (at != null) at.messagesAbove(null);
         tools = null;
         hintsPlace = null;
         switches = null;
@@ -426,6 +431,7 @@ public final class Home extends Screen implements Tree.Taps {
             }
         }
         PaneModel now = within(f, first.view()) || tree != null && f == tree.list() ? first : within(f, second.view()) ? second : front;
+        if (ringShows() && now.view() != null && f == now.view().target()) now.pointed = true;
         if (now != front) {
             front = now;
             show();
@@ -458,7 +464,15 @@ public final class Home extends Screen implements Tree.Taps {
 
     /** The user touches something in this pane. */
     void use(PaneModel p) {
+        leaving = 0;
         if (p != front) focusList(p);
+    }
+
+    /** The user touches the files of this pane. */
+    void touched(PaneModel p) {
+        if (!p.pointed) return;
+        p.pointed = false;
+        if (tools != null) tools.update();
     }
 
     private static void focus(View v) {
@@ -479,8 +493,9 @@ public final class Home extends Screen implements Tree.Taps {
     protected boolean press(Press p) {
         PaneView v = front.view();
         if (v == null) return false;
+        if (!p.is(Press.Key.B)) leaving = 0;
         boolean inList = inList();
-        if (p.is(Press.Key.X) && inList) {
+        if (p.is(Press.Key.X) && inList && (front.spot() == null || front.pointed)) {
             if (front.spot() != null) v.markCurrent(p.again);
             return true;
         }
@@ -500,7 +515,7 @@ public final class Home extends Screen implements Tree.Taps {
             case UP:
             case DOWN:
                 // Straight from list to list, past the bars between them. Start and L3 lead to those.
-                if (!inList || !Deck.onBoth() || k != (front.first ? Press.Key.DOWN : Press.Key.UP) || !v.list().atEnd(k)) return false;
+                if (!inList || !ringShows() || !Deck.onBoth() || k != (front.first ? Press.Key.DOWN : Press.Key.UP) || !v.list().atEnd(k)) return false;
                 focusList(opposite(front));
                 return true;
             case B:
@@ -512,7 +527,7 @@ public final class Home extends Screen implements Tree.Taps {
                 else if (!front.up()) leave();
                 return true;
             case Y:
-                if (!inList) return false;
+                if (!inList || front.spot() != null && !front.pointed && front.marked().isEmpty()) return false;
                 if (front.spot() == null) v.placeMenu();
                 else menuHere();
                 return true;
@@ -756,13 +771,14 @@ public final class Home extends Screen implements Tree.Taps {
         typed = (now - typedAt < TYPING ? typed : "") + new String(Character.toChars(c));
         typedAt = now;
         front.view().find(typed);
+        Stages.front().showRing(true);
         return true;
     }
 
     @Override
     protected List<Hints.Hint> hints(boolean second) {
         List<Hints.Hint> all = new ArrayList<>();
-        Pick pick = front.pick(), folder = front.pickFolder();
+        Pick pick = front.pick(front.current), folder = front.pickFolder();
         for (Action a : Registry.get().actions()) {
             Pick what = a.items ? pick : folder;
             if (a.button() == null || a.button().second != second || what == null || !a.fits(what)) continue;

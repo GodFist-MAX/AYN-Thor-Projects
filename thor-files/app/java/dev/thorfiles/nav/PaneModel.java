@@ -17,6 +17,8 @@ final class PaneModel implements Pane, Tab.Owner {
     private int at;
     private PaneView view;
     FileItem current;
+    /** Whether the user can know which file that is. After a touch in the list nobody does until the ring shows again. */
+    boolean pointed;
     /** Files were sent to the folder that it shows, and the first of them should be seen when they arrive. */
     boolean expects;
 
@@ -179,7 +181,7 @@ final class PaneModel implements Pane, Tab.Owner {
 
     /** What an action would be about now, or null while the places show. */
     Pick pick() {
-        return pick(current);
+        return pick(pointed ? current : null);
     }
 
     Pick pick(FileItem item) {

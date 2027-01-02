@@ -75,7 +75,10 @@ final class Buttons implements Pad.Target {
             s.press(p);
             return;
         }
-        if (c.press(p)) return;
+        if (c.press(p)) {
+            if (Stages.front() != null) Stages.front().showRing(true);
+            return;
+        }
         Stage o = Stages.of(!s.top);
         if (o != null && Show.on(o) == c && s.isEmpty() && !o.isEmpty()) {
             // The screen has its buttons on the other display.
@@ -99,9 +102,9 @@ final class Buttons implements Pad.Target {
 
     private static void other(Stage s) {
         Stage o = Stages.of(!s.top);
-        if (o == null) return;
+        // Where nothing can be pressed, the focus would be lost.
+        if (o == null || o.isEmpty()) return;
         Stages.use(o);
-        o.ensureFocus();
     }
 
     @Override

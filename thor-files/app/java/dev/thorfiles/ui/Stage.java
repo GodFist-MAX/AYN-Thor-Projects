@@ -15,6 +15,7 @@ import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
+import android.view.ViewTreeObserver;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.animation.DecelerateInterpolator;
@@ -62,14 +63,16 @@ public final class Stage extends FrameLayout {
     private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG), edgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final DecelerateInterpolator ease = new DecelerateInterpolator(1.6f);
     private final Outline outline = new Outline();
-    private final Rect rect = new Rect(), from = new Rect();
+    private final Rect rect = new Rect(), from = new Rect(), drawnAt = new Rect();
     private final RectF ring = new RectF(), glideFrom = new RectF(), drawn = new RectF();
     private final float density;
     private View focus;
     private boolean ringOn, fullScreen;
     private long glideStart;
+    private final ViewTreeObserver.OnPreDrawListener follow = this::follow;
     private Runnable onFocus;
     private Supplier<View> first;
+    private View low;
     private Grip grip;
     /** The view that had the gesture before knows that it is over for it. */
     private boolean handedOver;
@@ -209,15 +212,33 @@ public final class Stage extends FrameLayout {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        getViewTreeObserver().addOnPreDrawListener(follow);
         bars();
+    }
+
+    /** Before each frame: views were built again or went away, or moved because something around them scrolls. */
+    private boolean follow() {
+        ensureFocus();
+        if (ringOn && focus != null && ringRect(focus, rect) && !rect.equals(drawnAt)) invalidate();
+        return true;
     }
 
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        getViewTreeObserver().removeOnPreDrawListener(follow);
         letGo();
         effects.removeAllViews();
         Stages.out(this);
+    }
+
+    /** Android brings keys only to a window in which some view has its focus, and a text field that is done leaves none. */
+    @Override
+    public void clearChildFocus(View child) {
+        super.clearChildFocus(child);
+        post(() -> {
+            if (findFocus() == null) requestFocus();
+        });
     }
 
     @Override
@@ -273,12 +294,23 @@ public final class Stage extends FrameLayout {
         return all;
     }
 
+    /** Messages stand above this view, such as a bar with buttons at the bottom of a screen. Null for none. */
+    public void messagesAbove(View bar) {
+        low = bar;
+    }
+
     /** Shows one short message at the bottom, in place of the one before. Null takes it away. */
     void message(View v) {
         messages.removeAllViews();
         if (v == null) return;
         LayoutParams p = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        p.setMargins(dp(16), dp(16), dp(16), dp(72));
+        int bottom = dp(72);
+        if (low != null && low.isShown()) {
+            rect.set(0, 0, low.getWidth(), low.getHeight());
+            offsetDescendantRectToMyCoords(low, rect);
+            bottom = Math.max(bottom, getHeight() - getPaddingBottom() - rect.top + dp(12));
+        }
+        p.setMargins(dp(16), dp(16), dp(16), bottom);
         messages.addView(v, p);
         v.setTranslationY(dp(16));
         v.setAlpha(0);
@@ -311,7 +343,8 @@ public final class Stage extends FrameLayout {
         setFocus(v, null);
     }
 
-    void showRing(boolean on) {
+    /** The ring around what has the focus shows while the user works with the buttons. */
+    public void showRing(boolean on) {
         if (ringOn == on) return;
         ringOn = on;
         glideStart = 0;
@@ -562,7 +595,7 @@ public final class Stage extends FrameLayout {
 
     /** What the A button does now, in words, or null. */
     public String hint() {
-        if (focus == null) return null;
+        if (!usable(focus)) return null;
         String h = focus instanceof PadView ? ((PadView) focus).hint() : null;
         if (h != null) return h;
         CharSequence d = focus.getContentDescription();
@@ -662,14 +695,10 @@ public final class Stage extends FrameLayout {
     @Override
     protected void dispatchDraw(Canvas c) {
         super.dispatchDraw(c);
-        if (!ringOn) return;
-        if (!usable(focus)) {
-            // Views were built again or went away. The next frame finds the focus a new place.
-            post(this::ensureFocus);
-            return;
-        }
+        if (!ringOn || !usable(focus) || !ringRect(focus, rect)) return;
+        drawnAt.set(rect);
         // A list keeps the focus while its rows are on the way, but there is nothing to show it on.
-        if (focus instanceof PadView && !((PadView) focus).takesFocus() || !ringRect(focus, rect)) return;
+        if (focus instanceof PadView && !((PadView) focus).takesFocus()) return;
         ring.set(rect);
         float in = dp(2.5) / 2f + dp(1);
         ring.inset(in, in);
