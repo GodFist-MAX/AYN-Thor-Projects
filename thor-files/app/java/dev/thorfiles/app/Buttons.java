@@ -151,7 +151,7 @@ final class Buttons implements Pad.Target {
         Screen c = current();
         if (!second && s.hint() != null) all.add(new Hints.Hint("A", s.hint()));
         if (c == null) {
-            if (!second && s.front() != null) all.add(new Hints.Hint("B", "Close"));
+            if (!second && s.front() != null && !"Close".equals(s.hint())) all.add(new Hints.Hint("B", "Close"));
             return all;
         }
         List<Hints.Hint> own = c.hints(second);

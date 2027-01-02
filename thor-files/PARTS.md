@@ -153,7 +153,7 @@ A `Sign` is the line that stays visible while something runs. It stands at the e
 Everything that shows is built with a `Kit`, and looks right in every skin, text size and on both displays because of that:
 
 ```java
-Kit k = Kit.of(top);              // k.pane(true) for the color of the lower pane
+Kit k = Kit.of(top);              // for the bottom display: Kit.of(bottom).pane(true)
 Kit.fill(top, k.scroll(k.pad(k.column(
         k.head("Server"),
         k.field("Address", address).mono().onChange(s -> address = s),
@@ -161,6 +161,10 @@ Kit.fill(top, k.scroll(k.pad(k.column(
         k.toggle("Connect by itself", null, auto, b -> auto = b),
         k.flow(k.mainButton(Icons.CHECK, "Connect", this::connect), k.button("Cancel", this::close))), 14, 10)));
 ```
+
+**Each display needs a kit of its own:** `Kit.of(top)` for everything on the top one, `Kit.of(bottom).pane(true)` for everything on the bottom one. `pane(true)` is the color of the lower pane. The displays can have different densities, and a view has the sizes of the kit that made it. With the wrong kit, a tap into a text field even ends the app, because Android puts the field's handles on the other display. Builds with `DEV=1` say so when a view stands on the wrong display.
+
+Count on little room: the Thor's top display has 832 × 468 dp, the bottom one 538 × 468 dp. In one-screen mode a screen gets either of them, and the user can choose larger text.
 
 | For | Use |
 |---|---|

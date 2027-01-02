@@ -45,17 +45,21 @@ public final class Theme {
         return textScale;
     }
 
-    /** Looks at the choice, at Android's mode and colors and at the clock. Says so if anything is different from before. */
-    public static void update(Context c) {
+    /**
+     * Looks at the choice, at Android's mode and colors and at the clock. Tells everybody if anything is different from
+     * before, and returns whether it was.
+     */
+    public static boolean update(Context c) {
         boolean dark = isNight(c);
         Skin s = skin(c, dark ? night : day, dark);
         String now = s.id + dark + s.ground + s.text + s.a + s.b + s.card + textScale + c.getResources().getConfiguration().fontScale;
-        if (now.equals(made)) return;
+        if (now.equals(made)) return false;
         boolean first = made.isEmpty();
         made = now;
         Look.use(new Look(s));
-        if (first) return;
+        if (first) return false;
         for (Runnable r : LISTENERS) r.run();
+        return true;
     }
 
     private static boolean isNight(Context c) {
