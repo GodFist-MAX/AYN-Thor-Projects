@@ -271,6 +271,60 @@ public final class Rope implements CharSequence {
         }
     }
 
+    /** Goes through the lines one after the other, which is much faster than looking for each of them. */
+    static final class Lines {
+        private final Walk walk;
+        private final int most;
+        private String part;
+        private int i;
+        private boolean over, cr;
+
+        /** Starts with the given line. What is longer than most is cut off. */
+        Lines(Rope r, int line, int most) {
+            this.most = most;
+            int start = r.lineStart(line);
+            walk = new Walk(r, start);
+            Leaf leaf = walk.next();
+            part = leaf == null ? "" : leaf.once();
+            i = leaf == null ? 0 : start - walk.at;
+        }
+
+        /** The next line without its break; null behind the last one. */
+        String next() {
+            if (over) return null;
+            StringBuilder longer = null;
+            while (true) {
+                if (i >= part.length()) {
+                    Leaf leaf = walk.next();
+                    if (leaf == null) {
+                        over = true;
+                        return longer == null ? "" : longer.toString();
+                    }
+                    part = leaf.once();
+                    i = cr && part.charAt(0) == '\n' ? 1 : 0;
+                    cr = false;
+                    continue;
+                }
+                cr = false;
+                int from = i, end = i, n = part.length();
+                char c = 0;
+                while (end < n && (c = part.charAt(end)) != '\n' && c != '\r') end++;
+                if (end < n) {
+                    i = end + 1;
+                    if (c == '\r') {
+                        if (i == n) cr = true;
+                        else if (part.charAt(i) == '\n') i++;
+                    }
+                    if (longer == null) return part.substring(from, Math.min(end, from + most));
+                    return longer.append(part, from, Math.min(end, from + Math.max(0, most - longer.length()))).toString();
+                }
+                i = n;
+                if (longer == null) longer = new StringBuilder();
+                longer.append(part, from, Math.min(end, from + Math.max(0, most - longer.length())));
+            }
+        }
+    }
+
     // ---------- lines ----------
 
     /** The line that holds a position, counted from 0. Between \r and \n the line isn't over yet. */

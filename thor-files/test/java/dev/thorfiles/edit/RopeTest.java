@@ -116,6 +116,28 @@ public final class RopeTest {
     }
 
     @Test
+    public void linesInTurn() {
+        for (int seed = 0; seed < 20; seed++) {
+            Random r = new Random(seed);
+            Rope t = loaded(random(r, 4000));
+            for (int i = 0; i < 30; i++) {
+                int at = TextDoc.snap(t, r.nextInt(t.length()));
+                t = t.replace(at, at, r.nextBoolean() ? "\n" : "\r");
+            }
+            int from = r.nextInt(t.lines()), line = from;
+            Rope.Lines lines = new Rope.Lines(t, from, 1 << 20);
+            for (String l = lines.next(); l != null; l = lines.next()) Check.same(t.line(line++), l, "line " + (line - 1));
+            Check.same(t.lines(), line);
+            lines = new Rope.Lines(t, 0, 7);
+            line = 0;
+            for (String l = lines.next(); l != null; l = lines.next()) {
+                String whole = t.line(line++);
+                Check.same(whole.substring(0, Math.min(7, whole.length())), l);
+            }
+        }
+    }
+
+    @Test
     public void emptyText() {
         Check.same(1, Rope.EMPTY.lines());
         Check.same(0, Rope.EMPTY.lineAt(0));
