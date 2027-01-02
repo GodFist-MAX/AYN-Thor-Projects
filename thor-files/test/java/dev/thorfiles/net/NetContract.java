@@ -268,7 +268,8 @@ final class NetContract {
             proxy.cutNow();
             that(SourceContract.list(far, top).containsKey("break.bin"), "the list after a break");
             write(s, p, SourceContract.bytes(6_000_001, 8), true);
-            fails(Kind.DAMAGED, () -> read(c, 4_000_000, 200_000));
+            // Not from where it was, because what comes next there is in the memory already.
+            fails(Kind.DAMAGED, () -> read(c, 0, 200_000));
         }
     }
 
