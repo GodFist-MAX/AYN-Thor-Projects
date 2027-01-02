@@ -513,6 +513,12 @@ public final class Home extends Screen implements Tree.Taps {
         focusList(opposite(forTools()));
     }
 
+    /** Whoever has made or found an item with a button in one of the bars goes on with it in the files. */
+    void toItem(PaneModel p) {
+        View f = p == front && p.view() != null && Stages.front() != null ? Stages.front().focus() : null;
+        if (f != null && f != p.view().target() && (within(f, tools) || within(f, p.view()))) focusList(p);
+    }
+
     private void inUse(PaneModel p) {
         if (look != null && look.from != p) endLook();
         if (p == front) return;

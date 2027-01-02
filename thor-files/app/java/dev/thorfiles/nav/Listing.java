@@ -58,7 +58,7 @@ final class Listing {
     private List<FileItem> shown = Collections.emptyList();
     private Order order;
     private Predicate<FileItem> filter;
-    private boolean loading, loaded, open, waiting;
+    private boolean loading, loaded, open, waiting, due;
     /** Whether the user may be asked for what is missing, such as a password. */
     private boolean asks;
     private int version;
@@ -124,6 +124,7 @@ final class Listing {
             waiting = true;
             return;
         }
+        due = true;
         Work.never(again);
         Work.later(Math.max(60, lastRead + QUIET - System.currentTimeMillis()), again);
     }
@@ -140,7 +141,7 @@ final class Listing {
 
     private void read() {
         loading = true;
-        waiting = false;
+        waiting = due = false;
         lastRead = System.currentTimeMillis();
         boolean first = !loaded, look = watch == null && notes == null, ask = asks;
         Order by = order;
@@ -312,6 +313,11 @@ final class Listing {
 
     boolean loaded() {
         return loaded;
+    }
+
+    /** Whether it is read, and nothing has changed since then as far as anybody knows. */
+    boolean settled() {
+        return loaded && !loading && !waiting && !due;
     }
 
     /** Why it can't be read, or null. */

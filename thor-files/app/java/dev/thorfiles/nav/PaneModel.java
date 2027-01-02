@@ -230,6 +230,7 @@ final class PaneModel implements Pane, Tab.Owner {
         expects = false;
         current = null;
         tab().go(folder, item);
+        if (item != null) home.toItem(this);
     }
 
     @Override

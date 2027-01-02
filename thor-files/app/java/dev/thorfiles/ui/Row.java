@@ -296,7 +296,7 @@ public class Row extends Drawn {
     }
 
     @Override
-    boolean isPart(float x, float y) {
+    protected boolean isPart(float x, float y) {
         return iconBox() > 0 && x < k.dp(12) + iconBox() + k.dp(6);
     }
 }

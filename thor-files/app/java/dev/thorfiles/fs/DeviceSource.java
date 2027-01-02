@@ -269,11 +269,16 @@ public final class DeviceSource implements FileSource {
                     throw new SourceException(SourceException.Kind.DAMAGED,
                             quoted(path) + " didn't arrive whole: " + written + " of " + size + " bytes.");
                 }
+                if (time >= 0) Files.setLastModifiedTime(part, FileTime.fromMillis(time));
                 out.force(true);
                 out.close();
-                if (time >= 0) Files.setLastModifiedTime(part, FileTime.fromMillis(time));
-                if (replace) Files.move(part, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                else moveToFree(part, target, false);
+                if (replace) {
+                    FileTime now = time >= 0 ? FileTime.fromMillis(time) : Files.getLastModifiedTime(part);
+                    renameOver(part, target);
+                    setTimeIfPossible(target, now);
+                } else {
+                    moveToFree(part, target, false);
+                }
                 done = true;
                 settle(target.getParent());
             } catch (FileAlreadyExistsException e) {
@@ -298,10 +303,12 @@ public final class DeviceSource implements FileSource {
      * is there, and the rename then goes over that: between a check and a plain rename, another app could put a file there.
      */
     private static void moveToFree(Path from, Path to, boolean folder) throws IOException {
+        FileTime time = Files.getLastModifiedTime(from, LinkOption.NOFOLLOW_LINKS);
         if (folder) Files.createDirectory(to);
         else Files.createFile(to);
         try {
-            Files.move(from, to, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            if (!folder) setTimeIfPossible(to, time);
+            renameOver(from, to);
             // Two names of one file make a rename that reports success and does nothing.
             if (attributes(from) != null) throw new FileSystemException(from.toString(), to.toString(), "the rename did nothing");
         } catch (IOException | RuntimeException e) {
@@ -311,6 +318,41 @@ public final class DeviceSource implements FileSource {
                 // The first failure is the one that counts.
             }
             throw e;
+        }
+    }
+
+    /**
+     * Puts a file in the place of another one, and it keeps its date. Also for parts that keep files on shared storage by
+     * themselves. Linux writes the date of the file that is gone to the disk once more, at once or a little later, and
+     * Android's storage service looks that file up by its name, where the new one is by then. So the new one would get the
+     * old date, and nobody would see it before the next start of the device. A file that is open for writing is found
+     * without its name, so the old one has to be, until it is gone.
+     *
+     * <p>In case a device does that in another way, {@link DeviceSource} gives both files the same date as well.
+     */
+    public static void renameOver(Path from, Path to) throws IOException {
+        FileChannel old = null;
+        try {
+            if (Files.isRegularFile(to, LinkOption.NOFOLLOW_LINKS)) old = FileChannel.open(to, StandardOpenOption.WRITE);
+        } catch (IOException ignored) {
+            // Shared storage has no files that are only for reading, so this is another place, and it goes without.
+        }
+        try {
+            Files.move(from, to, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            try {
+                if (old != null) old.close();
+            } catch (IOException ignored) {
+                // Nothing was written to it.
+            }
+        }
+    }
+
+    private static void setTimeIfPossible(Path p, FileTime time) {
+        try {
+            Files.setLastModifiedTime(p, time);
+        } catch (IOException ignored) {
+            // The date isn't worth losing the file for.
         }
     }
 
@@ -511,10 +553,11 @@ public final class DeviceSource implements FileSource {
         if (says(e, "read-only")) {
             return new SourceException(SourceException.Kind.DENIED, name + " can only be read.", e);
         }
-        if (says(e, "not connected") || says(e, "no such device")) {
+        if (says(e, "not connected") || says(e, "connection abort") || says(e, "no such device")) {
             return new SourceException(SourceException.Kind.OFFLINE, name + " isn't connected any more.", e);
         }
-        if (says(e, "input/output error") || says(e, "structure needs cleaning")) {
+        // The first one is what Android says, the second one Linux.
+        if (says(e, "i/o error") || says(e, "input/output error") || says(e, "structure needs cleaning")) {
             return new SourceException(SourceException.Kind.DAMAGED, name + " has a fault at " + quoted(path) + ".", e);
         }
         if (e instanceof AccessDeniedException || says(e, "permitted") || says(e, "denied")) {

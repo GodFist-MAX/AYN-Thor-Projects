@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- To go on copying, moving and deleting while another app is in front, or the displays are off. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- So that the processor doesn't fall asleep in the middle of it. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- To show how far it is, with buttons to pause and to stop it. The app asks for this when a task takes longer, and works without it. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application>
+        <!-- Runs while there are tasks, and ends with the last one. -->
+        <service
+            android:name=".ops.screens.JobService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+    </application>
+</manifest>

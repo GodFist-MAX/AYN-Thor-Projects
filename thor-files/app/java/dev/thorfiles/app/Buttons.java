@@ -14,7 +14,9 @@ import dev.thorfiles.ui.Stage;
 import dev.thorfiles.ui.Stages;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Who gets a press, in this order: an overlay in front, alone; the screen on the display in use; what has the focus and
@@ -157,6 +159,9 @@ final class Buttons implements Pad.Target {
         for (Hints.Hint h : own) back |= h.button.equals("B");
         if (!back) all.add(new Hints.Hint("B", "Back"));
         all.addAll(own);
+        // What several buttons do alike stands there once.
+        Set<String> there = new HashSet<>();
+        all.removeIf(h -> !there.add(h.text));
         return all;
     }
 }
