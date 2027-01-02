@@ -85,7 +85,8 @@ public final class Volumes {
             p.at(id, "/");
             try {
                 StatFs f = new StatFs(source.file("/").getPath());
-                String free = Texts.size(f.getAvailableBytes()) + " free of " + Texts.size(f.getTotalBytes());
+                // If it takes two lines, the second one begins with "of".
+                String free = Texts.size(f.getAvailableBytes()) + " free of\u00a0" + Texts.size(f.getTotalBytes()).replace(' ', '\u00a0');
                 p.note(id.equals(INTERNAL) || label == null || label.equalsIgnoreCase(name()) ? free : label + ", " + free);
                 p.used(1 - f.getAvailableBytes() / (double) f.getTotalBytes());
             } catch (IllegalArgumentException e) {

@@ -8,30 +8,45 @@ import android.widget.LinearLayout;
 import dev.thorfiles.app.Deck;
 import dev.thorfiles.app.Prefs;
 import dev.thorfiles.ui.Btn;
+import dev.thorfiles.ui.Icon;
 import dev.thorfiles.ui.Icons;
 import dev.thorfiles.ui.Kit;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
- * What can be done in the pane in use. Each tool keeps its place, also while it can't be used, so that the hand finds it
- * without looking. The user chooses them.
+ * What can be done in the pane in use. The bar lies beside that pane or even on the other display, so it takes its color
+ * and says which one it is. Each tool keeps its place, also while it can't be used, so that the hand finds it without
+ * looking. The user chooses them.
  */
 final class ToolBar extends LinearLayout {
     private static final String TOOLS = "tools";
-    private static final List<String> NORMAL = Arrays.asList("core.places", "ops.copy", "ops.move", "ops.trash", "ops.rename", "ops.new-folder", "ops.undo",
+    private static final List<String> NORMAL = Arrays.asList("ops.copy", "ops.move", "ops.trash", "ops.rename", "ops.new-folder", "ops.undo",
             "ops.search", "core.view", "core.swap", "core.screens", "core.settings");
 
     private final List<Command> tools = new ArrayList<>();
     private final List<Btn> buttons = new ArrayList<>();
-    private final HorizontalScrollView scroll;
+    private final Kit k;
+    private final Home home;
+    /** Says for which pane the tools are, one for the first and one for the second. Empty while only one pane can be seen. */
+    private final Btn[] panes;
+    private final Btn menu;
+    private final View edge;
 
-    ToolBar(Kit k, Home home) {
+    ToolBar(Kit k, Home home, boolean bothPanes) {
         super(k.context);
+        this.k = k;
+        this.home = home;
         setBackgroundColor(k.look.bar);
+        edge = new View(k.context);
+        edge.setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, k.dp(2)));
+        panes = bothPanes ? new Btn[] {paneButton(false), paneButton(true)} : new Btn[0];
+        for (Btn b : panes) addView(b);
+        if (bothPanes) addView(rule());
         LinearLayout l = k.line();
         k.pad(l, 4, 1);
         Map<String, Command> all = home.commands();
@@ -47,18 +62,42 @@ final class ToolBar extends LinearLayout {
             buttons.add(b);
             l.addView(b);
         }
-        scroll = new HorizontalScrollView(k.context);
+        HorizontalScrollView scroll = new HorizontalScrollView(k.context);
         scroll.setHorizontalScrollBarEnabled(false);
         scroll.setFocusable(false);
         scroll.setEdgeEffectColor(k.accent);
         scroll.addView(l);
         addView(scroll, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+        addView(rule());
+        menu = k.toolButton(Icons.MORE, "Menu", home::menuHere);
+        addView(menu);
+    }
+
+    private Btn paneButton(boolean second) {
+        boolean both = Deck.onBoth();
+        String name = both ? second ? "Lower" : "Upper" : second ? "Right" : "Left";
+        Icon icon = both ? second ? Icons.DECK_BOTTOM : Icons.DECK_TOP : second ? Icons.PANE_RIGHT : Icons.PANE_LEFT;
+        Btn b = k.pane(second).toolButton(icon, name, home::otherPane).on(true);
+        LayoutParams p = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        p.setMargins(k.dp(4), k.dp(1), k.dp(4), k.dp(1));
+        b.setLayoutParams(p);
+        b.setContentDescription("Other pane");
+        b.setStateDescription("The tools are for the " + name.toLowerCase(Locale.ROOT) + " pane");
+        return b;
+    }
+
+    private View rule() {
         View line = new View(k.context);
         line.setBackgroundColor(k.look.line);
         LayoutParams p = new LayoutParams(k.dp(1), ViewGroup.LayoutParams.MATCH_PARENT);
         p.setMargins(0, k.dp(9), 0, k.dp(9));
-        addView(line, p);
-        addView(k.toolButton(Icons.MORE, "Menu", home::menuHere));
+        line.setLayoutParams(p);
+        return line;
+    }
+
+    /** A line in the color of the pane, for the upper edge of everything that stands beside the tools. */
+    View edge() {
+        return edge;
     }
 
     static Prefs prefs() {
@@ -84,6 +123,12 @@ final class ToolBar extends LinearLayout {
     }
 
     void update() {
+        boolean second = !home.forTools().first;
+        for (int i = 0; i < panes.length; i++) panes[i].setVisibility(i == 1 == second ? VISIBLE : GONE);
+        int color = k.pane(second).accent;
+        menu.iconInk(color);
+        for (Btn b : buttons) b.iconInk(color);
+        edge.setBackgroundColor(color);
         for (int i = 0; i < tools.size(); i++) {
             boolean can = tools.get(i).can.getAsBoolean();
             if (buttons.get(i).isEnabled() != can) buttons.get(i).enabled(can);
