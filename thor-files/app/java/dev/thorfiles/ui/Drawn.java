@@ -86,7 +86,7 @@ public abstract class Drawn extends View {
 
     // A part of it with an action of its own, such as the icon of a row.
 
-    final void onPart(Runnable r) {
+    protected final void onPart(Runnable r) {
         onPart = r;
     }
 
@@ -94,7 +94,7 @@ public abstract class Drawn extends View {
         return onPart != null;
     }
 
-    boolean isPart(float x, float y) {
+    protected boolean isPart(float x, float y) {
         return false;
     }
 
@@ -109,6 +109,12 @@ public abstract class Drawn extends View {
         // The finger that goes up after this is no tap.
         if (taken) downOnPart = false;
         return taken;
+    }
+
+    @Override
+    public void onCancelPendingInputEvents() {
+        super.onCancelPendingInputEvents();
+        downOnPart = false;
     }
 
     @Override

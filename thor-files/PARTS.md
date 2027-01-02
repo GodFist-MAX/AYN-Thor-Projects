@@ -215,6 +215,7 @@ The ring is the app's own. Every view that can be clicked gets it, and the D-pad
 - Up and down stay in a column: they never lead to another view of a `line`. Left and right do.
 - When something scrolls, the focus goes along to what can be seen. Nothing is pressed out of sight.
 - After a touch the ring is gone, and the first direction or A only brings it back.
+- Nothing scrolls while there is no ring, or a finger hits something else than the user saw there. So `PadView.enter` only chooses the place, and `PadView.ringShows` scrolls to it.
 - Never take Android's own focus away with `clearFocus()`. Without it a window gets no buttons any more. `Field` knows how to end typing.
 - `Stages.use(view)` brings the user to a view, also on the other display.
 - `stage.messagesAbove(bar)` keeps short messages off a bar at the bottom of your screen. While a box or a menu is open, a new message stands at the top, and an older one lies behind it.

@@ -85,8 +85,8 @@ public final class Stages {
     private static void bring(Stage s, View focus) {
         boolean ring = front != null && front.ring(false);
         front = s;
-        if (focus != null) s.quietly(focus);
-        if (ring) s.ring(true);
+        if (focus != null) s.take(focus, ring);
+        else if (ring) s.ring(true);
         if (onUse != null) onUse.run();
     }
 

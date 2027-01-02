@@ -70,6 +70,8 @@ public final class Stage extends FrameLayout {
     private final float density;
     private View focus;
     private boolean ringOn, fullScreen, wasInSight;
+    /** Will be scrolled to as soon as it has a size. */
+    private View late;
     /** The message was there before the overlay in front opened, so it lies behind that. */
     private boolean messageBehind;
     /** The focus moves as a part of something that is told once it is over. */
@@ -226,6 +228,8 @@ public final class Stage extends FrameLayout {
     /** Before each frame: views were built again or went away, or moved because something around them scrolls. */
     private boolean follow() {
         ensureFocus();
+        if (late != null && late == focus) reveal(late, true);
+        late = null;
         if (ringOn && focus != null && ringRect(focus, rect) && !rect.equals(drawnAt)) invalidate();
         if (inSight() != wasInSight) {
             wasInSight = !wasInSight;
@@ -314,7 +318,8 @@ public final class Stage extends FrameLayout {
         overlays.add(o);
         o.put(this, focus);
         View v = o.start();
-        setFocus(v != null && v.isEnabled() ? v : null, null);
+        late = v != null && v.isEnabled() ? v : null;
+        setFocus(late, null);
     }
 
     void remove(Overlay o, View before) {
@@ -416,16 +421,18 @@ public final class Stage extends FrameLayout {
         return ringOn;
     }
 
-    /** Gives a view the focus. The ring shows once the user presses a button. */
+    /** Gives a view the focus. The ring shows once the user presses a button, and before that nothing scrolls for it. */
     public void focus(View v) {
         setFocus(v, null);
     }
 
-    /** The same without telling. */
-    void quietly(View v) {
+    /** The same without telling, and with the ring or without it. */
+    void take(View v, boolean ring) {
         boolean before = quiet;
         quiet = true;
+        ringOn = ring;
         setFocus(v, null);
+        glideStart = 0;
         quiet = before;
     }
 
@@ -441,8 +448,13 @@ public final class Stage extends FrameLayout {
         return way.stream().mapToInt(i -> i).toArray();
     }
 
-    /** Gives the focus to what stands in this place now, after the same views were built again. */
+    /** Gives the focus to what stands in this place now, after the same views were built again, and scrolls there. */
     public void focusAt(ViewGroup in, int[] way) {
+        focusAt(in, way, true);
+    }
+
+    /** The same, but show decides whether it scrolls there. */
+    public void focusAt(ViewGroup in, int[] way, boolean show) {
         if (way == null) return;
         View v = in;
         for (int i : way) {
@@ -451,11 +463,7 @@ public final class Stage extends FrameLayout {
         }
         if (firstIn(v) != v) return;
         setFocus(v, null);
-        View now = v;
-        // Nothing has a size yet, so it can't scroll to it before the next frame.
-        post(() -> {
-            if (focus == now) reveal(now);
-        });
+        if (show) late = v;
     }
 
     /** The ring around what has the focus shows while the user works with the buttons. */
@@ -468,24 +476,22 @@ public final class Stage extends FrameLayout {
         if (ringOn == on) return false;
         ringOn = on;
         if (on) along();
-        if (on && focus instanceof PadView && usable(focus)) ((PadView) focus).ringShows();
+        if (on && usable(focus)) reveal(focus, false);
         glideStart = 0;
         invalidate();
         return true;
     }
 
     private void setFocus(View v, Press.Key way) {
-        setFocus(v, way, true);
-    }
-
-    private void setFocus(View v, Press.Key way, boolean show) {
         View old = focus;
         if (old != v && old instanceof PadView) ((PadView) old).leave();
         boolean had = old != null && old.isAttachedToWindow() && ringRect(old, from);
         focus = v;
         if (v != null) {
             if (v instanceof PadView && (v != old || way != null)) ((PadView) v).enter(way, had ? inside(from, v) : null);
-            if (show) reveal(v);
+            // Without the ring, a finger may have just come down. What moves now isn't what it hits, and a view that scrolls
+            // takes the touch for itself.
+            if (ringOn) reveal(v, false);
         }
         if (ringOn && had && v != null) glide(from);
         invalidate();
@@ -528,10 +534,12 @@ public final class Stage extends FrameLayout {
         return r;
     }
 
-    private void reveal(View v) {
+    /** Scrolls so that the place of the ring can be seen. At once means without motion. */
+    private void reveal(View v, boolean atOnce) {
+        if (ringOn && v instanceof PadView) ((PadView) v).ringShows();
         if (!(v instanceof PadView) || !((PadView) v).ring(rect)) v.getDrawingRect(rect);
         rect.inset(0, -dp(14));
-        v.requestRectangleOnScreen(rect, false);
+        v.requestRectangleOnScreen(rect, atOnce);
     }
 
     private boolean usable(View v) {
@@ -568,8 +576,7 @@ public final class Stage extends FrameLayout {
                 if (now) break;
             }
         }
-        // Nobody sees the focus while there is no ring, so nothing may scroll for it.
-        if (v != null || focus != null) setFocus(v, null, ringOn);
+        if (v != null || focus != null) setFocus(v, null);
     }
 
     /** Whether nothing on it can have the focus. */
@@ -699,7 +706,7 @@ public final class Stage extends FrameLayout {
         Overlay o = front();
         if (o != null && o.press(p)) return true;
         if (p.is(Press.Key.A) && focus != null && !inSight()) {
-            reveal(focus);
+            reveal(focus, false);
             return true;
         }
         for (View v = focus; v != null && v != this; v = v.getParent() instanceof View ? (View) v.getParent() : null) {
@@ -856,7 +863,7 @@ public final class Stage extends FrameLayout {
         boolean news = Stages.touch(this);
         View at = at((int) e.getX(), (int) e.getY());
         if (at != null && at != focus) {
-            quietly(at);
+            take(at, false);
             news = true;
         }
         boolean used = super.dispatchTouchEvent(e);

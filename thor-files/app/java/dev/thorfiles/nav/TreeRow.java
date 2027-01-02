@@ -1,7 +1,6 @@
 package dev.thorfiles.nav;
 
 import android.graphics.Canvas;
-import android.view.MotionEvent;
 
 import dev.thorfiles.ui.Drawn;
 import dev.thorfiles.ui.Icon;
@@ -21,8 +20,6 @@ final class TreeRow extends Drawn {
     private Boolean open;
     private boolean here;
     private double used;
-    private Runnable onArrow;
-    private boolean downOnArrow;
 
     TreeRow(Kit k) {
         super(k, 9);
@@ -60,7 +57,7 @@ final class TreeRow extends Drawn {
         this.used = used;
         this.open = open;
         this.here = here;
-        this.onArrow = onArrow;
+        onPart(onArrow);
         setSelected(here);
         setContentDescription(name);
         setStateDescription(open == null ? null : open ? "Open" : "Closed");
@@ -103,15 +100,7 @@ final class TreeRow extends Drawn {
     }
 
     @Override
-    public boolean onTouchEvent(MotionEvent e) {
-        boolean on = open != null && e.getX() < arrow() + k.dp(28);
-        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) downOnArrow = on;
-        if (e.getActionMasked() == MotionEvent.ACTION_UP && downOnArrow && on && isPressed()) {
-            setPressed(false);
-            cancelLongPress();
-            onArrow.run();
-            return true;
-        }
-        return super.onTouchEvent(e);
+    protected boolean isPart(float x, float y) {
+        return open != null && x < arrow() + k.dp(28);
     }
 }

@@ -136,12 +136,19 @@ final class Settings extends Screen {
         form = new Form(k, this, lines);
         p.build(form);
         ScrollView before = right.getChildCount() == 0 ? null : (ScrollView) right.getChildAt(0);
-        int at = before == null || before.getTag() != p ? 0 : before.getScrollY();
+        boolean same = before != null && before.getTag() == p;
+        int at = same ? before.getScrollY() : 0;
         ScrollView s = k.scroll(lines);
         s.setTag(p);
+        if (at > 0) s.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                s.removeOnLayoutChangeListener(this);
+                s.scrollTo(0, at);
+            }
+        });
         Kit.fill(right, s);
-        stage.focusAt(right, focus);
-        if (at > 0) s.post(() -> s.scrollTo(0, at));
+        stage.focusAt(right, focus, !same);
     }
 
     boolean shows(Form f) {
