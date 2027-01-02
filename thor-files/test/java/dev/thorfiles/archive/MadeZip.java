@@ -6,7 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.zip.CRC32;
 
 /** Puts a .zip together by hand, also one that no packer would make. Its files aren't compressed. */
-final class MadeZip {
+public final class MadeZip {
     private final ByteArrayOutputStream out = new ByteArrayOutputStream(), list = new ByteArrayOutputStream();
     private Charset names = StandardCharsets.UTF_8;
     private boolean unicode = true;
@@ -16,56 +16,56 @@ final class MadeZip {
     private int maker = 3, mode = 0100644, method;
     private boolean large;
 
-    MadeZip names(String charset) {
+    public MadeZip names(String charset) {
         names = Charset.forName(charset);
         unicode = false;
         return this;
     }
 
     /** 3 is Unix, 0 is DOS, whose programs use backslashes sometimes. */
-    MadeZip maker(int maker) {
+    public MadeZip maker(int maker) {
         this.maker = maker;
         return this;
     }
 
-    MadeZip mode(int mode) {
+    public MadeZip mode(int mode) {
         this.mode = mode;
         return this;
     }
 
-    MadeZip claims(long size, long packed) {
+    public MadeZip claims(long size, long packed) {
         this.size = size;
         this.packed = packed;
         return this;
     }
 
     /** All numbers in the list and at its end stand in the longer fields, as if they were too large for the short ones. */
-    MadeZip large() {
+    public MadeZip large() {
         large = true;
         return this;
     }
 
-    MadeZip method(int method) {
+    public MadeZip method(int method) {
         this.method = method;
         return this;
     }
 
     /** The next line of the list points to this place. */
-    MadeZip at(long offset) {
+    public MadeZip at(long offset) {
         this.offset = offset;
         return this;
     }
 
     /** Where the file before starts. */
-    int last() {
+    public int last() {
         return last;
     }
 
-    MadeZip file(String name, String text) {
+    public MadeZip file(String name, String text) {
         return file(name, text.getBytes(StandardCharsets.UTF_8));
     }
 
-    MadeZip file(String name, byte[] data) {
+    public MadeZip file(String name, byte[] data) {
         byte[] raw = name.getBytes(names);
         CRC32 c = new CRC32();
         c.update(data);
@@ -115,11 +115,11 @@ final class MadeZip {
         number(to, name.length, 2);
     }
 
-    byte[] bytes() {
+    public byte[] bytes() {
         return bytes("");
     }
 
-    byte[] bytes(String comment) {
+    public byte[] bytes(String comment) {
         ByteArrayOutputStream all = new ByteArrayOutputStream();
         all.writeBytes(out.toByteArray());
         all.writeBytes(list.toByteArray());
@@ -149,7 +149,7 @@ final class MadeZip {
     }
 
     /** Little end first. */
-    static void number(ByteArrayOutputStream to, long v, int bytes) {
+    public static void number(ByteArrayOutputStream to, long v, int bytes) {
         for (int i = 0; i < bytes; i++) to.write((int) (i < 8 ? v >>> 8 * i : 0));
     }
 }

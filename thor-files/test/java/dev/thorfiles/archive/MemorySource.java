@@ -27,17 +27,17 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 /** Files in memory. It counts what is read from it, and it can be out of reach or full. */
-final class MemorySource implements FileSource {
-    final SortedMap<String, byte[]> files = new TreeMap<>();
+public class MemorySource implements FileSource {
+    public final SortedMap<String, byte[]> files = new TreeMap<>();
     /** Folders besides the top one. */
     final Set<String> folders = new TreeSet<>();
     /** Times of single files and folders. All others have the same. */
     final Map<String, Long> times = new HashMap<>();
-    final Set<Can> can = EnumSet.noneOf(Can.class);
-    final AtomicLong read = new AtomicLong();
-    final AtomicInteger open = new AtomicInteger();
+    public final Set<Can> can = EnumSet.noneOf(Can.class);
+    public final AtomicLong read = new AtomicLong();
+    public final AtomicInteger open = new AtomicInteger();
     volatile long time = 1_700_000_000_000L;
-    volatile boolean offline;
+    public volatile boolean offline;
     /** Files that are open can't be read any further, but they can be opened again. */
     volatile boolean breaks;
     /** So many bytes can still be written. */
@@ -47,8 +47,8 @@ final class MemorySource implements FileSource {
     /** Called before each read. */
     volatile Runnable before = () -> { };
     /** What is wrong with single files: it is thrown after so many bytes. */
-    final Map<String, SourceException> wrong = new HashMap<>();
-    volatile int wrongAfter;
+    public final Map<String, SourceException> wrong = new HashMap<>();
+    public volatile int wrongAfter;
 
     /** One file at the top of a source of its own, as the archive that a test opens. */
     static ArchiveSource archive(byte[] file, String name) {

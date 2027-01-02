@@ -571,7 +571,7 @@ public final class ArchiveSource implements FileSource, Notes {
     }
 
     /** The paths of all files, in the order in which they are read the fastest. */
-    List<String> files(Stop stop) throws IOException {
+    public List<String> files(Stop stop) throws IOException {
         Reader r = listed(stop).reader;
         List<Tree.Node> all = r.tree.files();
         all.removeIf(n -> n.link);
