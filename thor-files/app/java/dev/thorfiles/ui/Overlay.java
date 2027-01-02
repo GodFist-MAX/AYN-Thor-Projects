@@ -78,6 +78,8 @@ public abstract class Overlay {
             Stage s = stage;
             if (s != null) {
                 Holder h = holder;
+                // What was typed here is done, and no keyboard stays for it.
+                if (h.hasFocus()) Field.stopTyping();
                 stage = null;
                 s.remove(this, before);
                 h.dead = true;
