@@ -12,6 +12,8 @@ import dev.thorfiles.ui.Look;
 import dev.thorfiles.ui.Menu;
 import dev.thorfiles.ui.Texts;
 
+import java.util.Collections;
+
 /** The menu of what is marked or has the focus, or of the folder itself. */
 final class Menus {
     private Menus() {
@@ -47,6 +49,10 @@ final class Menus {
                 if (a.isDanger()) m.danger(a.icon, a.label(p), a.button(), () -> a.start(p));
                 else m.add(a.icon, a.label(p), a.button(), () -> a.start(p));
             }
+        }
+        if (p.pane != null && !p.items.isEmpty()) {
+            m.line();
+            m.sub(Icons.FOLDER_LINES, "This folder", of(new Pick(p.pane, p.source, p.folder, Collections.emptyList(), p.other)));
         }
         return m;
     }

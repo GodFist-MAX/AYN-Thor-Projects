@@ -100,6 +100,10 @@ public final class Tile extends Drawn {
         return this;
     }
 
+    boolean downOnMark() {
+        return downOnMark;
+    }
+
     private Tile changed() {
         if (!(getLayoutParams() instanceof Lines.Slot)) requestLayout();
         invalidate();
@@ -123,6 +127,7 @@ public final class Tile extends Drawn {
         int w = getWidth(), h = getHeight(), out = k.dp(2), in = k.dp(6);
         if (isPressed()) box(c, out, out, w - out, h - out, radius(), look.press);
         else if (marked) box(c, out, out, w - out, h - out, radius(), k.mark());
+        else drawGlow(c, out, out, w - out, h - out);
 
         int room = Math.max(1, w - 2 * in - k.dp(4));
         title.fit(room);
@@ -184,8 +189,8 @@ public final class Tile extends Drawn {
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
-        if (onMark != null && (marked || marking)) {
-            boolean on = e.getX() < k.dp(44) && e.getY() < k.dp(44);
+        if (onMark != null) {
+            boolean on = (marked || marking) && e.getX() < k.dp(44) && e.getY() < k.dp(44);
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN) downOnMark = on;
             if (e.getActionMasked() == MotionEvent.ACTION_UP && downOnMark && on && isPressed()) {
                 setPressed(false);

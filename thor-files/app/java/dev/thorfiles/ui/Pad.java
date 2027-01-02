@@ -22,6 +22,9 @@ public final class Pad {
 
         void press(Press p);
 
+        /** Whether this button comes again and again while it is held, as the directions always do. */
+        boolean repeats(Press.Key k);
+
         /** The right stick, in pixels for this frame. */
         void stick(float dx, float dy);
 
@@ -96,7 +99,7 @@ public final class Pad {
         if (k.isWay()) lastWayKey = SystemClock.uptimeMillis();
         if (e.getRepeatCount() > 0) {
             long now = SystemClock.uptimeMillis();
-            if (!k.isWay() || now - lastKeyRepeat < KEY_REPEAT) return true;
+            if (!k.isWay() && !target.repeats(k) || now - lastKeyRepeat < KEY_REPEAT) return true;
             lastKeyRepeat = now;
             send(k, true);
         } else {

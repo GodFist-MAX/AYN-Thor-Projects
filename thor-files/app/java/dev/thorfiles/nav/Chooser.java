@@ -39,7 +39,7 @@ final class Chooser extends Overlay {
     private final String title;
     private final Consumer<Spot> chosen;
     private String name;
-    private final Tab tab = new Tab(this::changed);
+    private final Tab tab = new Tab(t -> changed());
     private Lines list;
     private TextView path, none;
     private Btn ok, make;

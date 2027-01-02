@@ -38,7 +38,7 @@ public final class Registry {
     private final List<Helper> helpers = new ArrayList<>();
     Gate gate;
     private Remover remover;
-    private Jobs jobs = new NoJobs();
+    private Jobs jobs = new ShownJobs(new NoJobs());
     private Sizes sizes = new NoSizes();
     /** How to take back what the part that registers now has added so far. */
     private final List<Runnable> undo = new ArrayList<>();
@@ -145,7 +145,7 @@ public final class Registry {
 
     public void jobs(Jobs j) {
         Jobs old = jobs;
-        jobs = j;
+        jobs = new ShownJobs(j);
         undo.add(() -> jobs = old);
     }
 
