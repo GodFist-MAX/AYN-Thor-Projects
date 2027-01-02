@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:dist="http://schemas.android.com/apk/distribution"
+    package="com.example.garden" android:versionCode="1204" split="levels" android:isFeatureSplit="true">
+    <dist:module dist:instant="false" dist:title="@string/levels_title">
+        <dist:delivery><dist:on-demand /></dist:delivery>
+        <dist:fusing dist:include="true" />
+    </dist:module>
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35" />
+    <application android:hasCode="false" />
+</manifest>
