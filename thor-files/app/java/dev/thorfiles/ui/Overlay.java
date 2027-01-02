@@ -58,6 +58,11 @@ public abstract class Overlay {
         return false;
     }
 
+    /** Whether it says itself what the buttons do, so that the line at the bottom has nothing to add. */
+    public boolean ownHints() {
+        return false;
+    }
+
     /** It is gone for good. */
     protected void closed() {
     }
@@ -78,6 +83,8 @@ public abstract class Overlay {
             Stage s = stage;
             if (s != null) {
                 Holder h = holder;
+                // What was typed here is done, and no keyboard stays for it.
+                if (h.hasFocus()) Field.stopTyping();
                 stage = null;
                 s.remove(this, before);
                 h.dead = true;

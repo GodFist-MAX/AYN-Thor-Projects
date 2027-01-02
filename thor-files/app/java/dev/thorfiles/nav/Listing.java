@@ -2,6 +2,7 @@ package dev.thorfiles.nav;
 
 import android.os.SystemClock;
 
+import dev.thorfiles.app.Access;
 import dev.thorfiles.app.Deck;
 import dev.thorfiles.fs.Events;
 import dev.thorfiles.fs.FileItem;
@@ -27,7 +28,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.Callable;
 import java.util.function.Predicate;
 
 /**
@@ -35,6 +35,10 @@ import java.util.function.Predicate;
  * already can be used while more arrives. Its methods are for the main thread.
  */
 final class Listing {
+    private interface Reading {
+        Void call() throws IOException;
+    }
+
     /** How often new files show up while a folder is read, and the least time between two looks at a folder that changes. */
     private static final long STEP = 150, QUIET = 400;
     /** How long something counts as new. */
@@ -55,6 +59,8 @@ final class Listing {
     private Order order;
     private Predicate<FileItem> filter;
     private boolean loading, loaded, open, waiting;
+    /** Whether the user may be asked for what is missing, such as a password. */
+    private boolean asks;
     private int version;
     private Exception problem;
     /** What came in while the folder was open, and when. */
@@ -63,9 +69,13 @@ final class Listing {
     private Closeable watch, heard, notes;
     private long lastRead;
 
-    /** Changed runs on the main thread whenever there is something new to show. */
-    Listing(Spot folder, Order order, Predicate<FileItem> filter, Runnable changed) {
+    /**
+     * Changed runs on the main thread whenever there is something new to show. Without asks, a locked folder stays locked
+     * until somebody calls {@link #refresh}.
+     */
+    Listing(Spot folder, boolean asks, Order order, Predicate<FileItem> filter, Runnable changed) {
         this.folder = folder;
+        this.asks = asks;
         this.order = order;
         this.filter = filter;
         this.changed = changed;
@@ -107,7 +117,8 @@ final class Listing {
 
     // Reading.
 
-    private void soon() {
+    /** Reads the folder again in a moment. */
+    void soon() {
         if (!open) return;
         if (loading) {
             waiting = true;
@@ -122,6 +133,7 @@ final class Listing {
     }
 
     void refresh() {
+        asks = true;
         if (reading != null) reading.stop();
         read();
     }
@@ -130,11 +142,15 @@ final class Listing {
         loading = true;
         waiting = false;
         lastRead = System.currentTimeMillis();
-        boolean first = !loaded, look = watch == null && notes == null;
+        boolean first = !loaded, look = watch == null && notes == null, ask = asks;
         Order by = order;
         Predicate<FileItem> keep = filter;
         Collection<FileItem> before = all;
         reading = Work.run(stop -> {
+            // Without it Android shows the folders and hides the files, which looks as if they were gone.
+            if (folder.source.file("/") != null && !Access.has()) {
+                throw new SourceException(SourceException.Kind.DENIED, Deck.name() + " isn't allowed to see the files.");
+            }
             FileSource s = source;
             if (s == null) {
                 s = Sources.hold(folder.source);
@@ -148,7 +164,7 @@ final class Listing {
             if (look) start(from, stop);
             Map<String, FileItem> found = new LinkedHashMap<>();
             long[] next = {System.currentTimeMillis() + STEP};
-            Callable<Void> list = () -> {
+            Reading list = () -> {
                 found.clear();
                 from.list(folder.path, i -> {
                     if (FileSink.isPart(i.name)) return;
@@ -164,7 +180,8 @@ final class Listing {
                 return null;
             };
             try {
-                Deck.ask(from, list, stop);
+                if (ask) Deck.ask(from, list::call, stop);
+                else list.call();
             } catch (SourceException e) {
                 // A damaged archive ends in the middle of its list. What came before is worth having, and its note says what is wrong.
                 if (e.kind != SourceException.Kind.DAMAGED || found.isEmpty()) throw e;

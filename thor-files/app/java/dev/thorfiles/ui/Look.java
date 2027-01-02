@@ -63,8 +63,16 @@ public final class Look {
         press = tame(s.press, s.night);
         inset = tame(Colors.mix(menu, s.text, 0.08), s.night);
         int accentA = s.a, accentB = s.b;
-        if (alike(accentA, accentB, base)) accentB = night ? 0xFFFFB454 : 0xFF9A4B00;
-        if (alike(accentA, accentB, base)) accentA = night ? 0xFF4FD3E6 : 0xFF006B7A;
+        if (alike(accentA, accentB, base)) {
+            // The first pane keeps the color of the wallpaper, unless that is gray.
+            int amber = night ? 0xFFFFB454 : 0xFF9A4B00, teal = night ? 0xFF4FD3E6 : 0xFF006B7A;
+            boolean warm = alike(accentA, amber, base);
+            if (warm && alike(accentA, teal, base)) {
+                accentA = teal;
+                warm = false;
+            }
+            accentB = warm ? teal : amber;
+        }
         markA = tame(Colors.mix(base, accentA, night ? 0.22 : 0.17), s.night);
         markB = tame(Colors.mix(base, accentB, night ? 0.22 : 0.17), s.night);
         surfaces = new int[] {ground, bar, card, field, menu, inset, press, markA, markB};

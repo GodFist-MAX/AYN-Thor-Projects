@@ -482,7 +482,7 @@ public final class Lines extends ViewGroup implements PadView {
             v.setOnClickListener(x -> adapter.click(s.index));
             v.setOnLongClickListener(x -> {
                 held = s.index;
-                if (x instanceof Row && ((Row) x).downOnIcon() || x instanceof Tile && ((Tile) x).downOnMark()) adapter.holdIcon(s.index);
+                if (x instanceof Drawn && ((Drawn) x).downOnPart()) adapter.holdIcon(s.index);
                 else adapter.hold(s.index);
                 return true;
             });
@@ -794,7 +794,7 @@ public final class Lines extends ViewGroup implements PadView {
     public boolean atEnd(Press.Key way) {
         settle();
         if (row < 0 || stale) return true;
-        int to = upright(way == Press.Key.UP);
+        int to = upright(row, way == Press.Key.UP);
         return to < 0 || to >= count || to == row;
     }
 
@@ -889,7 +889,33 @@ public final class Lines extends ViewGroup implements PadView {
 
     @Override
     public boolean scroll(float dx, float dy) {
-        return dy != 0 && move(Math.round(dy)) != 0;
+        if (dy == 0 || move(Math.round(dy)) == 0) return false;
+        along();
+        return true;
+    }
+
+    @Override
+    public void ringShows() {
+        settle();
+        along();
+    }
+
+    /** The focus goes along with what can be seen, so that no button does something with a row out of sight. */
+    private void along() {
+        if (row < 0 || stale || Math.min(tops[row] + height(row), offset + getHeight()) - Math.max(tops[row], offset) > height(row) / 2) return;
+        boolean up = tops[row] > offset;
+        int i = row;
+        do i = upright(i, up); while (i >= 0 && i < count && !whole(i));
+        if (i < 0 || i >= count) return;
+        row = i;
+        rowId = adapter.id(i);
+        byItself = false;
+        if (onRow != null) onRow.accept(i);
+        invalidate();
+    }
+
+    private boolean whole(int i) {
+        return tops[i] >= offset && tops[i] + height(i) <= offset + getHeight();
     }
 
     @Override
@@ -904,7 +930,7 @@ public final class Lines extends ViewGroup implements PadView {
         if (p.key == Press.Key.UP || p.key == Press.Key.DOWN) {
             boolean up = p.key == Press.Key.UP;
             if (p.second) to = up ? next(-1, 1) : next(n, -1);
-            else to = upright(up);
+            else to = upright(row, up);
         } else if (p.is(Press.Key.LEFT) && columns > 1 && column[row] > 0) {
             to = row - 1;
         } else if (p.is(Press.Key.RIGHT) && columns > 1 && row + 1 < n && column[row + 1] > column[row]) {
@@ -932,9 +958,9 @@ public final class Lines extends ViewGroup implements PadView {
     }
 
     /** The row above or below, in the same column of a grid as far as the line has one. */
-    private int upright(boolean up) {
-        int n = count, i = row, c = column[row];
-        if (columns == 1) return next(row, up ? -1 : 1);
+    private int upright(int from, boolean up) {
+        int n = count, i = from, c = column[from];
+        if (columns == 1) return next(from, up ? -1 : 1);
         if (up) {
             while (i > 0 && column[i] > 0) i--;
             i--;

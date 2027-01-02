@@ -72,7 +72,7 @@ final class Crumbs extends Drawn implements PadView {
     /** Null while the places show. */
     void set(Spot folder) {
         all.clear();
-        for (Spot s = folder; s != null; s = s.up()) all.add(new Part(s.name(), s));
+        for (Spot s = folder; s != null; s = Closed.up(s)) all.add(new Part(s.name(), s));
         Collections.reverse(all);
         for (int i = 0; i + 1 < all.size(); i++) all.get(i).next = all.get(i + 1).spot.path;
         if (all.isEmpty()) all.add(new Part("Places", null));
@@ -233,7 +233,12 @@ final class Crumbs extends Drawn implements PadView {
     @Override
     public void enter(Press.Key way, Rect from) {
         fit();
-        chosen = way == Press.Key.RIGHT ? 0 : shown.size() - 1;
+        // Back from a menu, it stays at the part that the menu was for.
+        if (way != null) chosen = way == Press.Key.RIGHT ? 0 : shown.size() - 1;
+    }
+
+    void toEnd() {
+        chosen = -1;
     }
 
     @Override
@@ -247,7 +252,7 @@ final class Crumbs extends Drawn implements PadView {
     @Override
     public String hint() {
         Part p = chosen();
-        return p == null ? null : p.hidden != null ? "Folders above" : p == all.get(all.size() - 1) ? "Folder menu" : "Go there";
+        return p == null ? null : p.hidden != null ? "Folders above" : p.spot == null ? "To the places" : p == all.get(all.size() - 1) ? "Folder menu" : "Go there";
     }
 
     @Override

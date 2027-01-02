@@ -4,7 +4,6 @@ import android.content.Context;
 
 import dev.thorfiles.ui.Icon;
 import dev.thorfiles.ui.Icons;
-import dev.thorfiles.ui.Pad;
 import dev.thorfiles.ui.Skin;
 import dev.thorfiles.ui.Stage;
 import dev.thorfiles.ui.Theme;
@@ -12,10 +11,9 @@ import dev.thorfiles.ui.Theme;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** The settings for colors, text size and buttons, and what they do. */
+/** The settings for colors and text size, and what they do. */
 final class Style implements SettingsPage {
-    private static final String DAY = "day", NIGHT = "night", MODE = "mode", SCALE = "scale", HINTS = "hints", AB = "swap-ab", XY = "swap-xy",
-            FROM = "from", TO = "to", BARS = "bars";
+    private static final String DAY = "day", NIGHT = "night", MODE = "mode", SCALE = "scale", FROM = "from", TO = "to", BARS = "bars";
     private static final int EVENING = 20 * 60, MORNING = 7 * 60;
 
     private static Prefs prefs() {
@@ -25,8 +23,6 @@ final class Style implements SettingsPage {
     static void start(Context c) {
         apply();
         Theme.update(c);
-        Prefs p = prefs();
-        Pad.swap(p.is(AB, false), p.is(XY, false));
     }
 
     private static void apply() {
@@ -40,10 +36,6 @@ final class Style implements SettingsPage {
     private static void changed() {
         apply();
         Theme.update(Deck.activity() == null ? Deck.context() : Deck.activity());
-    }
-
-    static boolean hintsOn() {
-        return prefs().is(HINTS, true);
     }
 
     @Override
@@ -89,9 +81,5 @@ final class Style implements SettingsPage {
             changed();
             Show.look();
         }, Stage.Bars.BOTH.name(), "Show both", Stage.Bars.TOP.name(), "Only the clock", Stage.Bars.NONE.name(), "Hide both");
-        f.head("Buttons");
-        f.toggle(p, HINTS, true, "Show what the buttons do", "The line at the bottom of the screen.", Buttons::hints);
-        f.toggle(p, AB, false, "Swap A and B", null, b -> Pad.swap(b, p.is(XY, false)));
-        f.toggle(p, XY, false, "Swap X and Y", null, b -> Pad.swap(p.is(AB, false), b));
     }
 }

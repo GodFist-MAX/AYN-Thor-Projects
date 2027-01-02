@@ -27,6 +27,7 @@ import dev.thorfiles.ui.Ask;
 import dev.thorfiles.ui.Icons;
 import dev.thorfiles.ui.Say;
 import dev.thorfiles.ui.Texts;
+import dev.thorfiles.ui.Work;
 
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -37,6 +38,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
 import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -72,7 +74,7 @@ public final class Outside extends ContentProvider {
     }
 
     static void open(Spot file, FileItem item) {
-        check(file.source, 1, () -> {
+        check(file.source, Collections.singletonList(item), () -> {
             Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(give(file, item), type(item.name)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             Deck.start(Intent.createChooser(i, null), null);
         });
@@ -85,7 +87,7 @@ public final class Outside extends ContentProvider {
             Say.it("Folders can't be shared. Make an archive of them first.");
             return;
         }
-        check(source, files.size(), () -> {
+        check(source, files, () -> {
             ArrayList<Uri> all = new ArrayList<>();
             String type = null;
             for (FileItem i : files) {
@@ -103,13 +105,25 @@ public final class Outside extends ContentProvider {
         });
     }
 
-    private static void check(FileSource source, int files, Runnable go) {
+    private static void check(FileSource source, List<FileItem> files, Runnable go) {
         if (!source.can().contains(Can.PRIVATE)) {
+            unlock(source, files, go);
+            return;
+        }
+        new Ask("Hand over " + Texts.count(files.size(), "private file", "private files") + "?").icon(Icons.SHIELD)
+                .text("The other app can keep a copy that isn't encrypted.").danger("Hand over", () -> unlock(source, files, go)).cancel("Cancel").show();
+    }
+
+    /** While the other app reads, nobody can be asked for a password any more. */
+    private static void unlock(FileSource source, List<FileItem> files, Runnable go) {
+        if (source.inside() == null) {
             go.run();
             return;
         }
-        new Ask("Hand over " + Texts.count(files, "private file", "private files") + "?").icon(Icons.SHIELD)
-                .text("The other app can keep a copy that isn't encrypted.").danger("Hand over", go).cancel("Cancel").show();
+        Work.run(stop -> {
+            for (FileItem i : files) Openings.unlock(source, i.path, stop);
+            return null;
+        }, done -> go.run(), Say::failed);
     }
 
     public static String type(String name) {

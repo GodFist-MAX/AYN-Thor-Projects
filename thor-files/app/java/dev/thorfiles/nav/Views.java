@@ -40,7 +40,7 @@ final class Views {
     static ViewMode of(Spot folder) {
         ViewMode own = get(folder, OWN);
         if (own != null) return own;
-        for (Spot s = folder; s != null; s = s.up()) {
+        for (Spot s = folder; s != null; s = Closed.up(s)) {
             ViewMode m = get(s, INSIDE);
             if (m != null) return m;
         }

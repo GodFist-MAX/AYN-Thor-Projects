@@ -9,6 +9,8 @@ import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.WindowInsets;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
@@ -30,7 +32,7 @@ public class Field extends LinearLayout implements PadView {
     private final LinearLayout box;
     private final TextView label, error;
     private Runnable done;
-    private boolean byPad;
+    private PadKeys keys;
 
     Field(Kit k, String name, String text) {
         super(k.context);
@@ -65,7 +67,8 @@ public class Field extends LinearLayout implements PadView {
             return true;
         });
         edit.setOnFocusChangeListener((v, has) -> {
-            if (!has) byPad = false;
+            if (!has && keys != null && keys.isOpen()) keys.close();
+            if (!has) keys = null;
             edge();
         });
 
@@ -82,7 +85,7 @@ public class Field extends LinearLayout implements PadView {
     }
 
     private void edge() {
-        boolean wrong = error != null && error.getVisibility() == VISIBLE;
+        boolean wrong = error != null && isWrong();
         GradientDrawable g = new GradientDrawable();
         g.setColor(k.look.field);
         g.setCornerRadius(k.dp(11));
@@ -103,6 +106,7 @@ public class Field extends LinearLayout implements PadView {
         edit.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
         boolean lines = (inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0;
         edit.setSingleLine(!lines);
+        edit.setSelection(edit.length()); // Android goes to the start with each of these calls.
         Type.BODY.on(edit);
         return this;
     }
@@ -155,7 +159,20 @@ public class Field extends LinearLayout implements PadView {
         error.setText(s);
         error.setVisibility(s == null ? GONE : VISIBLE);
         edge();
+        if (s != null) post(this::reveal);
         return this;
+    }
+
+    /** Scrolls so that the box and what stands below it can be seen. */
+    private void reveal() {
+        requestRectangleOnScreen(new Rect(0, box.getTop() - k.dp(3), getWidth(), getHeight()), false);
+    }
+
+    /** The same for the field in there that somebody types in. */
+    static void revealTyped(ViewGroup in) {
+        for (ViewParent p = in.findFocus() == null ? null : in.findFocus().getParent(); p != null && p != in; p = p.getParent()) {
+            if (p instanceof Field) in.post(((Field) p)::reveal);
+        }
     }
 
     public Field onChange(Consumer<String> changed) {
@@ -170,7 +187,7 @@ public class Field extends LinearLayout implements PadView {
 
             @Override
             public void afterTextChanged(Editable s) {
-                if (error.getVisibility() == VISIBLE) error(null);
+                if (isWrong()) error(null);
                 changed.accept(s.toString());
             }
         });
@@ -198,10 +215,19 @@ public class Field extends LinearLayout implements PadView {
     }
 
     private void typeWithPad() {
-        byPad = true;
+        typeAgain();
         edit.setShowSoftInputOnFocus(false);
         edit.requestFocus();
-        new PadKeys(this).show();
+        keys = new PadKeys(this);
+        keys.show();
+    }
+
+    /** The controller's keyboard opens, maybe after a mistake. */
+    void typeAgain() {
+    }
+
+    final boolean isWrong() {
+        return error.getVisibility() == VISIBLE;
     }
 
     /** Begins with typing when this is a letter from a keyboard. The letter itself comes after that. */
@@ -217,11 +243,19 @@ public class Field extends LinearLayout implements PadView {
         return null;
     }
 
+    /** The stage gets Android's focus back, and with it the keys. */
+    private static void end(Stage s, View typed) {
+        if (s == null || !typed.isFocused()) typed.clearFocus();
+        else s.requestFocus();
+    }
+
     /** Ends typing and keeps the text. */
     public void stop() {
-        edit.clearFocus();
+        boolean typing = edit.isFocused();
+        end(stage(), edit);
         edit.setShowSoftInputOnFocus(true);
-        if (getWindowInsetsController() != null) getWindowInsetsController().hide(WindowInsets.Type.ime());
+        // If another field has taken over, the keyboard is for that one now.
+        if (typing && getWindowInsetsController() != null) getWindowInsetsController().hide(WindowInsets.Type.ime());
     }
 
     final void finish() {
@@ -246,14 +280,14 @@ public class Field extends LinearLayout implements PadView {
         for (Stage s : Stages.all()) {
             View v = s.findFocus();
             if (!(v instanceof EditText)) continue;
-            v.clearFocus();
+            end(s, v);
             if (v.getWindowInsetsController() != null) v.getWindowInsetsController().hide(WindowInsets.Type.ime());
         }
     }
 
     @Override
     public boolean press(Press p) {
-        boolean typing = edit.isFocused() && !byPad;
+        boolean typing = edit.isFocused() && keys == null;
         if (p.is(Press.Key.A)) {
             if (typing) finish();
             else typeWithPad();
