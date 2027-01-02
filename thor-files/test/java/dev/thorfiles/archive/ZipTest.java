@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -109,6 +110,36 @@ public final class ZipTest {
         Check.same(Arrays.asList("5", "6"), Arrays.asList(text(s, "/both (2)"), text(s, "/both/in it.txt")), "a file and a folder of the same name");
         for (String p : all) Check.that(FilePath.name(p).getBytes(StandardCharsets.UTF_8).length <= 255, "a name that fits: " + p);
         Check.same("8", text(s, "/sss/same.txt"));
+    }
+
+    /** Cut to what a file system takes, they are the same. The number that tells them apart has to survive the cut. */
+    @Test
+    public void longNamesThatAreAlike() throws Exception {
+        String japanese = "夏休みの旅行で撮った写真と動画".repeat(7), pictures = "\uD83C\uDF31".repeat(70);
+        for (String name : new String[] {japanese, japanese + ".jpg", japanese + ".tar.gz", "x".repeat(400) + ".txt", "a." + "b".repeat(300), "." + "c".repeat(300),
+                pictures + ".png", "é".repeat(126) + ".md", "d".repeat(255), "e".repeat(251) + ".txt"}) {
+            MadeZip z = new MadeZip();
+            for (int i = 0; i < 12; i++) z.file(name, "" + i);
+            z.file(name + "/in it.txt", "13").file("other/" + name, "14");
+            ArchiveSource s = MemorySource.archive(z.bytes(), "a.zip");
+            List<String> all = paths(s);
+            TreeSet<String> texts = new TreeSet<>();
+            for (String p : all) {
+                Check.that(FilePath.name(p).getBytes(StandardCharsets.UTF_8).length <= 255, "a name that fits: " + p);
+                Check.same(FilePath.name(p), new String(FilePath.name(p).getBytes(StandardCharsets.UTF_8), StandardCharsets.UTF_8), "no half signs");
+                if (!p.endsWith("/")) texts.add(text(s, p));
+            }
+            Check.same(14, texts.size(), name + " became " + all);
+        }
+    }
+
+    /** Every one of them gets a number, and nobody tries all numbers before it for that. */
+    @Test(seconds = 20)
+    public void manyLongNamesThatAreAlike() throws Exception {
+        MadeZip z = new MadeZip();
+        for (int i = 0; i < 60_000; i++) z.file("x".repeat(240) + String.format("%05d", i / 2), "");
+        ArchiveSource s = MemorySource.archive(z.bytes(), "a.zip");
+        Check.same(60_000, SourceContract.list(s, "/").size());
     }
 
     @Test

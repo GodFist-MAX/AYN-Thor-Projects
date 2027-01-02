@@ -1,7 +1,6 @@
 package dev.thorfiles.archive;
 
 import dev.thorfiles.fs.FileItem;
-import dev.thorfiles.fs.FilePath;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -37,7 +36,7 @@ final class Tree {
         /** In the order in which they came. One that was replaced or renamed leaves a gap. */
         final List<Node> all = new ArrayList<>(4);
         Map<String, Node> names;
-        /** The next number for a name that is taken. */
+        /** The next number for a name that is taken, by what stands before and behind it. */
         Map<String, Integer> numbers;
     }
 
@@ -143,10 +142,11 @@ final class Tree {
     private String free(Node folder, String name) {
         Kids k = folder.kids;
         if (k.numbers == null) k.numbers = new HashMap<>();
-        int n = k.numbers.getOrDefault(name, 2);
-        String s;
-        do s = Names.fit(FilePath.numbered(name, n++)); while (find(folder, s) != null);
-        k.numbers.put(name, n);
+        String[] around = Names.around(name);
+        String key = around[0] + "/" + around[1], s;
+        int n = k.numbers.getOrDefault(key, 2);
+        do s = around[0] + " (" + n++ + ")" + around[1]; while (find(folder, s) != null);
+        k.numbers.put(key, n);
         return s;
     }
 

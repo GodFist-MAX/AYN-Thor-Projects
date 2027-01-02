@@ -1,5 +1,7 @@
 package dev.thorfiles.archive;
 
+import dev.thorfiles.fs.FilePath;
+
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -7,6 +9,10 @@ import java.util.List;
 /** Turns the names that archives store into names that can't lead anywhere else or look like something they aren't. */
 final class Names {
     private static final int LONGEST = 255;
+    /** Letters behind the last dot of a name that aren't more than that are its ending. */
+    private static final int ENDING = 20;
+    /** The room that the largest number takes, with its brackets. */
+    private static final int NUMBER = 13;
 
     private Names() {
     }
@@ -75,16 +81,34 @@ final class Names {
 
     /** Cuts a name that no file system takes, in front of its ending. */
     static String fit(String name) {
-        if (name.length() * 3 <= LONGEST || name.getBytes(StandardCharsets.UTF_8).length <= LONGEST) return name;
-        int dot = name.lastIndexOf('.');
-        String end = dot > 0 && name.length() - dot <= 20 ? name.substring(dot) : "";
-        int room = LONGEST - end.getBytes(StandardCharsets.UTF_8).length - 3, i = 0;
-        while (i < name.length() - end.length()) {
-            int c = name.codePointAt(i), size = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+        int dot = name.lastIndexOf('.'), end = dot > 0 && name.length() - dot <= ENDING ? dot : name.length();
+        return cut(name.substring(0, end), LONGEST - bytes(name.substring(end))) + name.substring(end);
+    }
+
+    /**
+     * What stands before and behind a number that tells this name from others like it. A long name is cut in front of the
+     * number, and always at the same place, so each number gives another name.
+     */
+    static String[] around(String name) {
+        int end = FilePath.stem(name).length();
+        if (name.length() - end > ENDING) end = name.length();
+        return new String[] {cut(name.substring(0, end), LONGEST - NUMBER - bytes(name.substring(end))), name.substring(end)};
+    }
+
+    private static int bytes(String s) {
+        return s.getBytes(StandardCharsets.UTF_8).length;
+    }
+
+    private static String cut(String s, int room) {
+        if (s.length() * 3 <= room || bytes(s) <= room) return s;
+        room -= 3;
+        int i = 0;
+        while (i < s.length()) {
+            int c = s.codePointAt(i), size = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
             if (size > room) break;
             room -= size;
             i += Character.charCount(c);
         }
-        return name.substring(0, i) + "…" + end;
+        return s.substring(0, i) + "…";
     }
 }
