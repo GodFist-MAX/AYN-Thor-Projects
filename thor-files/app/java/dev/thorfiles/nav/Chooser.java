@@ -112,7 +112,7 @@ final class Chooser extends Overlay {
         if (s == null) {
             if (moved || places == null) {
                 places = new PlaceRows(kit, this::open);
-                places.fill(Registry.get().places(), Collections.emptyList(), t -> { });
+                places.fill(Registry.get().places());
             }
             list.adapter(places);
             none.setVisibility(View.GONE);
@@ -172,10 +172,6 @@ final class Chooser extends Overlay {
     }
 
     private void open(Place p) {
-        if (p.saved() == null) {
-            p.run().run();
-            return;
-        }
         Work.run(stop -> Spot.parse(p.saved()), s -> tab.go(s, null), Say::failed);
     }
 

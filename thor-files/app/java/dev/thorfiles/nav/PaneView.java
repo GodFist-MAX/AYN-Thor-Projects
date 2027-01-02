@@ -193,12 +193,12 @@ final class PaneView extends LinearLayout implements FileRows.Taps, Crumbs.Taps,
 
     private void focused(FileItem i) {
         pane.current = i;
-        pane.home.focusMoved();
+        pane.home.rowMoved(pane);
     }
 
     /** Shows whether this is the pane that the tools are for. */
     void active() {
-        boolean now = pane.home.front() == pane;
+        boolean now = pane.home.forTools() == pane;
         path.active(now);
         tabs.active(now);
         edge.setBackgroundColor(now ? k.accent : k.look.line);

@@ -94,11 +94,8 @@ final class Settings extends Screen {
         }
         if (there) right.getChildAt(0).scrollTo(0, 0);
         else pageAgain();
-        Stage s = Stage.of(right);
         // With buttons, the next thing wanted is the first line of the page.
-        if (s == null || !Stages.front().ringShows()) return;
-        Stages.use(s);
-        s.focus(Stage.firstIn(right));
+        if (Stages.front().ringShows()) Stages.use(Stage.firstIn(right));
     }
 
     /** Each page shows while the user walks down the list. From a page, the way back leads to its own line. */
@@ -125,7 +122,7 @@ final class Settings extends Screen {
     }
 
     void pageAgain() {
-        if (right == null) return;
+        if (right == null || narrow && !inPage) return;
         Stage stage = Stage.of(right);
         int[] focus = stage.focusIn(right);
         Kit k = Kit.of(right);
