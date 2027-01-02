@@ -63,7 +63,7 @@ public final class FileTableTest {
 
     @Test
     public void names() {
-        FileTable t = new FileTable();
+        FileTable t = new FileTable(2_000_000);
         int top = t.top(place.spot("/a/b"));
         char[] big = new char[70_000], wide = new char[40_000];
         Arrays.fill(big, 'X');
@@ -89,7 +89,7 @@ public final class FileTableTest {
 
     @Test
     public void whatItKnowsOfAFile() {
-        FileTable t = new FileTable();
+        FileTable t = new FileTable(2_000_000);
         int top = t.top(place.spot("/"));
         t.fill(top, Arrays.asList(new FileItem("/link.txt", false, true, 9, 7), FileItem.file("/a.TS", 5_000_000, 8), FileItem.file("/b.ts", 50, -1),
                 FileItem.file("/.1.thorfiles-part", 50, -1), folder("/.thorfiles"), folder("/ROMs"), folder("/music"), FileItem.file("/.gitignore", 1, 1),
@@ -122,7 +122,7 @@ public final class FileTableTest {
     public void changes() {
         for (int seed = 0; seed < 200; seed++) {
             Random random = new Random(seed);
-            FileTable t = new FileTable();
+            FileTable t = new FileTable(2_000_000);
             Map<String, FileItem> real = new TreeMap<>();
             int top = t.top(place.spot("/"));
             List<String> folders = new ArrayList<>(Collections.singletonList("/"));
@@ -197,7 +197,7 @@ public final class FileTableTest {
 
     @Test
     public void movesAndDrops() {
-        FileTable t = new FileTable();
+        FileTable t = new FileTable(2_000_000);
         int top = t.top(place.spot("/"));
         t.fill(top, Arrays.asList(folder("/a"), folder("/b"), file("/c", 1)));
         int a = t.child(top, "a"), b = t.child(top, "b");
@@ -268,7 +268,7 @@ public final class FileTableTest {
     /** One thread writes, and others read at the same time, without ever seeing half a row. */
     @Test
     public void readsWhileItGrows() throws Exception {
-        FileTable t = new FileTable();
+        FileTable t = new FileTable(2_000_000);
         int top = t.top(place.spot("/"));
         AtomicReference<Throwable> wrong = new AtomicReference<>();
         boolean[] over = {false};

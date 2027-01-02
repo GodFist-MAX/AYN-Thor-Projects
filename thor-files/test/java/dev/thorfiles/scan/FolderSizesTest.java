@@ -634,11 +634,16 @@ public final class FolderSizesTest {
         Check.that(grown < 8_000_000, "it takes " + grown + " bytes");
     }
 
-    /** What is left once the garbage is gone. System.gc() does nothing on Android. */
-    private static long used() {
+    /** What is left once the garbage is gone. System.gc() does nothing on Android, and others make new garbage meanwhile. */
+    private static long used() throws InterruptedException {
         Runtime r = Runtime.getRuntime();
-        r.gc();
-        return r.totalMemory() - r.freeMemory();
+        long least = Long.MAX_VALUE;
+        for (int i = 0; i < 5; i++) {
+            r.gc();
+            least = Math.min(least, r.totalMemory() - r.freeMemory());
+            Thread.sleep(20);
+        }
+        return least;
     }
 
     /** Real files. JAVA_TOOL_OPTIONS=-Dtest.many=100000 for many of them. */

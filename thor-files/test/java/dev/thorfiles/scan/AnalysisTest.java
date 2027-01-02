@@ -124,7 +124,8 @@ public class AnalysisTest {
         s.ask(Query.ALL.unfinished(true).hidden(true));
         gives("/b/" + part, () -> paths(a, rows(s)));
         s.ask(Query.ALL.what(Query.What.FILES).hidden(true).by(Query.By.SIZE, false));
-        gives(paths(a, a.results().largest()), () -> paths(a, rows(s)));
+        gives("/b/.c.mkv, /b/g.mov, /b/d.avi, /a.mp4, /f.txt", () -> paths(a, rows(s)));
+        gives(paths(a, rows(s)), () -> paths(a, a.results().largest()));
         s.close();
         // The others go on.
         p.file("/b/h.mov", 1);

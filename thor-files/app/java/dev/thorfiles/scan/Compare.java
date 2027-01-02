@@ -33,7 +33,7 @@ import java.util.function.IntPredicate;
  * Two folders side by side, each in any place: what only one of them has, and which of two files with the same name is
  * newer. The results come while it still looks, and stay right when files change.
  */
-public final class Compare implements Closeable {
+public final class Compare implements Engine {
     private static final long REST = 200;
     /** Cards keep times in steps of two seconds. Some servers only tell the minute. */
     private static final long STEP = 2000, MINUTE = 60_000;
@@ -465,12 +465,12 @@ public final class Compare implements Closeable {
         index.see(rows.ints());
     }
 
-    /** Whether to read nothing until somebody says so, because the app is in the background. */
+    @Override
     public void rest(boolean on) {
         index.rest(on);
     }
 
-    /** Ends everything that works with this source, because it is being taken out. */
+    @Override
     public void leave(String source) {
         index.leave(source);
     }

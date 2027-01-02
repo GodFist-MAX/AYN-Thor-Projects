@@ -23,7 +23,7 @@ import java.util.function.Consumer;
  * The sizes of the folders that somebody looks at. Each source has one {@link SizeTree}, however many panes show folders
  * of it, and keeps its numbers when nobody looks any more. They stay in memory: nothing of them is ever written.
  */
-public final class FolderSizes implements Sizes, Events.Listener, Closeable {
+public final class FolderSizes implements Sizes, Events.Listener, Engine {
     /** Times in milliseconds, and limits. Tests have less patience. */
     static final class Pace {
         /** Rows hear of new numbers this often. */
@@ -89,7 +89,7 @@ public final class FolderSizes implements Sizes, Events.Listener, Closeable {
         return t == null ? null : t.get(folder);
     }
 
-    /** While the app doesn't show, nothing is counted. */
+    @Override
     public void rest(boolean on) {
         resting = on;
         for (SizeTree t : trees.values()) t.wake();
@@ -97,6 +97,11 @@ public final class FolderSizes implements Sizes, Events.Listener, Closeable {
 
     boolean resting() {
         return resting;
+    }
+
+    @Override
+    public void leave(String source) {
+        drop(source);
     }
 
     // News.
@@ -177,8 +182,12 @@ public final class FolderSizes implements Sizes, Events.Listener, Closeable {
     }
 
     @Override
-    public void close() throws IOException {
-        events.close();
+    public void close() {
+        try {
+            events.close();
+        } catch (IOException e) {
+            throw new AssertionError(e); // It only leaves a list.
+        }
         for (String id : trees.keySet()) drop(id);
     }
 }

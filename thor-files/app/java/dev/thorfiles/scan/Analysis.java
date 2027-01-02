@@ -6,7 +6,6 @@ import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.StopSwitch;
 import dev.thorfiles.ops.Ops;
 
-import java.io.Closeable;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Collection;
@@ -20,7 +19,7 @@ import java.util.function.IntConsumer;
  * What takes up the room in some places: how much of it is which kind of file, the largest files and folders, and what
  * nobody needs any more. One walk is enough for all of it. The numbers grow while it goes on, and stay right afterwards.
  */
-public final class Analysis implements Closeable {
+public final class Analysis implements Engine {
     private static final long REST = 200, MEASURE = 3000;
     private static final int LARGEST = 100, MANY = 5000;
 
@@ -226,13 +225,13 @@ public final class Analysis implements Closeable {
         return table.isFull();
     }
 
-    /** Whether to read nothing until somebody says so, because the app is in the background. */
+    @Override
     public void rest(boolean on) {
         index.rest(on);
         if (!on) ruler.poke();
     }
 
-    /** Ends everything that works with this source, because it is being taken out. */
+    @Override
     public void leave(String source) {
         index.leave(source);
     }

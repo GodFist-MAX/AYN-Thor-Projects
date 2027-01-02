@@ -176,11 +176,11 @@ public final class Query {
         return name.trim().isEmpty() && inside.trim().isEmpty() && what == What.ALL && groups.isEmpty() && !hasSize() && !hasTime() && !unfinished;
     }
 
-    boolean hasSize() {
+    public boolean hasSize() {
         return min > 0 || max != NO_END;
     }
 
-    boolean hasTime() {
+    public boolean hasTime() {
         return from > 0 || until != NO_END;
     }
 
@@ -191,6 +191,15 @@ public final class Query {
             return null;
         } catch (Expression.Bad e) {
             return e.getMessage();
+        }
+    }
+
+    /** Where in this name is what was asked for, as pairs of places, from and to. Empty if it isn't in one place, as with "*.jpg". */
+    public int[] marks(String name) {
+        try {
+            return new Sieve(null).marks(name);
+        } catch (Expression.Bad e) {
+            return new int[0];
         }
     }
 

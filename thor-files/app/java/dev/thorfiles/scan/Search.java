@@ -5,7 +5,6 @@ import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.Stop;
 import dev.thorfiles.ops.Ops;
 
-import java.io.Closeable;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Collection;
@@ -20,7 +19,7 @@ import java.util.function.Consumer;
  * Finds files by their name and by what is in them. One walk through the places is enough for all questions: each new one
  * is answered from the {@link Index} at once, also while the walk goes on. The answer stays right when files change.
  */
-public final class Search implements Closeable {
+public final class Search implements Engine {
     private static final long REST = 100;
     /** Nobody looks for a text in these, and opening a hundred thousand photos takes its time. */
     private static final Set<Kind> NO_TEXT = EnumSet.of(Kind.IMAGE, Kind.VIDEO, Kind.AUDIO, Kind.ARCHIVE, Kind.APP, Kind.GAME, Kind.DISC, Kind.FONT, Kind.DATABASE);
@@ -287,12 +286,12 @@ public final class Search implements Closeable {
         index.see(rows);
     }
 
-    /** Whether to read nothing until somebody says so, because the app is in the background. */
+    @Override
     public void rest(boolean on) {
         index.rest(on);
     }
 
-    /** Ends everything that works with this source, because it is being taken out. */
+    @Override
     public void leave(String source) {
         index.leave(source);
     }

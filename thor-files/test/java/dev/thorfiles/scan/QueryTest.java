@@ -20,7 +20,7 @@ public class QueryTest {
     private final Place place = new Place("test");
 
     private FileTable table(String... names) {
-        FileTable t = new FileTable();
+        FileTable t = new FileTable(2_000_000);
         List<FileItem> all = new ArrayList<>();
         for (String n : names) all.add(n.endsWith("/") ? FileItem.folder("/" + n.substring(0, n.length() - 1), 5 * DAY) : FileItem.file("/" + n, n.length(), 5 * DAY));
         t.fill(t.top(place.spot("/")), all);
@@ -200,7 +200,7 @@ public class QueryTest {
 
     @Test
     public void filters() throws Exception {
-        FileTable t = new FileTable();
+        FileTable t = new FileTable(2_000_000);
         int top = t.top(place.spot("/"));
         List<Integer> in = t.fill(top, Arrays.asList(FileItem.folder("/roms", 9 * DAY), FileItem.folder("/.thorfiles", DAY), FileItem.folder("/.cache", DAY),
                 FileItem.file("/photo.jpg", 2000, 3 * DAY), FileItem.file("/film.mp4", 9_000_000, 2 * DAY), FileItem.file("/empty.txt", 0, -1),
@@ -247,6 +247,32 @@ public class QueryTest {
         Check.that(Query.parse(q.save()).turned() && !q.isOpen(), "all of it");
         for (String bad : new String[]{null, "", "x", "name=%zz&turned=", "name=a&turned=1", q.save().replace("FILES", "NO")}) Check.same(Query.ALL, Query.parse(bad));
         Check.that(Query.ALL.isOpen() && Query.ALL.hidden(true).by(Query.By.NAME, true).name("  ").isOpen() && !Query.ALL.name("a").isOpen(), "open");
+    }
+
+    @Test
+    public void whereInAName() {
+        Check.same("[0, 4, 9, 12]", Arrays.toString(Query.ALL.name("holi 202").marks("Holiday, 2026.jpg".replace(", ", "  "))));
+        Check.same("[1, 3]", Arrays.toString(Query.ALL.name("el").marks("hello")));
+        Check.same("[]", Arrays.toString(Query.ALL.name("*.jpg").marks("a.jpg")));
+        Check.same("[]", Arrays.toString(Query.ALL.expression(true).name("(").marks("a.jpg")));
+        Check.same("[]", Arrays.toString(Query.ALL.marks("a.jpg")));
+    }
+
+    @Test
+    public void days() {
+        for (String s : new String[]{"2026", "2026-1", "2026-01-01", " 2026.1.1 ", "2026/01"}) Check.same("2026-01-01", Dates.text(Dates.from(s)), s);
+        Check.same("2026-12-31", Dates.text(Dates.until("2026")));
+        Check.same("2024-02-29", Dates.text(Dates.until("2024-02")));
+        Check.same(Dates.from("2026-03-30") - 1, Dates.until("2026-03-29"));
+        Check.same(0L, Dates.from(" "));
+        Check.same(Query.NO_END, Dates.until(""));
+        for (String s : new String[]{"x", "26", "2026-13", "2026-02-30", "2026-1-1-1", "20266", "2026-"}) {
+            Check.same(-1L, Dates.from(s), s);
+            Check.same(-1L, Dates.until(s), s);
+        }
+        Check.same("", Dates.text(0) + Dates.text(Query.NO_END));
+        long today = Dates.daysAgo(0), now = System.currentTimeMillis();
+        Check.that(today <= now && now - today < 25 * 3_600_000 && Dates.daysAgo(7) < today, "today began at " + today);
     }
 
     @Test
@@ -300,7 +326,7 @@ public class QueryTest {
     /** Each letter that somebody types asks all files again. */
     @Test
     public void aMillionNames() throws Exception {
-        FileTable t = new FileTable();
+        FileTable t = new FileTable(2_000_000);
         int top = t.top(place.spot("/"));
         for (int f = 0; f < 1000; f++) {
             int folder = t.fill(top, folders(f)).get(0);
