@@ -1,7 +1,6 @@
 package dev.thorfiles.ops.screens;
 
 import android.graphics.Bitmap;
-import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
@@ -268,17 +267,19 @@ final class Bin extends LowScreen {
         bar = b.flow();
         b.pad(bar, 12, 8);
         detail = k.column();
-        LinearLayout below = b.column(b.pad(b.column(b.text(Type.TITLE, "Trash"), b.gap(2), sum), 18, 8), b.growDown(list), bar);
+        LinearLayout below = b.column(b.pad(b.column(b.text(Type.TITLE, "Trash"), b.gap(2), sum), 18, 8), b.growDown(list));
         top.setBackgroundColor(k.look.ground);
         if (bottom != null) {
             bottom.setBackgroundColor(b.look.ground);
+            below.addView(bar);
             Kit.fill(top, detail);
             Kit.fill(bottom, below);
         } else {
             LinearLayout l = new LinearLayout(k.context);
             l.addView(below, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 11));
             l.addView(detail, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 9));
-            Kit.fill(top, l);
+            // The buttons have the whole width, so that they don't take the room from the list.
+            Kit.fill(top, k.column(k.growDown(l), bar));
         }
         down(below);
         watching = board.watch(this::jobs);
@@ -344,7 +345,7 @@ final class Bin extends LowScreen {
             return;
         }
         boolean wide = Deck.onBoth();
-        int side = k.dp(wide ? 230 : 150);
+        int side = k.dp(wide ? 230 : 92);
         Tile t = k.tile();
         Kind kind = Kind.of(i.item);
         Icon icon = Icons.of(kind);
@@ -352,23 +353,20 @@ final class Bin extends LowScreen {
         else t.icon(icon, k.look.kind(kind));
         picture(t, source(i), i.item, side);
         long size = i.item.folder ? sizes.getOrDefault(key(i), -1L) : i.item.size;
-        LinearLayout texts = k.column(k.text(Type.TITLE, i.item.name), k.gap(14),
-                fact(k, "Was in", i.was == null ? "Not known any more" : Where.path(source(i), FilePath.parent(i.was))), k.gap(10),
-                fact(k, "Deleted", i.deleted < 0 ? "Not known any more" : Texts.when(i.deleted)), k.gap(10),
-                fact(k, "Size", size < 0 ? "Counting…" : Texts.exactSize(size)), k.gap(10),
-                fact(k, "Last changed", i.item.modified < 0 ? "Not known" : Texts.when(i.item.modified)));
-        LinearLayout l = new LinearLayout(k.context);
-        l.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-        l.setGravity(wide ? Gravity.CENTER_VERTICAL : Gravity.TOP);
-        l.addView(t, new LinearLayout.LayoutParams(side, side));
-        l.addView(k.gap(wide ? 30 : 12));
-        l.addView(texts, wide ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1) : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        k.pad(l, wide ? 40 : 18, wide ? 30 : 14);
-        detail.addView(wide ? l : k.scroll(l), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        t.setLayoutParams(new LinearLayout.LayoutParams(side, side));
+        LongText name = new LongText(k, Type.TITLE, Looks.large(k) ? 2 : 3, k.look.text).set(i.item.name);
+        View was = fact(k, "Was in", i.was == null ? "Not known any more" : Where.path(source(i), FilePath.parent(i.was)));
+        View deleted = fact(k, "Deleted", i.deleted < 0 ? "Not known any more" : Texts.when(i.deleted));
+        View bytes = fact(k, "Size", size < 0 ? "Counting…" : Texts.exactSize(size));
+        View changed = fact(k, "Last changed", i.item.modified < 0 ? "Not known" : Texts.when(i.item.modified));
+        LinearLayout l = wide ? k.line(t, k.gap(30), k.grow(k.column(name, k.gap(14), was, k.gap(10), deleted, k.gap(10), bytes, k.gap(10), changed)))
+                : k.column(name, k.gap(12), k.line(t, k.gap(12), k.grow(k.column(deleted, k.gap(8), changed))), k.gap(12), was, k.gap(10), bytes);
+        k.pad(l, wide ? 40 : 18, wide ? 24 : 14);
+        detail.addView(k.scroll(l), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
     private static View fact(Kit k, String name, String value) {
-        return k.column(k.text(Type.NOTE, name, k.look.dim), k.gap(1), k.text(Type.BODY, value));
+        return k.column(k.text(Type.NOTE, name, k.look.dim), k.gap(1), new LongText(k, Type.BODY, 3, k.look.text).set(value));
     }
 
     private static void picture(Tile t, FileSource source, FileItem item, int pixels) {
@@ -477,7 +475,7 @@ final class Bin extends LowScreen {
 
         @Override
         public int height(int kind, int width) {
-            return kind == 0 ? k.dp(44) : Row.height(k, false);
+            return kind == 0 ? Looks.headHeight(k) : Row.height(k, false);
         }
 
         @Override

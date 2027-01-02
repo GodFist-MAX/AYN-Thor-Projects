@@ -5,8 +5,10 @@ import dev.thorfiles.fs.Kind;
 import dev.thorfiles.ops.Job;
 import dev.thorfiles.ui.Icon;
 import dev.thorfiles.ui.Icons;
+import dev.thorfiles.ui.Kit;
+import dev.thorfiles.ui.Type;
 
-/** Pictures for jobs and files. */
+/** Pictures for jobs and files, and how much room the text needs. */
 final class Looks {
     private Looks() {
     }
@@ -26,5 +28,20 @@ final class Looks {
 
     static Icon icon(FileItem i) {
         return Icons.of(Kind.of(i));
+    }
+
+    /** How much larger the text is than usual, from 1 on, by Android's setting and the app's own. */
+    static float scale(Kit k) {
+        return Math.max(1, Type.BODY.size(k.context) / k.dp(15));
+    }
+
+    /** With text of this size, a screen leaves out what matters least. */
+    static boolean large(Kit k) {
+        return scale(k) > 1.25f;
+    }
+
+    /** The height of a heading in a list. */
+    static int headHeight(Kit k) {
+        return Math.max(k.dp(38), k.dp(22) + (int) Math.ceil(Type.HEAD.size(k.context) * 1.25f));
     }
 }

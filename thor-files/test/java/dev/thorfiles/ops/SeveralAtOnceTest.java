@@ -23,6 +23,7 @@ public final class SeveralAtOnceTest {
         w.rest();
         w.a.offline = w.b.offline = false;
         w.ops.poke();
+        w.rest();
         w.restart();
         c.whole(w, when);
         job = w.ops.job(job.id);

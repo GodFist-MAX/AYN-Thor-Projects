@@ -413,25 +413,33 @@ final class Planner {
      */
     private void renames() throws IOException {
         Map<String, Order.Item> byOld = new HashMap<>();
-        for (Order.Item i : job.order.items) byOld.put(fold(i.a, i.from), i);
+        Set<String> given = new HashSet<>();
+        for (Order.Item i : job.order.items) {
+            // Where "a" and "A" are two files, each of them counts for its own name.
+            byOld.put(i.a + i.from, i);
+            byOld.putIfAbsent(fold(i.a, i.from), i);
+            given.add(fold(i.b, i.to));
+        }
         Set<Order.Item> planned = new HashSet<>(), open = new HashSet<>();
         for (Order.Item first : job.order.items) {
             List<Order.Item> chain = new ArrayList<>();
             Order.Item i = first;
             while (i != null && !planned.contains(i) && open.add(i)) {
                 chain.add(i);
-                i = byOld.get(fold(i.b, i.to));
+                i = owner(byOld, i);
             }
             open.clear();
             if (chain.isEmpty()) continue;
-            now = first;
-            FileItem item = i == first && chain.size() > 1 ? look(first.a, first.from) : null;
-            String aside = item == null ? null : free(access.get(first.a), first.from);
-            if (aside != null) add(with(new Entry(Entry.Act.MOVE).from(first.a, first.from).to(first.a, aside), item, null, false));
+            // Where the chain comes back to, if it does. Mostly that is its beginning.
+            int back = chain.indexOf(i);
+            now = back < 0 ? first : i;
+            FileItem item = back < 0 || back == chain.size() - 1 ? null : look(i.a, i.from);
+            String aside = item == null ? null : free(i.a, i.from, given);
+            if (aside != null) add(with(new Entry(Entry.Act.MOVE).from(i.a, i.from).to(i.a, aside), item, null, false));
             for (int n = chain.size() - 1; n >= 0; n--) {
                 Order.Item c = chain.get(n);
                 planned.add(c);
-                String from = aside != null && n == 0 ? aside : c.from;
+                String from = aside != null && n == back ? aside : c.from;
                 each(c, x -> rename(x, from, byOld));
             }
         }
@@ -441,10 +449,17 @@ final class Planner {
         return source + path.toLowerCase(Locale.ROOT);
     }
 
-    private String free(FileSource s, String path) throws IOException {
+    /** The item that has the new name of this one at the moment, or null. */
+    private static Order.Item owner(Map<String, Order.Item> byOld, Order.Item i) {
+        Order.Item exactly = byOld.get(i.b + i.to);
+        return exactly != null ? exactly : byOld.get(fold(i.b, i.to));
+    }
+
+    /** A name that nobody has and that this job gives to nobody. */
+    private String free(int source, String path, Set<String> given) throws IOException {
         for (int n = 1; ; n++) {
             String p = FilePath.join(FilePath.parent(path), Names.numbered(FilePath.name(path), n, false));
-            if (Reach.stat(s, p, halt) == null) return p;
+            if (!given.contains(fold(source, p)) && Reach.stat(access.get(source), p, halt) == null) return p;
         }
     }
 
@@ -458,7 +473,7 @@ final class Planner {
         if (item.folder && FilePath.isIn(i.from, i.to)) throw trouble(Problem.Why.INTO_ITSELF);
         parents(i.b, FilePath.parent(i.to));
         // A name that is given away in this job is not a conflict.
-        FileItem there = byOld.containsKey(fold(i.b, i.to)) ? null : look(i.b, i.to);
+        FileItem there = owner(byOld, i) != null ? null : look(i.b, i.to);
         FileItem now = from.equals(i.from) ? item : new FileItem(from, item.folder, item.link, item.size, item.modified);
         if (Ground.moves(s)) inside(i.a, now, i.to, there, true);
         else away(i.a, item, i.b, i.to, there, true);
