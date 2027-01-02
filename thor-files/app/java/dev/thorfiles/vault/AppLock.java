@@ -241,7 +241,7 @@ final class AppLock implements Gate, Life {
         } else if (field != null) {
             bar.setVisibility(View.INVISIBLE);
             NewPassword.wrong(field, WRONG);
-            count();
+            if (!count()) NewPassword.again(field);
         }
     }
 

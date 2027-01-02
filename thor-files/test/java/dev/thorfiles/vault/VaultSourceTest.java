@@ -501,6 +501,30 @@ public class VaultSourceTest {
         Check.that(why.get(0).contains("isn't in its place any more"), why.get(0));
     }
 
+    /** With two vaults in one folder a password can open the other one. Whoever asks for this one never gets to see it. */
+    @Test
+    public void onlyOpensTheVaultThatFits() throws IOException {
+        SourceContract.write(s, "/a", new byte[3], false);
+        KeyFile mine = s.keyFile();
+        s.lock();
+        File other = new File(Check.folder(), "Other");
+        Check.that(other.mkdir(), "folder");
+        char[] theirs = "four red foxes".toCharArray();
+        Vault.create(new FolderDisk(other), theirs, SlowKeyTest.QUICK, "").close();
+        Copies.merge(other, folder, Copies.There.REPLACE);
+        List<String> told = locks();
+        VaultSource.Fits fits = k -> {
+            if (!Arrays.equals(k.vault, mine.vault)) throw new SourceException(Kind.DENIED, "The other one");
+        };
+        List<KeyFile> keys = Collections.singletonList(mine);
+        Check.fails(Kind.DENIED, () -> s.unlock(theirs, keys, false, fits));
+        Check.that(!s.isUnlocked(), "locked");
+        Check.fails(Kind.LOCKED, () -> s.stat("/", Stop.NEVER));
+        Check.that(told.isEmpty(), "a question that is still open would go away if it was locked");
+        Check.that(s.unlock(PASSWORD, keys, false, fits), "the right one");
+        Check.same(3L, s.stat("/a", Stop.NEVER).size);
+    }
+
     @Test
     public void whatIsNoVault() throws IOException {
         File empty = Check.folder();

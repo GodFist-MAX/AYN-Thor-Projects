@@ -31,7 +31,7 @@ final class Unlock implements Solver {
             // Android's own question would lie over the lock of the app.
             if (k.sealed != null) lock.whenOpen(() -> byFinger(v, k, done));
             else byPassword(v, null, done);
-        }, e -> new Ask("“" + v.name() + "” doesn't open").icon(Icons.SAFE).text(Say.why(e)).cancel("Close").onCancel(() -> done.accept(false)).show());
+        }, e -> new Ask("“" + v.name() + "” doesn't open").icon(Icons.SAFE).text(Say.why(e)).cancel("Close").onClose(() -> done.accept(false)).show());
     }
 
     private void byFinger(VaultSource v, Known k, Consumer<Boolean> done) {
@@ -77,6 +77,7 @@ final class Unlock implements Solver {
                 if (!vaults.unlock(v, now, anyway[0])) return "This is not the password of this vault.";
             } catch (Vault.Unsure e) {
                 anyway[0] = true;
+                f.keep();
                 return e.getMessage() + " To open it all the same, press “Unlock” once more.";
             }
             if (stop.stopped()) v.lock();

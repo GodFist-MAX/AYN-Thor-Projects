@@ -40,6 +40,12 @@ final class NewPassword {
         next.type();
     }
 
+    /** The same after a wrong password. Nobody finds a mistake between dots, so what gets typed takes the place of all of it. */
+    static void again(Password wrong) {
+        wrong.selectAll();
+        type(wrong);
+    }
+
     /** What was typed. Null if it can't be used, and then the fields say why. */
     char[] take() {
         one.error(null);

@@ -52,6 +52,11 @@ public final class VaultSource implements FileSource, Notes {
         Vault of(Disk disk) throws IOException;
     }
 
+    /** Looks at the key file that a password has opened. If it throws, the vault stays locked, and nobody hears of it. */
+    interface Fits {
+        void check(KeyFile opened) throws IOException;
+    }
+
     private static final class Watch {
         final String folder;
         final Runnable changed;
@@ -103,12 +108,12 @@ public final class VaultSource implements FileSource, Notes {
 
     /** False if it is the wrong password. Takes about a second. The spare is the app's own copy of the key file, or null. */
     public boolean unlock(char[] password, KeyFile spare) throws IOException {
-        return open(disk -> Vault.open(disk, password, spare));
+        return open(disk -> Vault.open(disk, password, spare), k -> { });
     }
 
     /** The same with several copies, and anyway is for a vault that is {@link Vault.Unsure}. */
-    boolean unlock(char[] password, List<KeyFile> spares, boolean anyway) throws IOException {
-        return open(disk -> Vault.open(disk, password, spares, anyway));
+    boolean unlock(char[] password, List<KeyFile> spares, boolean anyway, Fits fits) throws IOException {
+        return open(disk -> Vault.open(disk, password, spares, anyway), fits);
     }
 
     /**
@@ -116,17 +121,24 @@ public final class VaultSource implements FileSource, Notes {
      * key file in the folder isn't the one that the app knows.
      */
     public boolean unlock(byte[] master, KeyFile known) throws IOException {
-        return open(disk -> Vault.open(disk, master, known));
+        return open(disk -> Vault.open(disk, master, known), k -> { });
     }
 
-    private boolean open(Opening how) throws IOException {
+    private boolean open(Opening how, Fits fits) throws IOException {
         synchronized (this) {
             if (vault != null) return true;
             if (held > 0) throw new SourceException(SourceException.Kind.DENIED, "The folder of this vault is just being moved, renamed or deleted. Open it when that is done.");
-            vault = how.of(new FolderDisk(folder));
-            if (vault == null) return false;
-            key = vault.keyFile();
+            Vault v = how.of(new FolderDisk(folder));
+            if (v == null) return false;
+            try {
+                fits.check(v.keyFile());
+            } catch (IOException | RuntimeException e) {
+                v.close();
+                throw e;
+            }
+            key = v.keyFile();
             opened = folder;
+            vault = v;
         }
         changedAnywhere();
         // Whoever was told that it is locked doesn't watch any more, and is at the top since then.

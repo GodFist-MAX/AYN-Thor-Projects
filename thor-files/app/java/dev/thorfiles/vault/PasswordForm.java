@@ -34,6 +34,8 @@ final class PasswordForm {
     private StopSwitch work;
     private Check check;
     private Runnable done;
+    private boolean right;
+    private volatile boolean keep;
 
     PasswordForm(String title, Icon icon, String button) {
         ask = new Ask(title).icon(icon);
@@ -56,17 +58,26 @@ final class PasswordForm {
         return this;
     }
 
-    /** Done runs when the check has nothing to say, cancelled when the user gives up. Both on the main thread. */
+    /**
+     * Done runs when the check has nothing to say. Cancelled runs when the user gives up, or when the question goes away
+     * because its place was locked. One of the two always does, on the main thread.
+     */
     void show(Check check, Runnable done, Runnable cancelled) {
         this.check = check;
         this.done = done;
         ask.view(this::make).mainIf(button, () -> {
             start();
             return false;
-        }).cancel("Cancel").onCancel(() -> {
+        }).cancel("Cancel").onClose(() -> {
+            if (right) return;
             if (work != null) work.stop();
             if (cancelled != null) cancelled.run();
         }).show();
+    }
+
+    /** For a check that has something to say although the password is right. It stays in the field then. From any thread. */
+    void keep() {
+        keep = true;
     }
 
     private View make(Kit k) {
@@ -97,6 +108,7 @@ final class PasswordForm {
         char[] b = next == null ? null : next.take();
         if (next != null && b == null) return;
         char[] a = now == null ? null : now.chars();
+        keep = false;
         bar.setVisibility(View.VISIBLE);
         work = Work.run(stop -> {
             try {
@@ -114,12 +126,14 @@ final class PasswordForm {
         if (wrong == null) {
             if (now != null) now.wipe();
             if (next != null) next.wipe();
+            right = true;
             ask.close();
             done.run();
-        } else if (now != null) {
-            NewPassword.wrong(now, wrong);
-        } else {
+        } else if (now == null) {
             next.error(wrong);
+        } else {
+            NewPassword.wrong(now, wrong);
+            if (!keep) NewPassword.again(now);
         }
     }
 }

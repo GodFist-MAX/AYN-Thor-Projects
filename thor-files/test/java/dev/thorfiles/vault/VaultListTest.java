@@ -219,7 +219,7 @@ public class VaultListTest {
         Check.same(k.id, list.find(a).id);
         Check.same(k.id, list.again(k).id);
         VaultSource s = new VaultSource(k.id, a);
-        Check.that(s.unlock(PASSWORD, list.keys(k), false), "the app's copy opens it");
+        Check.that(s.unlock(PASSWORD, list.keys(k), false, x -> { }), "the app's copy opens it");
         s.lock();
     }
 
@@ -376,7 +376,7 @@ public class VaultListTest {
         Check.same(first.id, list.find(a).id);
 
         VaultSource s = new VaultSource(first.id, a);
-        Check.that(s.unlock(OTHER, list.keys(first), false), "the other one opens");
+        Check.that(s.unlock(OTHER, list.keys(first), false, x -> { }), "the other one opens");
         Known other = list.opened(first.id, s.keyFile());
         s.lock();
         Check.same(2, new VaultList(file).all().size());
@@ -388,7 +388,7 @@ public class VaultListTest {
 
         // And the other way round. No third entry comes up.
         s = new VaultSource(other.id, a);
-        Check.that(s.unlock(PASSWORD, list.keys(other), false), "the first one opens");
+        Check.that(s.unlock(PASSWORD, list.keys(other), false, x -> { }), "the first one opens");
         Check.same(first.id, list.opened(other.id, s.keyFile()).id);
         s.lock();
         Check.same(2, list.all().size());

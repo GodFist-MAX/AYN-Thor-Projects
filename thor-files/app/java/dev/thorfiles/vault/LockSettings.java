@@ -30,7 +30,7 @@ final class LockSettings implements SettingsPage {
 
     @Override
     public String note() {
-        return lock.isOn() ? "On" : "Off";
+        return "A password before anybody can use this app";
     }
 
     @Override

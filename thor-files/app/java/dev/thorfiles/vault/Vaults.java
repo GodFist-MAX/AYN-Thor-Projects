@@ -25,6 +25,7 @@ import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -100,7 +101,7 @@ final class Vaults implements Life {
 
     List<Known> all() {
         List<Known> all = list.all();
-        all.sort((a, b) -> a.folder.getName().compareToIgnoreCase(b.folder.getName()));
+        all.sort(Comparator.comparing((Known k) -> k.folder.getName(), String.CASE_INSENSITIVE_ORDER).thenComparing(k -> k.id));
         return all;
     }
 
@@ -279,13 +280,16 @@ final class Vaults implements Life {
     /** False if it is the wrong password. Anyway is for a vault that is {@link Vault.Unsure}, once the user has read why. */
     boolean unlock(VaultSource v, char[] password, boolean anyway) throws IOException {
         Known k = now(v);
-        if (!atOnce(() -> v.unlock(password, list.keys(k), anyway))) return false;
-        Known now = list.opened(k.id, v.keyFile());
-        if (now != null && !now.id.equals(k.id)) {
-            v.lock();
+        try {
+            if (!atOnce(() -> v.unlock(password, list.keys(k), anyway, key -> {
+                Known now = list.opened(k.id, key);
+                if (now == null || now.id.equals(k.id)) return;
+                throw new SourceException(SourceException.Kind.DENIED, "Two vaults share this folder, and this password opens the other one. You find both in the list of vaults now.");
+            }))) return false;
+        } catch (IOException e) {
             settle();
             tell();
-            throw new SourceException(SourceException.Kind.DENIED, "Two vaults share this folder, and this password opens the other one. You find both in the list of vaults now.");
+            throw e;
         }
         opened(v);
         return true;
@@ -307,7 +311,7 @@ final class Vaults implements Life {
         if (k == null) {
             tell();
             throw new SourceException(SourceException.Kind.NOT_FOUND, "This vault isn't in its folder any more. If it was renamed or moved, go to its new place and open the file “"
-                    + Vault.KEY + "” there. The app knows it again then, and it goes on as before.");
+                    + Vault.KEY + "” there. The app knows it again then, and it goes on as before. If it was deleted, look in the trash.");
         }
         v.folder(k.folder);
         return k;
