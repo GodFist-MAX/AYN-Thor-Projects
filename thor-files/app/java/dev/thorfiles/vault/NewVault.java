@@ -66,21 +66,26 @@ final class NewVault extends Screen {
         if (bottom != null) {
             // Each display has a context of its own, and the handles of a text field need the right one.
             Kit b = Kit.of(bottom).pane(true);
-            Kit.fill(top, k.scroll(k.pad(k.column(heading(k), words(k)), 6, 12)));
+            Kit.fill(top, new Reading(k, k.pad(k.column(heading(k), words(k)), 6, 12)));
             Kit.fill(bottom, b.scroll(b.pad(form(b), 4, 10)));
             bottom.setBackgroundColor(b.look.ground);
             // The form is down there, so the buttons start there too.
             if (!started) bottom.post(() -> Stages.use(Stage.of(bottom)));
         } else if (top.getResources().getConfiguration().screenWidthDp >= 720) {
             LinearLayout l = new LinearLayout(k.context);
-            for (LinearLayout half : new LinearLayout[] {k.column(heading(k), words(k)), form(k)}) {
-                l.addView(k.scroll(k.pad(half, 6, 12)), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
-            }
+            View words = new Reading(k, k.pad(k.column(heading(k), words(k)), 6, 12)), form = k.scroll(k.pad(form(k), 6, 12));
+            for (View half : new View[] {words, form}) l.addView(half, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
             Kit.fill(top, l);
         } else {
             Kit.fill(top, k.scroll(k.pad(k.column(heading(k), form(k), k.gap(10), words(k)), 4, 10)));
         }
         started = true;
+    }
+
+    /** The text beside the form would come before it. */
+    @Override
+    protected View first(boolean second) {
+        return second == Deck.onBoth() ? field : null;
     }
 
     private static View heading(Kit k) {
