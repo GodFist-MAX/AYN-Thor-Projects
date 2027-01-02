@@ -37,7 +37,7 @@ public class CrashTest {
 
     public CrashTest() throws IOException {
         FakeDisk d = new FakeDisk();
-        Vault v = Vault.create(d, OLD, PasswordTest.QUICK, "");
+        Vault v = Vault.create(d, OLD, SlowKeyTest.QUICK, "");
         v.makeFolder("/a", Stop.NEVER);
         v.makeFolder("/a/sub", Stop.NEVER);
         v.makeFolder("/b", Stop.NEVER);
@@ -268,7 +268,7 @@ public class CrashTest {
             d.dieAfter(n);
             boolean died = false;
             try {
-                v.changePassword(NEW, PasswordTest.QUICK);
+                v.changePassword(NEW, SlowKeyTest.QUICK);
             } catch (FakeDisk.Dead e) {
                 died = true;
             }
@@ -295,7 +295,7 @@ public class CrashTest {
             d.dieAfter(n);
             boolean died = false;
             try {
-                Vault.create(d, NEW, PasswordTest.QUICK, "what this is");
+                Vault.create(d, NEW, SlowKeyTest.QUICK, "what this is");
             } catch (FakeDisk.Dead e) {
                 died = true;
             }

@@ -29,7 +29,7 @@ public class TamperTest {
 
     static Vault create(Disk d) {
         try {
-            return Vault.create(d, "a password".toCharArray(), PasswordTest.QUICK, "");
+            return Vault.create(d, "a password".toCharArray(), SlowKeyTest.QUICK, "");
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }

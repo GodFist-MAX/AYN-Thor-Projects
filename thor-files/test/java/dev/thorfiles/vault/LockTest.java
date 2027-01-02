@@ -41,7 +41,7 @@ public class LockTest {
                 () -> vault.write("/f/b", 1, false, Stop.NEVER), () -> vault.makeFolder("/g", Stop.NEVER),
                 () -> vault.move("/f", "/g", Stop.NEVER), () -> vault.delete("/f/a", Stop.NEVER),
                 () -> vault.setTime("/f/a", 1, Stop.NEVER), vault::master,
-                () -> vault.changePassword("x".toCharArray(), PasswordTest.QUICK), () -> Checkup.run(vault, (p, n, of) -> { }, Stop.NEVER))) {
+                () -> vault.changePassword("x".toCharArray(), SlowKeyTest.QUICK), () -> Checkup.run(vault, (p, n, of) -> { }, Stop.NEVER))) {
             Check.fails(Kind.LOCKED, b);
         }
         Check.same(steps, disk.steps(), "accesses to the storage");

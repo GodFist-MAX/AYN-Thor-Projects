@@ -44,12 +44,12 @@ public final class VaultSource implements FileSource, Notes {
     }
 
     private final String id;
-    private final File folder;
     private final Consumer<VaultSource> check;
     private final List<Watch> watches = new CopyOnWriteArrayList<>();
     private final List<Runnable> noted = new CopyOnWriteArrayList<>();
     /** How many items of a folder nobody can read any more. Only for folders that have some. */
     private final Map<String, Integer> unreadable = new ConcurrentHashMap<>();
+    private volatile File folder;
     private volatile Vault vault;
     private int busy;
     private boolean lockSoon;
@@ -67,11 +67,6 @@ public final class VaultSource implements FileSource, Notes {
     }
 
     // The lock
-
-    /** Makes a new vault in an empty folder and leaves it unlocked. Takes a few seconds. */
-    public void create(char[] password, String readMe) throws IOException {
-        vault = Vault.create(new FolderDisk(folder), password, Password.measure(), readMe);
-    }
 
     /** What is known about the vault in this folder without its password. Throws NOT_FOUND if there is none. */
     public static KeyFile look(File folder) throws IOException {
@@ -124,7 +119,7 @@ public final class VaultSource implements FileSource, Notes {
         Events.locked(id);
     }
 
-    /** Locks it once no long work uses it any more, so at once if none does. {@link #stay} takes that back. */
+    /** Locks it once no long work uses it any more, so at once if none does. */
     public void lockSoon() {
         synchronized (this) {
             lockSoon = busy > 0 && vault != null;
@@ -133,12 +128,13 @@ public final class VaultSource implements FileSource, Notes {
         lock();
     }
 
-    public synchronized void stay() {
-        lockSoon = false;
-    }
-
     public boolean isUnlocked() {
         return vault != null;
+    }
+
+    /** Whether long work, such as a copy, holds {@link #busy}. */
+    public synchronized boolean isUsed() {
+        return busy > 0;
     }
 
     @Override
@@ -168,7 +164,7 @@ public final class VaultSource implements FileSource, Notes {
     }
 
     public void changePassword(char[] password) throws IOException {
-        vault().changePassword(password, Password.measure());
+        vault().changePassword(password, SlowKey.measure());
     }
 
     /** The key to everything, for the fingerprint to keep. Overwrite it after use. */
@@ -210,6 +206,11 @@ public final class VaultSource implements FileSource, Notes {
     /** The folder on the device that everything lies in, encrypted. */
     public File folder() {
         return folder;
+    }
+
+    /** The folder has another name or place now. That counts from the next unlocking on. */
+    public void folder(File now) {
+        folder = now;
     }
 
     @Override

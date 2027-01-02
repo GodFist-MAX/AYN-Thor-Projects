@@ -9,11 +9,11 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Arrays;
 
-public class PasswordTest {
-    static final Password.Cost QUICK = new Password.Cost(8 * 1024, 1, 1);
+public class SlowKeyTest {
+    static final SlowKey.Cost QUICK = new SlowKey.Cost(8 * 1024, 1, 1);
 
     private static byte[] bytes(String password) {
-        return Password.bytes(password.toCharArray());
+        return SlowKey.bytes(password.toCharArray());
     }
 
     private static byte[] utf8(String s) {
@@ -31,7 +31,7 @@ public class PasswordTest {
         Check.same(utf8(" A a "), bytes(" A a "), "nothing is cut off or made small");
         Check.same(new byte[0], bytes(""));
         char[] typed = "left alone\u00a0".toCharArray();
-        Password.bytes(typed);
+        SlowKey.bytes(typed);
         Check.same("left alone\u00a0", new String(typed), "what the caller gave");
     }
 
@@ -93,8 +93,8 @@ public class PasswordTest {
     @Test
     public void tooMuchWorkIsRefused() throws Exception {
         int[][] bad = {{2_000_000, 3, 4}, {1024, 3, 4}, {0, 3, 4}, {-1, 3, 4}, {65536, 0, 4}, {65536, 101, 4}, {65536, -1, 4}, {65536, 3, 0}, {65536, 3, 17}};
-        for (int[] c : bad) Check.that(!new Password.Cost(c[0], c[1], c[2]).allowed(), Arrays.toString(c));
-        Check.that(new Password.Cost(1024 * 1024, 100, 16).allowed(), "the most");
+        for (int[] c : bad) Check.that(!new SlowKey.Cost(c[0], c[1], c[2]).allowed(), Arrays.toString(c));
+        Check.that(new SlowKey.Cost(1024 * 1024, 100, 16).allowed(), "the most");
         Check.that(QUICK.allowed(), "the least");
         byte[] good = KeyFile.make(Crypto.random(16), 0, Crypto.random(32), "right".toCharArray(), QUICK).bytes();
         good[36] = 1; // 16,777,217 passes
@@ -104,7 +104,7 @@ public class PasswordTest {
 
     @Test
     public void theDeviceDecidesHowSlow() throws Exception {
-        Password.Cost c = Password.measure();
+        SlowKey.Cost c = SlowKey.measure();
         Check.same(65536, c.memory);
         Check.same(4, c.lanes);
         Check.that(c.passes >= 3 && c.passes <= 10, c.passes + " passes");

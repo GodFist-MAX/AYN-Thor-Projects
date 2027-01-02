@@ -94,7 +94,7 @@ final class Vault implements Closeable {
     // Making, opening and closing
 
     /** Makes a vault in an empty folder. The key files come last, so a folder with one is a whole vault. */
-    static Vault create(Disk disk, char[] password, Password.Cost cost, String readMe) throws IOException {
+    static Vault create(Disk disk, char[] password, SlowKey.Cost cost, String readMe) throws IOException {
         disk.list("", n -> {
             throw new IllegalStateException("not an empty folder");
         });
@@ -217,7 +217,7 @@ final class Vault implements Closeable {
     }
 
     /** From now on, the vault opens with this password only. */
-    void changePassword(char[] password, Password.Cost cost) throws IOException {
+    void changePassword(char[] password, SlowKey.Cost cost) throws IOException {
         KeyFile now = keyFile;
         KeyFile next = with(looking, () -> KeyFile.make(now.vault, now.changes + 1, master, password, cost));
         put(next);

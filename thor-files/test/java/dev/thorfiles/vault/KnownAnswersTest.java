@@ -53,13 +53,13 @@ public class KnownAnswersTest {
 
         // From the tests of the original implementation, github.com/P-H-C/phc-winner-argon2.
         Check.same(hex("09316115d5cf24ed5a15a31a3ba326e5cf32edc24702987c02b6566f61913cf7"),
-                Password.key("password".toCharArray(), ascii("somesalt"), new Password.Cost(65536, 2, 1)));
+                SlowKey.make("password".toCharArray(), ascii("somesalt"), new SlowKey.Cost(65536, 2, 1)));
 
         // What a vault uses, calculated with OpenSSL and with argon2-cffi.
         byte[] salt = new byte[32];
         for (int i = 0; i < 32; i++) salt[i] = (byte) i;
         Check.same(hex("efddf18c6af3942663d20adfc7ec977b606b34296bb02333db7a53c9a88ba3ad"),
-                Password.key("Grüße an 東京".toCharArray(), salt, new Password.Cost(65536, 3, 4)));
+                SlowKey.make("Grüße an 東京".toCharArray(), salt, new SlowKey.Cost(65536, 3, 4)));
     }
 
     @Test
@@ -193,7 +193,7 @@ public class KnownAnswersTest {
     public void keysAndNamesByHand() throws Exception {
         // VAULT.md: the keys are HKDF of the master key, and a name on the storage is the start of an HMAC.
         FakeDisk d = new FakeDisk();
-        Vault v = Vault.create(d, "a password".toCharArray(), new Password.Cost(8192, 1, 1), "");
+        Vault v = Vault.create(d, "a password".toCharArray(), new SlowKey.Cost(8192, 1, 1), "");
         v.makeFolder("/Ünder", Stop.NEVER);
         byte[] master = v.master(), vault = v.keyFile().vault;
         byte[] names = Hkdf.computeHkdf("HmacSha256", master, vault, ascii("thor-files vault 1 names"), 32);

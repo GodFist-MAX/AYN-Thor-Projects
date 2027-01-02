@@ -12,7 +12,7 @@ import java.text.Normalizer;
 import java.util.Arrays;
 
 /** From what somebody types to a key, slowly on purpose. */
-public final class Password {
+public final class SlowKey {
     /** How much work one try is. It is stored in the key file, so that every device does the same work. */
     public static final class Cost {
         public final int memory, passes, lanes;
@@ -34,7 +34,7 @@ public final class Password {
     private static final int MOST_PASSES = 10;
     private static final long GOAL_MS = 1000;
 
-    private Password() {
+    private SlowKey() {
     }
 
     /** Takes as many passes as need about a second on this device. */
@@ -51,7 +51,7 @@ public final class Password {
         return new Cost(LEAST.memory, (int) Math.max(LEAST.passes, Math.min(MOST_PASSES, passes)), LEAST.lanes);
     }
 
-    static byte[] key(char[] password, byte[] salt, Cost cost) throws SourceException {
+    static byte[] make(char[] password, byte[] salt, Cost cost) throws SourceException {
         byte[] bytes = bytes(password);
         try {
             return run(bytes, salt, cost);

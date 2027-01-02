@@ -18,7 +18,7 @@ public class KeyFilesTest {
     private final byte[] master;
 
     public KeyFilesTest() throws IOException {
-        Vault v = Vault.create(disk, PASSWORD, PasswordTest.QUICK, "");
+        Vault v = Vault.create(disk, PASSWORD, SlowKeyTest.QUICK, "");
         TamperTest.write(v, "/file", new byte[] {42});
         first = v.keyFile();
         master = v.master();
@@ -89,7 +89,7 @@ public class KeyFilesTest {
     @Test
     public void twoPasswords() throws IOException {
         FakeDisk changed = disk.afterKill();
-        Vault.open(changed, PASSWORD, null).changePassword(OTHER, PasswordTest.QUICK);
+        Vault.open(changed, PASSWORD, null).changePassword(OTHER, SlowKeyTest.QUICK);
         KeyFile second = KeyFile.read(changed.get(Vault.KEY));
         healed(changed, second);
         Check.same(first.changes + 1, second.changes);
@@ -114,7 +114,7 @@ public class KeyFilesTest {
     @Test
     public void theFingerprintTrustsNoOtherKeyFile() throws IOException {
         FakeDisk changed = disk.afterKill();
-        Vault.open(changed, PASSWORD, null).changePassword(OTHER, PasswordTest.QUICK);
+        Vault.open(changed, PASSWORD, null).changePassword(OTHER, SlowKeyTest.QUICK);
         KeyFile second = KeyFile.read(changed.get(Vault.KEY));
         for (String n : new String[] {Vault.KEY, Vault.COPY, null}) {
             FakeDisk d = disk.afterKill();
@@ -134,7 +134,7 @@ public class KeyFilesTest {
     @Test
     public void anotherVaultsKeyFiles() throws IOException {
         FakeDisk other = new FakeDisk();
-        KeyFile theirs = Vault.create(other, OTHER, PasswordTest.QUICK, "").keyFile();
+        KeyFile theirs = Vault.create(other, OTHER, SlowKeyTest.QUICK, "").keyFile();
         FakeDisk d = disk.afterKill();
         d.set(Vault.KEY, theirs.bytes());
         d.set(Vault.COPY, theirs.bytes());
@@ -147,7 +147,7 @@ public class KeyFilesTest {
 
         // The same password for both, and only one of the two files was replaced.
         FakeDisk same = new FakeDisk(), e = disk.afterKill();
-        e.set(Vault.KEY, Vault.create(same, PASSWORD, PasswordTest.QUICK, "").keyFile().bytes());
+        e.set(Vault.KEY, Vault.create(same, PASSWORD, SlowKeyTest.QUICK, "").keyFile().bytes());
         opens(e, PASSWORD, null);
         healed(e, first);
     }
@@ -155,7 +155,7 @@ public class KeyFilesTest {
     /** An old copy of the key files was put back. The app's own copy is newer. */
     @Test
     public void olderKeyFiles() throws IOException {
-        Vault.open(disk, PASSWORD, null).changePassword(OTHER, PasswordTest.QUICK);
+        Vault.open(disk, PASSWORD, null).changePassword(OTHER, SlowKeyTest.QUICK);
         KeyFile second = KeyFile.read(disk.get(Vault.KEY));
         disk.set(Vault.KEY, first.bytes());
         disk.set(Vault.COPY, first.bytes());
@@ -168,7 +168,7 @@ public class KeyFilesTest {
     @Test
     public void anEmptyVaultWithoutItsFolders() throws IOException {
         FakeDisk d = new FakeDisk();
-        KeyFile k = Vault.create(d, PASSWORD, PasswordTest.QUICK, "").keyFile();
+        KeyFile k = Vault.create(d, PASSWORD, SlowKeyTest.QUICK, "").keyFile();
         for (String gone : new String[] {Vault.NEW, Vault.DATA, null}) {
             FakeDisk e = d.afterKill();
             if (gone == null || gone.equals(Vault.NEW)) e.remove(Vault.NEW);

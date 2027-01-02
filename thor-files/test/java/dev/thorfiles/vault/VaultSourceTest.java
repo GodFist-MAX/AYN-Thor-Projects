@@ -43,7 +43,7 @@ public class VaultSourceTest {
     private static VaultSource vault(File folder) {
         try {
             Check.that(folder.mkdir(), "folder");
-            Vault.create(new FolderDisk(folder), PASSWORD, PasswordTest.QUICK, "What this is").close();
+            Vault.create(new FolderDisk(folder), PASSWORD, SlowKeyTest.QUICK, "What this is").close();
             VaultSource s = new VaultSource("vault-1", folder);
             Check.that(s.unlock(PASSWORD, null), "the password");
             return s;
@@ -390,21 +390,17 @@ public class VaultSourceTest {
         Check.same(1, told.size());
 
         Check.that(s.unlock(PASSWORD, null), "opens again");
-        Closeable three = s.busy();
-        s.lockSoon();
-        s.stay();
-        three.close();
-        Check.that(s.isUnlocked(), "the user came back in time");
         s.lockSoon();
         Check.that(!s.isUnlocked(), "nothing to wait for");
 
         Check.that(s.unlock(PASSWORD, null), "opens again");
-        Closeable four = s.busy();
+        Closeable three = s.busy();
+        s.lockSoon();
         s.lock();
         Check.fails(Kind.LOCKED, () -> s.stat("/a", Stop.NEVER));
         // What was locked by hand and opened again doesn't lock itself because of the work from before.
         Check.that(s.unlock(PASSWORD, null), "opens again");
-        four.close();
+        three.close();
         Check.that(s.isUnlocked(), "still open");
     }
 
@@ -494,7 +490,7 @@ public class VaultSourceTest {
         Files.write(new File(empty, "vault.key").toPath(), "something else".getBytes(StandardCharsets.US_ASCII));
         Check.fails(Kind.NOT_FOUND, () -> VaultSource.look(empty));
         // A folder with something in it never becomes a vault.
-        Check.fails(IllegalStateException.class, () -> Vault.create(new FolderDisk(empty), PASSWORD, PasswordTest.QUICK, ""));
+        Check.fails(IllegalStateException.class, () -> Vault.create(new FolderDisk(empty), PASSWORD, SlowKeyTest.QUICK, ""));
         Check.same(1, empty.list().length);
     }
 

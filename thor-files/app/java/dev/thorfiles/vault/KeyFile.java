@@ -20,23 +20,23 @@ public final class KeyFile {
     /** The vault's id. */
     public final byte[] vault;
     final int changes;
-    final Password.Cost cost;
+    final SlowKey.Cost cost;
 
     private KeyFile(byte[] bytes) {
         this.bytes = bytes;
         ByteBuffer b = ByteBuffer.wrap(bytes);
         vault = Arrays.copyOfRange(bytes, 8, 24);
         changes = b.getInt(24);
-        cost = new Password.Cost(b.getInt(32), b.getInt(36), b.getInt(40));
+        cost = new SlowKey.Cost(b.getInt(32), b.getInt(36), b.getInt(40));
     }
 
     /** Puts the master key under a password. */
-    static KeyFile make(byte[] vault, int changes, byte[] master, char[] password, Password.Cost cost) throws SourceException {
+    static KeyFile make(byte[] vault, int changes, byte[] master, char[] password, SlowKey.Cost cost) throws SourceException {
         byte[] salt = Crypto.random(32), nonce = Crypto.random(Crypto.NONCE);
         ByteBuffer b = ByteBuffer.allocate(SIZE);
         b.put(MAGIC).put(VERSION).put(vault).putInt(changes);
         b.putInt(ARGON2ID).putInt(cost.memory).putInt(cost.passes).putInt(cost.lanes).put(salt);
-        byte[] key = Password.key(password, salt, cost);
+        byte[] key = SlowKey.make(password, salt, cost);
         try {
             b.put(nonce).put(Crypto.seal(key, nonce, Arrays.copyOf(b.array(), KNOWN), master));
         } finally {
@@ -69,7 +69,7 @@ public final class KeyFile {
 
     /** The master key, or null if it is another password. Takes about a second. */
     byte[] open(char[] password) throws SourceException {
-        byte[] key = Password.key(password, Arrays.copyOfRange(bytes, 44, KNOWN), cost);
+        byte[] key = SlowKey.make(password, Arrays.copyOfRange(bytes, 44, KNOWN), cost);
         try {
             return Crypto.unseal(key, Arrays.copyOfRange(bytes, KNOWN, SEALED), Arrays.copyOf(bytes, KNOWN), bytes, SEALED, SUM - SEALED);
         } finally {
