@@ -126,7 +126,12 @@ final class DocScreen extends FileScreen {
                 unlock(f.held, stop);
                 FileItem i = f.held.source.stat(s.path, stop);
                 f.size = i == null ? -1 : i.size;
+                if (f.size == 0) throw new SourceException(SourceException.Kind.DAMAGED, "This file is empty.");
                 f.all = read(f.held, locale, stop);
+                if (f.all.doc != null && f.all.doc.blocks.isEmpty()) {
+                    f.all.close();
+                    throw new SourceException(SourceException.Kind.UNSUPPORTED, "There is nothing in this document that can be shown here.");
+                }
                 if (f.all.doc != null) f.weights = DocFind.weights(f.all.doc);
                 f.place = Keep.places().get(s, f.size);
                 f.given = true;
