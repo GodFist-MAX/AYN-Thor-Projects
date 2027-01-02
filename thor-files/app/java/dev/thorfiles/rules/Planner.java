@@ -152,7 +152,7 @@ final class Planner {
                 from.list(folder, in::add, stop);
             } catch (SourceException e) {
                 if (folder.equals(top) || e.kind != Kind.DENIED && e.kind != Kind.NOT_FOUND) throw e;
-                plan.closed.add(folder + ": " + e.getMessage());
+                plan.closed.add(Plan.Line.closed(folder, e.getMessage()));
                 continue;
             }
             in.sort(ORDER);
@@ -161,7 +161,7 @@ final class Planner {
             for (int n = in.size() - 1; n >= 0; n--) {
                 FileItem i = in.get(n);
                 if (!i.folder || i.hidden() || !rule.looksIn(from.id(), i.path)) continue;
-                if (device && i.path.equals("/Android")) plan.closed.add("/Android: Apps keep their own files there.");
+                if (device && i.path.equals("/Android")) plan.closed.add(Plan.Line.closed(i.path, "Apps keep their own files there."));
                 else open.push(i.path);
             }
             for (FileItem i : in) {

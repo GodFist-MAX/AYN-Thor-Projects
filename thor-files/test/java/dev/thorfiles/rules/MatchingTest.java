@@ -2,8 +2,10 @@ package dev.thorfiles.rules;
 
 import dev.thorfiles.Check;
 import dev.thorfiles.Test;
+import dev.thorfiles.fs.DeviceSource;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.Kind;
+import dev.thorfiles.fs.Sources;
 import dev.thorfiles.fs.Spot;
 
 import java.time.ZoneId;
@@ -55,7 +57,7 @@ public class MatchingTest {
         r.endings = " *.TXT, .tar.gz;md";
         Check.same(Arrays.asList("txt", "tar.gz", "md"), Rule.endings(r.endings));
         Check.that(fits(r, file("a.jpg", 1)) && fits(r, file("a.txt", 1)) && fits(r, file("b.tar.GZ", 1)) && fits(r, file("README.md", 1)), "endings as well");
-        Check.that(!fits(r, file("b.gz", 1)) && !fits(r, file("txt", 1)) && !fits(r, file(".txt", 1)) && !fits(r, file("a.txt2", 1)), "and no others");
+        Check.that(!fits(r, file("b.gz", 1)) && !fits(r, file("txt", 1)) && !fits(r, file(".txt", 1)) && !fits(r, file("a.txt2", 1)) && !fits(r, file("notxt", 1)), "and no others");
         Rule v = new Rule();
         v.kinds.add(Kind.VIDEO);
         Check.that(fits(v, file("a.ts", 5_000_000)) && !fits(v, file("a.ts", 5_000)), "a small .ts is code");
@@ -200,6 +202,7 @@ public class MatchingTest {
 
     @Test
     public void tellsARule() {
+        Sources.put(new DeviceSource("device", "Internal storage", Check.folder(), null));
         Rule r = new Rule();
         Check.same("Move files", Words.name(r));
         Check.same("All files", Words.what(r));
@@ -226,5 +229,9 @@ public class MatchingTest {
         Check.same("Sort Download by month", Words.name(r));
         r.name = " Mine ";
         Check.same("Mine", Words.name(r));
+        Check.same("Internal storage › DCIM › Camera", Words.place(Spot.save("device", "/DCIM/Camera")));
+        Check.same("Internal storage", Words.place(r.to));
+        Check.same("gone-1 › a", Words.place(Spot.save("gone-1", "/a")), "a place that isn't there any more");
+        Sources.drop("device");
     }
 }

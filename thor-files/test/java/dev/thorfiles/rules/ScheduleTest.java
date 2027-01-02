@@ -92,7 +92,8 @@ public class ScheduleTest {
         Schedule s = new Schedule();
         Check.same("Only when you run it", Words.when(s));
         s.kind = Schedule.Kind.EVERY;
-        for (Object[] e : new Object[][] {{15, "Every 15 minutes"}, {60, "Every hour"}, {360, "Every 6 hours"}, {1440, "Every day"}}) {
+        for (Object[] e : new Object[][] {{15, "Every 15 minutes"}, {60, "Every hour"}, {360, "Every 6 hours"}, {1440, "Every day"}, {2880, "Every 2 days"}, {10_080, "Every week"}, {20_160, "Every 2 weeks"},
+                {90, "Every 90 minutes"}}) {
             s.every = (int) e[0];
             Check.same(e[1], Words.when(s));
         }
@@ -100,6 +101,28 @@ public class ScheduleTest {
         s.charging = s.wifi = true;
         Check.that(Words.when(s).startsWith("Every day at 3:00") && Words.when(s).endsWith(", while charging, on Wi-Fi"), Words.when(s));
         Check.that(Words.when(daily(3, 0, DayOfWeek.MONDAY, DayOfWeek.FRIDAY)).startsWith("Mon and Fri at 3:00"), Words.when(daily(3, 0, DayOfWeek.MONDAY, DayOfWeek.FRIDAY)));
+    }
+
+    /** The next time of a rule: its schedule, or earlier if something went wrong. */
+    @Test
+    public void knowsWhenARuleIsDue() {
+        Rule r = new Rule();
+        Health h = new Health();
+        h.last = 1_800_000_000_000L;
+        long now = h.last + 60_000, hour = 3_600_000;
+        Check.same(-1L, h.due(r, now, BERLIN), "only the user runs it");
+        Check.same("Only when you run it", Words.state(r, h, now, BERLIN));
+        r.when.kind = Schedule.Kind.EVERY;
+        Check.same(-1L, h.due(r, now, BERLIN), "it is off");
+        Check.same("Off. Every hour", Words.state(r, h, now, BERLIN));
+        r.on = true;
+        Check.same(h.last + hour, h.due(r, now, BERLIN));
+        Check.that(Words.state(r, h, now, BERLIN).startsWith("Every hour. Next: to"), Words.state(r, h, now, BERLIN));
+        h.retry = h.last + hour / 4;
+        Check.same(h.retry, h.due(r, now, BERLIN), "it tries again");
+        h.retry = h.last + 2 * hour;
+        Check.same(h.last + hour, h.due(r, now, BERLIN), "never later than usual");
+        Check.same("Every hour. Next: as soon as Android lets it", Words.state(r, h, h.last + 3 * hour, BERLIN));
     }
 
     @Test

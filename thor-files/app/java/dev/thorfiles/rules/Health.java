@@ -1,5 +1,6 @@
 package dev.thorfiles.rules;
 
+import java.time.ZoneId;
 import java.util.List;
 
 /** How a rule got on at its last time. */
@@ -18,6 +19,12 @@ final class Health {
 
     boolean isSlow(long mark) {
         return (" " + slow + " ").contains(" " + mark + " ");
+    }
+
+    /** When the rule is to run the next time, or -1 for never by itself. */
+    long due(Rule r, long now, ZoneId zone) {
+        long next = r.runs() ? r.when.next(last, now, zone) : -1;
+        return retry == 0 ? next : Math.min(next, retry);
     }
 
     String write(String id) {

@@ -44,7 +44,8 @@ final class Http {
     Sending start(Request q, long length, Stop stop) throws IOException {
         stop.check();
         HttpURLConnection c = (HttpURLConnection) new URL(detour.apply(q.url)).openConnection();
-        Runnable closer = c::disconnect;
+        // Mostly a button stops it. Closing a secure connection sends a last word, and Android forbids that on the thread of the buttons.
+        Runnable closer = () -> Sending.WATCHDOG.execute(c::disconnect);
         stop.onStop(closer);
         try {
             method(c, q.method);

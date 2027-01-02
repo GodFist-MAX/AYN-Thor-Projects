@@ -10,12 +10,16 @@ import java.util.List;
 final class Plan {
     static final class Line {
         final FileItem item;
-        /** Where it goes, and under which name. */
+        /** Where it goes, and under which name. Null for a folder. */
         final String folder, name;
-        /** Why it stays although it fits, in one sentence. Null: it goes. */
+        /** Why it stays although it fits, or why the folder stays closed, in one sentence. Null: it goes. */
         final String why;
         /** It stays because the rule has taken it once, which the user can change. */
         final boolean again;
+
+        static Line closed(String folder, String why) {
+            return new Line(FileItem.folder(folder, -1), null, null, why, false);
+        }
 
         Line(FileItem item, String folder, String name, String why, boolean again) {
             this.item = item;
@@ -33,8 +37,8 @@ final class Plan {
     final List<Line> go = new ArrayList<>(), stay = new ArrayList<>();
     /** Files that are at the target already, from an earlier copy of somebody else. A copying rule needs no second one. */
     final List<FileItem> there = new ArrayList<>();
-    /** Folders that nobody could look into, each with the reason. */
-    final List<String> closed = new ArrayList<>();
+    /** Folders that nobody could look into. */
+    final List<Line> closed = new ArrayList<>();
     /** How many files there were in all, how many of them were copied before, and how many are where they belong. */
     int looked, before, placed;
     long bytes;

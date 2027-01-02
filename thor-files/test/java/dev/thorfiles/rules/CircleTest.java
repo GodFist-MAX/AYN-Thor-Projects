@@ -102,6 +102,9 @@ public class CircleTest {
     public void knowsThatFilesDiffer() {
         Rule a = rule("a", "/A", "/B"), b = rule("b", "/B", "/A");
         a.kinds.add(Kind.IMAGE);
+        b.kinds.add(Kind.IMAGE);
+        Check.same("a b", find(a, b), "both take pictures");
+        b.kinds.clear();
         b.kinds.add(Kind.VIDEO);
         Check.same(null, find(a, b), "pictures and videos");
         b.endings = "jpg";

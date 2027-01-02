@@ -52,7 +52,7 @@ public class PlanTest {
             Plan p = w.plan(r);
             Check.same(World.list("/A.txt -> /Done/A.txt", "/b.txt -> /Done/b.txt", "/a b/2.txt -> /Done/2.txt", "/a b/c/3.txt -> /Done/3.txt", "/z/1.txt -> /Done/1.txt",
                     "/z/Android/7.txt -> /Done/7.txt"), World.go(p));
-            Check.same(World.list("/Android: Apps keep their own files there."), p.closed);
+            Check.same(World.list("/Android: Apps keep their own files there."), World.closed(p));
             Check.same(6, p.looked, "its own target doesn't count");
         }
     }
@@ -104,6 +104,8 @@ public class PlanTest {
                     "/A/e.txt: The target has a “e.txt” already."), World.stay(p));
             w.now += World.MINUTE + 1;
             Check.that(World.go(w.plan(w.rule("/A", "/B"))).contains("/A/a.txt -> /B/a.txt"), "a minute later it goes");
+            w.says = i -> i.name.equals("b.txt") ? FileItem.file(i.path, -1, i.modified) : i;
+            Check.that(World.stay(w.plan(w.rule("/A", "/B"))).contains("/A/b.txt: Its size isn't known, so nobody could check the copy."), "such as a document of Google");
         }
     }
 
@@ -162,6 +164,7 @@ public class PlanTest {
             p = w.plan(r);
             Check.same(World.list("/A/a.jpg -> /A/Pictures/a.jpg", "/A/c -> /A/Other/c", "/A/Pictures/e.mp3 -> /A/Music/e.mp3"), World.go(p));
             Check.same(2, p.placed, "two are where they belong");
+            Check.same(World.list("/A/b.mp3: The target has a “b.mp3” already."), World.stay(p), "and nobody has to read about them");
         }
     }
 
@@ -216,12 +219,15 @@ public class PlanTest {
             r.deep = true;
             Plan p = w.plan(r);
             Check.same(World.list("/A/1/a.txt -> /B/a.txt", "/A/3/c.txt -> /B/c.txt"), World.go(p));
-            Check.same(World.list("/A/2: “2” can't be opened."), p.closed);
+            Check.same(World.list("/A/2: “2” can't be opened."), World.closed(p));
             w.ear = (m, args) -> {
                 if (m.equals("list") && args[0].equals("/A/2")) throw World.offline();
             };
             Check.fails(SourceException.Kind.OFFLINE, () -> w.plan(r));
             w.ear = (m, args) -> { };
+            w.sees = false;
+            Check.same("FileDeck has no permission for all files at the moment.", Check.fails(SourceException.Kind.DENIED, () -> w.plan(r)).getMessage());
+            w.sees = true;
             r.from = w.spot("/Gone");
             Check.fails(SourceException.Kind.NOT_FOUND, () -> w.plan(r));
         }
@@ -288,6 +294,12 @@ public class PlanTest {
             r.to = dev.thorfiles.fs.Spot.save("gone-1", "/");
             Check.same("That place isn't there any more.", Runner.wrong(r));
             Check.fails(SourceException.Kind.UNSUPPORTED, () -> w.plan(new Rule()));
+            // The top of a source with several volumes, such as the accounts of the cloud.
+            w.volume = p -> p.equals("/") ? p : "/" + p.split("/")[1];
+            r.to = w.spot("/");
+            Check.same("“Test device” only lists places. Choose a folder in one of them.", Runner.wrong(r));
+            r.to = w.spot("/Dropbox");
+            Check.same(null, Runner.wrong(r));
         }
     }
 
@@ -320,5 +332,44 @@ public class PlanTest {
         Check.that(!s.has("device", a) && !s.has("device", FileItem.file("/9", 1, 1)) && s.has("device", FileItem.file("/10", 1, 1)), "the oldest ones go first");
         Files.write(f.toPath(), new byte[12]);
         new Seen(f, r);
+    }
+
+    /** The sentences of the preview. */
+    @Test
+    public void saysWhatItWouldDo() throws Exception {
+        try (World w = new World()) {
+            Rule r = w.rule("/A", "/B");
+            r.act = Rule.Act.COPY;
+            r.by = Rule.By.ENDING;
+            r.deep = r.both = true;
+            for (String n : World.list("/A/a.txt", "/A/In/here/b.txt", "/A/c.txt", "/B/txt/c.txt", "/A/d.txt")) w.file(n);
+            w.file("/B/txt/a.txt", "another one", 60);
+            w.file("/A/e.part");
+            Plan p = w.plan(r);
+            List<String> ways = new ArrayList<>();
+            for (Plan.Line l : p.go) ways.add(Words.way(r, l));
+            Check.same(World.list("→ B › txt › a (2).txt", "→ B › txt", "In › here → B › txt"), ways);
+            Check.same("3 files would go (15 B)", Words.would(p));
+            Check.same("5 files looked at. 1 stays, 1 is there already.", Words.looked(p));
+            Check.same("Copy 3 files", Words.order(r.act, p.go.size()));
+
+            r = w.rule("/A", null);
+            r.act = Rule.Act.SORT;
+            r.by = Rule.By.KIND;
+            r.deep = true;
+            w.file("/A/Texts/f.txt");
+            w.file("/A/Texts/g.txt");
+            p = w.plan(r);
+            Check.same("In › here → Texts", Words.way(r, p.go.get(p.go.size() - 1)));
+            Check.same("7 files looked at. 1 stays, 2 are where they belong.", Words.looked(p));
+            Check.same("Test device › A › In › here", Words.up(w.spot("/A/In/here/b.txt")));
+            Check.same("Test device", Words.up(w.spot("/a.txt")));
+
+            r.names = "nothing";
+            p = w.plan(r);
+            Check.same("No file would go now", Words.would(p));
+            Check.same("7 files looked at.", Words.looked(p));
+            Check.same("Sort 1 file", Words.order(r.act, 1));
+        }
     }
 }

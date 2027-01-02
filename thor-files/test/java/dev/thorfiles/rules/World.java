@@ -25,7 +25,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 
 /** A device with files, the app's own folder, and a simple queue, for the tests of the rules. */
 final class World implements AutoCloseable, Jobs {
@@ -49,6 +51,11 @@ final class World implements AutoCloseable, Jobs {
     Store store;
     Runner runner;
     Ear ear = (method, args) -> { };
+    /** Changes what the source says about a file. */
+    UnaryOperator<FileItem> says = i -> i;
+    /** What it takes for the volume of a path, or null for the source's own answer. */
+    UnaryOperator<String> volume;
+    boolean sees = true;
 
     World() {
         DeviceSource d = new DeviceSource(id, "Test device", root, null);
@@ -56,9 +63,15 @@ final class World implements AutoCloseable, Jobs {
         begin();
     }
 
+    @SuppressWarnings("unchecked") // A list hands its items to what its interface names.
     private Object call(DeviceSource d, Method m, Object[] args) throws Throwable {
         if (m.getDeclaringClass() == Object.class) return m.getName().equals("equals") ? (Object) (args[0] == this) : m.getName().equals("hashCode") ? (Object) 1 : id;
         ear.call(m.getName(), args);
+        if (m.getName().equals("volume") && volume != null) return volume.apply((String) args[0]);
+        if (m.getName().equals("list")) {
+            Consumer<FileItem> out = (Consumer<FileItem>) args[1];
+            args[1] = (Consumer<FileItem>) i -> out.accept(says.apply(i));
+        }
         try {
             return m.invoke(d, args);
         } catch (InvocationTargetException e) {
@@ -69,7 +82,7 @@ final class World implements AutoCloseable, Jobs {
     /** The app starts. */
     void begin() {
         store = new Store(app, () -> now);
-        runner = new Runner(store, () -> this, () -> now);
+        runner = new Runner(store, () -> this, () -> now, () -> sees);
     }
 
     @Override
@@ -140,6 +153,12 @@ final class World implements AutoCloseable, Jobs {
         return all;
     }
 
+    static List<String> closed(Plan p) {
+        List<String> all = new ArrayList<>();
+        for (Plan.Line l : p.closed) all.add(l.item.path + ": " + l.why);
+        return all;
+    }
+
     /** The folders that are there, without what is hidden. */
     List<String> folders() {
         List<String> all = new ArrayList<>();
@@ -195,6 +214,8 @@ final class World implements AutoCloseable, Jobs {
     }
 
     Before before = s -> { };
+    /** Whether a copy gets the time of its original. Not every service can do that. */
+    boolean keepsTime = true;
 
     final class Quiet implements Progress {
         long all = -1, files = -1, done, doneFiles;
@@ -239,7 +260,7 @@ final class World implements AutoCloseable, Jobs {
         return all;
     }
 
-    private static Done one(Step s, boolean move, boolean keepBoth) throws IOException {
+    private Done one(Step s, boolean move, boolean keepBoth) throws IOException {
         FileSource from = s.from.source;
         FileItem now = from.stat(s.from.path, Stop.NEVER);
         if (now == null) return new Done(s, null, "It has gone.");
@@ -258,11 +279,11 @@ final class World implements AutoCloseable, Jobs {
         } else {
             byte[] all = SourceContract.read(from, now.path);
             try (FileSink out = to.source.write(to.path, all.length, false, Stop.NEVER)) {
-                out.setTime(now.modified);
+                if (keepsTime) out.setTime(now.modified);
                 out.write(all);
                 out.commit();
             }
-            if (to.source.stat(to.path, Stop.NEVER).modified != now.modified) to.source.setTime(to.path, now.modified, Stop.NEVER);
+            if (keepsTime && to.source.stat(to.path, Stop.NEVER).modified != now.modified) to.source.setTime(to.path, now.modified, Stop.NEVER);
             if (move) from.delete(now.path, Stop.NEVER);
         }
         return new Done(s, to, null);

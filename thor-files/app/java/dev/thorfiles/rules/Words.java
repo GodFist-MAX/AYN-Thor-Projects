@@ -1,10 +1,15 @@
 package dev.thorfiles.rules;
 
+import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.Kind;
+import dev.thorfiles.fs.Sources;
+import dev.thorfiles.fs.Spot;
 import dev.thorfiles.ui.Texts;
 
+import java.io.IOException;
 import java.text.DateFormat;
 import java.time.DayOfWeek;
+import java.time.ZoneId;
 import java.time.format.TextStyle;
 import java.util.ArrayList;
 import java.util.Date;
@@ -70,10 +75,30 @@ final class Words {
         }
     }
 
-    /** The name of a folder. At the top of a source only the source has one, so the id has to do until it is open. */
+    /** The name of a folder. At the top of a source, that is the name of the source. */
     static String folder(String spot) {
         String n = Saved.name(spot);
-        return !n.isEmpty() ? n : Saved.source(spot).equals("device") ? "Internal storage" : Saved.source(spot);
+        return n.isEmpty() ? source(spot) : n;
+    }
+
+    private static String source(String spot) {
+        String id = Saved.source(spot);
+        try {
+            return Sources.get(id).name();
+        } catch (IOException e) {
+            return id;
+        }
+    }
+
+    /** "Internal storage › DCIM › Camera" */
+    static String place(String spot) {
+        String path = Saved.path(spot);
+        return source(spot) + (path.equals("/") ? "" : path.replace("/", " › "));
+    }
+
+    /** The place of the folder that a file lies in. */
+    static String up(String spot) {
+        return place(Spot.save(Saved.source(spot), FilePath.parent(Saved.path(spot))));
     }
 
     private static String by(Rule.By by) {
@@ -116,7 +141,7 @@ final class Words {
         String when;
         switch (s.kind) {
             case HAND: return "Only when you run it";
-            case EVERY: when = "Every " + (s.every == 60 ? "hour" : s.every == 24 * 60 ? "day" : s.every % 60 == 0 ? s.every / 60 + " hours" : s.every + " minutes"); break;
+            case EVERY: when = "Every " + every(s.every); break;
             case TIME: {
                 List<String> days = new ArrayList<>();
                 for (DayOfWeek d : s.days) days.add(d.getDisplayName(TextStyle.SHORT, Locale.getDefault()));
@@ -126,6 +151,21 @@ final class Words {
             default: throw new AssertionError(s.kind);
         }
         return when + (s.charging ? ", while charging" : "") + (s.wifi ? ", on Wi-Fi" : "");
+    }
+
+    /** "hour", "3 hours", "day", "week" */
+    static String every(int minutes) {
+        int hour = 60, day = 24 * hour, week = 7 * day;
+        if (minutes % week == 0) return minutes == week ? "week" : minutes / week + " weeks";
+        if (minutes % day == 0) return minutes == day ? "day" : minutes / day + " days";
+        if (minutes % hour == 0) return minutes == hour ? "hour" : minutes / hour + " hours";
+        return minutes + " minutes";
+    }
+
+    /** "Every day at 3:00. Next: tomorrow at 3:00" */
+    static String state(Rule r, Health h, long now, ZoneId zone) {
+        if (r.when.kind == Schedule.Kind.HAND) return when(r.when);
+        return r.on ? when(r.when) + ". Next: " + next(h.due(r, now, zone), now) : "Off. " + when(r.when);
     }
 
     /** "3:00" or "3:00 AM", as the device shows the time. */
@@ -148,6 +188,41 @@ final class Words {
         return DateFormat.getDateInstance(DateFormat.MEDIUM).format(new Date(at));
     }
 
+    // What it would do
+
+    /** "12 files would go (34 MB)" */
+    static String would(Plan p) {
+        return p.go.isEmpty() ? "No file would go now" : Texts.count(p.go.size(), "file", "files") + " would go (" + Texts.size(p.bytes) + ")";
+    }
+
+    /** What became of the others: "340 files looked at. 3 stay, 28 are there already, 5 are where they belong." */
+    static String looked(Plan p) {
+        List<String> all = new ArrayList<>();
+        if (!p.stay.isEmpty()) all.add(Texts.number(p.stay.size()) + (p.stay.size() == 1 ? " stays" : " stay"));
+        if (p.before > 0) all.add(Texts.number(p.before) + (p.before == 1 ? " is" : " are") + " there already");
+        if (p.placed > 0) all.add(Texts.number(p.placed) + (p.placed == 1 ? " is where it belongs" : " are where they belong"));
+        return Texts.count(p.looked, "file", "files") + " looked at." + (all.isEmpty() ? "" : " " + String.join(", ", all) + ".");
+    }
+
+    /** "Move 12 files" */
+    static String order(Rule.Act act, int files) {
+        return big(act.name().toLowerCase(Locale.ROOT)) + " " + Texts.count(files, "file", "files");
+    }
+
+    /** From one path to another one below it: "2027 › 01", or "". */
+    private static String below(String folder, String path) {
+        return path.substring(folder.length()).replaceFirst("^/", "").replace("/", " › ");
+    }
+
+    /** The way of a file, as seen from the two folders of its rule: "Camera → Photos › 2027-01" */
+    static String way(Rule r, Plan.Line l) {
+        String from = below(Saved.path(r.from), FilePath.parent(l.item.path)), into = below(Saved.path(r.target()), l.folder);
+        String to = r.act == Rule.Act.SORT ? into : folder(r.to) + (into.isEmpty() ? "" : " › " + into);
+        return (from.isEmpty() ? "→ " : from + " → ") + to + (l.name.equals(l.item.name) ? "" : " › " + l.name);
+    }
+
+    // What it did
+
     /** "12 files moved (34 MB)" */
     static String done(Run r) {
         String what = r.act == Rule.Act.COPY ? " copied" : r.act == Rule.Act.SORT ? " sorted" : " moved";
@@ -155,6 +230,25 @@ final class Words {
         if (r.stayed > 0) done += ", " + Texts.number(r.stayed) + " stayed";
         if (r.back > 0) done += r.back == r.done ? ", all taken back" : ", " + Texts.number(r.back) + " taken back";
         return done;
+    }
+
+    /** What all of these runs did together: "12 files moved and 3 copied", or "" for nothing. */
+    static String sum(List<Run> runs) {
+        int moved = 0, copied = 0;
+        for (Run r : runs) {
+            if (r.act == Rule.Act.COPY) copied += r.done;
+            else moved += r.done;
+        }
+        if (moved > 0) return Texts.count(moved, "file", "files") + " moved" + (copied > 0 ? " and " + Texts.number(copied) + " copied" : "");
+        return copied > 0 ? Texts.count(copied, "file", "files") + " copied" : "";
+    }
+
+    /** What came of taking a run back: "12 files are back.", "12 copies are in the trash, 1 stays." */
+    static String back(Run r) {
+        boolean copies = r.act == Rule.Act.COPY;
+        String back = copies ? Texts.count(r.back, "copy is", "copies are") + " in the trash" : Texts.count(r.back, "file is", "files are") + " back";
+        int left = r.done - r.back;
+        return back + (left == 0 ? "." : ", " + Texts.number(left) + (left == 1 ? " stays." : " stay."));
     }
 
     static String circle(Rule r, List<Rule> others) {

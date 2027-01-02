@@ -48,6 +48,7 @@ public class RunnerTest {
             Check.same(World.list(run.id, r.id, "Move pictures to Camera", "2", "0", "0", "21", "false"),
                     World.list(brief.id, brief.rule, brief.name, "" + brief.done, "" + brief.stayed, "" + brief.back, "" + brief.bytes, "" + brief.byHand));
             Check.same("2 files moved (21 B)", Words.done(brief));
+            Check.same("2 files moved", Words.sum(w.store.log.runs()));
             Health h = w.store.health(r.id);
             Check.same(World.list("" + w.now, "0", "" + w.now, "2", "0", ""), World.list("" + h.last, "" + h.retry, "" + h.ran, "" + h.done, "" + h.stay, h.why));
         }
@@ -79,13 +80,16 @@ public class RunnerTest {
     public void takesBackAMove() throws Exception {
         try (World w = new World()) {
             for (String n : World.list("/A/a.txt", "/A/b.txt", "/A/c.txt", "/A/d.txt")) w.file(n);
+            Check.that(new File(w.root, "B").mkdir(), "an empty folder");
             Rule r = w.on(w.rule("/A", "/B"));
             List<String> before = w.tree();
             Run run = w.run(r);
             Check.same(4, run.done);
             w.undo(run);
             Check.same(before, w.tree());
+            Check.same(World.list("/A", "/B"), w.folders(), "what was there before the rule stays");
             Check.same("4 files moved (20 B), all taken back", Words.done(w.store.log.runs().get(0)));
+            Check.same("4 files are back.", Words.back(w.store.log.runs().get(0)));
             Plan p = w.plan(r);
             Check.same(0, p.go.size());
             Check.that(p.stay.size() == 4 && p.stay.get(0).again && p.stay.get(0).why.equals("The rule has taken it once, and it came back."), "" + World.stay(p));
@@ -103,6 +107,7 @@ public class RunnerTest {
             Check.same(World.list("BACK /A/a.txt -> /B/a.txt", "DONE /A/b.txt -> /B/b.txt: It has changed since then.", "DONE /A/c.txt -> /B/c.txt: It isn't there any more.",
                     "BACK /A/d.txt -> /B/d.txt"), entries(w, back));
             Check.same("4 files moved (20 B), 2 taken back", Words.done(back));
+            Check.same("2 files are back, 2 stay.", Words.back(back));
             w.now += 2 * World.MINUTE;
             Check.same(World.list("/A/d.txt -> /B/d.txt"), World.go(w.plan(r)), "the one with another name stays as well");
         }
@@ -123,6 +128,7 @@ public class RunnerTest {
             Run back = w.undo(run);
             Check.same(World.list("/A/a.txt", "/A/c.txt=changed", "/B/b.txt", "/B/c.txt"), w.tree());
             Check.same("DONE /A/b.txt -> /B/b.txt: The original has changed or gone, so this copy stays.", entries(w, back).get(1));
+            Check.same("1 copy is in the trash, 2 stay.", Words.back(back));
             try (Stream<Path> trash = Files.list(new File(w.root, ".trash").toPath())) {
                 Check.same(1L, trash.count(), "it is in the trash");
             }
@@ -168,6 +174,9 @@ public class RunnerTest {
             back.when.kind = Schedule.Kind.EVERY;
             back.on = true;
             Check.same(there.id, w.runner.circle(back).get(0).id);
+            Check.same("“Move files to A” and “Move files to B” would send the same files round in a circle.", w.runner.no(back));
+            Check.same(null, w.runner.no(there));
+            Check.same("Choose the folder that it looks in.", w.runner.no(new Rule()));
             w.store.save(back);
             SourceException e = Check.fails(SourceException.Kind.UNSUPPORTED, () -> w.run(there));
             Check.same("“Move files to B” and “Move files to A” would send the same files round in a circle.", e.getMessage());
@@ -333,6 +342,72 @@ public class RunnerTest {
         }
     }
 
+    @Test
+    public void goesOnWhileSomeFilesWork() throws Exception {
+        try (World w = new World()) {
+            for (int i = 0; i < 300; i++) w.file("/A/" + i + ".txt");
+            Rule r = w.on(w.rule("/A", "/B"));
+            w.refuse = s -> (w.asked.size() - 1) / 50 % 2 == 0 ? "This file can't be read." : null;
+            Check.same(150, w.run(r).done);
+            Check.same(300, w.asked.size(), "three groups in which nothing works don't end it, if others are in between");
+        }
+    }
+
+    /** What lies at the target already counts as taken, so nobody has to delete it twice. */
+    @Test
+    public void copiesNothingAgain() throws Exception {
+        try (World w = new World()) {
+            for (String n : World.list("/A/a.txt", "/B/a.txt")) w.file(n);
+            Rule r = w.rule("/A", "/B");
+            r.act = Rule.Act.COPY;
+            w.on(r);
+            Check.same(null, w.run(r));
+            Check.that(new File(w.root, "B/a.txt").delete(), "the user deletes the copy");
+            Check.same(null, w.run(r));
+            Check.same(World.list("/A/a.txt"), w.tree());
+        }
+    }
+
+    /** A move that ends between its copy and the last step has moved nothing yet. */
+    @Test
+    public void knowsAMoveThatIsHalfDone() throws Exception {
+        for (boolean move : new boolean[] {true, false}) {
+            try (World w = new World()) {
+                w.file("/A/a.txt");
+                Rule r = w.rule("/A", "/B");
+                r.act = move ? Rule.Act.MOVE : Rule.Act.COPY;
+                w.store.save(r);
+                w.before = s -> {
+                    try {
+                        w.file("/B/a.txt");
+                    } catch (java.io.IOException e) {
+                        throw new AssertionError(e);
+                    }
+                    throw new StoppedException();
+                };
+                Plan p = w.plan(r);
+                Check.fails(StoppedException.class, () -> w.runner.run(r, p, w.new Quiet(), Stop.NEVER));
+                Check.same(World.list(move ? "STAYED /A/a.txt -> /B/a.txt: The run ended before its turn." : "DONE /A/a.txt -> /B/a.txt"), entries(w, w.store.log.runs().get(0)));
+            }
+        }
+    }
+
+    /** At some services a copy gets the time at which it was made. */
+    @Test
+    public void takesBackFilesWithAnotherTime() throws Exception {
+        try (World w = new World(); World far = new World()) {
+            w.file("/A/a.txt");
+            far.keepsTime = w.keepsTime = false;
+            Rule r = w.rule("/A", null);
+            r.to = Spot.save(far.id, "/");
+            w.on(r);
+            Run run = w.run(r);
+            Check.same(World.list("/a.txt"), far.tree());
+            Check.same(1, w.undo(run).back);
+            Check.same(World.list("/A/a.txt"), w.tree());
+        }
+    }
+
     /** Android ends the run each time in the middle of the same big file. */
     @Test
     public void leavesOutWhatTakesTooLong() throws Exception {
@@ -432,6 +507,14 @@ public class RunnerTest {
             }
             w.undo(second);
             Check.that(w.tree().contains("/C/c.txt"), "" + w.tree());
+            // Also the names of folders that the rule has made.
+            for (String n : World.list("/E/1.jpg", "/E/2.secret")) w.file(n);
+            Rule e = w.rule("/E", "/F");
+            e.by = Rule.By.ENDING;
+            Run third = w.run(w.on(e));
+            Check.same(World.list(w.spot("/F"), w.spot("/F/jpg"), w.spot("/F/secret")), w.store.log.read(third.id).made);
+            w.runner.forget(w.id, "/F/secret");
+            Check.same(World.list(w.spot("/F"), w.spot("/F/jpg")), w.store.log.read(third.id).made);
         }
     }
 

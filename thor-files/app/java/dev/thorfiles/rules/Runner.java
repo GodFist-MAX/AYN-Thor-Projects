@@ -31,6 +31,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -46,12 +47,15 @@ final class Runner {
     private final Store store;
     private final Supplier<Jobs> jobs;
     private final LongSupplier clock;
+    private final BooleanSupplier sees;
     private final ReentrantLock one = new ReentrantLock(true);
 
-    Runner(Store store, Supplier<Jobs> jobs, LongSupplier clock) {
+    /** Sees: whether Android lets the app see all files of the device now. */
+    Runner(Store store, Supplier<Jobs> jobs, LongSupplier clock, BooleanSupplier sees) {
         this.store = store;
         this.jobs = jobs;
         this.clock = clock;
+        this.sees = sees;
     }
 
     // Before it runs
@@ -71,6 +75,9 @@ final class Runner {
                 if (s.inside() != null) return "Rules can't look into archives.";
                 if (!s.can().contains(Can.WRITE) && (r.moves() || !spot.equals(r.from))) return "Nothing can be changed in “" + s.name() + "”.";
             }
+            // The accounts of the cloud or the shares of a server: each of them is a volume, and nothing can lie beside them.
+            FileSource to = Sources.get(Saved.source(r.target()));
+            if (Saved.path(r.target()).equals("/") && !to.volume("/a").equals("/")) return "“" + to.name() + "” only lists places. Choose a folder in one of them.";
         } catch (IOException e) {
             return e.getMessage();
         }
@@ -81,6 +88,13 @@ final class Runner {
     List<Rule> circle(Rule r) throws IOException {
         List<Rule> way = r.runs() ? Circle.find(r, store.rules()) : null;
         return way == null ? null : way.subList(1, way.size());
+    }
+
+    /** Why it can't be stored like this, also because of the other rules. Null if it is fine. */
+    String no(Rule r) throws IOException {
+        String wrong = wrong(r);
+        List<Rule> circle = wrong == null ? circle(r) : null;
+        return circle == null ? wrong : Words.circle(r, circle);
     }
 
     /** The places of a rule, each held for as long as something works with it. */
@@ -118,7 +132,10 @@ final class Runner {
     private Plan plan(Rule r, Ends ends, Planner.Looking looking, Stop stop) throws IOException {
         String wrong = wrong(r);
         if (wrong != null) throw new SourceException(Kind.UNSUPPORTED, wrong);
-        return new Planner(store.rules(), store::seen, clock.getAsLong(), ZoneId.systemDefault()).plan(r, ends.source(r.from), ends.source(r.target()), looking, stop);
+        FileSource from = ends.source(r.from), to = ends.source(r.target());
+        // Android would show it some of the files and hide the others.
+        if ((from.file("/") != null || to.file("/") != null) && !sees.getAsBoolean()) throw new SourceException(Kind.DENIED, "FileDeck has no permission for all files at the moment.");
+        return new Planner(store.rules(), store::seen, clock.getAsLong(), ZoneId.systemDefault()).plan(r, from, to, looking, stop);
     }
 
     /** What the rule would do now. It doesn't have to be stored yet. */
