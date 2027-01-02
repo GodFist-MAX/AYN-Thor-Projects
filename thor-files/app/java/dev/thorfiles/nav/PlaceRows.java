@@ -48,18 +48,32 @@ final class PlaceRows extends Lines.Adapter {
         for (PlaceGroup g : groups) {
             List<Place> places = g.places();
             if (places.isEmpty() && g.addLabel() == null) continue;
-            entries.add(new Entry("group " + g.id, g.name));
-            for (Place p : places) {
-                Entry e = new Entry(g.id + " " + p.id, null);
-                e.place = p;
-                e.run = () -> open.accept(p);
-                entries.add(e);
-            }
+            add(g, places);
             if (g.addLabel() != null) add("add " + g.id, Icons.PLUS, g.addLabel(), null, g::add);
         }
         if (tools.isEmpty()) return;
         entries.add(new Entry("group tools", "Tools"));
         for (Tool t : tools) add("tool " + t.id, t.icon, t.name, t.note, () -> use.accept(t));
+    }
+
+    /** Only what leads to a folder. */
+    void fill(List<PlaceGroup> groups) {
+        entries.clear();
+        for (PlaceGroup g : groups) {
+            List<Place> places = new ArrayList<>(g.places());
+            places.removeIf(p -> p.saved() == null);
+            if (!places.isEmpty()) add(g, places);
+        }
+    }
+
+    private void add(PlaceGroup g, List<Place> places) {
+        entries.add(new Entry("group " + g.id, g.name));
+        for (Place p : places) {
+            Entry e = new Entry(g.id + " " + p.id, null);
+            e.place = p;
+            e.run = () -> open.accept(p);
+            entries.add(e);
+        }
     }
 
     private void add(String id, Icon icon, String name, String note, Runnable run) {

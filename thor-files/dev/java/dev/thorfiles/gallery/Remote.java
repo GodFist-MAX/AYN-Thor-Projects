@@ -18,9 +18,10 @@ import dev.thorfiles.ui.Work;
 /**
  * Lets a script open folders, to take pictures and to try things:
  * {@code adb shell am broadcast -a dev.thorfiles.GO --es a /Pictures --es b /Download}. With {@code --es tab /Music} the
- * folder opens in a new tab of the pane in use. {@code --es settings look} opens a page of the settings, and
- * {@code --es screens one} or {@code both} chooses the displays. Each time it answers with what is in use: the pane and what
- * is marked there, the display, and what has the focus.
+ * folder opens in a new tab of the pane in use. {@code --es settings look} opens a page of the settings,
+ * {@code --es screens one} or {@code both} chooses the displays, {@code --es say Undone} is a message, and
+ * {@code --es choose folder} or {@code file} asks for a place. Each time it answers with what is in use: the pane and
+ * what is marked there, the display, and what has the focus.
  */
 final class Remote extends BroadcastReceiver {
     static void start(Context c) {
@@ -32,9 +33,13 @@ final class Remote extends BroadcastReceiver {
         go(i.getStringExtra("a"), Deck.first(), false);
         go(i.getStringExtra("b"), Deck.second(), false);
         go(i.getStringExtra("tab"), Deck.front(), true);
-        String page = i.getStringExtra("settings"), screens = i.getStringExtra("screens");
+        String page = i.getStringExtra("settings"), screens = i.getStringExtra("screens"), words = i.getStringExtra("say");
         if (page != null) Deck.settings(page);
         if (screens != null) Deck.screens(screens.equals("both"));
+        if (words != null) Say.it(words, "Redo", () -> Say.it("Redone"));
+        String what = i.getStringExtra("choose");
+        if (what != null && what.equals("file")) Deck.saveAs("Save as", Deck.front().spot(), "new.txt", s -> Say.it(s.toString()));
+        else if (what != null) Deck.chooseFolder("Copy to", null, s -> Say.it(s.toString()));
         if (isOrderedBroadcast()) setResultData(state());
     }
 
