@@ -283,7 +283,10 @@ public final class Kit {
     }
 
     public ScrollView scroll(View content) {
-        ScrollView s = new ScrollView(context);
+        return scroll(new ScrollView(context), content);
+    }
+
+    private ScrollView scroll(ScrollView s, View content) {
         s.setFillViewport(true);
         s.setFocusable(false);
         s.setVerticalScrollBarEnabled(true);
@@ -356,7 +359,7 @@ public final class Kit {
     public View empty(Icon icon, String title, String text, Btn button) {
         LinearLayout l = column();
         l.setGravity(Gravity.CENTER);
-        pad(l, 32, 24);
+        pad(l, 32, 12);
         Btn sign = new Btn(this, Btn.Style.QUIET, icon, title).iconOnly().ink(look.dim);
         sign.setClickable(false);
         l.addView(sign, new LinearLayout.LayoutParams(dp(56), dp(44)));
@@ -375,7 +378,7 @@ public final class Kit {
             p.topMargin = dp(18);
             l.addView(button, p);
         }
-        return l;
+        return scroll(new Empty(context, l, sign), l);
     }
 
     /** Takes all views out of a container and puts this one in, over its whole size. */

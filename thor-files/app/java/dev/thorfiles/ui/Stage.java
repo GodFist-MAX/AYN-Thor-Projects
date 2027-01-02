@@ -65,7 +65,7 @@ public final class Stage extends FrameLayout {
     private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG), edgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final DecelerateInterpolator ease = new DecelerateInterpolator(1.6f);
     private final Outline outline = new Outline();
-    private final Rect rect = new Rect(), from = new Rect(), drawnAt = new Rect();
+    private final Rect rect = new Rect(), whole = new Rect(), from = new Rect(), drawnAt = new Rect();
     private final RectF ring = new RectF(), glideFrom = new RectF(), drawn = new RectF();
     private final float density;
     private View focus;
@@ -664,14 +664,17 @@ public final class Stage extends FrameLayout {
         return false;
     }
 
-    /** What scrolls out of sight takes its part of the ring along. */
+    /** What scrolls out of sight takes its part of the ring along. On the other sides, a ring that stands out stays whole. */
     private void clip(Canvas c) {
+        focus.getDrawingRect(whole);
+        offsetDescendantRectToMyCoords(focus, whole);
         for (ViewParent p = focus.getParent(); p != this; p = p.getParent()) {
             if (!scrolls(p)) continue;
             View v = (View) p;
             v.getDrawingRect(rect);
             offsetDescendantRectToMyCoords(v, rect);
-            c.clipRect(rect);
+            c.clipRect(whole.left < rect.left ? rect.left : 0, whole.top < rect.top ? rect.top : 0,
+                    whole.right > rect.right ? rect.right : getWidth(), whole.bottom > rect.bottom ? rect.bottom : getHeight());
         }
     }
 
