@@ -225,9 +225,14 @@ final class Zip extends Reader {
         return sum;
     }
 
+    /** The least that has to be added to a number so that it isn't smaller than the other one, in steps of 4 GB. */
+    private static long turns(long from, long to) {
+        return from >= to ? 0 : (to - from + TURN - 1) / TURN * TURN;
+    }
+
     /** Finds out where a file really is. If some are larger than 4 GB, only a look at the place tells it. */
     private void unwrap(Feed in, Item i, int head) throws IOException {
-        while (i.offset < behind) i.offset += TURN;
+        i.offset += turns(i.offset, behind);
         if (larger) {
             long here = in.position();
             for (long at = i.offset; at < listStart; at += TURN) {
@@ -240,6 +245,8 @@ final class Zip extends Reader {
         }
         behind = i.offset + head + i.packed;
         before = i;
+        // All files stand in front of the list.
+        if (behind > listStart) throw wrong();
     }
 
     private static boolean is(Feed in, long at, long what) throws IOException {
@@ -251,20 +258,25 @@ final class Zip extends Reader {
     /** Reads a few thousand lines of the list. */
     private boolean list(Feed in) throws IOException {
         List<Item> read = new ArrayList<>();
-        boolean ends = false;
-        for (int n = 0; n < 2000; n++) {
+        boolean ends = false, broken = false;
+        for (int n = 0; n < 2000 && !ends; n++) {
             if (in.position() + 46 > listEnd || in.need(46) < 46 || Feed.u32(in.buf, in.pos) != CENTRAL) {
                 ends = true;
                 break;
             }
-            Item i = line(in);
-            if (i != null) read.add(i);
-            seen++;
+            try {
+                Item i = line(in);
+                if (i != null) read.add(i);
+                seen++;
+            } catch (SourceException e) {
+                if (e.kind != SourceException.Kind.DAMAGED) throw e;
+                ends = broken = true;
+            }
         }
         for (Item i : read) keep(i);
         place(read, ends);
         if (!ends) return true;
-        if (seen % 65536 != count % 65536) {
+        if (broken || seen % 65536 != count % 65536) {
             startSearch(in, "The list in this archive is damaged. The files behind the damage were looked for one by one.");
             return true;
         }
@@ -283,7 +295,7 @@ final class Zip extends Reader {
     private void finishList() {
         if (wraps) for (; before != null && listStart - behind > TURN / 2; behind += TURN) before.packed += TURN;
         // Nothing gets that much longer by packing it, so the size was too large for its number.
-        for (Item i : items) while (i.packed > TURN / 4 && i.size < i.packed / 10 * 9) i.size += TURN;
+        for (Item i : items) if (i.packed > TURN / 4) i.size += turns(i.size, i.packed / 10 * 9);
         if (!ordered) {
             items.sort(Comparator.comparingLong(i -> i.offset));
             for (int i = 1; i < items.size() && !trap; i++) {
@@ -293,6 +305,10 @@ final class Zip extends Reader {
         }
         items.clear();
         if (trap) note("Files in this archive share the same bytes. Archives that fill up a device are built like this.");
+    }
+
+    private static SourceException wrong() {
+        return Fail.damaged("The list in this archive is damaged.");
     }
 
     /** One line of the list. Null for one that has no name. */
@@ -315,8 +331,11 @@ final class Zip extends Reader {
         long[] place = {disk, offset};
         extra(i, in.bytes(extra, 65535, "a field"), place);
         in.skip(comment);
-        if (i.size < 0 || i.packed < 0 || place[1] < 0) throw Fail.damaged("The list in this archive is damaged.");
-        i.offset = place(place[0], place[1]) + shift;
+        if (i.size < 0 || i.packed < 0 || place[1] < 0) throw wrong();
+        // Nothing is larger than the archive itself or lies behind it. Such a file can't be read, and with its numbers every sum would overflow.
+        long most = in.size() + TURN;
+        i.packed = Math.min(i.packed, most);
+        i.offset = Math.min(place(place[0], place[1]), most) + shift;
         if (wraps) unwrap(in, i, 30 + n);
         int mode = made == 3 || made == 19 ? (int) (attributes >>> 16) & 0xF000 : 0;
         i.link = mode == 0xA000;
@@ -390,7 +409,7 @@ final class Zip extends Reader {
         for (Item i : more) {
             String name = new String(i.raw, (i.flags & UNICODE) != 0 && setup.charset == null ? StandardCharsets.UTF_8 : names);
             i.raw = null;
-            add(name, i.windows, i.folder, i, false);
+            add(name, i.windows, i.folder, i);
         }
     }
 
@@ -498,10 +517,10 @@ final class Zip extends Reader {
         }
         // Without the list nobody says which names are links. They end up as small files with the target in them.
         i.folder = i.raw[n - 1] == '/';
-        in.seek(Math.min(in.size(), data + i.packed));
+        in.seek(i.packed > in.size() - data ? in.size() : data + i.packed);
         if (Arrays.binarySearch(known, offset) >= 0) return;
         if (names == null && Encodings.utf8(i.raw) != null) {
-            add(new String(i.raw, StandardCharsets.UTF_8), false, i.folder, i, false);
+            add(new String(i.raw, StandardCharsets.UTF_8), false, i.folder, i);
             i.raw = null;
         } else {
             place(List.of(i), waiting.size() > 20);

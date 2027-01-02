@@ -214,8 +214,9 @@ final class Unpacking {
         // Not every card and server takes the name that the archive has somewhere else.
         String safe = name.replaceAll("[\\\\:*?\"<>|]", "_").replaceAll("[. ]+$", "");
         if (safe.isEmpty()) safe = "Unpacked";
+        String first = Names.fit(safe), next = Names.roomy(safe);
         for (int n = 1; ; n++) {
-            String path = FilePath.join(in, Names.fit(n == 1 ? safe : safe + " (" + n + ")"));
+            String path = FilePath.join(in, n == 1 ? first : next + " (" + n + ")");
             if (Deck.ask(target, () -> target.stat(path, stop), stop) == null && taken.add(path.toLowerCase(Locale.ROOT))) return path;
         }
     }

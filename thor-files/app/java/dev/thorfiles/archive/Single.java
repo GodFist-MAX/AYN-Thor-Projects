@@ -40,7 +40,7 @@ final class Single extends Reader {
     boolean step(Feed in) throws IOException {
         if (!there) {
             item.size = stream.measure(stop(), null, QUICK);
-            add(name, true, false, item, true);
+            add(name, true, false, item);
             there = true;
             return item.size < 0;
         }

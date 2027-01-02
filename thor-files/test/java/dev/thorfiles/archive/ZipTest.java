@@ -169,6 +169,40 @@ public final class ZipTest {
         }
     }
 
+    /** One line of the list makes no sense. What came before it stays, and the rest is looked for without the list. */
+    @Test
+    public void aLineThatMakesNoSense() throws Exception {
+        // The size, the packed size and the place of a file are the three long numbers at the end of its line.
+        for (int number = 0; number < 3; number++) {
+            byte[] all = new MadeZip().large().file("a.txt", "one").file("b.txt", "two").file("c.txt", "three").bytes();
+            int lines = all.length - 22 - 20 - 56, line = 46 + 5 + 32;
+            all[lines - 2 * line + 46 + 5 + 4 + 8 * number + 7] = (byte) 0x80;
+            ArchiveSource s = MemorySource.archive(all, "a.zip");
+            Check.same(Arrays.asList("/a.txt", "/b.txt", "/c.txt"), paths(s));
+            Check.same("one two three", text(s, "/a.txt") + " " + text(s, "/b.txt") + " " + text(s, "/c.txt"));
+            Check.that(notes(s, "looked for one by one"), "the user is told: " + s.notes());
+        }
+    }
+
+    /** Files that claim to be almost endless, each a little different. Nothing counts up to such a number. */
+    @Test(seconds = 20)
+    public void endlessSizes() throws Exception {
+        for (boolean wraps : new boolean[] {false, true}) {
+            MadeZip z = new MadeZip().large().file("real", "here");
+            for (int i = 1; i < 60_000; i++) z.claims(i, Long.MAX_VALUE / 2 - i).at(0).file("f" + i, "");
+            byte[] all = z.bytes();
+            if (wraps) {
+                long list = Feed.i64(all, all.length - 22 - 20 - 8) - (1L << 32);
+                for (int i = 0; i < 8; i++) all[all.length - 22 - 20 - 8 + i] = (byte) (list >> 8 * i);
+            }
+            ArchiveSource s = MemorySource.archive(all, "a.zip");
+            int files = SourceContract.list(s, "/").size();
+            Check.that(wraps || files == 60_000, "all lines of the list: " + files);
+            Check.same("here", text(s, "/real"));
+            Check.that(wraps || notes(s, "share the same bytes"), "the user is told: " + s.notes());
+        }
+    }
+
     @Test
     public void filesThatShareBytes() throws Exception {
         MadeZip z = new MadeZip().file("0", new byte[5000]);

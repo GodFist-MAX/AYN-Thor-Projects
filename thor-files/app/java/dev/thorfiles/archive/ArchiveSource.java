@@ -271,10 +271,11 @@ public final class ArchiveSource implements FileSource, Notes {
         try {
             o.more(changes, stop);
         } finally {
+            Progress p = progress;
             if (!o.reader.done()) {
                 // While the size of a single file is found out, that says how far it is.
-                if (progress == null || progress.list) slow(new Progress(true, o.read(), o.packed, o.spent));
-            } else if (progress != null && progress.list) {
+                if (p == null || p.list) slow(new Progress(true, o.read(), o.packed, o.spent));
+            } else if (p != null && p.list) {
                 slow(null);
             }
         }

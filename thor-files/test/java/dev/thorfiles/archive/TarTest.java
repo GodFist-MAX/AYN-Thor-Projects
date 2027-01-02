@@ -3,6 +3,7 @@ package dev.thorfiles.archive;
 import dev.thorfiles.Check;
 import dev.thorfiles.Test;
 import dev.thorfiles.fs.FileItem;
+import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.SourceContract;
 import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.SourceException.Kind;
@@ -14,8 +15,10 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Random;
+import java.util.TreeSet;
 import java.util.zip.GZIPOutputStream;
 
 /** A .tar has no list, so everything in it has to be taken with care, one head after the other. */
@@ -207,9 +210,67 @@ public final class TarTest {
     @Test
     public void sameNameTwice() throws Exception {
         ArchiveSource s = open(new MadeTar().file("a", "old").file("b", "1").file("a", "newer").add('5', "a", "", NONE).file("a", "newest"));
-        Check.same(Arrays.asList("/a (2)", "/a (3)", "/a/", "/b"), ZipTest.paths(s));
-        Check.same("newer", ZipTest.text(s, "/a (2)"), "the later one of two files is the right one");
-        Check.same("newest", ZipTest.text(s, "/a (3)"));
+        Check.same(Arrays.asList("/a (2)", "/a/", "/b"), ZipTest.paths(s));
+        Check.same("newest", ZipTest.text(s, "/a (2)"), "the last one counts, also after a folder took its name");
+        Check.that(ZipTest.notes(s, "2 older versions"), "the user is told: " + s.notes());
+    }
+
+    /** Here they end up with the same name. In the archive they don't have it, so none is a newer version of another one. */
+    @Test
+    public void namesThatOnlyBecomeTheSame() throws Exception {
+        String[] names = {"line\nbreak", "line\rbreak", "line_break", "../line_break", "/line_break", "a/line\tbreak", "a/line_break", "b\u0001/x", "b\u0002/x", "b_/x"};
+        MadeTar t = new MadeTar();
+        for (String n : names) t.file(n, "old").file(n.startsWith("/") ? n : "./" + n, n);
+        for (String n : names) t.add('1', "second name of " + n.hashCode(), n, NONE);
+        ArchiveSource s = open(t);
+        List<String> all = ZipTest.paths(s), texts = new ArrayList<>();
+        for (String p : all) if (!p.endsWith("/") && !p.startsWith("/second")) texts.add(ZipTest.text(s, p));
+        Collections.sort(texts);
+        String[] sorted = names.clone();
+        Arrays.sort(sorted);
+        Check.same(Arrays.asList(sorted), texts, "nothing is missing: " + all);
+        for (String n : names) Check.same(n, ZipTest.text(s, "/second name of " + n.hashCode()), "a second name leads to the right file");
+        Check.that(ZipTest.notes(s, "10 older versions"), "the user is told: " + s.notes());
+    }
+
+    /** Signs that the encoding doesn't have all look the same. The files are different ones all the same. */
+    @Test
+    public void namesInAnotherEncoding() throws Exception {
+        MadeTar t = new MadeTar().names("ISO-8859-1");
+        String[] names = {"\u0081.txt", "\u008D.txt", "\u008F.txt", "\u0090.txt"};
+        for (String n : names) t.file(n, n);
+        for (String n : names) t.add('1', "second " + (int) n.charAt(0), n, NONE);
+        ArchiveSource s = open(t);
+        s.useCharset("windows-1252");
+        List<String> all = ZipTest.paths(s);
+        Check.same(8, all.size(), "nothing is missing: " + all);
+        for (String n : names) Check.same(n, ZipTest.text(s, "/second " + (int) n.charAt(0)));
+    }
+
+    /** All of them have the same start, and some have the same name here in the end. */
+    @Test
+    public void longNames() throws Exception {
+        String long1 = "夏休みの旅行で撮った写真と動画".repeat(7);
+        MadeTar t = new MadeTar();
+        int n = 0;
+        for (String end : new String[] {" 1.jpg", " 2.jpg", " 1/a.jpg", " 2/a.jpg", "\n.tar.gz", "\r.tar.gz", "\n/b.jpg", "\r/b.jpg"}) {
+            t.add('L', "././@LongLink", "", utf8(long1 + end + "\0")).file("short", "old");
+            t.add('L', "././@LongLink", "", utf8(long1 + end + "\0")).file("short", "file " + ++n);
+            t.add('K', "././@LongLink", "", utf8(long1 + end + "\0")).add('1', "second name " + n, "short", NONE);
+        }
+        ArchiveSource s = open(t);
+        List<String> all = ZipTest.paths(s);
+        TreeSet<String> texts = new TreeSet<>();
+        int folders = 0;
+        for (String p : all) {
+            Check.that(FilePath.name(p).getBytes(StandardCharsets.UTF_8).length <= 255, "a name that fits: " + p);
+            if (p.endsWith("/")) folders++;
+            else if (!p.startsWith("/second")) texts.add(ZipTest.text(s, p));
+        }
+        Check.same(8, texts.size(), "nothing is missing: " + all);
+        Check.that(!texts.contains("old"), "and everything is the newest: " + texts);
+        Check.same(3, folders, "different folders stay different: " + all);
+        for (int i = 1; i <= n; i++) Check.same("file " + i, ZipTest.text(s, "/second name " + i));
     }
 
     @Test

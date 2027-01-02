@@ -190,6 +190,8 @@ abstract class Reader implements Closeable {
         in = null;
         if (outside > 0) note(outside == 1 ? "One name in this archive points outside of it. Here it's inside."
                 : outside + " names in this archive point outside of it. Here they're inside.");
+        long older = tree.replaced();
+        if (older > 0) note(older == 1 ? "An older version of one file is left out. The newest one is here." : older + " older versions of files are left out. The newest ones are here.");
         if (tooLong > 0) note(tooLong == 1 ? "One file is left out, because its path is too long." : tooLong + " files are left out, because their paths are too long.");
     }
 
@@ -245,12 +247,16 @@ abstract class Reader implements Closeable {
     }
 
     /** Puts a file, a folder or a link into the tree under the name that the archive has for it. */
-    final void add(String name, boolean windows, boolean folder, Tree.Node n, boolean replace) {
+    final void add(String name, boolean windows, boolean folder, Tree.Node n) {
+        if (name.length() > Tree.LONGEST) {
+            tooLong++;
+            return;
+        }
         Names.Path p = Names.path(name, windows);
         if (p.outside) outside++;
         int depth = p.parts.size();
         if (depth == 0) return;
-        if (depth > Tree.DEEPEST || name.length() > Tree.LONGEST) {
+        if (depth > Tree.DEEPEST) {
             tooLong++;
             return;
         }
@@ -258,7 +264,7 @@ abstract class Reader implements Closeable {
             Tree.Node f = tree.folder(p.parts, depth);
             if (n.modified >= 0) f.modified = n.modified;
         } else {
-            tree.add(tree.folder(p.parts, depth - 1), p.parts.get(depth - 1), n, replace);
+            tree.add(tree.folder(p.parts, depth - 1), p.parts.get(depth - 1), n);
         }
     }
 

@@ -27,13 +27,21 @@ final class Tar extends Reader {
     private static final int MOST_HOLES = 500_000;
 
     static final class Item extends Tree.Node {
+        private long id;
         /** Where the bytes are, and how many of them the archive has. */
         private long offset, packed;
         /** For a file with holes: where each piece belongs and how long it is. */
         private long[] pieces;
         /** Where a link leads, or the first name of a file that is in the archive under two names. */
         private String target;
+        /** For the second name of a file: the id of the first one, and that file as soon as it is known. Else 0 and null. */
+        private long first;
         private Item twin;
+
+        @Override
+        long id() {
+            return id;
+        }
     }
 
     /** What stands in front of a file's own head, for everything that doesn't fit in there. */
@@ -442,25 +450,32 @@ final class Tar extends Reader {
     }
 
     private void place(Item i, byte[] name, byte[] target, boolean folder) {
+        i.id = Names.id(name, false);
         if (target != null) i.target = text(target);
-        if (i.target != null && !i.link && i.packed == 0) {
-            i.twin = twin(i.target);
+        if (target != null && !i.link && i.packed == 0) {
+            i.first = Names.id(target, false);
+            i.twin = twin(i);
+            if (i.twin == null) {
+                i.first = Names.id(target, true);
+                i.twin = twin(i);
+            }
             i.size = i.twin == null ? -1 : i.twin.size;
         }
-        add(text(name), false, folder, i, true);
+        add(text(name), false, folder, i);
     }
 
-    private Item twin(String name) {
-        Tree.Node n = tree.find("/" + String.join("/", Names.path(name, false).parts));
-        Item t = n instanceof Item ? (Item) n : null;
-        return t != null && t.twin != null ? t.twin : t;
+    /** The file that a second name stands for, or null if it isn't in the archive. */
+    private Item twin(Item i) {
+        if (i.target.length() > Tree.LONGEST) return null;
+        Item t = (Item) tree.find("/" + String.join("/", Names.path(i.target, false).parts), i.first);
+        return t != null && t.first != 0 ? t.twin : t;
     }
 
     @Override
     Bytes bytes(Tree.Node node, Stop stop) throws IOException {
         Item i = (Item) node;
-        if (i.target != null && !i.link && i.packed == 0) {
-            Item t = i.twin != null ? i.twin : twin(i.target);
+        if (i.first != 0) {
+            Item t = i.twin != null ? i.twin : twin(i);
             if (t == null || t.link || t == i) throw Fail.damaged("This is a second name for another file, and that one isn't in the archive.");
             i = t;
         }

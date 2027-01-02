@@ -30,19 +30,29 @@ final class Tree {
         final boolean folder() {
             return kids != null;
         }
+
+        /**
+         * Stands for what the archive itself calls this file, in an archive where a later file can be a newer version of an earlier one.
+         * 0 in all others: there, a name that comes again is that of another file.
+         */
+        long id() {
+            return 0;
+        }
     }
 
     private static final class Kids {
         /** In the order in which they came. One that was replaced or renamed leaves a gap. */
         final List<Node> all = new ArrayList<>(4);
         Map<String, Node> names;
-        /** The next number for a name that is taken, by what stands before and behind it. */
+        /** The next number for a name that is taken. */
         Map<String, Integer> numbers;
     }
 
     final Node root = new Node();
     private final long most;
-    private long count;
+    /** Files that couldn't get their own name here, because something else has it. By their ids. */
+    private final Map<Long, Node> moved = new HashMap<>();
+    private long count, replaced;
     /** Goes up with every change. */
     private long changes;
 
@@ -70,6 +80,11 @@ final class Tree {
         return count;
     }
 
+    /** How many files made room for a newer version of themselves. */
+    synchronized long replaced() {
+        return replaced;
+    }
+
     /** The folder with this path below the top one. What is missing of it is made. */
     synchronized Node folder(List<String> path, int depth) {
         Node at = root;
@@ -88,14 +103,20 @@ final class Tree {
         return at;
     }
 
-    /** Adds a file or a link. If its name is taken, it either takes the other file's place or gets a number. */
-    synchronized void add(Node folder, String name, Node file, boolean replace) {
-        Node there = find(folder, name);
-        if (there != null && replace && there.kids == null) {
-            remove(there);
-            there = null;
+    /** Adds a file or a link. It takes the place of an older version of itself. If something else has its name, it gets a number. */
+    synchronized void add(Node folder, String name, Node file) {
+        Node there = find(folder, name), old = file.id() == 0 ? null : moved.get(file.id());
+        if (old == null && there != null && file.id() != 0 && there.id() == file.id()) old = there;
+        if (old != null) {
+            remove(old);
+            replaced++;
         }
-        put(folder, there == null ? name : free(folder, name), file);
+        put(folder, old != null ? old.name : there != null ? free(folder, name) : name, file);
+        if (!file.name.equals(name)) moved(file);
+    }
+
+    private void moved(Node file) {
+        if (file.id() != 0) moved.put(file.id(), file);
     }
 
     private void put(Node folder, String name, Node n) {
@@ -137,16 +158,16 @@ final class Tree {
         String name = free(folder, file.name);
         remove(file);
         put(folder, name, file);
+        moved(file);
     }
 
     private String free(Node folder, String name) {
         Kids k = folder.kids;
         if (k.numbers == null) k.numbers = new HashMap<>();
-        String[] around = Names.around(name);
-        String key = around[0] + "/" + around[1], s;
-        int n = k.numbers.getOrDefault(key, 2);
-        do s = around[0] + " (" + n++ + ")" + around[1]; while (find(folder, s) != null);
-        k.numbers.put(key, n);
+        int n = k.numbers.getOrDefault(name, 2);
+        String s;
+        do s = Names.numbered(name, n++); while (find(folder, s) != null);
+        k.numbers.put(name, n);
         return s;
     }
 
@@ -168,6 +189,13 @@ final class Tree {
             if (at == null) return null;
         }
         return at;
+    }
+
+    /** The file with this id, or null. The path is the one that it has if nothing else took its name. */
+    synchronized Node find(String path, long id) {
+        Node n = moved.get(id);
+        if (n == null) n = find(path);
+        return n != null && n.id() == id ? n : null;
     }
 
     static String path(Node n) {

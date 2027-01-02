@@ -548,7 +548,7 @@ final class SevenZip extends Reader {
             nextOffset += i.size;
         }
         // An "anti" entry only says that a file is to be deleted when the archive is unpacked over an older copy.
-        if (!gone) add(name, false, folder, i, false);
+        if (!gone) add(name, false, folder, i);
     }
 
     private String name() throws IOException {
