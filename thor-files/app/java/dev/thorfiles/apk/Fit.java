@@ -4,6 +4,7 @@ import dev.thorfiles.ui.Texts;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -243,14 +244,15 @@ final class Fit {
             here |= l.kind == Kind.PROCESSOR && device.processors.contains(l.what);
         }
         needs.removeAll(has);
-        String gone = lines.size() > on ? "chosen." : "here.";
+        boolean there = false;
+        for (Line l : lines) there |= !l.on && l.part.apk != null && !Collections.disjoint(needs, l.part.apk.types);
         if (runs.isEmpty() && (separate || !code.isEmpty())) {
             wrong.add(here ? "It doesn't run without the part for this device's processor, and that isn't chosen."
                     : "It has no code for this device's processor (" + device.processors.get(0) + ").");
         } else if (!needs.isEmpty()) {
-            wrong.add("It doesn't run without " + names(needs) + ", and that isn't " + gone);
+            wrong.add("It doesn't run without " + names(needs) + ", and that isn't " + (there ? "chosen." : "here."));
         } else if (base.needsParts && on == 1 && base.neededTypes.isEmpty()) {
-            wrong.add("This is only its main part. It doesn't run without the others, and they aren't " + gone);
+            wrong.add("This is only its main part. It doesn't run without the others, and they aren't " + (lines.size() > on ? "chosen." : "here."));
         }
         for (Line l : lines) {
             if (!l.on || l.part.apk == null) continue;

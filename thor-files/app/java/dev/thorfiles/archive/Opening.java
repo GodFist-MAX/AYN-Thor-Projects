@@ -115,7 +115,7 @@ final class Opening implements Closeable {
         } else if (parts == null) {
             byte[] first = first(file, stop);
             if (Zip.fits(first) || !known(first) && name.toLowerCase(Locale.ROOT).matches(".*\\.(zipx?|exe)")) disks = disks(file, stop);
-            if (disks > 1) {
+            if (disks > 1 && !Zip.begins(first)) {
                 parts = Parts.of(source, path, stop);
                 if (parts != null) parts = parts.with(disks);
             }

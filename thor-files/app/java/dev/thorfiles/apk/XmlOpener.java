@@ -35,7 +35,8 @@ final class XmlOpener implements Opener {
     @Override
     public int fits(FileItem file, byte[] head) {
         if (head != null) return Xml.fits(head) ? 90 : 0;
-        return file.name.equals(Apk.MANIFEST) ? 90 : FilePath.ending(file.name).equals("xml") ? 10 : 0;
+        if (!FilePath.ending(file.name).equals("xml")) return 0;
+        return file.name.equals(Apk.MANIFEST) || file.path.startsWith("/res/") ? 90 : 10;
     }
 
     @Override

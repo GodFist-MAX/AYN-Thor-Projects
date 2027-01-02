@@ -53,7 +53,6 @@ public final class BundleTest {
 
     /** Whoever holds a source has to find it. */
     private static Spot spot(MemorySource s, String path) {
-        Sources.drop(s.id());
         Sources.put(s);
         return new Spot(s, path);
     }
@@ -263,6 +262,16 @@ public final class BundleTest {
                 Check.same(List.of("It doesn't run without the part for this device's processor, and that isn't chosen."), f.faults());
             }
         }
+        // The same with a file that has parts for the pictures and none for any processor.
+        MadeApk.Tag both = MadeApk.manifest(ID, 1204, null, "android:requiredSplitTypes", "base__abi,base__density").add(MadeApk.sdk(24, 34));
+        MadeApk.Tag pictures = MadeApk.manifest(ID, 1204, "config.xxhdpi", "android:splitTypes", "base__density").add(MadeApk.sdk(24, 34));
+        byte[] none = new MadeZip().file("base.apk", MadeApk.apk(both)).file("split_config.xxhdpi.apk", MadeApk.apk(pictures)).file("split_config.de.apk", part(ID, 1204, "config.de")).bytes();
+        try (Bundle b = open(none, "a.apkm", THOR)) {
+            Fit f = new Fit(b, THOR);
+            Check.same(List.of("It doesn't run without the part for its processor, and that isn't here."), f.faults());
+            for (Fit.Line l : f.lines) if (l.kind == Fit.Kind.DENSITY) l.on = false;
+            Check.that(f.faults().get(0).endsWith("isn't chosen."), f.faults().toString());
+        }
         String[][] wrong = {
                 {"34", "34", "", "It needs Android 14. This device has Android 13."},
                 {"24", "34", "test", "This is a test version. Android only takes those from a computer."},
@@ -296,6 +305,16 @@ public final class BundleTest {
             Check.same(List.of(), f.faults());
             for (Fit.Line l : f.lines) if (l.what.equals("levels")) l.on = false;
             Check.same(List.of("“bonus” needs “levels” too."), f.faults());
+        }
+    }
+
+    /** What is wrong with the archive is said too, because it can be the reason for what is wrong with the app. */
+    @Test
+    public void cutOff() throws IOException {
+        byte[] file = all("", "base.apk").file("manifest.json", "{\"expansions\":[{\"file\":\"" + OBB + "\",\"install_path\":\"" + OBB + "\"}]}").file(OBB, new byte[50_000]).bytes();
+        try (Bundle b = open(Arrays.copyOf(file, file.length - 30_000), "a.xapk", THOR)) {
+            Check.same(1 + SPLITS.length, b.parts.size());
+            Check.that(notes(b).contains("The end of this archive is missing"), notes(b));
         }
     }
 

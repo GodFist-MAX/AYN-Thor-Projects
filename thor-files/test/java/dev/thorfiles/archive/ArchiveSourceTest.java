@@ -297,7 +297,7 @@ public final class ArchiveSourceTest {
         Sources.release(s);
         Check.same(0, m.open.get(), "closing the inner one closes the outer one too");
         for (FileSource left : Sources.open()) Check.that(left.inside() == null, left.id() + " is still there");
-        Sources.drop("memory");
+        Sources.drop(m.id());
         // In one that is in a .tar.gz, every jump needs the way there. It still works.
         ArchiveSource deep = new ArchiveSource(new Spot(open(source("b.tar.gz", pack(new MadeTar().file("c.zip", zip()).file("d.tar.gz", inner).bytes()))), "/d.tar.gz"));
         Check.same(data(33), SourceContract.read(deep, "/folder/33.bin"));

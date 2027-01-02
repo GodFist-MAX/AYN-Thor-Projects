@@ -134,14 +134,14 @@ final class XmlPage extends Screen {
         }
         TextView name = k.text(Type.TITLE, title);
         name.setAccessibilityHeading(true);
-        LinearLayout head = k.line(k.grow(name), k.gap(12), k.button(Icons.CODE, "Copy all", this::copyAll));
+        LinearLayout head = k.line(k.grow(name), k.gap(12), k.button(Icons.COPY, "Copy all", this::copyAll));
         wide = 0;
         Lines list = new Lines(k, new Text());
         list.setPadding(k.dp(16), 0, k.dp(16), k.dp(16));
         list.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            if (wrap(r - l - k.dp(40))) v.post(list::changed);
+            if (wrap(r - l - k.dp(52))) v.post(list::changed);
         });
-        wrap(k.context.getResources().getDisplayMetrics().widthPixels - k.dp(40));
+        wrap(k.context.getResources().getDisplayMetrics().widthPixels - k.dp(52));
         Kit.fill(top, k.column(k.pad(head, 16, 10), k.growDown(list)));
     }
 
@@ -214,7 +214,7 @@ final class XmlPage extends Screen {
             t.setEllipsize(null);
             t.setHorizontallyScrolling(true);
             t.setGravity(Gravity.CENTER_VERTICAL);
-            t.setPadding(k.dp(4), 0, k.dp(4), 0);
+            t.setPadding(k.dp(10), 0, k.dp(10), 0);
             return t;
         }
 

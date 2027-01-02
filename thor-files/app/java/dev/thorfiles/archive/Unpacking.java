@@ -54,11 +54,15 @@ final class Unpacking {
     }
 
     static void ask(Pick p) {
-        List<Spot> archives = archives(p);
-        Spot here = archives.get(0).up(), there = p.other;
+        ask(archives(p), p.other, "The other pane: ");
+    }
+
+    /** @param there a place to offer besides the one where the archives are, or null, and what to call it */
+    static void ask(List<Spot> archives, Spot there, String called) {
+        Spot here = archives.get(0).up();
         Menu m = new Menu(archives.size() == 1 ? archives.get(0).name() : archives.size() + " archives").icon(Icons.UNPACK, 0).note("Unpack to");
         if (writable(here)) m.add(Icons.FOLDER, "Here: " + here.name(), () -> start(archives, here));
-        if (writable(there) && !same(here, there)) m.add(Icons.FOLDER, "The other pane: " + there.name(), () -> start(archives, there));
+        if (writable(there) && !same(here, there)) m.add(Icons.FOLDER, called + there.name(), () -> start(archives, there));
         m.add(Icons.FOLDER_LINES, "Choose a folder…", () -> Deck.chooseFolder("Unpack to", writable(here) ? here : there, to -> start(archives, to)));
         m.show();
     }

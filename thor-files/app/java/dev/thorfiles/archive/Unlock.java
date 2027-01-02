@@ -1,6 +1,8 @@
 package dev.thorfiles.archive;
 
 import android.view.View;
+import android.view.ViewParent;
+import android.widget.ScrollView;
 
 import dev.thorfiles.app.Solver;
 import dev.thorfiles.fs.FileSource;
@@ -30,6 +32,7 @@ final class Unlock implements Solver {
         private Password field;
         private Bar bar;
         private StopSwitch trying;
+        private boolean keeps;
 
         Question(ArchiveSource archive, SourceException why, Consumer<Boolean> done) {
             this.archive = archive;
@@ -64,7 +67,10 @@ final class Unlock implements Solver {
             }, fits -> {
                 over();
                 if (!fits) {
-                    field.error("This password doesn't fit.");
+                    wrong("This password doesn't fit.");
+                    // The next letter starts a new one.
+                    field.selectAll();
+                    field.type();
                     return;
                 }
                 field.wipe();
@@ -72,9 +78,19 @@ final class Unlock implements Solver {
                 done.accept(true);
             }, e -> {
                 over();
-                field.error(Say.why(e));
+                wrong(Say.why(e));
             });
             return false;
+        }
+
+        /** With the keyboard up there is hardly room for more than the field itself, so this is scrolled to when it comes. */
+        private void wrong(String why) {
+            field.error(why);
+            ViewParent p = field.getParent();
+            while (p != null && !(p instanceof ScrollView)) p = p.getParent();
+            if (p == null || keeps) return;
+            keeps = true;
+            ((View) p).addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> v.post(() -> v.scrollTo(0, field.getBottom())));
         }
 
         private void over() {
@@ -84,6 +100,7 @@ final class Unlock implements Solver {
 
         private void left() {
             if (trying != null) trying.stop();
+            field.stop();
             field.wipe();
             done.accept(false);
         }

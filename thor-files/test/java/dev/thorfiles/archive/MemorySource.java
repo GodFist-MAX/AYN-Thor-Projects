@@ -28,6 +28,9 @@ import java.util.function.Consumer;
 
 /** Files in memory. It counts what is read from it, and it can be out of reach or full. */
 public class MemorySource implements FileSource {
+    private static final AtomicInteger MADE = new AtomicInteger();
+
+    private final String id = "memory-" + MADE.incrementAndGet();
     public final SortedMap<String, byte[]> files = new TreeMap<>();
     /** Folders besides the top one. */
     final Set<String> folders = new TreeSet<>();
@@ -67,7 +70,7 @@ public class MemorySource implements FileSource {
 
     @Override
     public String id() {
-        return "memory";
+        return id;
     }
 
     @Override

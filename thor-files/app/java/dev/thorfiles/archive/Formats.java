@@ -8,7 +8,7 @@ import java.util.Set;
 
 /** Which files are archives, by their names. What a file really is shows in its first bytes. */
 public final class Formats {
-    private static final Set<String> ARCHIVES = new HashSet<>(Arrays.asList("zip", "zipx", "jar", "aar", "war", "cbz", "xpi", "whl", "ipa",
+    private static final Set<String> ARCHIVES = new HashSet<>(Arrays.asList("zip", "zipx", "jar", "aar", "aab", "war", "cbz", "xpi", "whl", "ipa",
             "tar", "gz", "tgz", "xz", "txz", "bz2", "tbz", "tbz2", "tb2", "lzma", "tlz", "7z", "cb7", "cbt"));
     /** Packages of apps. They are archives as well, but a tap on one shows the app. */
     private static final Set<String> PACKAGES = new HashSet<>(Arrays.asList("apk", "apks", "xapk", "apkm"));
@@ -28,6 +28,11 @@ public final class Formats {
         if (looksLikeArchive(name)) return true;
         String whole = Parts.whole(name);
         return whole != null && (looksLikeArchive(whole) || isPackage(whole) || FilePath.ending(name).equals("001"));
+    }
+
+    /** Whether a file that begins with these bytes is an archive, whatever its name says. */
+    static boolean fits(byte[] head) {
+        return Zip.fits(head) || SevenZip.fits(head) || Gunzip.fits(head) || Bunzip.fits(head) || Xz.fits(head) || Tar.fits(head);
     }
 
     /** What a folder for everything in it is called: "photos" for "photos.tar.gz" and "photos.zip.001". */

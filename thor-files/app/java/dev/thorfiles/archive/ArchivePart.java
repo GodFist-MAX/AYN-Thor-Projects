@@ -16,6 +16,7 @@ public final class ArchivePart implements Part {
         ArchiveSource.register();
         ArchiveSource.talk = new Above();
         r.folderFile(new Inside());
+        r.opener(new ArchiveOpener());
         r.solver("archive", new Unlock());
         r.action(Action.onItems("archive.unpack", "Unpack…", Icons.UNPACK).brief("Unpack").group(Action.Group.TRANSFER)
                 .when(ArchivePart::archives).run(Unpacking::ask));

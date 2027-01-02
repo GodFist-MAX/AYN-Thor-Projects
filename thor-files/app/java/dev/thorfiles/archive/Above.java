@@ -40,7 +40,8 @@ final class Above implements ArchiveSource.Talk {
         return null;
     }
 
-    private static List<String> all(ArchiveSource a) {
+    /** Everything that is wrong with it or odd about it. */
+    static List<String> all(ArchiveSource a) {
         List<String> all = new ArrayList<>();
         if (a.fault() != null) all.add(a.fault().getMessage());
         for (String s : a.notes()) if (!all.contains(s)) all.add(s);

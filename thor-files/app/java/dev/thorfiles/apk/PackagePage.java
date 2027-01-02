@@ -212,7 +212,7 @@ final class PackagePage extends AppPage {
         Signature s = facts.signed();
         update(s);
         List<String> wrong = facts.fit.faults();
-        boolean other = facts.installed != null && s.checked && !facts.related();
+        boolean other = foreign();
         warnings(wrong);
 
         String is = facts.installed == null ? null : Facts.version(facts.installed);
@@ -303,14 +303,20 @@ final class PackagePage extends AppPage {
 
     /** What opens it, if this very version is installed already. */
     private Intent start() {
-        return facts.state == Facts.State.SAME && !(facts.signed().checked && !facts.related()) ? Phone.start(facts.apk.id) : null;
+        return facts.state == Facts.State.SAME && facts.signed().fault == null && !foreign() ? Phone.start(facts.apk.id) : null;
+    }
+
+    /** Whether the installed app has the same name and comes from somebody else. */
+    private boolean foreign() {
+        Signature s = facts.signed();
+        return facts.installed != null && s.checked && s.fault == null && !facts.related();
     }
 
     @Override
     void main() {
         Intent open = start();
         if (open != null) Deck.start(open, null);
-        else if (facts.state == Facts.State.OLDER || facts.signed().checked && !facts.related()) replace();
+        else if (facts.state == Facts.State.OLDER || foreign()) replace();
         else install();
     }
 

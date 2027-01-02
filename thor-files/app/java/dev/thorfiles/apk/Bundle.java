@@ -147,6 +147,7 @@ final class Bundle implements Closeable {
             boolean old = e.kind == SourceException.Kind.UNSUPPORTED && FilePath.ending(file.name()).equals("apkm");
             throw old ? new SourceException(e.kind, "This .apkm is damaged, or an old one that only APKMirror's own app can open.") : e.kind == SourceException.Kind.UNSUPPORTED ? fault : e;
         }
+        notes.addAll(inside.notes());
         unpack(files, device, stop);
         if (parts.isEmpty()) throw fault instanceof SourceException && ((SourceException) fault).kind == SourceException.Kind.DAMAGED ? fault
                 : new SourceException(SourceException.Kind.UNSUPPORTED, "There is no app in this file.");

@@ -21,6 +21,7 @@ import dev.thorfiles.ui.Work;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.util.List;
 
 /** Reads archives to their end and says which files are damaged. */
 final class Testing {
@@ -30,7 +31,11 @@ final class Testing {
     }
 
     static void start(Pick p) {
-        for (Spot s : Unpacking.archives(p)) Registry.get().jobs().start("Testing " + Unpacking.name(s), (progress, stop) -> test(s, progress, stop));
+        start(Unpacking.archives(p));
+    }
+
+    static void start(List<Spot> archives) {
+        for (Spot s : archives) Registry.get().jobs().start("Testing " + Unpacking.name(s), (progress, stop) -> test(s, progress, stop));
     }
 
     private static void test(Spot file, Jobs.Progress progress, Stop stop) throws IOException {

@@ -29,7 +29,7 @@ final class ArchiveSettings implements SettingsPage {
 
     @Override
     public void build(Form f) {
-        f.toggle(Inside.prefs(), Inside.TAP, true, "Open archives like folders", "A tap on a .zip, .7z or .tar.gz shows what is inside. Off: it asks what to do.");
+        f.toggle(Inside.prefs(), Inside.TAP, true, "Open archives like folders", "A tap on a .zip, .7z or .tar.gz shows what is inside. Off: a page about the archive comes first.");
         f.toggle(Inside.prefs(), Unpacking.FOLDER, true, "Unpack into a folder of its own",
                 "Named like the archive, unless all of it lies in one folder anyway.");
     }

@@ -8,6 +8,7 @@ import dev.thorfiles.fs.FileSource;
 import dev.thorfiles.fs.SourceContract;
 import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.SourceException.Kind;
+import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.Stop;
 
 import java.io.ByteArrayOutputStream;
@@ -22,6 +23,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.TreeMap;
 import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -200,6 +202,108 @@ public final class ZipTest {
             most = Math.max(most, right);
         }
         Check.that(most > 15, "most were found in the longest piece: " + most);
+    }
+
+    /** The list of an archive that is packed inside isn't taken for that of the one around it, whose own list is gone. */
+    @Test
+    public void withoutItsEndAndArchivesInside() throws Exception {
+        byte[] inner = new MadeZip().file("inner.txt", "inner").bytes();
+        byte[] z = new MadeZip().file("first.zip", inner).file("folder/second.zip", inner).file("last.bin", new byte[3000]).bytes();
+        for (int left : new int[] {z.length - 1, z.length - 60, z.length - 1000}) {
+            ArchiveSource s = MemorySource.archive(Arrays.copyOf(z, left), "a.zip");
+            Check.same(Arrays.asList("/first.zip", "/folder/", "/folder/second.zip", "/last.bin"), paths(s));
+            Check.same(inner, SourceContract.read(s, "/folder/second.zip"));
+            Check.same(1, s.notes().size());
+            Check.that(notes(s, "The end of this archive is missing"), s.notes().toString());
+        }
+    }
+
+    /** Several that somebody put together with "cat": the list is that of the last one. */
+    @Test
+    public void joined() throws Exception {
+        ArchiveSource parts = MemorySource.archive(Mem.join(Mem.sample("big.z01"), Mem.sample("big.z02"), Mem.sample("big.zip")), "big.zip");
+        Check.same(Arrays.asList("/0.bin", "/1.bin", "/2.bin"), paths(parts));
+        for (int i = 0; i < 3; i++) Check.same(Mem.sample("big-" + i + ".bin"), SourceContract.read(parts, "/" + i + ".bin"));
+        Check.same(1, parts.notes().size());
+        ArchiveSource two = MemorySource.archive(Mem.join(new MadeZip().file("1.txt", "one").bytes(), new MadeZip().file("2.txt", "two").bytes()), "a.zip");
+        Check.same(Arrays.asList("/1.txt", "/2.txt"), paths(two));
+        Check.same(1, two.notes().size());
+        Check.that(notes(two, "doesn't fit its files"), two.notes().toString());
+    }
+
+    /** As macOS makes them: all numbers of more than 4 GB are cut off. */
+    @Test
+    public void overFourGigabytesWithoutLargeNumbers() throws Exception {
+        long giga = 1L << 30;
+        long[][] all = {{giga, 2 * giga, giga + 5, 77, 1900 * (giga >> 10), 3}, {5 * giga, 9, 4 * giga + 1, 9 * giga + 2, 8, 4 * giga + 100}};
+        for (long[] sizes : all) {
+            TreeMap<Long, byte[]> pieces = new TreeMap<>();
+            MadeZip list = new MadeZip();
+            long at = 0;
+            for (int i = 0; i < sizes.length; i++) {
+                String name = "disc " + i + ".iso";
+                ByteArrayOutputStream head = new ByteArrayOutputStream();
+                for (long[] v : new long[][] {{0x04034B50L, 4}, {20, 2}, {8, 2}, {0, 6}, {0, 12}, {name.length(), 2}, {0, 2}}) MadeZip.number(head, v[0], (int) v[1]);
+                head.writeBytes(name.getBytes(StandardCharsets.US_ASCII));
+                head.write('0' + i);
+                pieces.put(at, head.toByteArray());
+                list.claims(sizes[i] % (1L << 32), sizes[i] % (1L << 32)).at(at % (1L << 32)).file(name, "");
+                at += 30 + name.length() + sizes[i] + 16;
+            }
+            byte[] end = list.bytes();
+            for (int i = 0; i < 4; i++) end[end.length - 6 + i] = (byte) (at >> 8 * i);
+            pieces.put(at, end);
+            ArchiveSource s = new ArchiveSource(new Spot(holes(pieces), "/Discs.zip"));
+            for (int i = 0; i < sizes.length; i++) {
+                String path = "/disc " + i + ".iso";
+                Check.same(sizes[i], s.stat(path, Stop.NEVER).size, path);
+                try (SeekableByteChannel c = s.open(path, Stop.NEVER)) {
+                    ByteBuffer b = ByteBuffer.allocate(1);
+                    c.read(b);
+                    Check.same((byte) ('0' + i), b.get(0), path);
+                }
+            }
+            Check.same(new ArrayList<String>(), s.notes());
+        }
+    }
+
+    /** A large file that has zeros between these pieces. */
+    private static MemorySource holes(TreeMap<Long, byte[]> pieces) {
+        long size = pieces.lastKey() + pieces.lastEntry().getValue().length;
+        return new MemorySource() {
+            @Override
+            public FileItem stat(String path, Stop stop) {
+                return FileItem.file(path, size, time);
+            }
+
+            @Override
+            public SeekableByteChannel open(String path, Stop stop) {
+                return new ReadChannel() {
+                    @Override
+                    public int read(ByteBuffer to) {
+                        if (at >= size) return -1;
+                        int n = (int) Math.min(to.remaining(), size - at);
+                        byte[] b = new byte[n];
+                        for (Map.Entry<Long, byte[]> p : pieces.headMap(at + n).entrySet()) {
+                            long from = Math.max(at, p.getKey()), end = Math.min(at + n, p.getKey() + p.getValue().length);
+                            if (from < end) System.arraycopy(p.getValue(), (int) (from - p.getKey()), b, (int) (from - at), (int) (end - from));
+                        }
+                        to.put(b);
+                        at += n;
+                        return n;
+                    }
+
+                    @Override
+                    public long size() {
+                        return size;
+                    }
+
+                    @Override
+                    void closed() {
+                    }
+                };
+            }
+        };
     }
 
     @Test

@@ -317,7 +317,7 @@ abstract class AppPage extends Screen {
             if (i.kind == Fit.Kind.PROCESSOR && !cpus.contains(i.what)) cpus.add(i.what);
             if (i.part.apk != null) for (String s : i.part.apk.processors) if (!cpus.contains(s)) cpus.add(s);
         }
-        l.addView(k.row(Icons.INFO, cpus.isEmpty() ? "For every processor" : "For the processors " + String.join(", ", cpus), "This device has " + String.join(", ", facts.device.processors)));
+        l.addView(k.row(Icons.INFO, cpus.isEmpty() ? "For every processor" : (cpus.size() == 1 ? "For the processor " : "For the processors ") + String.join(", ", cpus), "This device has " + String.join(", ", facts.device.processors)));
         if (a.debuggable) l.addView(k.row(Icons.WARNING, "Made for finding faults", "A computer with this device can look into it while it runs"));
         l.addView(k.link(Icons.CODE, "Its manifest", "All that it tells Android about itself · version code " + a.code, this::manifest));
     }

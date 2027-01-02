@@ -14,8 +14,10 @@ import dev.thorfiles.fs.Stop;
 
 import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
+import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -159,13 +161,13 @@ public final class AboutTest {
             Check.that(!Check.fails(Kind.LOCKED, () -> SourceContract.read(s, file)).getMessage().contains("story"), "no name from a private place");
             Check.that(((ArchiveSource) s).unlock("secret".toCharArray(), Stop.NEVER), "open");
             SourceContract.read(s, file);
-            Events.locked("memory");
+            Events.locked(m.id());
             Check.that(locked.contains(s.id()), "what shows the archive hears that it is closed: " + locked);
             Check.same(0, m.open.get(), "nothing stays open");
             Check.fails(Kind.LOCKED, () -> SourceContract.read(s, file));
         } finally {
             Sources.release(s);
-            Sources.drop("memory");
+            Sources.drop(m.id());
         }
     }
 
@@ -177,6 +179,22 @@ public final class AboutTest {
         Check.same("photos", Formats.stem("photos.7z.part2"));
         Check.same("photos 2.0", Formats.stem("photos 2.0.zip"));
         Check.same("app", Formats.stem("app.apks"));
+    }
+
+    /** What a file is, by its name and by its first bytes. */
+    @Test
+    public void whatIsAnArchive() throws IOException {
+        for (File f : Check.sample("archive").listFiles()) {
+            String n = f.getName();
+            byte[] head = Arrays.copyOf(Files.readAllBytes(f.toPath()), 4096);
+            boolean later = n.matches(".*\\.(00[2-9]|a[b-z]|z02|zip)") && !n.matches("album[^.]*\\.zip"), other = n.matches(".*\\.(bin|txt|sh)");
+            Check.same(!other, Formats.opens(n), n);
+            // .lzma has nothing at its front to know it by.
+            Check.same(!other && !later && !n.endsWith(".lzma"), Formats.fits(head), "the first bytes of " + n);
+        }
+        for (String n : new String[] {"a.apk", "a.xapk", "a.docx", "a.zip", "a.apk.001"}) Check.that(Formats.canLookInside(n), n);
+        for (String n : new String[] {"a.apk", "a.docx", "a.txt", "zip", "a.zip.txt", "a", "a.rar"}) Check.that(!Formats.opens(n), n);
+        for (byte[] b : new byte[][] {{}, {'P'}, {'P', 'K'}, new byte[4096], "PK is no archive".getBytes("US-ASCII"), "BZh is none".getBytes("US-ASCII")}) Check.that(!Formats.fits(b), Arrays.toString(Arrays.copyOf(b, 8)));
     }
 
     private static void sleep(int milliseconds) {

@@ -22,7 +22,7 @@ import java.util.zip.Inflater;
  */
 final class Zip extends Reader {
     private static final long LOCAL = 0x04034B50L, CENTRAL = 0x02014B50L, END = 0x06054B50L, END64 = 0x06064B50L,
-            LOCATOR = 0x07064B50L, DESCRIPTOR = 0x08074B50L, MAX = 0xFFFFFFFFL;
+            LOCATOR = 0x07064B50L, DESCRIPTOR = 0x08074B50L, MAX = 0xFFFFFFFFL, TURN = 1L << 32;
     private static final int ENCRYPTED = 1, MARKED = 2, DESCRIBED = 8, STRONG = 64, UNICODE = 2048;
     /** So many names are enough to find out their encoding. */
     private static final int SAMPLE = 3000;
@@ -48,6 +48,15 @@ final class Zip extends Reader {
     private int state = START;
     /** The end of the list, and how much everything is shifted by something in front of the archive. */
     private long listEnd, shift, count, seen;
+    /**
+     * Archives over 4 GB need larger numbers than the old ones, and macOS makes them without: in its lists the numbers start
+     * again at 0. The files follow each other, so what is missing can be told from where the next one has to be.
+     */
+    private boolean wraps, larger;
+    private long listStart, behind;
+    private Item before;
+    /** Whether the user knows what is wrong with the list. */
+    private boolean told;
     private List<Item> waiting = new ArrayList<>();
     private Charset names;
     private final List<Item> items = new ArrayList<>();
@@ -67,6 +76,11 @@ final class Zip extends Reader {
     static boolean fits(byte[] first) {
         return Feed.starts(first, 'P', 'K', 3, 4) || Feed.starts(first, 'P', 'K', 5, 6) || Feed.starts(first, 'P', 'K', 7, 8)
                 || Feed.starts(first, 'P', 'K', '0', '0', 'P', 'K', 3, 4);
+    }
+
+    /** Whether it is the first of several parts, or all of them put together again. */
+    static boolean begins(byte[] first) {
+        return Feed.starts(first, 'P', 'K', 7, 8, 'P', 'K', 3, 4) || Feed.starts(first, 'P', 'K', '0', '0', 'P', 'K', 3, 4);
     }
 
     @Override
@@ -124,7 +138,7 @@ final class Zip extends Reader {
                     start(in);
                 } catch (SourceException e) {
                     if (!hole(e)) throw e;
-                    startSearch(in);
+                    startSearch(in, e.getMessage());
                 }
                 return true;
             case LIST:
@@ -132,7 +146,7 @@ final class Zip extends Reader {
                     return list(in);
                 } catch (SourceException e) {
                     if (!hole(e)) throw e;
-                    startSearch(in);
+                    startSearch(in, e.getMessage());
                     return true;
                 }
             default:
@@ -149,7 +163,7 @@ final class Zip extends Reader {
     private void start(Feed in) throws IOException {
         long end = end(in);
         if (end < 0) {
-            startSearch(in);
+            startSearch(in, null);
             return;
         }
         in.seek(end + 6);
@@ -157,6 +171,7 @@ final class Zip extends Reader {
         in.skip(2);
         count = in.u16();
         long size = in.u32(), offset = in.u32();
+        boolean last = end + 22 + in.u16() == in.size();
         if (end >= 20) {
             in.seek(end - 20);
             if (in.u32() == LOCATOR) {
@@ -178,15 +193,53 @@ final class Zip extends Reader {
             shift = limit - size - from;
             from = limit - size;
         }
-        boolean gone = count > 0 ? !is(in, from, CENTRAL) : is(in, 0, LOCAL) || is(in, 4, LOCAL);
+        boolean begins = is(in, 0, LOCAL) || is(in, 4, LOCAL), gone = count > 0 ? !is(in, from, CENTRAL) : begins;
         if (from > limit || size < 0 || gone) {
-            note("The list in this archive is damaged. These are the files that could be found without it.");
-            startSearch(in);
+            startSearch(in, "The list in this archive is damaged. These are the files that could be found without it.");
             return;
         }
+        if (begins && shift > 0) {
+            // The list says nothing about what comes first. It is that of an archive inside of this one, whose own end is cut off, or that of the last of several which somebody put together.
+            if (shift % TURN != 0) {
+                startSearch(in, last ? "The list in this archive doesn't fit its files. These are the ones that could be found without it." : null);
+                return;
+            }
+            wraps = true;
+            larger = from - sum(in, from, limit) > TURN / 2;
+            shift = 0;
+        }
+        listStart = from;
         listEnd = limit;
         state = LIST;
         in.seek(from);
+    }
+
+    /** How long all files of the list are together. */
+    private static long sum(Feed in, long from, long to) throws IOException {
+        long sum = 0;
+        for (in.seek(from); in.position() + 46 <= to && in.need(46) >= 46 && Feed.u32(in.buf, in.pos) == CENTRAL; ) {
+            int p = in.pos, n = Feed.u16(in.buf, p + 28);
+            sum += 30 + n + Feed.u32(in.buf, p + 20);
+            in.skip(46 + n + Feed.u16(in.buf, p + 30) + Feed.u16(in.buf, p + 32));
+        }
+        return sum;
+    }
+
+    /** Finds out where a file really is. If some are larger than 4 GB, only a look at the place tells it. */
+    private void unwrap(Feed in, Item i, int head) throws IOException {
+        while (i.offset < behind) i.offset += TURN;
+        if (larger) {
+            long here = in.position();
+            for (long at = i.offset; at < listStart; at += TURN) {
+                if (!is(in, at, LOCAL)) continue;
+                if (before != null) before.packed += at - i.offset;
+                i.offset = at;
+                break;
+            }
+            in.seek(here);
+        }
+        behind = i.offset + head + i.packed;
+        before = i;
     }
 
     private static boolean is(Feed in, long at, long what) throws IOException {
@@ -212,8 +265,7 @@ final class Zip extends Reader {
         place(read, ends);
         if (!ends) return true;
         if (seen % 65536 != count % 65536) {
-            note("The list in this archive is damaged. The files behind the damage were looked for one by one.");
-            startSearch(in);
+            startSearch(in, "The list in this archive is damaged. The files behind the damage were looked for one by one.");
             return true;
         }
         finishList();
@@ -229,6 +281,9 @@ final class Zip extends Reader {
     }
 
     private void finishList() {
+        if (wraps) for (; before != null && listStart - behind > TURN / 2; behind += TURN) before.packed += TURN;
+        // Nothing gets that much longer by packing it, so the size was too large for its number.
+        for (Item i : items) while (i.packed > TURN / 4 && i.size < i.packed / 10 * 9) i.size += TURN;
         if (!ordered) {
             items.sort(Comparator.comparingLong(i -> i.offset));
             for (int i = 1; i < items.size() && !trap; i++) {
@@ -262,6 +317,7 @@ final class Zip extends Reader {
         in.skip(comment);
         if (i.size < 0 || i.packed < 0 || place[1] < 0) throw Fail.damaged("The list in this archive is damaged.");
         i.offset = place(place[0], place[1]) + shift;
+        if (wraps) unwrap(in, i, 30 + n);
         int mode = made == 3 || made == 19 ? (int) (attributes >>> 16) & 0xF000 : 0;
         i.link = mode == 0xA000;
         i.folder = mode == 0x4000 || i.windows && (attributes & 0x10) != 0 && i.size == 0;
@@ -350,8 +406,10 @@ final class Zip extends Reader {
         return unicode && setup.charset == null ? StandardCharsets.UTF_8 : guess(odd, windows);
     }
 
-    /** Files that stood in the list already aren't taken a second time. */
-    private void startSearch(Feed in) throws IOException {
+    /** Files that stood in the list already aren't taken a second time. What is wrong with the list is null if it isn't there. */
+    private void startSearch(Feed in, String why) throws IOException {
+        told = why != null;
+        if (told) note(why);
         known = new long[items.size()];
         for (int i = 0; i < known.length; i++) known[i] = items.get(i).offset;
         Arrays.sort(known);
@@ -393,7 +451,7 @@ final class Zip extends Reader {
         place(new ArrayList<>(), true);
         items.clear();
         if (tree.count() == 0) throw Fail.damaged("Nothing in this archive can be read. It is damaged, or it isn't a .zip file.");
-        if (known.length > 0) return;
+        if (told) return;
         note(file instanceof Parts ? "The last part of this archive isn't here. These are the files that could be found without it."
                 : "The end of this archive is missing. These are the files that could be found without it.");
     }

@@ -50,7 +50,7 @@ final class AppFile {
 
     /** What the file is called. Some apps share their name, and then the package's name has to stand in it too. */
     String name(boolean withId) {
-        String s = plain(label.isEmpty() ? id : label) + " " + plain(version), more = withId ? " (" + id + ")" : "";
+        String called = plain(label), s = (called.isEmpty() ? id : called) + " " + plain(version), more = withId ? " (" + id + ")" : "";
         int room = LONGEST - more.length(), i = 0;
         for (int size = 0; i < s.length(); i += Character.charCount(s.codePointAt(i))) {
             size += new String(Character.toChars(s.codePointAt(i))).getBytes(StandardCharsets.UTF_8).length;
