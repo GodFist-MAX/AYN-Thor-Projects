@@ -170,6 +170,74 @@ public final class Phrases {
         }
     }
 
+    // What it asks
+
+    /** The question itself, in one line. */
+    public static String title(Question q) {
+        switch (q.kind) {
+            case EXISTS:
+                boolean comes = q.coming.item.folder, there = q.there.item.folder;
+                return (comes == there ? "" : there ? "A folder called " : "A file called ") + "“" + q.there.item.name + "” is already there";
+            case FOREVER: return q.why == Question.Why.INTO_PRIVATE ? "Nothing stays behind" : q.why == Question.Why.OWN_TRASH ? "This app can't undo that" : "Delete for good?";
+            case ROOM: return "There isn't enough room";
+            case TOO_BIG: return q.count == 1 ? "One file is too big" : Texts.number(q.count) + " files are too big";
+            case FULL: return at(q) + " is full";
+            case UNLOCK: return at(q) + " needs you";
+            default: return "This doesn't work out";
+        }
+    }
+
+    /** What there is to know before the answer. */
+    public static String text(Job j, Question q) {
+        String what = q.count == 1 && q.first != null ? name(q.first) : items(q.count);
+        switch (q.kind) {
+            case EXISTS: return replaced(q);
+            case FOREVER: return forever(q, what, q.count == 1);
+            case ROOM:
+                return at(q) + " has " + Texts.size(q.free) + " free, and " + Texts.size(q.need) + " are needed. What doesn't fit stays where it is, and nothing is left half done.";
+            case TOO_BIG:
+                return at(q) + " can't hold a file of more than " + Texts.size(q.free) + ". " + name(q.first)
+                        + (q.count == 1 ? "" : " and " + Texts.number(q.count - 1) + " more") + " would be left out.";
+            case FULL:
+                return (q.need > 0 && q.first != null ? name(q.first) + " needs " + Texts.size(q.need) + ", and " : "")
+                        + (q.free >= 0 ? Texts.size(q.free) + " are free" : q.need > 0 && q.first != null ? "there is no room left" : "There is no room left") + ". Nothing is lost, and nothing is half done. Make some room, and it goes on from here.";
+            case UNLOCK: return q.cause != null && q.cause.getMessage() != null ? q.cause.getMessage() : "The place is locked.";
+            default: return Texts.count(q.count, "item", "items") + " in a row couldn't be " + done(j) + ". Something bigger may be wrong with the place.";
+        }
+    }
+
+    private static String at(Question q) {
+        return placeName(q.source);
+    }
+
+    private static String placeName(String source) {
+        try {
+            return Sources.get(source).name();
+        } catch (IOException e) {
+            return "The place";
+        }
+    }
+
+    private static String forever(Question q, String what, boolean one) {
+        switch (q.why) {
+            case INTO_PRIVATE:
+                return "The files are encrypted there and checked. Then they are deleted here for good, without the trash. Flash storage can keep remains of deleted files for a while, which special tools may find.";
+            case OWN_TRASH: return at(q) + " has a trash of its own, and " + what + (one ? " goes" : " go") + " there. Only " + at(q) + " itself can bring " + (one ? "it" : "them") + " back.";
+            case IN_TRASH: return what + (one ? " is" : " are") + " in the trash already. Deleted there, nothing can bring " + (one ? "it" : "them") + " back.";
+            case NO_TRASH: return at(q) + " has no trash. " + what + " would be gone for good, and nothing can bring " + (one ? "it" : "them") + " back.";
+            default: return what + " would be gone for good, and nothing can bring " + (one ? "it" : "them") + " back.";
+        }
+    }
+
+    /** What happens with the one that is there if the other one takes its place. */
+    private static String replaced(Question q) {
+        if (q.forever) {
+            return q.why == Question.Why.OWN_TRASH ? "If you replace it, the old one goes to the trash of " + at(q) + ", and this app can't bring it back."
+                    : "If you replace it, the old one is gone for good, because there is no trash.";
+        }
+        return "If you replace it, the old one goes into the trash, and undo brings it back.";
+    }
+
     // What went wrong
 
     /** One sentence about one item, for the user. */

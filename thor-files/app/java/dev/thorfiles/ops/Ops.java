@@ -145,6 +145,16 @@ public final class Ops {
         return add(o);
     }
 
+    /** Deletes for good, and without a word, what was in the trash for as long as the user wants to keep it. */
+    public Job expire(List<Trash.Item> items) {
+        List<Way> all = new ArrayList<>();
+        for (Trash.Item i : items) all.add(Way.of(i.source, i.item.path).like(i.item));
+        Order o = order(Job.Kind.DELETE, all);
+        o.fixed = Choice.SKIP;
+        o.confirmed = true;
+        return add(o);
+    }
+
     /** New names, given as whole paths. They can also swap. */
     public Job rename(String source, Map<String, String> paths) {
         List<Way> all = new ArrayList<>();

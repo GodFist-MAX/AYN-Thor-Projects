@@ -1,6 +1,8 @@
 package dev.thorfiles.ops.screens;
 
 import dev.thorfiles.app.Jobs;
+import dev.thorfiles.fs.Can;
+import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.FileSource;
 import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.Stop;
@@ -11,6 +13,9 @@ import dev.thorfiles.ops.Ops;
 import dev.thorfiles.ops.Phrases;
 import dev.thorfiles.ops.Problem;
 import dev.thorfiles.ops.Way;
+import dev.thorfiles.ui.Ask;
+import dev.thorfiles.ui.Icons;
+import dev.thorfiles.ui.Texts;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -31,11 +36,19 @@ public final class Queue implements Jobs {
 
     @Override
     public void trash(FileSource from, List<String> paths) {
-        Hub.ops().trash(from.id(), paths);
+        Runnable go = () -> Hub.ops().trash(from.id(), paths);
+        // Where nothing can be brought back, the job itself asks.
+        if (!Hub.prefs().is(Hub.ASK, false) || !from.can().contains(Can.MOVE) || from.can().contains(Can.TRASH)) {
+            go.run();
+            return;
+        }
+        String what = paths.size() == 1 ? "“" + FilePath.name(paths.get(0)) + "”" : Texts.count(paths.size(), "item", "items");
+        new Ask("Move " + what + " into the trash?").icon(Icons.TRASH).main("Move into the trash", go).cancel("Cancel").show();
     }
 
     @Override
     public void rename(FileSource source, String path) {
+        NameBox.rename(new Spot(source, path), null);
     }
 
     @Override

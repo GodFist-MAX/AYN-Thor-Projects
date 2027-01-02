@@ -360,7 +360,7 @@ final class Planner {
         boolean keeps = Ground.keeps(s), trash = keeps || job.kind == Job.Kind.TRASH && !Trash.holds(i.from);
         if (trash && !keeps && item.folder && Trash.around(i.from, volume)) throw trouble(Problem.Why.HOLDS_TRASH);
         trash = trash && ground.trash(s, parent, halt);
-        if (!trash && job.quiet()) throw trouble(Problem.Why.NO_TRASH);
+        if (!trash && job.quiet() && job.kind == Job.Kind.TRASH) throw trouble(Problem.Why.NO_TRASH);
         if (trash || i.keepers != null) {
             Entry e = with(new Entry(i.keepers == null ? Entry.Act.TRASH : Entry.Act.DROP).from(i.a, i.from), item, null, true);
             if (i.keepers != null) {

@@ -4,6 +4,7 @@ import dev.thorfiles.app.Deck;
 import dev.thorfiles.app.Prefs;
 import dev.thorfiles.app.Registry;
 import dev.thorfiles.app.Remover;
+import dev.thorfiles.app.Tool;
 import dev.thorfiles.app.Volumes;
 import dev.thorfiles.fs.Events;
 import dev.thorfiles.fs.FileItem;
@@ -13,15 +14,24 @@ import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.Stop;
 import dev.thorfiles.ops.Job;
 import dev.thorfiles.ops.Ops;
+import dev.thorfiles.ops.Trash;
+import dev.thorfiles.ui.Icons;
 import dev.thorfiles.ui.Work;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 
 /** The one engine of the app, and what ties it to the rest: news about files, places that close or come back, and the settings. */
 public final class Hub {
     /** Settings: compare each copy with its original, how many jobs copy at the same time, ask before the trash, and how long it keeps files. */
     static final String CHECK = "check", AT_ONCE = "at_once", ASK = "ask", DAYS = "days";
+
+    private static final long SOON = 60_000, DAY = 24 * 3_600_000;
+    /** A device whose battery was empty thinks that it is 1970. What was deleted then isn't old. */
+    private static final long NO_CLOCK = 1_577_836_800_000L;
+    private static final Runnable EXPIRE = Hub::expire;
 
     /** Set while the engine itself tells the app what to forget. It knows that already. */
     private static final ThreadLocal<Boolean> OWN = new ThreadLocal<>();
@@ -80,11 +90,38 @@ public final class Hub {
         return o;
     }
 
-    /** Finds out what was going on when the app ended the last time, and goes on listening for cards. On the main thread. */
-    public static void start() {
+    /** Everything that this part adds to the app. */
+    public static void register(Registry r) {
         Ops o = ops();
+        Board board = new Board(o);
+        o.listen(board);
+        r.jobs(new Queue());
+        r.life(board);
+        Acts.register(r, board);
+        r.tool(new Tool(Tasks.ID, "Tasks", "What is being copied, moved or deleted, and the way back", Icons.CLOCK, state -> new Tasks(board)));
+        r.tool(new Tool(Bin.ID, "Trash", "Bring back what was deleted or replaced", Icons.TRASH, state -> new Bin(board)));
+        r.settings(new OpsSettings());
         Volumes.onChange(o::poke);
         o.start();
+        Work.later(SOON, EXPIRE);
+    }
+
+    /** Deletes what has been in the trash of the device and its cards for longer than the user wants. Never anything by itself. */
+    static void expire() {
+        Work.never(EXPIRE);
+        long days = Long.parseLong(prefs().text(DAYS, "0")), now = System.currentTimeMillis();
+        if (days <= 0) return;
+        Work.later(DAY, EXPIRE);
+        List<FileSource> volumes = new ArrayList<>(Volumes.all());
+        Work.run(stop -> {
+            List<Trash.Item> old = new ArrayList<>();
+            for (FileSource s : volumes) {
+                for (Trash.Item i : Trash.list(s, "/", stop)) if (i.deleted > NO_CLOCK && i.deleted < now - days * DAY) old.add(i);
+            }
+            return old;
+        }, old -> {
+            if (!old.isEmpty()) ops().expire(old);
+        }, e -> { });
     }
 
     static void settings(Ops o) {
