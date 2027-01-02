@@ -81,6 +81,9 @@ public interface Jobs {
      */
     List<Done> quietly(List<Step> steps, boolean move, boolean keepBoth, Progress p, Stop stop) throws StoppedException;
 
-    /** The title says what it does, without names from a private source, because it shows on the lock screen. */
+    /**
+     * The title says what it does, without names from a private source, because it shows on the lock screen. When the job
+     * ends well and left nothing out, the queue says nothing: the part knows best what came out of it.
+     */
     void start(String title, Job job);
 }

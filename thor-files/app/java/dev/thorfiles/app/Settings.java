@@ -1,5 +1,6 @@
 package dev.thorfiles.app;
 
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -26,6 +27,7 @@ final class Settings extends Screen {
     private boolean narrow;
     /** On a narrow display either the pages or one page show. */
     private boolean inPage;
+    private boolean onPage;
 
     Settings(String page) {
         this.page = page;
@@ -83,23 +85,49 @@ final class Settings extends Screen {
     }
 
     private void show(SettingsPage p) {
+        boolean there = !narrow && p == page();
         page = p.id();
         inPage = true;
         if (narrow) {
             again();
             return;
         }
-        pageAgain();
-        Stage s = Stages.front(), other = s == null ? null : Stages.of(!s.top);
+        if (there) right.getChildAt(0).scrollTo(0, 0);
+        else pageAgain();
+        Stage s = Stage.of(right);
         // With buttons, the next thing wanted is the first line of the page.
-        if (Deck.onBoth() && s.ringShows()) {
-            Stages.use(other);
-            other.ensureFocus();
+        if (s == null || !Stages.front().ringShows()) return;
+        Stages.use(s);
+        s.focus(Stage.firstIn(right));
+    }
+
+    /** Each page shows while the user walks down the list. From a page, the way back leads to its own line. */
+    @Override
+    protected void focusMoved() {
+        Stage s = Stages.front();
+        int i = narrow || s == null ? -1 : rows.indexOf(s.focus());
+        boolean back = onPage && s != null && s.ringShows();
+        onPage = i < 0;
+        if (i < 0 || pages().get(i) == page()) return;
+        if (back) {
+            s.focus(rows.get(pages().indexOf(page())));
+            return;
         }
+        page = pages().get(i).id();
+        pageAgain();
+    }
+
+    @Override
+    protected View first(boolean second) {
+        if (narrow || second != Deck.onBoth()) return null;
+        View line = inPage && !second ? Stage.firstIn(right) : null;
+        return line != null ? line : rows.get(pages().indexOf(page()));
     }
 
     void pageAgain() {
         if (right == null) return;
+        Stage stage = Stage.of(right);
+        int[] focus = stage.focusIn(right);
         Kit k = Kit.of(right);
         SettingsPage p = page();
         for (int i = 0; i < rows.size(); i++) rows.get(i).marked(!narrow && pages().get(i) == p);
@@ -115,6 +143,7 @@ final class Settings extends Screen {
         ScrollView s = k.scroll(lines);
         s.setTag(p);
         Kit.fill(right, s);
+        stage.focusAt(right, focus);
         if (at > 0) s.post(() -> s.scrollTo(0, at));
     }
 
@@ -137,6 +166,6 @@ final class Settings extends Screen {
 
     @Override
     protected List<Hints.Hint> hints(boolean second) {
-        return second ? new ArrayList<>() : Hints.of("B", "Back", Press.of(Press.Key.R2), "Other screen");
+        return second ? new ArrayList<>() : Deck.onBoth() ? Hints.of("B", "Back", Press.of(Press.Key.R2), "Other screen") : Hints.of("B", "Back");
     }
 }

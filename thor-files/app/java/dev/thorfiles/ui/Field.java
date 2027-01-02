@@ -217,9 +217,15 @@ public class Field extends LinearLayout implements PadView {
         return null;
     }
 
+    /** The stage gets Android's focus back, and with it the keys. */
+    private static void end(Stage s, View typed) {
+        if (s == null || !typed.isFocused()) typed.clearFocus();
+        else s.requestFocus();
+    }
+
     /** Ends typing and keeps the text. */
     public void stop() {
-        edit.clearFocus();
+        end(stage(), edit);
         edit.setShowSoftInputOnFocus(true);
         if (getWindowInsetsController() != null) getWindowInsetsController().hide(WindowInsets.Type.ime());
     }
@@ -246,7 +252,7 @@ public class Field extends LinearLayout implements PadView {
         for (Stage s : Stages.all()) {
             View v = s.findFocus();
             if (!(v instanceof EditText)) continue;
-            v.clearFocus();
+            end(s, v);
             if (v.getWindowInsetsController() != null) v.getWindowInsetsController().hide(WindowInsets.Type.ime());
         }
     }
