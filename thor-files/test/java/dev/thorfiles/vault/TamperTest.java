@@ -82,13 +82,13 @@ public class TamperTest {
         vault.makeFolder("/folder", Stop.NEVER);
         String place = place(() -> write(vault, "/folder/file", data));
         byte[] good = disk.get(place);
-        Check.same(8192 + 40 + 2000 + 16, good.length);
+        Check.same(4096 + 2000 + 16 + 4096, good.length);
         int fine = 0;
         for (int i = 0; i < good.length; i++) {
             byte[] b = good.clone();
             b[i] ^= 1 << i % 8;
             disk.set(place, b);
-            if (i >= 8192) {
+            if (i >= 4096 && i < good.length - 4096) {
                 refused("/folder/file", "byte " + i);
                 continue;
             }
@@ -102,7 +102,7 @@ public class TamperTest {
         for (int i = 0; i < 4096; i++) {
             byte[] b = good.clone();
             b[i] ^= 1;
-            b[8191 - i] ^= 1;
+            b[good.length - 1 - i] ^= 1;
             disk.set(place, b);
             refused("/folder/file", "both labels at " + i);
             Check.same(0, names(vault, "/folder").size());
@@ -133,26 +133,34 @@ public class TamperTest {
         byte[] data = SourceContract.bytes(3 * PIECE, 2);
         String place = place(() -> write(vault, "/file", data));
         byte[] good = disk.get(place);
-        List<Integer> cuts = new ArrayList<>(Arrays.asList(0, 1, 4095, 4096, 8191, 8192, 8193, 8231, 8232, 8247, 8248));
+        List<Integer> cuts = new ArrayList<>(Arrays.asList(0, 1, 4095, 4096, 4097, 4111, 4112, 4113, 8191, 8192, 8193));
         // At the border of each piece, where a cut is the hardest to notice, and around it.
         for (int p = PIECE; p < good.length; p += PIECE) {
             for (int d : new int[] {-17, -16, -15, -1, 0, 1, 15, 16, 17, 18}) cuts.add(p + d);
         }
-        for (int d = 1; d < 40; d++) cuts.add(good.length - d);
+        int end = good.length - 4096;
+        for (int d = 1; d < 40; d++) cuts.add(end - d);
         for (int c : cuts) {
             disk.set(place, Arrays.copyOf(good, c));
             refused("/file", "cut at " + c);
         }
+        // Behind the contents there is only the second label, and the first one is enough.
+        for (int d = 0; d <= 4096; d += d < 30 || d > 4060 ? 1 : 31) {
+            disk.set(place, Arrays.copyOf(good, end + d));
+            Check.same(data, read(vault, "/file"), "only the label was cut, after " + d);
+        }
         for (int more : new int[] {1, 15, 16, 17, 100, PIECE, good.length}) {
-            disk.set(place, Arrays.copyOf(good, good.length + more));
-            refused("/file", more + " zeros at the end");
             byte[] twice = Arrays.copyOf(good, good.length + more);
             System.arraycopy(good, good.length - more, twice, good.length, more);
-            disk.set(place, twice);
-            refused("/file", "the last " + more + " bytes twice");
+            for (byte[] longer : new byte[][] {Arrays.copyOf(good, good.length + more), twice}) {
+                disk.set(place, longer);
+                Check.same(data, read(vault, "/file"), "nothing of the " + more + " bytes behind it gets in");
+                // The last piece says that it is the last one, so the contents can't go on behind it either.
+                System.arraycopy(good, end - 17, longer, end, 17);
+                disk.set(place, longer);
+                Check.same(data, read(vault, "/file"), "nor a piece of the contents");
+            }
         }
-        disk.set(place, good);
-        Check.same(data, read(vault, "/file"));
     }
 
     private static byte[] withPiece(byte[] file, int to, byte[] from, int piece) {
@@ -184,9 +192,9 @@ public class TamperTest {
         disk.set(place, shorter);
         refused("/file", "a piece taken out");
 
-        // All contents of the other file, behind this one's labels.
+        // All contents of the other file, between this one's labels.
         byte[] body = good.clone();
-        System.arraycopy(same, 8192, body, 8192, body.length - 8192);
+        System.arraycopy(same, 4096, body, 4096, body.length - 8192);
         disk.set(place, body);
         refused("/file", "another file's contents");
 
@@ -210,7 +218,7 @@ public class TamperTest {
         b[2 * PIECE + 77] ^= 1;
         disk.set(place, b);
         // The third piece has this part of the file.
-        int from = 2 * PIECE - 8192 - 40 - 32, to = from + PIECE - 16;
+        int from = 2 * PIECE - 4096 - 32, to = from + PIECE - 16;
         try (SeekableByteChannel in = vault.open("/file", Stop.NEVER)) {
             ByteBuffer before = ByteBuffer.allocate(from);
             Check.same(from, in.read(before));
@@ -349,6 +357,7 @@ public class TamperTest {
         Map<String, byte[]> foreign = new TreeMap<>();
         for (String n : new String[] {"Thumbs.db", ".DS_Store", "._x", "a b c", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "A".repeat(32)}) {
             foreign.put(dir + "/" + n, n.getBytes());
+            foreign.put(dir + "/a large " + n, SourceContract.bytes(20_000, n.length()));
         }
         foreign.forEach(disk::set);
         Check.same(0, vault.list("/f", i -> { }, Stop.NEVER));
@@ -373,5 +382,23 @@ public class TamperTest {
         }
         Check.same(Arrays.asList("small"), names(vault, "/"));
         Check.that(disk.files().stream().noneMatch(f -> f.startsWith("new/")), "unfinished files");
+    }
+
+    /** FAT32 holds files of up to 4 GB. That has to be known before the first byte, and not after 4 GB of them. */
+    @Test
+    public void storageThatHoldsNoBigFiles() throws Exception {
+        Check.same(-1L, vault.space().biggestFile);
+        disk.biggestFile = 0xffffffffL;
+        long most = vault.space().biggestFile;
+        Check.same(0xffffffffL, Contents.sealedSize(most));
+        vault.write("/film", most, false, Stop.NEVER).close();
+        Check.fails(Kind.TOO_BIG, () -> vault.write("/film", most + 1, false, Stop.NEVER));
+        for (long plain = 0, last = -1; plain < 400_000; plain += plain % 61424 < 40 || plain % 65520 > 65500 ? 1 : 13) {
+            long sealed = Contents.sealedSize(plain);
+            Check.same(plain, Contents.plainSize(sealed));
+            Check.that(Contents.plainSize(sealed - 1) < Math.max(plain, 1) && sealed > last, "one byte less is too short for " + plain);
+            last = sealed;
+        }
+        for (long sealed = 8208; sealed < 300_000; sealed++) Check.that(Contents.sealedSize(Contents.plainSize(sealed)) <= sealed, "fits into " + sealed);
     }
 }

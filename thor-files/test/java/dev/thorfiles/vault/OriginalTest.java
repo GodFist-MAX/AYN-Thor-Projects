@@ -20,6 +20,7 @@ import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -194,11 +195,151 @@ public class OriginalTest {
         Check.same(null, device.stat("/Inside/vault.key", Stop.NEVER));
     }
 
+    private static class Notes implements Original.Memory {
+        List<String> folders = new ArrayList<>();
+
+        @Override
+        public List<String> read() {
+            return folders;
+        }
+
+        @Override
+        public void write(List<String> now) {
+            folders = new ArrayList<>(now);
+        }
+    }
+
+    /** The battery falls out while this original is written over. */
+    private void halfWiped(Original original, String path) throws IOException {
+        int[] asked = new int[1];
+        try {
+            original.remove(device, device.stat(path, Stop.NEVER), new Stop() {
+                @Override
+                public boolean stopped() {
+                    if (asked[0]++ > 2) throw new FakeDisk.Dead();
+                    return false;
+                }
+
+                @Override
+                public void onStop(Runnable close) {
+                }
+            });
+        } catch (FakeDisk.Dead e) {
+            return;
+        }
+        throw new AssertionError("it was in the middle");
+    }
+
+    private List<String> hidden(String folder) {
+        List<String> all = new ArrayList<>();
+        for (String n : new File(place, folder).list()) if (n.startsWith(".")) all.add(n);
+        return all;
+    }
+
+    @Test
+    public void theNextStartWritesOverTheRest() throws IOException {
+        Notes notes = new Notes();
+        for (String f : new String[] {"/Private", "/Other", "/Third"}) {
+            device.makeFolder(f, Stop.NEVER);
+            SourceContract.write(device, f + "/film", new byte[9 << 20], false);
+        }
+        halfWiped(new Original(f -> true, notes), "/Private/film");
+        Check.same(Arrays.asList(new File(place, "Private").getPath()), notes.folders, "it is noted");
+        Check.same(1, hidden("Private").size());
+        Check.same(null, device.stat("/Private/film", Stop.NEVER), "without its name");
+
+        new Original(f -> true, notes).finish(Stop.NEVER);
+        Check.same(0, new File(place, "Private").list().length);
+        Check.same(Arrays.asList(), notes.folders);
+
+        // With its card out, there is nothing to do yet.
+        halfWiped(new Original(f -> true, notes), "/Other/film");
+        File other = new File(place, "Other"), out = new File(place, "out");
+        Check.that(other.renameTo(out), "the card is out");
+        Original later = new Original(f -> true, notes);
+        later.finish(Stop.NEVER);
+        Check.same(1, notes.folders.size());
+        Check.that(out.renameTo(other), "and in again");
+        later.finish(Stop.NEVER);
+        Check.same(0, other.list().length);
+        Check.same(0, notes.folders.size());
+
+        // Also without the note, for example after the card was in another device.
+        halfWiped(new Original(f -> true), "/Third/film");
+        SourceContract.write(device, "/Third/more", new byte[3], false);
+        original(new Original(f -> true), "/Third/more");
+        Check.same(0, new File(place, "Third").list().length);
+    }
+
+    private void original(Original o, String path) throws IOException {
+        o.remove(device, device.stat(path, Stop.NEVER), Stop.NEVER);
+    }
+
+    /** Two jobs take files out of the same folder, and the app has just started. */
+    @Test
+    public void whatIsBeingWrittenOverIsLeftAlone() throws IOException {
+        Notes notes = new Notes();
+        Original o = new Original(f -> true, notes);
+        SourceContract.write(device, "/film", new byte[5 << 20], false);
+        SourceContract.write(device, "/small", new byte[5], false);
+        notes.folders.add(place.getPath());
+        int[] asked = new int[1];
+        o.remove(device, device.stat("/film", Stop.NEVER), new Stop() {
+            @Override
+            public boolean stopped() {
+                if (asked[0]++ != 3) return false;
+                o.finish(Stop.NEVER);
+                new Original(f -> true).finish(Stop.NEVER);
+                try {
+                    original(new Original(f -> true), "/small");
+                } catch (IOException e) {
+                    throw new AssertionError(e);
+                }
+                Check.same(1, hidden("").size(), "it is still there");
+                return false;
+            }
+
+            @Override
+            public void onStop(Runnable close) {
+            }
+        });
+        Check.same(0, place.list().length);
+    }
+
+    /** Each folder is noted once and not for each file, and only the last ones, or the list would have no end. */
+    @Test
+    public void manyFolders() throws IOException {
+        int[] writes = new int[1];
+        Notes notes = new Notes() {
+            @Override
+            public void write(List<String> now) {
+                super.write(now);
+                writes[0]++;
+            }
+        };
+        Original o = new Original(f -> true, notes);
+        for (int i = 0; i < 40; i++) {
+            device.makeFolder("/" + i, Stop.NEVER);
+            for (int k = 0; k < 5; k++) {
+                SourceContract.write(device, "/" + i + "/" + k, new byte[5], false);
+                original(o, "/" + i + "/" + k);
+            }
+        }
+        Check.same(40, writes[0]);
+        Check.same(16, notes.folders.size());
+        Check.that(notes.folders.get(15).endsWith("/39"), "the newest is among them");
+        new Original(f -> true, notes).finish(Stop.NEVER);
+        Check.same(0, notes.folders.size());
+    }
+
     @Test
     public void knowsThePiecesByTheirPlace() {
-        for (String s : new String[] {"/a/vault.key", "/a/vault-copy.key", "/a/READ ME.txt", "/a/.nomedia", "/a/data", "/a/new", "/a/new/x", "/a/data/x", "/a/data/x/y"}) {
-            Check.same("/a", Vault.home(s), s);
-            Check.same("/", Vault.home(s.substring(2)), s.substring(2));
+        String[] pieces = {"/a/vault.key", "/a/" + Vault.ownKey(new byte[16]), "/a/vault (2).key", "/a/READ ME.txt", "/a/.nomedia", "/a/data", "/a/new", "/a/new/x", "/a/data/x", "/a/data/x/y"};
+        for (String piece : pieces) {
+            for (String s : new String[] {piece, "/a" + piece.substring(2).toUpperCase(Locale.ROOT)}) {
+                Check.same("/a", Vault.home(s), s);
+                Check.same("/", Vault.home(s.substring(2)), s.substring(2));
+            }
         }
         for (String s : new String[] {"/", "/a", "/a/b", "/a/note.txt", "/a/b/c/d", "/a/data/x/y/z", "/a/new/x/y"}) Check.same(null, Vault.home(s), s);
     }

@@ -2,6 +2,7 @@ package dev.thorfiles.vault;
 
 import dev.thorfiles.fs.NewFile;
 import dev.thorfiles.fs.SourceException;
+import dev.thorfiles.fs.SourceException.Kind;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -13,13 +14,16 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
+import java.util.function.Predicate;
 
 /**
- * The vaults that the app knows. It is only for comfort: a vault that isn't in this list any more opens from its folder
- * as before, and then it is in the list again.
+ * The vaults that the app knows, each with the app's own copy of its key file. A vault that isn't in here opens from its
+ * folder as before. But if the key files in the folder are damaged, the copy in here is the last one. So nothing but the
+ * user takes a vault off this list. One that isn't in its folder any more is only marked as gone.
  */
 final class VaultList {
-    private static final int VERSION = 1;
+    private static final int VERSION = 2;
 
     static final class Known {
         /** The id of its source. */
@@ -29,34 +33,44 @@ final class VaultList {
         final KeyFile key;
         /** The vault's key, which only a fingerprint can open. Null if the fingerprint isn't set up. */
         final byte[] sealed;
+        /** It wasn't in its folder when the app looked there last, or it is in the trash. */
+        final boolean gone;
 
-        private Known(String id, File folder, KeyFile key, byte[] sealed) {
+        private Known(String id, File folder, KeyFile key, byte[] sealed, boolean gone) {
             this.id = id;
             this.folder = folder;
             this.key = key;
             this.sealed = sealed;
+            this.gone = gone;
         }
 
-        Known in(File folder) {
-            return new Known(id, folder, key, sealed);
+        private Known in(File folder, boolean gone) {
+            return new Known(id, folder, key, sealed, gone);
         }
 
-        Known with(KeyFile key) {
-            return new Known(id, folder, key, sealed);
+        private Known with(KeyFile key) {
+            return new Known(id, folder, key, sealed, gone);
         }
 
-        Known with(byte[] sealed) {
-            return new Known(id, folder, key, sealed);
+        private Known with(byte[] sealed) {
+            return new Known(id, folder, key, sealed, gone);
         }
     }
 
     private final File file;
+    private final Predicate<File> isThere;
     private List<Known> all;
     /** Whoever looks into folders holds this, so that the others don't have to wait for a slow card. */
     private final Object search = new Object();
 
     VaultList(File file) {
+        this(file, f -> true);
+    }
+
+    /** The second one says whether the storage of a folder is in the device now. */
+    VaultList(File file, Predicate<File> isThere) {
         this.file = file;
+        this.isThere = isThere;
     }
 
     private synchronized List<Known> known() {
@@ -74,22 +88,27 @@ final class VaultList {
         return null;
     }
 
-    /** By the name of the folder alone. Nothing is read from it. */
+    /** The vault in this folder, by the folder's path alone. Nothing is read from it. */
     Known at(File folder) {
-        for (Known k : known()) if (k.folder.equals(folder)) return k;
+        for (Known k : known()) if (!k.gone && isPath(k, folder)) return k;
         return null;
     }
 
-    /** Adds it, or takes the place of the one with the same id. */
-    synchronized void put(Known k) throws IOException {
+    /** Neither a card nor Android's own storage tells "A" from "a". */
+    private static boolean isPath(Known k, File folder) {
+        return k.folder.getPath().equalsIgnoreCase(folder.getPath());
+    }
+
+    /** The vault's key for the fingerprint, or null if it doesn't open the vault any more. */
+    synchronized void seal(String id, byte[] sealed) throws IOException {
+        Known k = get(id);
+        if (k != null) write(changed(k.with(sealed)));
+    }
+
+    private List<Known> changed(Known k) {
         List<Known> next = all();
-        for (int i = 0; ; i++) {
-            if (i == next.size()) next.add(k);
-            else if (next.get(i).id.equals(k.id)) next.set(i, k);
-            else continue;
-            break;
-        }
-        write(next);
+        next.replaceAll(o -> o.id.equals(k.id) ? k : o);
+        return next;
     }
 
     synchronized void remove(String id) throws IOException {
@@ -105,54 +124,206 @@ final class VaultList {
     Known find(File folder) throws IOException {
         synchronized (search) {
             Known here = at(folder);
-            KeyFile key;
+            List<KeyFile> keys;
             try {
-                key = VaultSource.look(folder);
+                keys = VaultSource.lookAll(folder);
             } catch (SourceException e) {
-                if (here == null || e.kind == SourceException.Kind.OFFLINE) throw e;
+                if (e.kind == Kind.OFFLINE || e.kind == Kind.DENIED) throw e;
                 // Without its key files, a vault still opens with the app's copy of them.
-                if (new File(folder, Vault.DATA).isDirectory()) return here;
-                remove(here.id);
-                throw new SourceException(SourceException.Kind.NOT_FOUND, "There is no vault in this folder any more. From now on it opens like any other.", e);
+                if (new File(folder, Vault.DATA).isDirectory()) {
+                    for (Known k : known()) if (here == null && isPath(k, folder)) here = k;
+                    if (here != null) return place(here, folder);
+                }
+                if (here == null) throw e;
+                place(here, here.folder, true);
+                throw new SourceException(Kind.NOT_FOUND, "There is no vault in this folder any more. From now on it opens like any other.", e);
             }
-            if (here != null && same(here.key, key)) return here;
-            for (Known k : known()) {
-                // The same vault in two folders is a copy, and each of them gets an entry of its own.
-                if (same(k.key, key) && !isIn(k.folder, key)) return moved(k, folder);
+            if (here != null) {
+                if (holds(keys, here.key)) return place(here, folder);
+                place(here, here.folder, true);
             }
-            if (here != null) remove(here.id);
-            Known added = new Known(VaultSource.PREFIX + "-" + Crypto.base32(Crypto.random(10), 10), folder, key, null);
-            put(added);
-            return added;
+            for (KeyFile key : keys) {
+                for (Known k : known()) {
+                    if (!same(k.key, key)) continue;
+                    // The same vault in two folders is a copy, and each of them gets an entry of its own.
+                    if (k.gone || VaultSource.isSame(k.folder, folder) || isThere.test(k.folder) && !isHere(k.folder, key)) return place(k, folder);
+                }
+            }
+            return add(folder, keys.get(0));
         }
     }
 
-    /** Looks for a vault whose folder has another name now. Returns the entry as it is after that. */
+    /**
+     * A vault that was taken off the list gets the same id again, so whatever remembered a place in it still finds it. Only
+     * a second copy of a vault gets another one.
+     */
+    private synchronized Known add(File folder, KeyFile key) {
+        String id = VaultSource.PREFIX + "-" + Crypto.base32(key.vault, key.vault.length);
+        if (get(id) != null) id = VaultSource.PREFIX + "-" + Crypto.base32(Crypto.random(10), 10);
+        Known added = new Known(id, folder, key, null, false);
+        List<Known> next = all();
+        next.add(added);
+        keep(next);
+        return added;
+    }
+
+    /**
+     * Looks whether a vault is in its folder. If it isn't, it looks around there, because the folder or one above it can
+     * have another name now. Returns the entry as it is after that, or null if the vault isn't there.
+     */
     Known again(Known k) throws IOException {
+        if (!isThere.test(k.folder)) throw new SourceException(Kind.OFFLINE, "The storage that this vault is on isn't in the device. Is it on a card?");
         synchronized (search) {
-            File[] near = k.folder.exists() ? null : k.folder.getParentFile().listFiles(File::isDirectory);
-            if (near == null) return k;
-            for (File f : near) {
-                if (at(f) == null && isIn(f, k.key)) return moved(k, f);
+            if (isHere(k.folder, k.key)) return place(k, k.folder);
+            File found = null;
+            for (File f : near(k.folder)) {
+                if (at(f) != null || !has(f, k.key)) continue;
+                if (found != null) {
+                    // Nobody can tell which of the two is only a copy.
+                    found = null;
+                    break;
+                }
+                found = f;
             }
-            return k;
+            if (found != null) return place(k, found);
+            place(k, k.folder, true);
+            return null;
         }
     }
 
-    private Known moved(Known k, File folder) throws IOException {
-        Known old = at(folder);
-        if (old != null) remove(old.id);
-        Known now = k.in(folder);
-        put(now);
+    /** Where a folder can be if it got another name, or if one above it did. */
+    private static List<File> near(File folder) {
+        File missing = folder;
+        String below = "";
+        for (File up = missing.getParentFile(); up != null && !up.isDirectory(); up = up.getParentFile()) {
+            below = "/" + missing.getName() + below;
+            missing = up;
+        }
+        File[] there = missing.getParentFile() == null ? null : missing.getParentFile().listFiles(File::isDirectory);
+        List<File> near = new ArrayList<>();
+        if (there != null) for (File f : there) near.add(new File(f.getPath() + below));
+        return near;
+    }
+
+    /** Looks by the usual names only, because there can be many folders. */
+    private static boolean has(File folder, KeyFile key) {
+        for (String name : new String[] {Vault.ownKey(key.vault), Vault.KEY}) {
+            File f = new File(folder, name);
+            if (f.length() != KeyFile.SIZE) continue;
+            try {
+                if (same(KeyFile.read(Files.readAllBytes(f.toPath())), key)) return true;
+            } catch (IOException e) {
+                // Then it isn't this one.
+            }
+        }
+        return false;
+    }
+
+    /** Looks which vaults are in their folders, for the list that the user sees. Returns whether there was anything new. */
+    boolean refresh() {
+        synchronized (search) {
+            boolean any = false;
+            for (Known k : all()) {
+                if (isInTrash(k.folder) || !isThere.test(k.folder)) continue;
+                boolean gone;
+                try {
+                    gone = !isHere(k.folder, k.key);
+                } catch (IOException e) {
+                    continue;
+                }
+                if (gone == k.gone) continue;
+                place(k, k.folder, gone);
+                any = true;
+            }
+            return any;
+        }
+    }
+
+    /** The app has given a folder another place, and the vaults in it go along. Returns whether there were any. */
+    synchronized boolean moved(File from, File to) {
+        List<Known> next = all();
+        boolean any = false;
+        for (int i = 0; i < next.size(); i++) {
+            Known k = next.get(i);
+            boolean fromTrash = isInTrash(k.folder);
+            if (!isIn(from, k.folder) || k.gone && !fromTrash) continue;
+            File now = new File(to.getPath() + k.folder.getPath().substring(from.getPath().length()));
+            next.set(i, k.in(now, isInTrash(now)));
+            any = true;
+        }
+        if (any) keep(next);
+        return any;
+    }
+
+    private static boolean isIn(File folder, File f) {
+        String a = folder.getPath().toLowerCase(Locale.ROOT), b = f.getPath().toLowerCase(Locale.ROOT);
+        return b.equals(a) || b.startsWith(a + "/");
+    }
+
+    /** Whether the app's own trash is around it. */
+    static boolean isInTrash(File folder) {
+        return folder.getPath().toLowerCase(Locale.ROOT).contains("/.thorfiles/trash/");
+    }
+
+    /** The key files that the app has for the vault in this folder: its own first, then those of vaults that were there before. */
+    List<KeyFile> keys(Known k) {
+        List<KeyFile> keys = new ArrayList<>();
+        keys.add(k.key);
+        for (Known o : known()) if (!o.id.equals(k.id) && VaultSource.isSame(o.folder, k.folder)) keys.add(o.key);
+        return keys;
+    }
+
+    /**
+     * A password has opened the vault with this key file. Only that proves that a key file is the right one, so this is
+     * when the app takes it over. Returns the vault's entry, or null if the user took it off the list meanwhile. It is
+     * another entry if two vaults share the folder and it was the password of the other one.
+     */
+    Known opened(String id, KeyFile key) {
+        synchronized (search) {
+            Known k = get(id);
+            if (k != null && !same(k.key, key)) {
+                Known asked = k;
+                k = known().stream().filter(o -> same(o.key, key) && VaultSource.isSame(o.folder, asked.folder)).findFirst().orElse(null);
+                if (k == null) return add(asked.folder, key);
+            }
+            return k == null ? null : take(k.id, key);
+        }
+    }
+
+    private synchronized Known take(String id, KeyFile key) {
+        Known k = get(id);
+        if (k == null) return null;
+        k = k.in(k.folder, false).with(key);
+        keep(changed(k));
+        return k;
+    }
+
+    private Known place(Known k, File folder) {
+        return place(k, folder, false);
+    }
+
+    private synchronized Known place(Known k, File folder, boolean gone) {
+        Known now = get(k.id);
+        // The user can have taken it off the list in the meantime.
+        if (now == null || now.folder.equals(folder) && now.gone == gone) return now == null ? k : now;
+        now = now.in(folder, gone);
+        keep(changed(now));
         return now;
     }
 
-    private static boolean isIn(File folder, KeyFile key) {
+    /** Whether the vault with this key file is in the folder. Key files that nobody can read can be its own. */
+    private static boolean isHere(File folder, KeyFile key) throws IOException {
+        if (!folder.isDirectory()) return false;
         try {
-            return same(VaultSource.look(folder), key);
-        } catch (IOException e) {
-            return false;
+            return holds(VaultSource.lookAll(folder), key);
+        } catch (SourceException e) {
+            if (e.kind == Kind.OFFLINE || e.kind == Kind.DENIED) throw e;
+            return new File(folder, Vault.DATA).isDirectory();
         }
+    }
+
+    private static boolean holds(List<KeyFile> keys, KeyFile key) {
+        return keys.stream().anyMatch(k -> same(k, key));
     }
 
     private static boolean same(KeyFile a, KeyFile b) {
@@ -167,9 +338,10 @@ final class VaultList {
             for (int n = in.readInt(); n > 0; n--) {
                 String id = in.readUTF();
                 File folder = new File(in.readUTF());
+                boolean gone = in.readBoolean();
                 KeyFile key = KeyFile.read(bytes(in));
                 byte[] sealed = bytes(in);
-                found.add(new Known(id, folder, key, sealed.length == 0 ? null : sealed));
+                found.add(new Known(id, folder, key, sealed.length == 0 ? null : sealed, gone));
             }
         } catch (IOException e) {
             // What could be read is better than nothing, and the vaults themselves don't depend on it.
@@ -183,7 +355,17 @@ final class VaultList {
         return b;
     }
 
+    /** What can't be stored counts until the app ends. A full device is no reason to keep a vault closed. */
+    private synchronized void keep(List<Known> next) {
+        try {
+            write(next);
+        } catch (IOException e) {
+            // The next change stores it along.
+        }
+    }
+
     private void write(List<Known> next) throws IOException {
+        all = next;
         ByteArrayOutputStream b = new ByteArrayOutputStream();
         DataOutputStream out = new DataOutputStream(b);
         out.writeInt(VERSION);
@@ -191,6 +373,7 @@ final class VaultList {
         for (Known k : next) {
             out.writeUTF(k.id);
             out.writeUTF(k.folder.getPath());
+            out.writeBoolean(k.gone);
             for (byte[] part : new byte[][] {k.key.bytes(), k.sealed == null ? new byte[0] : k.sealed}) {
                 out.writeShort(part.length);
                 out.write(part);
@@ -199,8 +382,7 @@ final class VaultList {
         try {
             NewFile.write(file, b.toByteArray());
         } catch (IOException e) {
-            throw new SourceException(SourceException.Kind.NO_SPACE, "The list of vaults couldn't be stored. Is the device full?", e);
+            throw new SourceException(Kind.NO_SPACE, "The list of vaults couldn't be stored. Is the device full?", e);
         }
-        all = next;
     }
 }

@@ -16,6 +16,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Set;
 
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
@@ -121,19 +122,19 @@ public class KnownAnswersTest {
 
     // The contents of a file again, from the description in VAULT.md and with nothing but AES-GCM and HMAC
 
-    private static byte[] fileKey(byte[] contentKey, byte[] file, Id id) {
-        byte[] first = Crypto.hmac(Arrays.copyOfRange(file, 8193, 8225), contentKey);
+    private static byte[] fileKey(byte[] contentKey, byte[] header, Id id) {
+        byte[] first = Crypto.hmac(Arrays.copyOfRange(header, 1, 33), contentKey);
         return Crypto.hmac(first, id.bytes, new byte[] {1});
     }
 
-    private static byte[] piece(int mode, byte[] key, byte[] file, int i, boolean last, byte[] in, int at, int length) throws Exception {
-        byte[] nonce = ByteBuffer.allocate(12).put(file, 8225, 7).putInt(i).put((byte) (last ? 1 : 0)).array();
+    private static byte[] piece(int mode, byte[] key, byte[] header, int i, boolean last, byte[] in, int at, int length) throws Exception {
+        byte[] nonce = ByteBuffer.allocate(12).put(header, 33, 7).putInt(i).put((byte) (last ? 1 : 0)).array();
         Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
         c.init(mode, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, nonce));
         return c.doFinal(in, at, length);
     }
 
-    private static final int[] SIZES = {0, 1, 15, 16, 17, 57287, 57288, 57289, 57288 + 65519, 57288 + 65520, 57288 + 65521, 300_000};
+    private static final int[] SIZES = {0, 1, 15, 16, 17, 61423, 61424, 61425, 61424 + 65519, 61424 + 65520, 61424 + 65521, 300_000};
 
     @Test
     public void contentsReadByHand() throws Exception {
@@ -141,23 +142,26 @@ public class KnownAnswersTest {
         for (int size : SIZES) {
             FakeDisk d = new FakeDisk();
             Id id = Id.random();
-            byte[] plain = SourceContract.bytes(size, size);
+            byte[] plain = SourceContract.bytes(size, size), header = new byte[40];
             try (Disk.Handle h = d.open("f", Disk.Mode.NEW)) {
-                OutputStream out = new Contents(contentKey).writer(h, id);
+                OutputStream out = new Contents(contentKey).writer(h, id, header);
+                Check.same((byte) 40, header[0], "it is there from the start");
                 // In uneven steps, as it comes from a slow source.
                 for (int at = 0, step = 1; at < size; at += step, step = step * 3 + 1) out.write(plain, at, Math.min(step, size - at));
                 out.close();
             }
             byte[] file = d.get("f");
-            Check.same(Contents.sealedSize(size), (long) file.length, "length of a file with " + size + " bytes");
-            Check.same((long) size, Contents.plainSize(file.length), "the other way round");
-            Check.same((byte) 40, file[8192]);
-            byte[] key = fileKey(contentKey, file, id);
+            // The second label comes after that.
+            Check.same(Contents.sealedSize(size), file.length + 4096L, "length of a file with " + size + " bytes");
+            Check.same(new byte[4096], Arrays.copyOf(file, 4096), "the place of the first label");
+            byte[] key = fileKey(contentKey, header, id);
             ByteArrayOutputStream got = new ByteArrayOutputStream();
             int pieces = (file.length + 65535) / 65536;
             for (int i = 0; i < pieces; i++) {
-                int from = i == 0 ? 8232 : i * 65536, to = Math.min(file.length, (i + 1) * 65536);
-                got.write(piece(Cipher.DECRYPT_MODE, key, file, i, i == pieces - 1, file, from, to - from));
+                int from = i == 0 ? 4096 : i * 65536, to = Math.min(file.length, (i + 1) * 65536);
+                byte[] one = piece(Cipher.DECRYPT_MODE, key, header, i, i == pieces - 1, file, from, to - from);
+                got.write(one);
+                Check.same((long) got.size(), Math.min(size, Contents.pieceEnd(got.size() - 1)), "the end of piece " + i);
             }
             Check.same(plain, got.toByteArray(), size + " bytes");
         }
@@ -170,19 +174,20 @@ public class KnownAnswersTest {
             Id id = Id.random();
             byte[] plain = SourceContract.bytes(size, size);
             ByteBuffer file = ByteBuffer.allocate((int) Contents.sealedSize(size));
-            file.position(8192);
-            file.put((byte) 40).put(Crypto.random(39));
-            byte[] key = fileKey(contentKey, file.array(), id);
+            file.position(4096);
+            byte[] header = ByteBuffer.allocate(40).put((byte) 40).put(Crypto.random(39)).array(), key = fileKey(contentKey, header, id);
             for (int i = 0, at = 0; i == 0 || at < size; i++) {
-                int n = Math.min(size - at, i == 0 ? 57288 : 65520);
-                file.put(piece(Cipher.ENCRYPT_MODE, key, file.array(), i, at + n == size, plain, at, n));
+                int n = Math.min(size - at, i == 0 ? 61424 : 65520);
+                file.put(piece(Cipher.ENCRYPT_MODE, key, header, i, at + n == size, plain, at, n));
                 at += n;
             }
-            Check.same(0, file.remaining());
+            Check.same(4096, file.remaining());
             FakeDisk d = new FakeDisk();
             d.set("f", file.array());
-            try (SeekableByteChannel in = new Contents(contentKey).reader(d.open("f", Disk.Mode.READ), id)) {
+            Label label = Label.file(0, id, id, "f", size, header);
+            try (SeekableByteChannel in = new Contents(contentKey).reader(d.open("f", Disk.Mode.READ), label)) {
                 ByteBuffer b = ByteBuffer.allocate(size + 1);
+                Check.same((long) size, in.size());
                 while (in.read(b) > 0) Thread.yield();
                 Check.same(plain, Arrays.copyOf(b.array(), b.position()), size + " bytes");
             }
@@ -202,24 +207,52 @@ public class KnownAnswersTest {
         String place = "data/" + Crypto.base32(first, 16) + "/" + Crypto.base32(name, 20);
         Check.that(d.files().contains(place), place + " is there");
 
-        byte[] file = d.get(place), key = Hkdf.computeHkdf("HmacSha256", master, vault, ascii("thor-files vault 1 labels"), 32);
+        byte[] key = Hkdf.computeHkdf("HmacSha256", master, vault, ascii("thor-files vault 1 labels"), 32), file = d.get(place);
         Check.same(8192, file.length);
+        Check.same(Arrays.copyOf(file, 4096), Arrays.copyOfRange(file, 4096, 8192), "both labels of a new folder");
+        byte[] id = label(key, file, 0, 2, first, "Ünder", 0, new byte[40]);
+        Check.that(d.has("data/" + Crypto.base32(id, 16)), "the folder's own place");
+        Check.same("/Ünder", v.stat("/Ünder", Stop.NEVER).path);
+
+        // A file, with what it takes to read it: its length and the 40 bytes that its encryption starts with.
+        Set<String> before = d.files();
+        byte[] plain = SourceContract.bytes(70_000, 1);
+        TamperTest.write(v, "/Ünder/a", plain);
+        Set<String> after = d.files();
+        after.removeAll(before);
+        file = d.get(after.iterator().next());
+        Check.same(4096 + 70_000 + 2 * 16 + 4096, file.length);
+        Check.same(Arrays.copyOf(file, 4096), Arrays.copyOfRange(file, file.length - 4096, file.length), "its second label is at its end");
+        byte[] header = new byte[40], in = id;
+        id = label(key, file, 0, 1, in, "a", 70_000, header);
+        byte[] contents = Hkdf.computeHkdf("HmacSha256", master, vault, ascii("thor-files vault 1 contents"), 32);
+        byte[] one = piece(Cipher.DECRYPT_MODE, fileKey(contents, header, new Id(id)), header, 0, false, file, 4096, 65536 - 4096);
+        Check.same(Arrays.copyOf(plain, 61424), one);
+
+        Check.that(d.files().contains("vault-" + Crypto.base32(vault, 16).substring(0, 8) + ".key"), "the key file with a name of its own");
+    }
+
+    /** Reads a label by hand, compares it with what should be in it, and returns the item's id. A file's header is copied. */
+    private static byte[] label(byte[] key, byte[] file, int at, int kind, byte[] folder, String name, long size, byte[] header) throws Exception {
+        Check.same("TFLABEL\1", new String(file, at, 8, StandardCharsets.US_ASCII));
         Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-        c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, file, 8, 12));
-        c.updateAAD(file, 0, 8);
-        ByteBuffer label = ByteBuffer.wrap(c.doFinal(file, 20, 4076));
+        c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, file, at + 8, 12));
+        c.updateAAD(file, at, 8);
+        ByteBuffer label = ByteBuffer.wrap(c.doFinal(file, at + 20, 4076));
         Check.same(4060, label.remaining());
-        Check.same((byte) 2, label.get());
+        Check.same((byte) kind, label.get());
         Check.same(1L, label.getLong());
         Check.that(Math.abs(System.currentTimeMillis() - label.getLong()) < 60_000, "the date");
         byte[] id = new byte[16], in = new byte[16];
         label.get(id).get(in);
-        Check.same(first, in);
-        Check.that(d.has("data/" + Crypto.base32(id, 16)), "the folder's own place");
+        Check.same(folder, in);
+        Check.same(size, label.getLong());
+        label.get(header);
+        Check.same((byte) (kind == 1 ? 40 : 0), header[0]);
         byte[] text = new byte[label.getShort()];
         label.get(text);
-        Check.same("Ünder", new String(text, StandardCharsets.UTF_8));
+        Check.same(name, new String(text, StandardCharsets.UTF_8));
         while (label.hasRemaining()) Check.same((byte) 0, label.get());
-        Check.same("/Ünder", v.stat("/Ünder", Stop.NEVER).path);
+        return id;
     }
 }

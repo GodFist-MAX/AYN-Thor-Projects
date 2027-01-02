@@ -131,7 +131,7 @@ public class CheckupTest {
         // The one in its place isn't whole, so the other one is needed.
         byte[] broken = disk.get(place);
         disk.set(newName(), broken.clone());
-        broken[9000] ^= 1;
+        broken[4500] ^= 1;
         disk.set(place, broken);
         again();
         Check.same(1, Checkup.tidy(vault, Stop.NEVER));
@@ -143,9 +143,10 @@ public class CheckupTest {
     @Test
     public void whatIsNotWholeGoes() throws Exception {
         byte[] good = take(place(() -> TamperTest.write(vault, "/a", SourceContract.bytes(100_000, 1))));
-        for (int n : new int[] {0, 1, 4096, 8191, 8192, 8232, 65536, good.length - 1}) disk.set(newName(), Arrays.copyOf(good, n));
+        for (int n : new int[] {0, 1, 4095, 4096, 4097, 65536, good.length - 4097}) disk.set(newName(), Arrays.copyOf(good, n));
         byte[] noLabels = good.clone();
-        Arrays.fill(noLabels, 0, 8192, (byte) 0);
+        Arrays.fill(noLabels, 0, 4096, (byte) 0);
+        Arrays.fill(noLabels, noLabels.length - 4096, noLabels.length, (byte) 0);
         disk.set(newName(), noLabels);
         byte[] changed = good.clone();
         changed[20_000] ^= 1;
@@ -155,6 +156,22 @@ public class CheckupTest {
         Check.same(0, Checkup.tidy(vault, Stop.NEVER));
         Check.same(0, TamperTest.names(vault, "/").size());
         nothingUnfinished();
+    }
+
+    /** The app was ended after the first of the two labels. Everything that was in the file is there. */
+    @Test
+    public void whatOnlyMissesItsSecondLabelIsWhole() throws Exception {
+        byte[] data = SourceContract.bytes(100_000, 1);
+        String place = place(() -> TamperTest.write(vault, "/a", data));
+        byte[] good = take(place);
+        for (int cut : new int[] {1, 4000, 4096}) disk.set(newName(), Arrays.copyOf(good, good.length - cut));
+        again();
+        Check.same(1, Checkup.tidy(vault, Stop.NEVER), "the other two are the same file");
+        Check.same(data, TamperTest.read(vault, "/a"));
+        Check.same(Arrays.asList("a"), TamperTest.names(vault, "/"));
+        nothingUnfinished();
+        Check.same(1, check().repaired.size());
+        Check.same(good.length, disk.get(place).length, "a check puts it back");
     }
 
     /** Files that are written while the app puts things right aren't leftovers. */
@@ -281,7 +298,13 @@ public class CheckupTest {
         b[150_000] ^= 1;
         disk.set(p, b);
         disk.set(q, Arrays.copyOf(c, c.length - 1));
+        again();
         Checkup.Result r = check();
+        Check.same(Arrays.asList("/f/bad"), r.damaged, "only the second label of the other one was cut");
+        Check.same(c.length, disk.get(q).length);
+        Check.same(SourceContract.bytes(10, 2), TamperTest.read(vault, "/cut"));
+        disk.set(q, Arrays.copyOf(c, 4096 + 25));
+        r = check();
         r.damaged.sort(null);
         Check.same(Arrays.asList("/cut", "/f/bad"), r.damaged);
         Check.that(!r.whole(), "not whole");
@@ -394,7 +417,8 @@ public class CheckupTest {
 
     @Test
     public void keyFilesAreWrittenAgain() throws Exception {
-        for (String n : new String[] {Vault.KEY, Vault.COPY}) {
+        String own = Vault.ownKey(vault.keyFile().vault);
+        for (String n : new String[] {Vault.KEY, own}) {
             byte[] good = disk.get(n), bad = good.clone();
             bad[100] ^= 1;
             disk.set(n, bad);
@@ -402,8 +426,14 @@ public class CheckupTest {
             Check.that(r.whole() && r.repaired.size() == 1, n);
             Check.same(good, disk.get(n));
             disk.remove(n);
-            check();
-            Check.same(good, disk.get(n));
+            Check.fails(Kind.LOCKED, this::check);
+            again();
+            Check.same(good, disk.get(n), "the next opening puts it back");
         }
+        disk.set(Vault.KEY, new byte[KeyFile.SIZE]);
+        disk.set(own, new byte[0]);
+        Check.same(1, check().repaired.size());
+        Check.same(vault.keyFile().bytes(), disk.get(Vault.KEY));
+        Check.same(vault.keyFile().bytes(), disk.get(own));
     }
 }

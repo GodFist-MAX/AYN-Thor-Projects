@@ -17,9 +17,13 @@ import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashSet;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -29,26 +33,116 @@ import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Consumer;
+import java.util.function.LongConsumer;
 
 /**
  * An open vault, with its keys in memory. VAULT.md says what lies where, and why each change has its steps in exactly
  * this order. Paths are those of {@link dev.thorfiles.fs.FileSource}.
  */
 final class Vault implements Closeable {
-    static final String KEY = "vault.key", COPY = "vault-copy.key", README = "READ ME.txt", HIDE = ".nomedia";
-    static final String DATA = "data", NEW = "new";
-    /** What lies directly in the vault's folder. */
-    private static final Set<String> PIECES = new HashSet<>(Arrays.asList(KEY, COPY, README, HIDE, DATA, NEW));
+    static final String KEY = "vault.key", README = "READ ME.txt", HIDE = ".nomedia", DATA = "data", NEW = "new";
     private static final int NAME_BYTES = 20;
     /** How many labels a helper reads in a row. */
     private static final int HANDFUL = 32;
+    private static final long MOMENT = 5_000_000_000L;
     private static final ExecutorService HELPERS = helpers(4);
 
     interface Work<T> {
         T run() throws IOException;
+    }
+
+    /** The vault's folder isn't in its place any more. Whoever hears that has to lock the vault. */
+    static final class Lost extends SourceException {
+        private Lost(String why) {
+            super(Kind.LOCKED, why + " So the vault has locked itself.");
+        }
+    }
+
+    /** The password is right, but the vault's folder isn't as it should be. It opens for somebody who wants that all the same. */
+    static final class Unsure extends SourceException {
+        private Unsure(String why) {
+            super(Kind.DAMAGED, why);
+        }
+
+        private static Unsure missing(String what) {
+            return new Unsure(what + " If the vault is being moved or copied right now, wait until that is done.");
+        }
+    }
+
+    /** What lies in a folder to open a vault with. After two vaults were copied over each other, both have one there. */
+    private static final class Keys {
+        private static final int MOST = 16;
+
+        private final Disk disk;
+        private final Map<String, Object> marks = new LinkedHashMap<>();
+        /** By name, the main one first. Those that nobody can use are missing. */
+        final Map<String, KeyFile> good = new LinkedHashMap<>();
+        /** Whether one of them is from a newer version of the app, or says so. */
+        private boolean newer;
+        /** Why one that is there can't be used, or null. */
+        private SourceException why;
+
+        Keys(Disk disk) throws IOException {
+            this.disk = disk;
+            List<String> names = new ArrayList<>();
+            disk.list("", n -> {
+                if (isKey(n)) names.add(n.equalsIgnoreCase(KEY) ? KEY : n);
+            });
+            names.sort(Comparator.comparing((String n) -> !n.equals(KEY)).thenComparing(n -> n));
+            for (String n : names.subList(0, Math.min(MOST, names.size()))) {
+                Object mark = disk.mark(n);
+                if (mark == null) continue;
+                marks.put(n, mark);
+                try {
+                    good.put(n, read(disk, n));
+                } catch (SourceException e) {
+                    if (e.kind != Kind.NOT_FOUND && e.kind != Kind.DAMAGED && e.kind != Kind.UNSUPPORTED) throw e;
+                    newer |= e.kind == Kind.UNSUPPORTED;
+                    if (why == null || e.kind != Kind.NOT_FOUND) why = e;
+                }
+            }
+        }
+
+        static KeyFile read(Disk disk, String name) throws IOException {
+            // One byte more, so that a file that is too long doesn't pass for a whole one.
+            byte[] b = new byte[KeyFile.SIZE + 1];
+            try (Disk.Handle h = disk.open(name, Disk.Mode.READ)) {
+                return KeyFile.read(Arrays.copyOf(b, Math.max(0, h.read(ByteBuffer.wrap(b), 0))));
+            }
+        }
+
+        /** Whether the folder has lost the key files of this vault. A damaged one can have been one of them. */
+        boolean lost(byte[] vault) {
+            return good.size() == marks.size() && good.values().stream().noneMatch(k -> Arrays.equals(k.vault, vault));
+        }
+
+        /** Trying a password takes a while. What came into the folder since then may be another vault's. */
+        void same() throws IOException {
+            for (Map.Entry<String, Object> m : marks.entrySet()) {
+                if (!m.getValue().equals(disk.mark(m.getKey()))) {
+                    throw new SourceException(Kind.DENIED, "Something else is changing the folder of this vault right now. Try it again in a moment.");
+                }
+            }
+        }
+
+        SourceException none() {
+            return why != null && why.kind != Kind.NOT_FOUND ? why : new SourceException(Kind.NOT_FOUND, "There is no vault in this folder.", why);
+        }
+    }
+
+    /** The folder that an item stands for. It counts for as long as the item's file is the same. */
+    private static final class Way {
+        final Id id;
+        final Object mark;
+
+        Way(Id id, Object mark) {
+            this.id = id;
+            this.mark = mark;
+        }
     }
 
     final Disk disk;
@@ -61,11 +155,24 @@ final class Vault implements Closeable {
     /** Keys are only used while one of these is held, so that {@link #close} never takes them away in the middle. */
     final Lock looking = tree.readLock(), changing = tree.writeLock();
     private final Set<Held> open = ConcurrentHashMap.newKeySet();
-    /** The ids of folders by the place of their item. */
-    private final Map<String, Id> folders = new ConcurrentHashMap<>();
+    /** By the place of the folder's item. */
+    private final Map<String, Way> folders = new ConcurrentHashMap<>();
+    /** Folders whose place in "data" was there since the vault was opened. */
+    private final Set<Id> seen = ConcurrentHashMap.newKeySet();
+    /** Second copies of files, by the place of the one that counts. They go when that one goes, or it would come back. */
+    final Map<String, List<String>> copies = new ConcurrentHashMap<>();
     /** Whether the storage may still know a file by its name in "new" that has its place already. */
     private boolean unsettled;
     private volatile KeyFile keyFile;
+    /** The two key files in the folder, as they were when the folder was this vault's for sure. */
+    private volatile List<Object> marks = Arrays.asList(null, null);
+    /** Another number each time that something else has changed the vault's folder. */
+    private final AtomicInteger state = new AtomicInteger();
+    /** Whether there are folders that no item leads to, so that nobody sees what is in them. A check brings them back. */
+    volatile boolean hasLost;
+    /** In which state each folder had only one way to it, and until when that counts. */
+    private volatile int ordered = -1;
+    private volatile long orderedUntil;
     private volatile boolean locked;
 
     private Vault(Disk disk, KeyFile keyFile, byte[] master) {
@@ -110,30 +217,101 @@ final class Vault implements Closeable {
         disk.sync(DATA);
         v.put(HIDE, new byte[0]);
         v.put(README, readMe.getBytes(StandardCharsets.UTF_8));
-        v.put(key);
+        v.putKey(v.ownKey(), key);
+        v.putKey(KEY, key);
         return v;
+    }
+
+    /** The name of the key file that no other vault has. The one that the user knows is {@link #KEY}. */
+    private String ownKey() {
+        return ownKey(keyFile.vault);
+    }
+
+    static String ownKey(byte[] vault) {
+        return "vault-" + Crypto.base32(vault, 5) + ".key";
+    }
+
+    /** Whether this can be the name of a key file, also of one that some program has put a number behind. */
+    static boolean isKey(String name) {
+        String s = name.toLowerCase(Locale.ROOT);
+        return s.startsWith("vault") && s.endsWith(".key");
+    }
+
+    static Vault open(Disk disk, char[] password, KeyFile spare) throws IOException {
+        return open(disk, password, spare == null ? Collections.emptyList() : Collections.singletonList(spare), false);
     }
 
     /**
      * Opens a vault, or returns null if it is the wrong password. Takes about a second for each key file that it tries.
-     * The spare is the app's own copy of the key file, or null.
+     * The spares are key files of which the app has a copy of its own. Anyway is for a vault that is {@link Unsure}.
      */
-    static Vault open(Disk disk, char[] password, KeyFile spare) throws IOException {
-        KeyFile[] both = keyFiles(disk, spare);
+    static Vault open(Disk disk, char[] password, List<KeyFile> spares, boolean anyway) throws IOException {
+        Keys keys = keys(disk, !spares.isEmpty());
+        Set<KeyFile> all = new LinkedHashSet<>(keys.good.values());
+        all.addAll(spares);
         Vault empty = null;
-        for (KeyFile k : usable(both, spare)) {
-            byte[] master = k.open(password);
+        SourceException tooMuch = null;
+        for (KeyFile k : all) {
+            byte[] master;
+            try {
+                master = k.open(password);
+            } catch (SourceException e) {
+                // One that asks for more than this device can do must not keep the others from being tried.
+                tooMuch = e;
+                continue;
+            }
             if (master == null) continue;
             Vault v = new Vault(disk, k, master);
-            if (disk.has(folder(v.top))) return v.start(both);
-            empty = v;
+            if (!disk.has(folder(v.top))) {
+                empty = v;
+                continue;
+            }
+            // Whoever moves a vault takes its key files away first or last. Put back in the middle of that, they would stay behind.
+            if (!anyway && keys.lost(k.vault)) throw Unsure.missing("The key files of this vault are missing in its folder.");
+            // Whoever can write to the storage can also put key files there that no password opens.
+            if (!anyway && !keys.good.containsValue(k)) {
+                String other = "If you didn't, somebody else has changed them, and the app's own copy of the key file still opens the vault. Only this password counts then.";
+                if (keys.newer) {
+                    throw new Unsure("The key files in the vault's folder are from a newer version of the app. If you used one on another device, install it here too. " + other);
+                }
+                if (keys.good.values().stream().anyMatch(o -> Arrays.equals(o.vault, k.vault) && o.changes >= k.changes)) {
+                    throw new Unsure("This was the password before the key files in the vault's folder changed. If you changed it on another device, type the new one. " + other);
+                }
+            }
+            return v.start(keys);
         }
+        if (empty == null && tooMuch != null) throw tooMuch;
         if (empty == null) return null;
-        // Programs that copy folders can leave out empty ones, so an empty vault may have lost its first folder.
-        boolean[] others = new boolean[1];
-        if (disk.has(DATA)) disk.list(DATA, n -> others[0] |= Id.read(n) != null);
-        if (others[0]) throw new SourceException(Kind.DAMAGED, "The key file in this folder belongs to another vault.");
-        return empty.start(both);
+        if (keys.lost(empty.keyFile.vault)) throw keys.none();
+        empty.checkEmpty(anyway);
+        return empty.start(keys);
+    }
+
+    /** For a vault without its first folder. Programs that copy folders can leave out empty ones, and then that is missing. */
+    private void checkEmpty(boolean anyway) throws IOException {
+        List<Id> others = new ArrayList<>();
+        if (disk.has(DATA)) {
+            disk.list(DATA, n -> {
+                Id id = Id.read(n);
+                if (id != null) others.add(id);
+            });
+        }
+        if (!others.isEmpty() && !ownsAny(others)) throw new SourceException(Kind.DAMAGED, "The key file in this folder belongs to another vault.");
+        if (anyway) return;
+        throw Unsure.missing(others.isEmpty() ? "There are no files in the folder of this vault. That is right if the vault was empty." : "A part of this vault is missing in its folder.");
+    }
+
+    /** Whether one of these folders in "data" has something in it that is this vault's. */
+    boolean ownsAny(Collection<Id> folders) throws IOException {
+        for (Id f : folders) {
+            List<String> places = places(f);
+            // All items in a folder are of the same vault. More than one is only for the case that one is damaged.
+            for (String p : places.subList(0, Math.min(3, places.size()))) {
+                Labels l = labels(p);
+                if (l != null && l.newest() != null) return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -141,71 +319,56 @@ final class Vault implements Closeable {
      * nobody can tell without it whether a key file that the app doesn't know is right.
      */
     static Vault open(Disk disk, byte[] master, KeyFile known) throws IOException {
-        KeyFile[] both = keyFiles(disk, known);
-        for (KeyFile k : both) {
-            if (k != null && !k.equals(known)) return null;
+        Keys keys = keys(disk, true);
+        if (keys.newer || keys.lost(known.vault)) return null;
+        for (KeyFile k : keys.good.values()) {
+            if (Arrays.equals(k.vault, known.vault) && !k.equals(known)) return null;
         }
         Vault v = new Vault(disk, known, master.clone());
-        return disk.has(folder(v.top)) ? v.start(both) : null;
+        return disk.has(folder(v.top)) ? v.start(keys) : null;
     }
 
-    /** What is known about a vault without its password. Throws NOT_FOUND if there is none. */
-    static KeyFile look(Disk disk) throws IOException {
-        return usable(keyFiles(disk, null), null).iterator().next();
+    /** What is known without a password about the vaults in a folder, the main one first. Throws NOT_FOUND if there is none. */
+    static List<KeyFile> look(Disk disk) throws IOException {
+        return new ArrayList<>(keys(disk, false).good.values());
     }
 
-    /**
-     * What a password is tried on. The spare counts if the folder has lost its key files, or has got older ones or
-     * another vault's. If it has newer ones, the password was changed on another device and the old one is out.
-     */
-    private static Set<KeyFile> usable(KeyFile[] both, KeyFile spare) {
-        Set<KeyFile> all = new LinkedHashSet<>();
-        boolean counts = spare != null;
-        for (KeyFile k : both) {
-            if (k == null) continue;
-            all.add(k);
-            counts &= !(spare != null && Arrays.equals(k.vault, spare.vault) && k.changes >= spare.changes);
-        }
-        if (counts) all.add(spare);
-        return all;
+    /** Throws if nothing is left to open a vault with. */
+    private static Keys keys(Disk disk, boolean spare) throws IOException {
+        Keys keys = new Keys(disk);
+        if (keys.good.isEmpty() && !(spare && disk.has(DATA))) throw keys.none();
+        return keys;
     }
 
-    /** The two in the folder, null for one that can't be used. Throws if nothing is left to open the vault with. */
-    private static KeyFile[] keyFiles(Disk disk, KeyFile spare) throws IOException {
-        KeyFile[] both = new KeyFile[2];
-        SourceException why = null;
-        for (int i = 0; i < 2; i++) {
-            try (Disk.Handle h = disk.open(i == 0 ? KEY : COPY, Disk.Mode.READ)) {
-                // One byte more, so that a file that is too long doesn't pass for a whole one.
-                byte[] b = new byte[KeyFile.SIZE + 1];
-                int n = h.read(ByteBuffer.wrap(b), 0);
-                both[i] = KeyFile.read(Arrays.copyOf(b, Math.max(0, n)));
-            } catch (SourceException e) {
-                if (e.kind != Kind.NOT_FOUND && e.kind != Kind.DAMAGED) throw e;
-                // A damaged key file says more than a missing one.
-                if (why == null || e.kind == Kind.DAMAGED) why = e;
-            }
-        }
-        if (both[0] == null && both[1] == null && (spare == null || !disk.has(DATA))) {
-            throw why.kind == Kind.DAMAGED ? why : new SourceException(Kind.NOT_FOUND, "There is no vault in this folder.", why);
-        }
-        return both;
-    }
-
-    private Vault start(KeyFile[] both) throws IOException {
+    private Vault start(Keys keys) throws IOException {
+        keys.same();
+        marks = keyMarks();
         try {
             if (!disk.has(NEW)) disk.makeFolder(NEW);
             if (!disk.has(DATA)) disk.makeFolder(DATA);
-            needPlace(top);
+            makePlace(top);
             disk.list(NEW, unfinished::add);
-            // The one that opened the vault replaces the other, which is damaged or has another password.
-            if (!keyFile.equals(both[1])) put(COPY, keyFile.bytes());
-            if (!keyFile.equals(both[0])) put(KEY, keyFile.bytes());
+            onlyThis(keyFile);
         } catch (SourceException e) {
             // Storage that can only be read is no reason to keep the vault closed.
             if (e.kind == Kind.OFFLINE) throw e;
         }
         return this;
+    }
+
+    /** Puts a key file in both of its places. Another one of this vault is damaged or has another password, so none stays. */
+    private void onlyThis(KeyFile k) throws IOException {
+        Keys there = new Keys(disk);
+        for (String name : new String[] {ownKey(), KEY}) {
+            if (!k.equals(there.good.get(name)) && !isOthers(there.good.get(name))) putKey(name, k);
+        }
+        for (Map.Entry<String, KeyFile> e : there.good.entrySet()) {
+            if (!e.getKey().equals(KEY) && !e.getKey().equalsIgnoreCase(ownKey()) && !isOthers(e.getValue())) disk.delete(e.getKey());
+        }
+    }
+
+    private boolean isOthers(KeyFile k) {
+        return k != null && !Arrays.equals(k.vault, keyFile.vault);
     }
 
     KeyFile keyFile() {
@@ -223,8 +386,23 @@ final class Vault implements Closeable {
     void changePassword(char[] password, SlowKey.Cost cost) throws IOException {
         KeyFile now = keyFile;
         KeyFile next = with(looking, () -> KeyFile.make(now.vault, now.changes + 1, master, password, cost));
-        put(next);
-        keyFile = next;
+        with(changing, () -> {
+            onlyThis(next);
+            keyFile = next;
+            return null;
+        });
+    }
+
+    /** Writes the key files again that are damaged or missing. Returns whether there was one. */
+    boolean repairKeys() throws IOException {
+        Keys there = new Keys(disk);
+        boolean any = false;
+        for (String name : new String[] {ownKey(), KEY}) {
+            if (there.good.get(name) != null) continue;
+            putKey(name, keyFile);
+            any = true;
+        }
+        return any;
     }
 
     /** The master key, for the fingerprint to keep. The caller overwrites it after use. */
@@ -243,19 +421,92 @@ final class Vault implements Closeable {
             Crypto.wipe(labelKey);
             Crypto.wipe(nameKey);
             folders.clear();
+            copies.clear();
         } finally {
             changing.unlock();
         }
     }
 
+    /** Before it changes anything, it makes sure that the folder still is this vault's. */
     <T> T with(Lock lock, Work<T> work) throws IOException {
         lock.lock();
         try {
             if (locked) throw locked();
+            if (lock == changing) own();
             return work.run();
+        } catch (SourceException e) {
+            // Maybe it isn't only this one file that is gone.
+            if (e.kind == Kind.NOT_FOUND || e.kind == Kind.OFFLINE) own();
+            throw e;
         } finally {
             lock.unlock();
         }
+    }
+
+    /**
+     * Throws {@link Lost} if the folder isn't this vault's any more. Other apps and computers can rename it, take it away
+     * or put another vault in its place at any time. What the vault writes there after that would be out of everybody's
+     * reach, or would destroy the other one.
+     */
+    void own() throws IOException {
+        List<Object> before = marks, now;
+        KeyFile own, main;
+        try {
+            now = keyMarks();
+            if (now.equals(before)) return;
+            own = keyFile(ownKey());
+            main = keyFile(KEY);
+        } catch (SourceException e) {
+            if (e.kind == Kind.OFFLINE || e.kind == Kind.UNSUPPORTED) throw away();
+            throw e;
+        }
+        boolean mine = own != null && !isOthers(own);
+        // Another vault's main key file next to this one's own is there after somebody copied that vault over this one.
+        if (isOthers(own) || !mine && isOthers(main)) throw away();
+        for (int i = 0; i < 2; i++) {
+            if (now.get(i) == null && before.get(i) != null) throw new Lost("A key file of this vault isn't in its folder any more. Maybe something is moving the folder.");
+        }
+        if (own == null && main == null && !disk.has(folder(top))) throw away();
+        marks = now;
+        // Somebody has put a copy of this vault over it.
+        state.incrementAndGet();
+    }
+
+    int state() {
+        return state.get();
+    }
+
+    /** For after a look at all folders, which began in this state. Without a sign, something else can have changed them soon after that. */
+    void inOrder(int state, long tookNanos) {
+        ordered = state;
+        orderedUntil = System.nanoTime() + MOMENT + 20 * tookNanos;
+    }
+
+    private boolean isInOrder() {
+        return ordered == state.get() && System.nanoTime() - orderedUntil < 0;
+    }
+
+    /** Whether the key file of another vault lies here too. */
+    boolean isShared() throws IOException {
+        return new Keys(disk).good.values().stream().anyMatch(this::isOthers);
+    }
+
+    /** Null if it isn't there or if nobody can use it. */
+    private KeyFile keyFile(String name) throws IOException {
+        try {
+            return Keys.read(disk, name);
+        } catch (SourceException e) {
+            if (e.kind == Kind.NOT_FOUND || e.kind == Kind.DAMAGED) return null;
+            throw e;
+        }
+    }
+
+    private List<Object> keyMarks() throws IOException {
+        return Arrays.asList(disk.mark(KEY), disk.mark(ownKey()));
+    }
+
+    private static Lost away() {
+        return new Lost("The folder of this vault isn't in its place any more. It was renamed, moved, replaced or deleted, or its card was taken out.");
     }
 
     static SourceException locked() {
@@ -266,15 +517,17 @@ final class Vault implements Closeable {
 
     FileItem stat(String path, Stop stop) throws IOException {
         stop.check();
-        if (path.equals("/")) return FileItem.folder("/", -1);
         return with(looking, () -> {
+            Labels l = null;
             try {
-                Labels l = at(place(path));
-                return l == null ? null : item(path, here(l, path), l.length);
+                if (!path.equals("/")) l = look(place(path));
             } catch (SourceException e) {
-                if (e.kind == Kind.NOT_FOUND) return null;
-                throw e;
+                if (e.kind != Kind.NOT_FOUND) throw e;
             }
+            if (l != null) return item(path, here(l, path));
+            // Whoever hears that something isn't there may delete its copy somewhere else.
+            own();
+            return path.equals("/") ? FileItem.folder("/", -1) : null;
         });
     }
 
@@ -284,26 +537,27 @@ final class Vault implements Closeable {
         List<Id> way = new ArrayList<>();
         List<String> places = new ArrayList<>();
         with(looking, () -> {
+            own();
             way.addAll(way(folder));
             Id in = way.get(way.size() - 1);
             if (!disk.has(folder(in))) {
                 throw new SourceException(Kind.DAMAGED, "What was in " + quoted(folder) + " isn't in the vault's folder any more. "
                         + "If it was empty, nothing is lost, and a check of the vault puts it right.");
             }
+            seen.add(in);
             places.addAll(places(in));
             return null;
         });
         String base = folder.equals("/") ? "/" : folder + "/";
-        if (places.size() <= HANDFUL) return look(base, way, places, stop).handOver(out);
         List<Future<Seen>> parts = new ArrayList<>();
+        Seen all = new Seen();
         try {
-            for (int i = 0; i < places.size(); i += HANDFUL) {
+            if (places.size() <= HANDFUL) all.add(see(base, way, places, stop), out);
+            else for (int i = 0; i < places.size(); i += HANDFUL) {
                 List<String> some = places.subList(i, Math.min(places.size(), i + HANDFUL));
-                parts.add(HELPERS.submit(() -> look(base, way, some, stop)));
+                parts.add(HELPERS.submit(() -> see(base, way, some, stop)));
             }
-            int unreadable = 0;
-            for (Future<Seen> p : parts) unreadable += p.get().handOver(out);
-            return unreadable;
+            for (Future<Seen> p : parts) all.add(p.get(), out);
         } catch (ExecutionException e) {
             if (e.getCause() instanceof IOException) throw (IOException) e.getCause();
             throw new IllegalStateException(e.getCause());
@@ -313,56 +567,74 @@ final class Vault implements Closeable {
         } finally {
             for (Future<Seen> p : parts) p.cancel(false);
         }
+        // With not a single one that can be read, it is the storage and not the items.
+        if (all.badSpots > 0 && all.badSpots == places.size()) throw all.trouble;
+        return all.unreadable;
     }
 
     private static final class Seen {
         final List<FileItem> items = new ArrayList<>();
-        int unreadable;
+        int unreadable, badSpots;
+        SourceException trouble;
 
-        int handOver(Consumer<FileItem> out) {
-            items.forEach(out);
-            return unreadable;
+        void add(Seen more, Consumer<FileItem> out) {
+            more.items.forEach(out);
+            unreadable += more.unreadable;
+            badSpots += more.badSpots;
+            if (trouble == null) trouble = more.trouble;
         }
     }
 
-    private Seen look(String base, List<Id> way, List<String> places, Stop stop) throws IOException {
+    private Seen see(String base, List<Id> way, List<String> places, Stop stop) throws IOException {
         Seen s = new Seen();
         for (String place : places) {
             stop.check();
             with(looking, () -> {
-                Labels l = at(place);
+                Labels l = look(place);
                 if (l == null) return null;
                 // A folder inside itself can only come from old copies that were put back, and would never end.
-                if (l.here == null || l.here.isFolder && way.contains(l.here.id)) s.unreadable++;
-                else s.items.add(item(base + l.here.name, l.here, l.length));
+                if (l.here != null && !(l.here.isFolder && way.contains(l.here.id))) {
+                    s.items.add(item(base + l.here.name, l.here));
+                    return null;
+                }
+                s.unreadable++;
+                if (l.here != null || l.trouble == null) return null;
+                s.badSpots++;
+                s.trouble = l.trouble;
                 return null;
             });
         }
         return s;
     }
 
-    private static FileItem item(String path, Label l, long length) {
-        return l.isFolder ? FileItem.folder(path, l.modified) : FileItem.file(path, Contents.plainSize(length), l.modified);
+    private static FileItem item(String path, Label l) {
+        return l.isFolder ? FileItem.folder(path, l.modified) : FileItem.file(path, l.size, l.modified);
     }
 
     SeekableByteChannel open(String path, Stop stop) throws IOException {
+        return open(path, true, stop);
+    }
+
+    private SeekableByteChannel open(String path, boolean whole, Stop stop) throws IOException {
         stop.check();
         return with(looking, () -> {
             if (path.equals("/")) throw isFolder(path);
             String place = place(path);
-            Labels l = at(place);
+            Labels l = look(place);
             if (l == null) throw missing(path);
             Label label = here(l, path);
             if (label.isFolder) throw isFolder(path);
-            return read(place, label, stop);
+            return read(place, label, whole, stop);
         });
     }
 
-    SeekableByteChannel read(String place, Label label, Stop stop) throws IOException {
+    /** With whole, a file whose contents were cut off doesn't open. Otherwise reading fails where something is missing. */
+    SeekableByteChannel read(String place, Label label, boolean whole, Stop stop) throws IOException {
         Held h = new Held(disk.open(place, Disk.Mode.READ), stop);
         boolean good = false;
         try {
-            SeekableByteChannel c = contents.reader(h, label.id);
+            if (whole && h.size() < second(label)) throw new Contents.Changed(null);
+            SeekableByteChannel c = contents.reader(h, label);
             good = true;
             return c;
         } finally {
@@ -370,8 +642,45 @@ final class Vault implements Closeable {
         }
     }
 
+    /**
+     * Copies what can still be read of a damaged file, and returns how many bytes are lost. There are zeros in their place,
+     * so that everything else stays where it was. Many films and pictures open then.
+     */
+    long rescue(String path, OutputStream out, LongConsumer done, Stop stop) throws IOException {
+        long lost = 0;
+        try (SeekableByteChannel in = open(path, false, stop)) {
+            for (long at = 0, end, size = in.size(); at < size; at = end) {
+                end = Math.min(size, Contents.pieceEnd(at));
+                byte[] piece = new byte[(int) (end - at)];
+                try {
+                    ByteBuffer b = ByteBuffer.wrap(piece);
+                    in.position(at);
+                    while (b.hasRemaining()) in.read(b);
+                } catch (SourceException e) {
+                    if (e.kind != Kind.DAMAGED) throw e;
+                    Arrays.fill(piece, (byte) 0);
+                    lost += piece.length;
+                }
+                out.write(piece);
+                done.accept(end);
+            }
+        }
+        // A card that was pulled out isn't a damaged file.
+        if (lost > 0) checkOwn();
+        return lost;
+    }
+
+    /** Throws {@link Lost} if the folder isn't this vault's any more. */
+    void checkOwn() throws IOException {
+        with(looking, () -> {
+            own();
+            return null;
+        });
+    }
+
     Space space() throws IOException {
-        return disk.space();
+        Space s = with(looking, disk::space);
+        return s == null || s.biggestFile < 0 ? s : new Space(s.total, s.free, Contents.plainSize(s.biggestFile));
     }
 
     // Changing
@@ -385,16 +694,19 @@ final class Vault implements Closeable {
             needPlace(in);
             return in;
         });
-        Space room = disk.space();
+        Space room = space();
         if (size >= 0 && room != null && Contents.sealedSize(size) > room.free) {
             throw new SourceException(Kind.NO_SPACE, "There isn't enough room on the vault's storage for " + quoted(path) + ".");
+        }
+        if (room != null && room.biggestFile >= 0 && size > room.biggestFile) {
+            throw new SourceException(Kind.TOO_BIG, "The storage that this vault is on can't hold files of 4 GB or more, and " + quoted(path) + " is that big.");
         }
         return new Sink(path, folder, size, replace, stop);
     }
 
     /** Whether there is something to replace. Throws if it must not be replaced. */
     private boolean checkFree(String place, String path, boolean replace) throws IOException {
-        Labels there = at(place);
+        Labels there = look(place);
         if (there == null) return false;
         if (!replace || here(there, path).isFolder) throw exists(path);
         return true;
@@ -416,6 +728,7 @@ final class Vault implements Closeable {
         private final boolean replace;
         private final Held file;
         private final OutputStream sealed;
+        private final byte[] header = new byte[Contents.HEADER];
         private long written, modified = System.currentTimeMillis();
         private boolean broken, done;
 
@@ -425,9 +738,9 @@ final class Vault implements Closeable {
             this.folder = folder;
             this.size = size;
             this.replace = replace;
-            file = new Held(disk.open(temp, Disk.Mode.NEW), stop);
+            file = new Held(with(looking, () -> disk.open(temp, Disk.Mode.NEW)), stop);
             try {
-                sealed = contents.writer(file, id);
+                sealed = contents.writer(file, id, header);
             } catch (IOException e) {
                 close();
                 throw e;
@@ -467,15 +780,21 @@ final class Vault implements Closeable {
                         + (size < 0 ? "?" : size) + " bytes.");
             }
             sealed.close();
-            byte[] label = with(looking, () -> new Label(false, 1, modified, id, folder, name).seal(labelKey));
+            Label l = Label.file(modified, id, folder, name, written, header);
+            byte[] label = with(looking, () -> l.seal(labelKey));
             file.write(ByteBuffer.wrap(label), 0);
-            file.write(ByteBuffer.wrap(label), Label.SIZE);
+            file.write(ByteBuffer.wrap(label), second(l));
             file.sync();
             file.close();
             with(changing, () -> {
-                if (!disk.has(folder(folder))) throw noFolder(path);
+                // A copy of the vault that was put back in the meantime can have another folder with this name.
+                if (!folder(FilePath.parent(path)).equals(folder)) throw noFolder(path);
+                needPlace(folder);
                 String place = place(folder, name);
-                if (checkFree(place, path, replace)) settle();
+                if (checkFree(place, path, replace)) {
+                    settle();
+                    dropCopies(place);
+                }
                 disk.move(temp, place);
                 done = unsettled = true;
                 disk.sync(folder(folder));
@@ -496,7 +815,7 @@ final class Vault implements Closeable {
         if (path.equals("/")) throw exists(path);
         with(changing, () -> {
             Id in = folder(FilePath.parent(path));
-            if (at(place(in, FilePath.name(path))) != null) throw exists(path);
+            if (look(place(in, FilePath.name(path))) != null) throw exists(path);
             needPlace(in);
             Id id = Id.random();
             disk.makeFolder(folder(id));
@@ -514,13 +833,14 @@ final class Vault implements Closeable {
 
     /** Puts a folder that has its place in "data" already under a name into another one. */
     void addFolder(Id id, Id in, String name) throws IOException {
-        byte[] label = new Label(true, 1, System.currentTimeMillis(), id, in, name).seal(labelKey);
+        Label l = Label.folder(1, System.currentTimeMillis(), id, in, name);
+        byte[] label = l.seal(labelKey);
         String temp = newName();
         boolean done = false;
         try {
             try (Disk.Handle h = disk.open(temp, Disk.Mode.NEW)) {
                 h.write(ByteBuffer.wrap(label), 0);
-                h.write(ByteBuffer.wrap(label), Label.SIZE);
+                h.write(ByteBuffer.wrap(label), second(l));
                 h.sync();
             }
             disk.move(temp, place(in, name));
@@ -548,7 +868,7 @@ final class Vault implements Closeable {
             }
             Id newFolder = folder(FilePath.parent(to));
             String b = place(newFolder, FilePath.name(to));
-            if (at(b) != null) throw exists(to);
+            if (look(b) != null) throw exists(to);
             needPlace(newFolder);
             rename(a, l, label, newFolder, FilePath.name(to));
             return null;
@@ -559,9 +879,11 @@ final class Vault implements Closeable {
     void rename(String from, Labels l, Label label, Id folder, String name) throws IOException {
         String to = place(folder, name);
         settle();
-        label(from, new Label(label.isFolder, l.count() + 1, label.modified, label.id, folder, name), l.unused(label));
+        label(from, label.next(l.newest().count + 1, label.modified, folder, name), l.unused(label));
         disk.move(from, to);
         folders.remove(from);
+        List<String> second = copies.remove(from);
+        if (second != null) copies.put(to, second);
         disk.sync(parent(to));
         if (!parent(from).equals(parent(to))) disk.sync(parent(from));
     }
@@ -570,12 +892,14 @@ final class Vault implements Closeable {
         stop.check();
         if (path.equals("/")) throw new SourceException(Kind.DENIED, "The vault itself can't be deleted from inside.");
         with(changing, () -> {
+            if (!isInOrder()) Checkup.order(this);
             String place = place(path);
             Labels l = at(place);
             if (l == null) throw missing(path);
             Label label = here(l, path);
             settle();
             if (!label.isFolder) {
+                dropCopies(place);
                 disk.delete(place);
                 return null;
             }
@@ -592,6 +916,11 @@ final class Vault implements Closeable {
         });
     }
 
+    private void dropCopies(String place) {
+        List<String> all = copies.remove(place);
+        if (all != null) all.forEach(this::remove);
+    }
+
     void setTime(String path, long modified, Stop stop) throws IOException {
         stop.check();
         if (path.equals("/")) return;
@@ -601,26 +930,33 @@ final class Vault implements Closeable {
             if (l == null) throw missing(path);
             Label old = here(l, path);
             clearOld(l);
-            int first = l.unused(old);
-            label(place, new Label(old.isFolder, l.count() + 1, modified, old.id, old.folder, old.name), first, Label.SIZE - first);
+            long first = l.unused(old);
+            label(place, old.next(l.newest().count + 1, modified, old.folder, old.name), first, second(old) - first);
             return null;
         });
     }
 
     /** Writes a label to one or both of its two places, one after the other, so that one is always whole. */
-    void label(String place, Label label, int... starts) throws IOException {
+    void label(String place, Label label, long... starts) throws IOException {
         byte[] sealed = label.seal(labelKey);
         try (Disk.Handle h = disk.open(place, Disk.Mode.CHANGE)) {
-            for (int at : starts) {
+            for (long at : starts) {
                 h.write(ByteBuffer.wrap(sealed), at);
                 h.sync();
             }
         }
     }
 
-    void put(KeyFile k) throws IOException {
-        put(COPY, k.bytes());
-        put(KEY, k.bytes());
+    /** Where the second label of a file has its place. */
+    static long second(Label l) {
+        return l.isFolder ? Label.SIZE : Contents.sealedSize(l.size) - Label.SIZE;
+    }
+
+    private void putKey(String name, KeyFile k) throws IOException {
+        put(name, k.bytes());
+        List<Object> now = new ArrayList<>(marks);
+        now.set(name.equals(KEY) ? 0 : 1, disk.mark(name));
+        marks = now;
     }
 
     private void put(String name, byte[] bytes) throws IOException {
@@ -634,10 +970,19 @@ final class Vault implements Closeable {
     }
 
     /** Programs that copy a vault can leave out empty folders. They come back when something goes into them. */
-    void needPlace(Id folder) throws IOException {
-        if (disk.has(folder(folder))) return;
-        disk.makeFolder(folder(folder));
-        disk.sync(DATA);
+    private void needPlace(Id folder) throws IOException {
+        if (seen.contains(folder) && !disk.has(folder(folder))) {
+            throw new Lost("Something has just taken away a part of this vault. Maybe it is moving the vault's folder.");
+        }
+        makePlace(folder);
+    }
+
+    void makePlace(Id folder) throws IOException {
+        if (!disk.has(folder(folder))) {
+            disk.makeFolder(folder(folder));
+            disk.sync(DATA);
+        }
+        seen.add(folder);
     }
 
     /** For things that nobody needs any more. If one stays, the next opening or a check finds it. */
@@ -656,9 +1001,15 @@ final class Vault implements Closeable {
      */
     static String home(String path) {
         String in = FilePath.parent(path), above = in == null ? null : FilePath.parent(in), top = above == null ? null : FilePath.parent(above);
-        if (in != null && PIECES.contains(FilePath.name(path))) return in;
-        if (above != null && (FilePath.name(in).equals(DATA) || FilePath.name(in).equals(NEW))) return above;
-        return top != null && FilePath.name(above).equals(DATA) ? top : null;
+        if (in != null && isPiece(FilePath.name(path))) return in;
+        if (above != null && (FilePath.name(in).equalsIgnoreCase(DATA) || FilePath.name(in).equalsIgnoreCase(NEW))) return above;
+        return top != null && FilePath.name(above).equalsIgnoreCase(DATA) ? top : null;
+    }
+
+    /** Not every storage tells "A" from "a", and some programs make capitals of short names. */
+    private static boolean isPiece(String name) {
+        for (String s : new String[] {README, HIDE, DATA, NEW}) if (name.equalsIgnoreCase(s)) return true;
+        return isKey(name);
     }
 
     static String newName() {
@@ -687,9 +1038,13 @@ final class Vault implements Closeable {
         String in = folder(folder);
         List<String> all = new ArrayList<>();
         disk.list(in, n -> {
-            if (Crypto.fromBase32(n, NAME_BYTES) != null) all.add(in + "/" + n);
+            if (isItem(n)) all.add(in + "/" + n);
         });
         return all;
+    }
+
+    static boolean isItem(String name) {
+        return Crypto.fromBase32(name, NAME_BYTES) != null;
     }
 
     private Id folder(String path) throws IOException {
@@ -704,36 +1059,59 @@ final class Vault implements Closeable {
         for (String p : FilePath.chain(path)) {
             if (p.equals("/")) continue;
             String place = place(way.get(way.size() - 1), FilePath.name(p));
-            Id id = folders.get(place);
-            if (id == null) {
-                Labels l = at(place);
+            Object mark = disk.mark(place);
+            Way known = folders.get(place);
+            if (known == null || !known.mark.equals(mark)) {
+                Labels l = look(place);
                 Label label = l == null ? null : here(l, p);
-                if (label == null || !label.isFolder) throw noFolder(path);
-                id = label.id;
-                folders.put(place, id);
+                if (mark == null || label == null || !label.isFolder) throw noFolder(path);
+                folders.put(place, known = new Way(label.id, mark));
             }
-            if (way.contains(id)) throw damaged(p);
-            way.add(id);
+            if (way.contains(known.id)) throw damaged(p);
+            way.add(known.id);
         }
         return way;
     }
 
-    /** The two labels at the start of a file on the storage. One that is damaged or not of this vault is null. */
+    /** The two labels of a file on the storage. One that is damaged or not of this vault is null. */
     final class Labels {
         final Label first, second;
         /** The newest one that belongs to this place, or null. */
         final Label here;
-        final long length;
+        /** Why the storage couldn't read a part of them, now at least. Or null. */
+        final SourceException trouble;
+        /** Both look whole, and yet this vault's key opens none of them. So they are another vault's. */
+        final boolean foreign;
 
-        Labels(String place, Disk.Handle h) throws IOException {
+        /** Quick is for looking only. A file whose first label belongs to this place has all that it takes. */
+        Labels(String place, Disk.Handle h, boolean quick) throws IOException {
             byte[] b = new byte[2 * Label.SIZE];
-            length = h.size();
-            h.read(ByteBuffer.wrap(b), 0);
+            SourceException atStart = fill(b, 0, h, 0), atEnd = null;
             first = Label.open(labelKey, b, 0);
-            boolean same = Arrays.equals(b, 0, Label.SIZE, b, Label.SIZE, b.length);
-            second = same ? first : Label.open(labelKey, b, Label.SIZE);
+            if (quick && first != null && !first.isFolder && fits(first, place)) {
+                here = second = first;
+                trouble = null;
+                foreign = false;
+                return;
+            }
+            long end = first != null ? second(first) : h.size() - Label.SIZE;
+            if (end >= Label.SIZE) atEnd = fill(b, Label.SIZE, h, end);
+            trouble = atStart != null ? atStart : atEnd;
+            second = Arrays.equals(b, 0, Label.SIZE, b, Label.SIZE, b.length) ? first : Label.open(labelKey, b, Label.SIZE);
+            foreign = newest() == null && Label.starts(b, 0) && Label.starts(b, Label.SIZE);
             Label newer = newest(), older = newer == first ? second : first;
             here = fits(newer, place) ? newer : fits(older, place) ? older : null;
+        }
+
+        /** Where the storage has a bad spot, it stays empty. Returns why. */
+        private SourceException fill(byte[] b, int to, Disk.Handle h, long at) throws IOException {
+            try {
+                h.read(ByteBuffer.wrap(b, to, Label.SIZE), at);
+                return null;
+            } catch (SourceException e) {
+                if (e.kind != Kind.DAMAGED) throw e;
+                return e;
+            }
         }
 
         private boolean fits(Label l, String place) throws SourceException {
@@ -744,20 +1122,20 @@ final class Vault implements Closeable {
             return first == null || second != null && second.count > first.count ? second : first;
         }
 
-        long count() {
-            return newest().count;
-        }
-
-        /** Where the label starts that isn't this one. */
-        int unused(Label used) {
-            return used == first ? Label.SIZE : 0;
+        /** Where the label has its place that isn't this one. */
+        long unused(Label used) {
+            return used == first ? second(used) : 0;
         }
     }
 
     /** Null if nothing is there. */
     Labels labels(String place) throws IOException {
+        return labels(place, false);
+    }
+
+    private Labels labels(String place, boolean quick) throws IOException {
         try (Disk.Handle h = disk.open(place, Disk.Mode.READ)) {
-            return new Labels(place, h);
+            return new Labels(place, h, quick);
         } catch (SourceException e) {
             if (e.kind == Kind.NOT_FOUND) return null;
             throw e;
@@ -769,7 +1147,15 @@ final class Vault implements Closeable {
      * places. Whoever deletes what looks like a second copy would delete the only one, so the old place counts as empty.
      */
     private Labels at(String place) throws IOException {
-        Labels l = labels(place);
+        return at(labels(place, false));
+    }
+
+    /** Enough to know what is there, but not to change it. */
+    private Labels look(String place) throws IOException {
+        return at(labels(place, true));
+    }
+
+    private Labels at(Labels l) throws IOException {
         if (l == null || l.here == null || !l.here.isFolder || l.here == l.newest()) return l;
         return sameFolder(l.newest(), l.here) ? null : l;
     }
@@ -785,7 +1171,7 @@ final class Vault implements Closeable {
 
     /** Whether the place that the one label names has the folder that the other one is for. */
     private boolean sameFolder(Label there, Label folder) throws IOException {
-        Labels l = labels(place(there.folder, there.name));
+        Labels l = labels(place(there.folder, there.name), true);
         return l != null && l.here != null && l.here.id.equals(folder.id);
     }
 

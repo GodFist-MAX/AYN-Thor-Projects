@@ -280,7 +280,7 @@ public class CrashTest {
                 // Opening it makes the two key files the same again, so the old password is out.
                 Check.same(null, Vault.open(left, OLD, null));
                 Check.same(content, content(fresh));
-                Check.same(left.get(Vault.KEY), left.get(Vault.COPY));
+                Check.same(left.get(Vault.KEY), left.get(Vault.ownKey(known.vault)));
             }
             if (!died) break;
         }
@@ -324,11 +324,21 @@ public class CrashTest {
     /** Anything in any order, for as long as it takes until something ends it, several times in a row. */
     @Test(seconds = 300)
     public void anythingInAnyOrder() throws IOException {
+        anything(false);
+    }
+
+    /** The app lives on then, and tries to tidy up behind a job that failed. */
+    @Test(seconds = 300)
+    public void aCardThatIsPulledOut() throws IOException {
+        anything(true);
+    }
+
+    private void anything(boolean pulled) throws IOException {
         int runs = Integer.getInteger("vault.runs", 400), firstRun = Integer.getInteger("vault.first", 0);
         int[] done = new int[7];
         for (int run = firstRun; run < firstRun + runs; run++) {
             Random r = new Random(run);
-            FakeDisk d = base.afterKill(run % 2 == 1);
+            FakeDisk d = base.afterKill(pulled || run % 2 == 1);
             Set<String> deleted = new HashSet<>();
             log.clear();
             int[] next = {100};
@@ -336,16 +346,24 @@ public class CrashTest {
                 Vault v = Vault.open(d, master, known);
                 Checkup.tidy(v, Stop.NEVER);
                 Map<String, String> before = content(v), after = before;
-                d.dieAfter(1 + r.nextInt(400));
+                if (pulled) d.outAfter(1 + r.nextInt(400));
+                else d.dieAfter(1 + r.nextInt(400));
                 try {
                     while (true) {
                         before = after;
                         after = anything(v, before, r, next, deleted, done);
+                        // Something that only tidies up doesn't say when it failed.
+                        if (d.isOut()) break;
                     }
                 } catch (Next e) {
                     after = e.after;
                 }
-                boolean cut = r.nextBoolean();
+                if (pulled) {
+                    Check.fails(Kind.LOCKED, () -> v.makeFolder("/more", Stop.NEVER));
+                    Check.fails(Kind.LOCKED, () -> v.list("/", i -> { }, Stop.NEVER));
+                    v.close();
+                }
+                boolean cut = pulled || r.nextBoolean();
                 d = cut ? d.afterPowerCut(r) : d.afterKill();
                 String when = "run " + run + ", life " + life + (cut ? ", power cut" : "");
                 Map<String, String> found, old = before, fresh = after;
@@ -440,6 +458,9 @@ public class CrashTest {
         try {
             act.on(v);
         } catch (FakeDisk.Dead e) {
+            throw new Next(then);
+        } catch (SourceException e) {
+            if (e.kind != Kind.OFFLINE && e.kind != Kind.LOCKED) throw e;
             throw new Next(then);
         }
         done[what]++;

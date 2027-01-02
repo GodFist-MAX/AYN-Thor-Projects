@@ -34,8 +34,8 @@ public class FormatTest {
 
     static {
         THERE.put("/nothing.txt", 0);
-        THERE.put("/one piece.bin", 57_288);
-        THERE.put("/two pieces.bin", 57_289);
+        THERE.put("/one piece.bin", 61_424);
+        THERE.put("/two pieces.bin", 61_425);
         THERE.put("/Bücher", FOLDER);
         THERE.put("/Bücher/a folder with nothing in it", FOLDER);
         THERE.put("/Bücher/2026", FOLDER);
@@ -110,7 +110,7 @@ public class FormatTest {
         s.lock();
         Check.that(s.unlock(PASSWORD.toCharArray(), null), "the password again");
         Check.same(contents(9), SourceContract.read(s, "/Bücher/new.txt"));
-        Check.same(contents(57_288), SourceContract.read(s, "/Bücher/one piece.bin"));
+        Check.same(contents(61_424), SourceContract.read(s, "/Bücher/one piece.bin"));
         s.lock();
     }
 
@@ -152,16 +152,19 @@ public class FormatTest {
         // One byte in the second of the two pieces, and a key file that is gone.
         File big = null;
         for (File folder : new File(today, "data").listFiles()) {
-            for (File f : folder.listFiles()) if (f.length() > 65_536) big = f;
+            for (File f : folder.listFiles()) if (f.length() > Contents.sealedSize(61_424)) big = f;
         }
         byte[] b = Files.readAllBytes(big.toPath());
-        b[b.length - 1] ^= 1;
+        b[65_536] ^= 1;
         Files.write(big.toPath(), b);
         Check.that(new File(today, Vault.KEY).delete(), "the key file");
         File rest = new File(Check.folder(), "rest");
         said = read(today, PASSWORD, rest);
-        Check.that(said.startsWith("1 ") && said.contains("4 files in 3 folders") && said.contains("Left out: two pieces.bin: is damaged"), said);
-        Check.that(new File(rest, "one piece.bin").exists() && !new File(rest, "two pieces.bin").exists(), "only what is whole");
+        Check.that(said.startsWith("1 ") && said.contains("5 files in 3 folders") && said.contains("Not whole: two pieces.bin: is damaged. 1 byte of 61425"), said);
+        Check.that(new File(rest, "one piece.bin").exists() && !new File(rest, "two pieces.bin").exists(), "only what is whole keeps its name");
+        byte[] left = contents(61_425);
+        left[61_424] = 0;
+        Check.same(left, Files.readAllBytes(new File(rest, "two pieces (damaged).bin").toPath()));
     }
 
     private static void compare(File out) throws IOException {

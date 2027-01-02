@@ -48,6 +48,12 @@ interface Disk {
 
     boolean has(String name) throws IOException;
 
+    /** How long a file is, or -1 if there is none with this name. */
+    long size(String name) throws IOException;
+
+    /** Something that is another one once the file was replaced or written. Null if the file isn't there. */
+    Object mark(String name) throws IOException;
+
     /** Returns when the storage has the names in this folder as they are now. */
     void sync(String folder) throws IOException;
 

@@ -11,9 +11,9 @@ import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.List;
 
-/** The list of vaults, and how it follows folders that other apps rename, move and copy. */
+/** The list of vaults, and how it follows folders that other apps rename, move and copy. Nothing takes the app's copy of a key file away. */
 public class VaultListTest {
-    private static final char[] PASSWORD = "four loud clocks".toCharArray();
+    private static final char[] PASSWORD = "four loud clocks".toCharArray(), OTHER = "two quiet bells".toCharArray();
 
     private final File place = Check.folder(), file = new File(place, "app/vaults");
     private final VaultList list = new VaultList(file);
@@ -25,17 +25,33 @@ public class VaultListTest {
         return f;
     }
 
-    private static void copy(File from, File to) throws IOException {
-        Files.copy(from.toPath(), to.toPath());
-        File[] in = from.listFiles();
-        if (in != null) for (File f : in) copy(f, new File(to, f.getName()));
+    private File renamed(File f, String name) {
+        File to = new File(place, name);
+        Check.that(to.getParentFile().isDirectory() || to.getParentFile().mkdirs(), name);
+        Check.that(f.renameTo(to), name);
+        return to;
+    }
+
+    private static void delete(File f) {
+        File[] in = f.listFiles();
+        if (in != null) for (File i : in) delete(i);
+        Check.that(f.delete(), f.getPath());
+    }
+
+    private static void withoutKeyFiles(File vault) {
+        for (File f : vault.listFiles()) if (Vault.isKey(f.getName())) Check.that(f.delete(), f.getName());
+    }
+
+    /** What the app knows after a restart. */
+    private Known later(Known k) {
+        return new VaultList(file).get(k.id);
     }
 
     @Test
     public void keepsWhatItKnows() throws IOException {
         Check.same(0, list.all().size());
         Known a = list.find(vault("a")), b = list.find(vault("b"));
-        list.put(b.with(new byte[] {1, 2, 3}));
+        list.seal(b.id, new byte[] {1, 2, 3});
 
         VaultList later = new VaultList(file);
         List<Known> all = later.all();
@@ -64,10 +80,10 @@ public class VaultListTest {
     /** Whoever opens the folder under its new name sees the same vault, and not a second one. */
     @Test
     public void knowsAFolderThatWasMoved() throws IOException {
-        File a = vault("a"), b = new File(place, "deeper/b");
+        File a = vault("a");
         Known k = list.find(a);
-        list.put(k.with(new byte[] {7}));
-        Check.that(b.getParentFile().mkdir() && a.renameTo(b), "moved");
+        list.seal(k.id, new byte[] {7});
+        File b = renamed(a, "deeper/b");
         Known now = list.find(b);
         Check.same(k.id, now.id);
         Check.same(b, now.folder);
@@ -78,54 +94,277 @@ public class VaultListTest {
     @Test
     public void findsAFolderWithANewName() throws IOException {
         vault("other");
-        File a = vault("a"), b = new File(place, "Holiday");
+        File a = vault("a");
         Known k = list.find(a);
         Check.same(a, list.again(k).folder);
-        Check.that(a.renameTo(b), "renamed");
+        File b = renamed(a, "Holiday");
         Check.same(b, list.again(k).folder);
-        Check.same(b, new VaultList(file).get(k.id).folder);
+        Check.same(b, later(k).folder);
 
-        Check.that(b.renameTo(new File(place, "app/b")), "moved to where nobody looks");
+        File c = renamed(b, "app/b");
+        Check.same(null, list.again(list.get(k.id)), "nobody looks there");
+        Check.that(later(k).gone, "but it stays in the list");
+        Check.same(null, list.at(b));
+        Check.that(c.renameTo(b), "back");
         Check.same(b, list.again(list.get(k.id)).folder);
+        Check.that(!later(k).gone, "there again");
+    }
+
+    @Test
+    public void findsAFolderBelowOneWithANewName() throws IOException {
+        File a = vault("Safe/deeper/a");
+        vault("Other/deeper/a");
+        Known k = list.find(a);
+        renamed(new File(place, "Safe"), "Things");
+        Check.same(new File(place, "Things/deeper/a"), list.again(k).folder);
+    }
+
+    /** One of them is a backup, and changes must not go in there only because it looks the same. */
+    @Test
+    public void takesNoneOfTwo() throws IOException {
+        File a = vault("a");
+        Known k = list.find(a);
+        for (String name : new String[] {"b", "c"}) Copies.copy(a, new File(place, name));
+        delete(a);
+        Check.same(null, list.again(k));
+        Check.same(a, later(k).folder);
+        Check.same(k.id, list.find(new File(place, "c")).id, "the user says which one it is");
+        Check.that(!later(k).gone, "there again");
     }
 
     @Test
     public void aCopyIsAVaultOfItsOwn() throws IOException {
         File a = vault("a"), b = new File(place, "b");
         Known k = list.find(a);
-        copy(a, b);
+        Copies.copy(a, b);
         Known copy = list.find(b);
         Check.that(!copy.id.equals(k.id), "another id");
         Check.same(a, list.get(k.id).folder);
 
         // With both known, one that is gone is not taken for the other.
-        Check.that(a.renameTo(new File(place, "app/a")), "gone");
-        Check.same(a, list.again(k).folder);
+        renamed(a, "app/a");
+        Check.same(null, list.again(k));
         Check.same(copy.id, list.find(b).id);
         Check.same(2, list.all().size());
+        Check.same(a, later(k).folder);
     }
 
+    /** Without the card, nobody knows whether the vault is still on it. */
+    @Test
+    public void aCopyOfAVaultOnACardThatIsOut() throws IOException {
+        boolean[] in = {true};
+        VaultList list = new VaultList(file, f -> in[0] || !f.getName().equals("a"));
+        File a = vault("a"), b = new File(place, "b");
+        Known k = list.find(a);
+        Copies.copy(a, b);
+        File away = renamed(a, "app/a");
+        in[0] = false;
+        Check.fails(Kind.OFFLINE, () -> list.again(k));
+        Check.that(!list.refresh(), "no news");
+        Check.that(!later(k).gone, "nobody knows");
+        Check.that(!list.find(b).id.equals(k.id), "an entry of its own");
+        in[0] = true;
+        Check.that(away.renameTo(a), "back");
+        Check.same(a, list.again(k).folder);
+    }
+
+    /** Another vault has come to the place of this one. The key file of the first one stays, also if it is the last one there is. */
     @Test
     public void anotherVaultInTheSameFolder() throws IOException {
         File a = vault("a");
         Known k = list.find(a);
-        Check.that(a.renameTo(new File(place, "app/a")), "away");
+        list.seal(k.id, new byte[] {7});
+        File away = renamed(a, "app/a");
         vault("a");
         Known now = list.find(a);
         Check.that(!now.id.equals(k.id), "another vault");
-        Check.same(1, list.all().size());
+        Check.same(now.id, list.at(a).id);
+        Check.that(later(k).gone && later(k).key.equals(k.key), "the first one is still known");
+        Check.same(new byte[] {7}, later(k).sealed);
+        Check.same(now.id, list.find(a).id);
+        Check.same(2, list.all().size());
+
+        Known back = list.find(away);
+        Check.same(k.id, back.id);
+        Check.that(!back.gone && back.sealed != null, "and it is back with everything that the app knew");
+        Check.same(2, new VaultList(file).all().size());
     }
 
     @Test
     public void aKnownFolderWithoutItsKeyFiles() throws IOException {
         File a = vault("a");
         Known k = list.find(a);
-        for (String n : new String[] {Vault.KEY, Vault.COPY}) Check.that(new File(a, n).delete(), n);
+        withoutKeyFiles(a);
         Check.same(k.id, list.find(a).id, "the app's copy is enough");
+        Check.same(k.id, list.again(k).id);
 
-        Check.that(new File(a, Vault.DATA).renameTo(new File(place, "app/data")), "now the vault is gone");
+        File data = new File(a, Vault.DATA), away = new File(place, "app/data");
+        Check.that(data.renameTo(away), "now the vault is gone");
         Check.fails(Kind.NOT_FOUND, () -> list.find(a));
         Check.same(null, list.at(a));
+        Check.fails(Kind.NOT_FOUND, () -> list.find(a));
+        Check.that(later(k).gone && later(k).key.equals(k.key), "its key file is still known");
+
+        // A card with a fault can show a folder in many ways, one after the other.
+        Check.that(away.renameTo(data), "back");
+        Check.same(k.id, list.find(a).id);
+        Check.same(k.id, list.at(a).id);
+    }
+
+    @Test
+    public void damagedKeyFiles() throws IOException {
+        File a = vault("a");
+        Known k = list.find(a);
+        for (File f : a.listFiles()) if (Vault.isKey(f.getName())) Files.write(f.toPath(), new byte[KeyFile.SIZE]);
+        Check.same(k.id, list.find(a).id);
+        Check.same(k.id, list.again(k).id);
+        VaultSource s = new VaultSource(k.id, a);
+        Check.that(s.unlock(PASSWORD, list.keys(k), false), "the app's copy opens it");
+        s.lock();
+    }
+
+    /** A card doesn't tell "A" from "a". Elsewhere, both can be there, and then the key file says which one it is. */
+    @Test
+    public void onlyTheLettersHaveChanged() throws IOException {
+        File a = vault("vault");
+        Known k = list.find(a);
+        File b = renamed(a, "Vault");
+        Check.same(k.id, list.at(b).id);
+        Check.same(k.id, list.find(b).id);
+        Check.same(b, later(k).folder);
+        Check.same(1, list.all().size());
+    }
+
+    @Test
+    public void goesAlongWithAFolder() throws IOException {
+        Known a = list.find(vault("Safe/a")), b = list.find(vault("Safe/deeper/b")), c = list.find(vault("Safer/c"));
+        Check.that(list.moved(new File(place, "safe"), new File(place, "Things")), "two went along");
+        Check.same(new File(place, "Things/a"), later(a).folder);
+        Check.same(new File(place, "Things/deeper/b"), later(b).folder);
+        Check.same(c.folder, later(c).folder);
+        Check.that(!list.moved(new File(place, "Things/a/data/x"), new File(place, "x")), "only a file in a vault");
+        Check.that(!list.moved(new File(place, "nothing"), new File(place, "x")), "nothing known");
+
+        File trash = new File(place, ".thorfiles/trash/20270102T032455123Z-7/1/a");
+        Check.that(list.moved(new File(place, "Things/a"), trash), "into the trash");
+        Check.that(later(a).gone && VaultList.isInTrash(later(a).folder), "gone");
+        Check.same(null, list.at(trash));
+        Check.that(!list.refresh() || later(a).gone, "still in the trash");
+        Check.that(list.moved(trash, new File(place, "Things/a")), "undo");
+        Check.same(a.folder.getName(), later(a).folder.getName());
+        Check.that(!later(a).gone, "back");
+    }
+
+    /** What was at this place before doesn't go along with what is there now. */
+    @Test
+    public void onlyWhatIsThereGoesAlong() throws IOException {
+        File a = vault("a");
+        Known first = list.find(a);
+        renamed(a, "app/a");
+        Known second = list.find(vault("a"));
+        Check.that(list.moved(a, new File(place, "b")), "moved");
+        Check.same(a, later(first).folder);
+        Check.same(new File(place, "b"), later(second).folder);
+    }
+
+    @Test
+    public void looksWhoIsThere() throws IOException {
+        File a = vault("a");
+        Known k = list.find(a);
+        list.find(vault("b"));
+        Check.that(!list.refresh(), "no news");
+        File away = renamed(a, "app/a");
+        Check.that(list.refresh() && later(k).gone, "gone");
+        Check.that(!list.refresh(), "no news");
+        Check.that(away.renameTo(a) && list.refresh() && !later(k).gone, "back");
+    }
+
+    /** An unsaved text only remembers the vault's id and a path. It has to find its place again. */
+    @Test
+    public void aVaultThatIsAddedAgainHasTheSameId() throws IOException {
+        File a = vault("a"), b = new File(place, "b");
+        Known k = list.find(a);
+        list.seal(k.id, new byte[] {7});
+        list.remove(k.id);
+        Check.same(null, later(k));
+        Known again = list.find(a);
+        Check.same(k.id, again.id);
+        Check.same(null, again.sealed, "the fingerprint is gone with the first one");
+
+        list.remove(k.id);
+        a = renamed(a, "deeper/c");
+        Check.same(k.id, new VaultList(file).find(a).id, "after a restart and with another name");
+        Check.that(!new VaultList(file).find(vault("d")).id.equals(k.id), "another vault has another one");
+
+        // Only one of two copies can have it. The other one keeps its own, whatever happens to the first one.
+        VaultList later = new VaultList(file);
+        Copies.copy(a, b);
+        Known copy = later.find(b);
+        Check.that(!copy.id.equals(k.id) && copy.id.startsWith(VaultSource.PREFIX + "-"), "another id");
+        later.remove(k.id);
+        Check.same(copy.id, later.find(b).id);
+        Check.same(k.id, later.find(a).id);
+        Check.same(3, later.all().size());
+    }
+
+    /** Two vaults were copied over each other. Each password opens its own one, and each of them has its own entry. */
+    @Test
+    public void thePasswordOfTheOtherVaultInTheFolder() throws IOException {
+        File a = vault("a"), b = new File(place, "b");
+        Check.that(b.mkdir(), "b");
+        Vault.create(new FolderDisk(b), OTHER, SlowKeyTest.QUICK, "").close();
+        Known first = list.find(a);
+        list.seal(first.id, new byte[] {7});
+        KeyFile theirs = VaultSource.look(b);
+        Copies.merge(b, a, Copies.There.REPLACE);
+        Check.same(first.id, list.find(a).id);
+
+        VaultSource s = new VaultSource(first.id, a);
+        Check.that(s.unlock(OTHER, list.keys(first), false), "the other one opens");
+        Known other = list.opened(first.id, s.keyFile());
+        s.lock();
+        Check.same(2, new VaultList(file).all().size());
+        Check.that(!other.id.equals(first.id) && other.key.equals(theirs) && other.folder.equals(a) && !other.gone, "it has its own entry");
+        Check.that(later(first).key.equals(first.key) && later(first).sealed != null && !later(first).gone, "the first one is as it was");
+        Check.same(Arrays.asList(theirs, first.key), list.keys(other));
+        list.remove(other.id);
+        Check.same(other.id, list.opened(first.id, theirs).id, "the same id again");
+
+        // And the other way round. No third entry comes up.
+        s = new VaultSource(other.id, a);
+        Check.that(s.unlock(PASSWORD, list.keys(other), false), "the first one opens");
+        Check.same(first.id, list.opened(other.id, s.keyFile()).id);
+        s.lock();
+        Check.same(2, list.all().size());
+        Check.same(first.key, later(first).key);
+        Check.same(theirs, later(other).key);
+
+        list.remove(first.id);
+        Check.same(null, list.opened(first.id, theirs), "the user took it off the list");
+        Check.same(1, list.all().size());
+    }
+
+    @Test
+    public void anOpeningWithTheSamePasswordChangesNothing() throws IOException {
+        Known k = list.find(vault("a"));
+        list.seal(k.id, new byte[] {7});
+        list.opened(k.id, k.key);
+        Check.same(1, list.all().size());
+        Check.same(new byte[] {7}, later(k).sealed);
+    }
+
+    /** A vault can be opened to make room on the device. */
+    @Test
+    public void whatCannotBeStoredCountsForNow() throws IOException {
+        Files.write(new File(place, "app").toPath(), new byte[1]);
+        File a = vault("a");
+        Known k = list.find(a);
+        Check.same(k.id, list.find(a).id);
+        Check.same(0, new VaultList(file).all().size());
+        Check.fails(Kind.NO_SPACE, () -> list.seal(k.id, new byte[1]));
+        Check.that(new File(place, "app").delete(), "room again");
+        list.seal(k.id, new byte[1]);
+        Check.same(k.id, new VaultList(file).all().get(0).id);
     }
 
     @Test

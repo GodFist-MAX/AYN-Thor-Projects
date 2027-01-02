@@ -12,53 +12,62 @@ import java.nio.channels.NonWritableChannelException;
 import java.nio.channels.SeekableByteChannel;
 import java.security.GeneralSecurityException;
 
-/** What is in the files: Tink's streaming encryption in pieces of 64 KB, after the two labels. */
+/**
+ * What is in the files: Tink's streaming encryption in pieces of 64 KB, between the two labels. The header that Tink
+ * starts with lies in the labels. Without it nothing can be read, and there it is safe from a bad spot.
+ */
 final class Contents {
-    static final int PIECE = 65536, START = 2 * Label.SIZE, HEADER = 40;
-    private static final int FIRST = PIECE - START - HEADER - Crypto.TAG;
+    static final int PIECE = 65536, START = Label.SIZE, HEADER = 40;
+    private static final int FIRST = PIECE - START - Crypto.TAG;
 
     private final AesGcmHkdfStreaming streaming;
 
     Contents(byte[] key) {
         try {
-            streaming = new AesGcmHkdfStreaming(key, "HmacSha256", Crypto.KEY, PIECE, START);
+            // For Tink, the header has its place right before the first piece.
+            streaming = new AesGcmHkdfStreaming(key, "HmacSha256", Crypto.KEY, PIECE, START - HEADER);
         } catch (GeneralSecurityException e) {
             throw new IllegalStateException(e);
         }
     }
 
-    /** How long the contents of a file are that has this length on the storage, or -1 if no whole file has. */
-    static long plainSize(long length) {
-        long pieces = (length + PIECE - 1) / PIECE;
-        long plain = length - START - HEADER - pieces * Crypto.TAG;
-        long last = length - (pieces - 1) * PIECE;
-        return plain < 0 || last < Crypto.TAG ? -1 : plain;
-    }
-
+    /** How long a file with contents of this size is on the storage, with both labels. */
     static long sealedSize(long plain) {
         long pieces = plain <= FIRST ? 1 : 1 + (plain - FIRST + PIECE - Crypto.TAG - 1) / (PIECE - Crypto.TAG);
-        return START + HEADER + plain + pieces * Crypto.TAG;
+        return START + plain + pieces * Crypto.TAG + Label.SIZE;
     }
 
-    /** Takes what belongs into the file. Closing it writes the last piece, and leaves the file itself open. */
-    OutputStream writer(Disk.Handle file, Id item) throws IOException {
+    /** How much fits into a file that is this long on the storage. The other way round of {@link #sealedSize}. */
+    static long plainSize(long sealed) {
+        long body = sealed - START - Label.SIZE;
+        if (body <= FIRST + Crypto.TAG) return Math.max(0, body - Crypto.TAG);
+        long rest = body - FIRST - Crypto.TAG;
+        return FIRST + rest / PIECE * (PIECE - Crypto.TAG) + Math.max(0, rest % PIECE - Crypto.TAG);
+    }
+
+    /**
+     * Takes what belongs into the file. Closing it writes the last piece, and leaves the file itself open. The header
+     * for the label is there at once.
+     */
+    OutputStream writer(Disk.Handle file, Id item, byte[] header) throws IOException {
         try {
-            return streaming.newEncryptingStream(new Out(file), item.bytes);
+            return streaming.newEncryptingStream(new Out(file, header), item.bytes);
         } catch (GeneralSecurityException e) {
             throw new IllegalStateException(e);
         }
     }
 
-    /** Checks the last piece at once, so that a file that was cut off or made longer never opens. */
-    SeekableByteChannel reader(Disk.Handle file, Id item) throws IOException {
-        if (plainSize(file.size()) < 0) throw new Changed(null);
+    /** Where the piece ends that has this byte of the contents. When a storage loses something, it is always whole pieces. */
+    static long pieceEnd(long at) {
+        int each = PIECE - Crypto.TAG;
+        return at < FIRST ? FIRST : FIRST + ((at - FIRST) / each + 1) * each;
+    }
+
+    /** Reading fails in the pieces that are damaged or cut off, and works in all others. */
+    SeekableByteChannel reader(Disk.Handle file, Label label) throws IOException {
         try {
-            In in = new In(file);
-            Reader r = new Reader(in, streaming.newSeekableDecryptingChannel(in, item.bytes));
-            r.position(r.size());
-            r.read(ByteBuffer.allocate(1));
-            r.position(0);
-            return r;
+            In in = new In(file, label);
+            return new Reader(in, streaming.newSeekableDecryptingChannel(in, label.id.bytes));
         } catch (GeneralSecurityException e) {
             throw new IllegalStateException(e);
         }
@@ -67,7 +76,7 @@ final class Contents {
     /** The storage gave everything that it was asked for, but that isn't what the app once wrote. */
     static final class Changed extends SourceException {
         Changed(Throwable cause) {
-            super(Kind.DAMAGED, "This file was damaged or changed in the vault's folder. It can't be shown.", cause);
+            super(Kind.DAMAGED, "This file was damaged or changed in the vault's folder. A check of the vault can save what is left of it.", cause);
         }
     }
 
@@ -90,7 +99,7 @@ final class Contents {
             IOException why = null;
             try {
                 int n = plain.read(to);
-                // Tink gives 0 if the file on the storage has become shorter since it was opened.
+                // Tink gives 0 if the file on the storage ends too early.
                 if (n != 0) return n;
             } catch (IOException e) {
                 why = e;
@@ -142,18 +151,26 @@ final class Contents {
     /** The file as Tink reads it. It keeps trouble with the storage apart from contents that don't check out. */
     private static final class In implements SeekableByteChannel {
         private final Disk.Handle file;
+        private final byte[] header;
         private final long size;
         private long at;
         private volatile boolean closed;
         private IOException trouble;
 
-        In(Disk.Handle file) throws IOException {
+        In(Disk.Handle file, Label label) {
             this.file = file;
-            this.size = file.size();
+            this.header = label.header;
+            this.size = sealedSize(label.size) - Label.SIZE;
         }
 
         @Override
         public int read(ByteBuffer to) throws IOException {
+            if (at < START) {
+                int from = (int) at - START + HEADER, n = Math.min(to.remaining(), HEADER - from);
+                to.put(header, from, n);
+                at += n;
+                return n;
+            }
             int start = to.position();
             trouble = null;
             try {
@@ -207,10 +224,12 @@ final class Contents {
 
     private static final class Out extends OutputStream {
         private final Disk.Handle file;
+        private final ByteBuffer header;
         private long at = START;
 
-        Out(Disk.Handle file) {
+        Out(Disk.Handle file, byte[] header) {
             this.file = file;
+            this.header = ByteBuffer.wrap(header);
         }
 
         @Override
@@ -220,8 +239,10 @@ final class Contents {
 
         @Override
         public void write(byte[] b, int from, int length) throws IOException {
-            file.write(ByteBuffer.wrap(b, from, length), at);
-            at += length;
+            int first = Math.min(header.remaining(), length), rest = length - first;
+            header.put(b, from, first);
+            if (rest > 0) file.write(ByteBuffer.wrap(b, from + first, rest), at);
+            at += rest;
         }
     }
 }

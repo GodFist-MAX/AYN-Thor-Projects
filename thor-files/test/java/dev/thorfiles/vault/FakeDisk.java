@@ -35,6 +35,8 @@ final class FakeDisk implements Disk {
         final boolean folder;
         byte[] now = new byte[0], safe = new byte[0];
         final List<long[]> unsafe = new ArrayList<>();
+        /** From where to where the storage can't read it. */
+        long spotFrom, spotTo;
 
         Node(boolean folder) {
             this.folder = folder;
@@ -44,6 +46,8 @@ final class FakeDisk implements Disk {
             Node n = new Node(folder);
             n.now = bytes;
             n.safe = bytes;
+            n.spotFrom = spotFrom;
+            n.spotTo = spotTo;
             return n;
         }
     }
@@ -80,13 +84,13 @@ final class FakeDisk implements Disk {
     private final Map<String, Node> now = new TreeMap<>(), safe = new TreeMap<>();
     private final List<Step> unsafe = new ArrayList<>();
     private final Random random = new Random(1);
-    private int steps, dieAt = Integer.MAX_VALUE;
+    private int steps, dieAt = Integer.MAX_VALUE, outAt = Integer.MAX_VALUE;
     /** Every access fails with this while it is set. */
     SourceException trouble;
     boolean readOnly;
     /** Runs once, in the middle of the next read. */
     Runnable duringRead;
-    long free = Long.MAX_VALUE / 4;
+    long free = Long.MAX_VALUE / 4, biggestFile = -1;
 
     FakeDisk() {
         this(false);
@@ -99,6 +103,15 @@ final class FakeDisk implements Disk {
     /** It dies when it has done this many more steps. */
     void dieAfter(int more) {
         dieAt = steps + more;
+    }
+
+    /** The card is pulled out after this many more steps. The app lives on, but nothing works any more. */
+    void outAfter(int more) {
+        outAt = steps + more;
+    }
+
+    boolean isOut() {
+        return steps >= outAt;
     }
 
     int steps() {
@@ -182,6 +195,13 @@ final class FakeDisk implements Disk {
         safe.put(name, n);
     }
 
+    /** From now on, reading this part fails, like on a card that is wearing out. */
+    void spoil(String name, long from, long to) {
+        Node n = now.get(name);
+        n.spotFrom = from;
+        n.spotTo = to;
+    }
+
     void remove(String name) {
         now.keySet().removeIf(n -> n.equals(name) || n.startsWith(name + "/"));
         safe.keySet().removeIf(n -> n.equals(name) || n.startsWith(name + "/"));
@@ -189,8 +209,9 @@ final class FakeDisk implements Disk {
 
     // Disk
 
-    private boolean dying() {
+    private boolean dying() throws SourceException {
         if (steps >= dieAt) throw new Dead();
+        if (isOut()) throw new SourceException(Kind.OFFLINE, "the card is out");
         return ++steps == dieAt;
     }
 
@@ -285,6 +306,20 @@ final class FakeDisk implements Disk {
         return name.isEmpty() || now.containsKey(name);
     }
 
+    @Override
+    public synchronized long size(String name) throws IOException {
+        step();
+        Node n = now.get(name);
+        return n == null || n.folder ? -1 : n.now.length;
+    }
+
+    @Override
+    public synchronized Object mark(String name) throws IOException {
+        step();
+        Node n = now.get(name);
+        return n == null ? null : Arrays.asList(n, n.now);
+    }
+
     /** What is in the folder is safe now, with everything that it came from. */
     @Override
     public synchronized void sync(String folder) throws IOException {
@@ -304,7 +339,7 @@ final class FakeDisk implements Disk {
 
     @Override
     public synchronized Space space() {
-        return new Space(Long.MAX_VALUE / 2, free);
+        return new Space(Long.MAX_VALUE / 2, free, biggestFile);
     }
 
     private final class Open implements Handle {
@@ -331,6 +366,7 @@ final class FakeDisk implements Disk {
                 step();
                 if (at >= node.now.length) return -1;
                 int n = (int) Math.min(to.remaining(), node.now.length - at);
+                if (at < node.spotTo && at + n > node.spotFrom) throw new SourceException(Kind.DAMAGED, "input/output error");
                 to.put(node.now, (int) at, n);
                 return n;
             }

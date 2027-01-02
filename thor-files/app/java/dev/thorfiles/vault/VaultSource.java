@@ -11,14 +11,16 @@ import dev.thorfiles.fs.Notes;
 import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.Space;
 import dev.thorfiles.fs.Stop;
+import dev.thorfiles.fs.StoppedException;
 
 import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
-import java.nio.ByteBuffer;
+import java.io.OutputStream;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.file.Files;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
@@ -29,6 +31,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.LongConsumer;
 
 /** A vault as a place for files. It keeps its id, but only answers while the vault is unlocked: LOCKED otherwise. */
 public final class VaultSource implements FileSource, Notes {
@@ -36,6 +39,18 @@ public final class VaultSource implements FileSource, Notes {
     public static final String PREFIX = "vault";
     private static final Set<Can> CAN = Collections.unmodifiableSet(
             EnumSet.of(Can.WRITE, Can.MOVE, Can.SET_TIME, Can.SPACE, Can.WATCH, Can.PRIVATE));
+
+    private interface Use<T> {
+        T of(Vault v) throws IOException;
+    }
+
+    private interface Act {
+        void on(Vault v) throws IOException;
+    }
+
+    private interface Opening {
+        Vault of(Disk disk) throws IOException;
+    }
 
     private static final class Watch {
         final String folder;
@@ -55,9 +70,11 @@ public final class VaultSource implements FileSource, Notes {
     private final Map<String, Integer> unreadable = new ConcurrentHashMap<>();
     private volatile File folder;
     private volatile Vault vault;
-    /** The key file as it was when the vault was open last. */
-    private volatile KeyFile last;
-    private int busy;
+    /** The folder and the key file of the vault that is open, or was open last. */
+    private volatile File opened;
+    private volatile KeyFile key;
+    private volatile Consumer<String> lost;
+    private int busy, held;
     private boolean lockSoon;
 
     /** A locked vault that lies in this folder. Nothing is read before {@link #unlock}. */
@@ -76,19 +93,22 @@ public final class VaultSource implements FileSource, Notes {
 
     /** What is known about the vault in this folder without its password. Throws NOT_FOUND if there is none. */
     public static KeyFile look(File folder) throws IOException {
+        return lookAll(folder).get(0);
+    }
+
+    /** The same for all of them. Two vaults share a folder after somebody has copied the one over the other. */
+    static List<KeyFile> lookAll(File folder) throws IOException {
         return Vault.look(new FolderDisk(folder));
     }
 
     /** False if it is the wrong password. Takes about a second. The spare is the app's own copy of the key file, or null. */
     public boolean unlock(char[] password, KeyFile spare) throws IOException {
-        synchronized (this) {
-            if (vault != null) return true;
-            vault = Vault.open(new FolderDisk(folder), password, spare);
-            if (vault == null) return false;
-            last = vault.keyFile();
-        }
-        unlocked();
-        return true;
+        return open(disk -> Vault.open(disk, password, spare));
+    }
+
+    /** The same with several copies, and anyway is for a vault that is {@link Vault.Unsure}. */
+    boolean unlock(char[] password, List<KeyFile> spares, boolean anyway) throws IOException {
+        return open(disk -> Vault.open(disk, password, spares, anyway));
     }
 
     /**
@@ -96,20 +116,30 @@ public final class VaultSource implements FileSource, Notes {
      * key file in the folder isn't the one that the app knows.
      */
     public boolean unlock(byte[] master, KeyFile known) throws IOException {
+        return open(disk -> Vault.open(disk, master, known));
+    }
+
+    private boolean open(Opening how) throws IOException {
         synchronized (this) {
             if (vault != null) return true;
-            vault = Vault.open(new FolderDisk(folder), master, known);
+            if (held > 0) throw new SourceException(SourceException.Kind.DENIED, "The folder of this vault is just being moved, renamed or deleted. Open it when that is done.");
+            vault = how.of(new FolderDisk(folder));
             if (vault == null) return false;
-            last = vault.keyFile();
+            key = vault.keyFile();
+            opened = folder;
         }
-        unlocked();
+        changedAnywhere();
+        // Whoever was told that it is locked doesn't watch any more, and is at the top since then.
+        Events.changed(id, "/");
         return true;
     }
 
     /** Call this once after {@link #unlock}, on a thread of its own. Returns how many files it gave back after a crash. */
     public int tidy(Stop stop) throws IOException {
-        int back = Checkup.tidy(vault(), stop);
+        Vault v = vault();
+        int back = in(v, x -> Checkup.tidy(x, stop));
         if (back > 0) changedAnywhere();
+        if (v.hasLost) noted.forEach(Runnable::run);
         return back;
     }
 
@@ -119,9 +149,21 @@ public final class VaultSource implements FileSource, Notes {
         synchronized (this) {
             lockSoon = false;
             v = vault;
+        }
+        lock(v);
+    }
+
+    /** Returns false if another one is open now, or none. */
+    private boolean lock(Vault v) {
+        synchronized (this) {
+            if (v == null || v != vault) return false;
             vault = null;
         }
-        if (v == null) return;
+        end(v);
+        return true;
+    }
+
+    private void end(Vault v) {
         v.close();
         unreadable.clear();
         Events.locked(id);
@@ -157,9 +199,55 @@ public final class VaultSource implements FileSource, Notes {
             synchronized (this) {
                 busy--;
                 now = busy == 0 && lockSoon;
+                notifyAll();
             }
             if (now) lock();
         };
+    }
+
+    /** The folder with the encrypted files, also while the vault is locked. */
+    @Override
+    public File keptIn() {
+        return folder();
+    }
+
+    @Override
+    public Closeable lock(Stop stop) throws IOException {
+        AtomicBoolean ended = new AtomicBoolean();
+        Closeable hold = () -> {
+            synchronized (this) {
+                if (ended.compareAndSet(false, true)) held--;
+            }
+        };
+        boolean good = false;
+        synchronized (this) {
+            held++;
+        }
+        try {
+            Vault v;
+            synchronized (this) {
+                while (busy > 0) {
+                    stop.check();
+                    wait(200);
+                }
+                v = vault;
+                vault = null;
+                lockSoon = false;
+            }
+            if (v != null) end(v);
+            good = true;
+            return hold;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new StoppedException();
+        } finally {
+            if (!good) hold.close();
+        }
+    }
+
+    /** Hears why, in one sentence, when the vault has locked itself because its folder is gone. On any thread. */
+    void onLost(Consumer<String> told) {
+        lost = told;
     }
 
     public KeyFile keyFile() throws IOException {
@@ -167,32 +255,21 @@ public final class VaultSource implements FileSource, Notes {
     }
 
     /**
-     * Whether a file in another source is a piece of this vault, so that the vault would lose something without it. Only
-     * while the vault is open or in use: a locked one can go wherever the user wants.
+     * Whether the vault would lose something if a piece of a vault went away in this folder. A vault that is neither open
+     * nor in use can go wherever the user wants. Home is null if these aren't plain files. The ids are those of the vaults
+     * whose key files lie there.
      */
-    boolean needs(FileSource from, String path, Stop stop) throws IOException {
-        KeyFile key = last;
-        String home = key == null || !isUnlocked() && !isUsed() ? null : Vault.home(path);
-        if (home == null) return false;
-        File f = from.file(home);
-        if (f != null) return isSame(f, folder);
-        if (from.can().contains(Can.FAR) || from.inside() != null) return false;
-        // With root, the same folder can be reached by another path. Its key files say which vault it is.
-        for (String name : new String[] {Vault.KEY, Vault.COPY}) {
-            try (SeekableByteChannel in = from.open(FilePath.join(home, name), stop)) {
-                ByteBuffer b = ByteBuffer.allocate(KeyFile.SIZE);
-                while (b.hasRemaining() && in.read(b) >= 0) stop.check();
-                if (Arrays.equals(KeyFile.read(b.array()).vault, key.vault)) return true;
-            } catch (SourceException e) {
-                if (e.kind != SourceException.Kind.NOT_FOUND && e.kind != SourceException.Kind.DAMAGED) throw e;
-            }
-        }
-        return false;
+    boolean needs(File home, Collection<byte[]> ids) {
+        KeyFile k = key;
+        if (k == null || !isUnlocked() && !isUsed()) return false;
+        return ids.stream().anyMatch(i -> Arrays.equals(i, k.vault)) || home != null && isSame(home, opened);
     }
 
-    private static boolean isSame(File a, File b) {
+    /** Whether both are the same folder. A card gives one folder several names if it doesn't tell "A" from "a". */
+    static boolean isSame(File a, File b) {
+        if (a.getPath().equalsIgnoreCase(b.getPath())) return true;
         try {
-            return a.equals(b) || Files.isSameFile(a.toPath(), b.toPath());
+            return Files.isSameFile(a.toPath(), b.toPath());
         } catch (IOException e) {
             return false; // One of them isn't there.
         }
@@ -200,28 +277,35 @@ public final class VaultSource implements FileSource, Notes {
 
     /** Whether this is the password. Takes about a second. */
     public boolean knows(char[] password) throws IOException {
-        return vault().knows(password);
+        return use(v -> v.knows(password));
     }
 
     public void changePassword(char[] password) throws IOException {
-        vault().changePassword(password, SlowKey.measure());
+        act(v -> v.changePassword(password, SlowKey.measure()));
     }
 
     /** The key to everything, for the fingerprint to keep. Overwrite it after use. */
     public byte[] master() throws IOException {
-        return vault().master();
+        return use(Vault::master);
     }
 
     public Checkup.Result check(Checkup.Progress progress, Stop stop) throws IOException {
         try (Closeable ignored = busy()) {
-            return Checkup.run(vault(), progress, stop);
+            return use(v -> Checkup.run(v, progress, stop));
         } finally {
             changedAnywhere();
         }
     }
 
+    /** Copies what can still be read of a damaged file. Returns how many bytes of it are lost. They are zeros in the copy. */
+    public long rescue(String path, OutputStream out, LongConsumer done, Stop stop) throws IOException {
+        try (Closeable ignored = busy()) {
+            return use(v -> v.rescue(clean(path), out, done, stop));
+        }
+    }
+
     public void deleteUnreadable(List<String> places) throws IOException {
-        Checkup.deleteUnreadable(vault(), places);
+        act(v -> Checkup.deleteUnreadable(v, places));
         changedAnywhere();
     }
 
@@ -229,6 +313,28 @@ public final class VaultSource implements FileSource, Notes {
         Vault v = vault;
         if (v == null) throw Vault.locked();
         return v;
+    }
+
+    private <T> T use(Use<T> work) throws IOException {
+        return in(vault(), work);
+    }
+
+    private void act(Act work) throws IOException {
+        in(vault(), v -> {
+            work.on(v);
+            return null;
+        });
+    }
+
+    /** A vault that has lost its folder is of no use to anybody, so it is locked after that. */
+    private <T> T in(Vault v, Use<T> work) throws IOException {
+        try {
+            return work.of(v);
+        } catch (Vault.Lost e) {
+            Consumer<String> told = lost;
+            if (lock(v) && told != null) told.accept(e.getMessage());
+            throw e;
+        }
     }
 
     // The files
@@ -245,12 +351,17 @@ public final class VaultSource implements FileSource, Notes {
 
     /** The folder on the device that everything lies in, encrypted. */
     public File folder() {
-        return folder;
+        return isUnlocked() ? opened : folder;
     }
 
-    /** The folder has another name or place now. That counts from the next unlocking on. */
+    /** The folder has another name or place now. A vault that is open would go on in the old one, so it is locked. */
     public void folder(File now) {
-        folder = now;
+        boolean old;
+        synchronized (this) {
+            folder = now;
+            old = vault != null && !isSame(now, opened);
+        }
+        if (old) lock();
     }
 
     @Override
@@ -260,26 +371,27 @@ public final class VaultSource implements FileSource, Notes {
 
     @Override
     public FileItem stat(String path, Stop stop) throws IOException {
-        return vault().stat(clean(path), stop);
+        return use(v -> v.stat(clean(path), stop));
     }
 
     @Override
     public void list(String in, Consumer<FileItem> out, Stop stop) throws IOException {
         String path = clean(in);
-        int lost = vault().list(path, out, stop);
+        int lost = use(v -> v.list(path, out, stop));
         Integer before = lost == 0 ? unreadable.remove(path) : unreadable.put(path, lost);
         if (!Objects.equals(before, lost == 0 ? null : lost)) noted.forEach(Runnable::run);
     }
 
     @Override
     public SeekableByteChannel open(String path, Stop stop) throws IOException {
-        return vault().open(clean(path), stop);
+        return use(v -> v.open(clean(path), stop));
     }
 
     @Override
     public FileSink write(String path, long size, boolean replace, Stop stop) throws IOException {
         String p = clean(path);
-        FileSink sink = vault().write(p, size, replace, stop);
+        Vault in = vault();
+        FileSink sink = in(in, v -> v.write(p, size, replace, stop));
         return new FileSink() {
             @Override
             public void setTime(long modified) throws IOException {
@@ -298,7 +410,10 @@ public final class VaultSource implements FileSource, Notes {
 
             @Override
             public void commit() throws IOException {
-                sink.commit();
+                in(in, v -> {
+                    sink.commit();
+                    return null;
+                });
                 changed(p);
             }
 
@@ -312,14 +427,14 @@ public final class VaultSource implements FileSource, Notes {
     @Override
     public void makeFolder(String path, Stop stop) throws IOException {
         String p = clean(path);
-        vault().makeFolder(p, stop);
+        act(v -> v.makeFolder(p, stop));
         changed(p);
     }
 
     @Override
     public void move(String from, String to, Stop stop) throws IOException {
         String a = clean(from), b = clean(to);
-        vault().move(a, b, stop);
+        act(v -> v.move(a, b, stop));
         changed(a);
         if (!FilePath.parent(a).equals(FilePath.parent(b))) changed(b);
     }
@@ -333,21 +448,21 @@ public final class VaultSource implements FileSource, Notes {
     @Override
     public void delete(String path, Stop stop) throws IOException {
         String p = clean(path);
-        vault().delete(p, stop);
+        act(v -> v.delete(p, stop));
         changed(p);
     }
 
     @Override
     public void setTime(String path, long modified, Stop stop) throws IOException {
         String p = clean(path);
-        vault().setTime(p, modified, stop);
+        act(v -> v.setTime(p, modified, stop));
         changed(p);
     }
 
     @Override
     public Space space(String path, Stop stop) throws IOException {
         stop.check();
-        return vault().space();
+        return use(Vault::space);
     }
 
     @Override
@@ -367,9 +482,17 @@ public final class VaultSource implements FileSource, Notes {
     @Override
     public Note note(String in) {
         Integer lost = unreadable.get(in);
-        if (lost == null) return null;
-        Note n = Note.warning(lost == 1 ? "One item in this folder was damaged or changed from outside and can't be read."
-                : lost + " items in this folder were damaged or changed from outside and can't be read.");
+        Vault v = vault;
+        String text;
+        if (lost != null) {
+            text = lost == 1 ? "One item in this folder was damaged or changed from outside and can't be read."
+                    : lost + " items in this folder were damaged or changed from outside and can't be read.";
+        } else if (in.equals("/") && v != null && v.hasLost) {
+            text = "Some folders of this vault have lost their place, so they aren't shown. A check brings them back.";
+        } else {
+            return null;
+        }
+        Note n = Note.warning(text);
         return check == null ? n : n.button("Check the vault", () -> check.accept(this));
     }
 
@@ -388,12 +511,6 @@ public final class VaultSource implements FileSource, Notes {
 
     private void changedAnywhere() {
         for (Watch w : watches) w.changed.run();
-    }
-
-    private void unlocked() {
-        changedAnywhere();
-        // Whoever was told that it is locked doesn't watch any more, and is at the top since then.
-        Events.changed(id, "/");
     }
 
     private static String clean(String path) {

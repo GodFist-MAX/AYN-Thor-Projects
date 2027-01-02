@@ -5,9 +5,11 @@ import static java.nio.file.StandardOpenOption.CREATE_NEW;
 import static java.nio.file.StandardOpenOption.READ;
 import static java.nio.file.StandardOpenOption.WRITE;
 
+import dev.thorfiles.fs.DeviceSource;
 import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.SourceException.Kind;
 import dev.thorfiles.fs.Space;
+import dev.thorfiles.fs.Stop;
 
 import java.io.File;
 import java.io.IOException;
@@ -24,12 +26,17 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.NotDirectoryException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.function.Consumer;
 
 /** A vault's folder on the device's own storage, an SD card or a USB drive. */
 final class FolderDisk implements Disk {
+    private static final long SURE = 1_000_000_000;
+
     private final Path root;
+    private volatile long asked = System.nanoTime() - SURE;
 
     FolderDisk(File root) {
         this.root = root.toPath();
@@ -103,6 +110,43 @@ final class FolderDisk implements Disk {
     }
 
     @Override
+    public long size(String name) throws IOException {
+        BasicFileAttributes a = look(name);
+        return a == null || !a.isRegularFile() ? -1 : a.size();
+    }
+
+    /**
+     * Android remembers what it knows about a file of the shared storage, also when somebody with root has taken the file
+     * away behind its back. Only opening it asks the storage again, which takes too long to do it each time.
+     */
+    @Override
+    public Object mark(String name) throws IOException {
+        BasicFileAttributes a = look(name);
+        long now = System.nanoTime();
+        if (a != null && a.isRegularFile() && now - asked >= SURE) {
+            try {
+                FileChannel.open(at(name), READ, NOFOLLOW_LINKS).close();
+            } catch (IOException e) {
+                IOException why = explain(e);
+                if (SourceException.kind(why) == Kind.NOT_FOUND) return null;
+                throw why;
+            }
+            asked = now;
+        }
+        return a == null ? null : Arrays.asList(a.fileKey(), a.lastModifiedTime(), a.size());
+    }
+
+    private BasicFileAttributes look(String name) throws IOException {
+        try {
+            return Files.readAttributes(at(name), BasicFileAttributes.class, NOFOLLOW_LINKS);
+        } catch (IOException e) {
+            IOException why = explain(e);
+            if (SourceException.kind(why) == Kind.NOT_FOUND) return null;
+            throw why;
+        }
+    }
+
+    @Override
     public void sync(String folder) {
         // Some storage can't be asked this for a folder. It then decides by itself when it writes the names down.
         try (FileChannel c = FileChannel.open(at(folder), READ)) {
@@ -114,8 +158,16 @@ final class FolderDisk implements Disk {
     @Override
     public Space space() throws IOException {
         online();
-        File f = root.toFile();
-        return new Space(f.getTotalSpace(), f.getUsableSpace());
+        return new DeviceSource("", "", volume().toFile(), null).space("/", Stop.NEVER);
+    }
+
+    /** The whole card or drive that the folder is on, because only that says how big a file can be there. */
+    private Path volume() {
+        for (Path p = root; p.getParent() != null; p = p.getParent()) {
+            String in = p.getParent().toString();
+            if (in.equals("/storage") && !p.endsWith("emulated") || in.equals("/mnt/media_rw")) return p;
+        }
+        return root;
     }
 
     /** A card that was pulled out takes the folder along. Its files aren't deleted then, they are out of reach. */
@@ -129,7 +181,7 @@ final class FolderDisk implements Disk {
         if (e instanceof SourceException || e instanceof ClosedChannelException) return e;
         online();
         String m = String.valueOf(e.getMessage()).toLowerCase(Locale.ROOT);
-        if (e instanceof NoSuchFileException || e instanceof NotDirectoryException) {
+        if (e instanceof NoSuchFileException || e instanceof NotDirectoryException || m.contains("is a directory")) {
             return new SourceException(Kind.NOT_FOUND, "A file of this vault isn't there any more.", e);
         }
         if (e instanceof FileAlreadyExistsException || e instanceof DirectoryNotEmptyException) {

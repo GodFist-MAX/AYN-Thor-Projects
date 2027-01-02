@@ -11,13 +11,18 @@ import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.LongConsumer;
 
 /**
  * Finds what a crash, a bad card or somebody else did to a vault, and puts back what can be put back. It deletes
@@ -31,6 +36,10 @@ final class Checkup {
     static final class Result {
         int files, folders;
         long bytes;
+        /** Items that are on a part of the storage that can't be read, now at least. */
+        int badSpots;
+        /** Items of another vault whose folder was copied over this one. */
+        int foreign;
         /** What was put right, one sentence each. */
         final List<String> repaired = new ArrayList<>();
         /** Files whose contents were damaged or changed. */
@@ -43,7 +52,7 @@ final class Checkup {
         String stuck;
 
         boolean whole() {
-            return damaged.isEmpty() && gone.isEmpty() && unreadable.isEmpty() && stuck == null;
+            return damaged.isEmpty() && gone.isEmpty() && unreadable.isEmpty() && badSpots == 0 && stuck == null;
         }
     }
 
@@ -54,68 +63,105 @@ final class Checkup {
     private static final class Found {
         final String path, place;
         final Label label;
-        final long size;
 
-        Found(String path, String place, Label label, long size) {
+        Found(String path, String place, Label label) {
             this.path = path;
             this.place = place;
             this.label = label;
-            this.size = size;
         }
     }
 
     private final Vault vault;
+    /** Otherwise it looks only at what has to be in order before anything is deleted, which is quick. */
+    private final boolean all;
     private final Stop stop;
     private final Result result = new Result();
     private final List<Found> files = new ArrayList<>();
+    /** The items that lead to each folder. */
+    private final Map<Id, List<Found>> ways = new LinkedHashMap<>();
+    /** Items in a wrong place that were looked at already. */
+    private final Set<String> strays = new HashSet<>();
+    /** How many of them have their place again. */
+    private int back;
+    /** Items with a label that was written again. Where that didn't help, the storage has a bad spot for good. */
+    private final Set<String> written = new HashSet<>();
 
-    private Checkup(Vault vault, Stop stop) {
+    private Checkup(Vault vault, boolean all, Stop stop) {
         this.vault = vault;
+        this.all = all;
         this.stop = stop;
     }
 
     /**
-     * Ends what a crash interrupted. What isn't whole in "new" is deleted. A whole file only misses its last step, so
-     * it gets its place. Returns how many did.
+     * For after each opening. What isn't whole in "new" is deleted. A whole file only misses its last step, so it gets its
+     * place. Then it puts in order what is left when one state of the vault was copied over another. Returns how many
+     * files are back.
      */
     static int tidy(Vault vault, Stop stop) throws IOException {
-        Checkup c = new Checkup(vault, stop);
-        int back = 0;
-        for (String name : vault.unfinished) {
+        Checkup c = new Checkup(vault, false, stop);
+        boolean shared = !vault.unfinished.isEmpty() && vault.isShared();
+        for (String left : vault.unfinished) {
             stop.check();
-            String from = Vault.NEW + "/" + name;
+            String from = Vault.NEW + "/" + left;
             Vault.Labels l = vault.with(vault.looking, () -> vault.labels(from));
-            if (l == null) continue;
-            if (l.newest() == null || !c.whole(from, l.newest())) vault.remove(from);
-            else if (vault.with(vault.changing, () -> c.putBack(from, l)) != null) back++;
+            // With only one vault in the folder, it is a label that the app was still writing when the battery fell out.
+            if (l == null || l.foreign && shared) continue;
+            Boolean whole = l.newest() != null ? c.whole(from, l.newest()) : l.trouble == null ? false : null;
+            // It is on a bad spot. Maybe the storage can read it another time.
+            if (whole == null) continue;
+            vault.with(vault.changing, () -> {
+                if (whole) c.bringBack(from);
+                else vault.remove(from);
+                return null;
+            });
         }
         if (!vault.unfinished.isEmpty()) vault.disk.sync(Vault.NEW);
         vault.unfinished.clear();
-        return back;
+        c.order();
+        c.copies();
+        return c.back;
+    }
+
+    /** For before something is deleted: of two ways to one folder, either one would take away what is in both. */
+    static void order(Vault vault) throws IOException {
+        Checkup c = new Checkup(vault, false, Stop.NEVER);
+        c.order();
+        if (c.result.stuck != null) throw new SourceException(Kind.DENIED, "A folder of this vault is in two places, and that can't be put right: " + c.result.stuck);
+    }
+
+    private void order() throws IOException {
+        int state = vault.state();
+        long start = System.nanoTime();
+        structure();
+        if (result.stuck == null) vault.inOrder(state, System.nanoTime() - start);
+        vault.hasLost = vault.with(vault.looking, () -> vault.ownsAny(unreached()));
     }
 
     /** Checks everything in the vault and reads every file. */
     static Result run(Vault vault, Progress progress, Stop stop) throws IOException {
-        Checkup c = new Checkup(vault, stop);
+        Checkup c = new Checkup(vault, true, stop);
         vault.with(vault.changing, () -> {
+            c.keyFiles();
             c.structure();
             return null;
         });
-        long all = 0, done = 0;
-        for (Found f : c.files) all += f.size;
+        c.copies();
+        vault.hasLost = false;
+        long all = c.result.bytes, done = 0;
         for (Found f : c.files) {
             stop.check();
             progress.at(f.path, done, all);
             long before = done;
-            long total = all;
             try {
-                c.read(f.place, f.label, n -> progress.at(f.path, before + n, total));
-            } catch (Contents.Changed e) {
-                c.result.damaged.add(f.path);
+                c.read(f.place, f.label, n -> progress.at(f.path, before + n, all));
             } catch (SourceException e) {
-                if (e.kind != Kind.NOT_FOUND) throw e; // Moved or deleted since.
+                if (e.kind != Kind.NOT_FOUND && e.kind != Kind.DAMAGED) throw e;
+                // If all of the vault is gone, this says nothing about the file.
+                vault.checkOwn();
+                // One that isn't there any more was moved, replaced or deleted since the check began.
+                if (e.kind == Kind.DAMAGED && vault.with(vault.looking, () -> c.now(f)) != null) c.result.damaged.add(f.path);
             }
-            done += f.size;
+            done += f.label.size;
         }
         return c.result;
     }
@@ -125,35 +171,40 @@ final class Checkup {
         vault.with(vault.changing, () -> {
             for (String p : places) {
                 Vault.Labels l = vault.labels(p);
-                if (l != null && l.newest() == null) vault.disk.delete(p);
+                if (l != null && isNothing(l)) vault.disk.delete(p);
             }
             return null;
         });
     }
 
-    private interface Count {
-        void at(long bytes);
+    /** Whether nobody can ever read what it was. */
+    private static boolean isNothing(Vault.Labels l) {
+        return l.newest() == null && !l.foreign && l.trouble == null;
     }
 
-    private void read(String place, Label label, Count count) throws IOException {
+    private void read(String place, Label label, LongConsumer count) throws IOException {
         if (label.isFolder) return;
-        try (SeekableByteChannel in = vault.read(place, label, stop)) {
+        try (SeekableByteChannel in = vault.read(place, label, true, stop)) {
             ByteBuffer b = ByteBuffer.allocate(1 << 20);
             long n = 0;
             while (in.read(b) >= 0) {
                 n += b.position();
                 b.clear();
-                count.at(n);
+                count.accept(n);
             }
         }
     }
 
-    private boolean whole(String place, Label label) throws IOException {
+    /** Null if the storage can't read all of it, now at least. */
+    private Boolean whole(String place, Label label) throws IOException {
         try {
             read(place, label, n -> { });
             return true;
         } catch (Contents.Changed e) {
             return false;
+        } catch (SourceException e) {
+            if (e.kind != Kind.DAMAGED) throw e;
+            return null;
         }
     }
 
@@ -161,130 +212,232 @@ final class Checkup {
 
     /** Looks, repairs and looks again, until there is nothing left to repair. */
     private void structure() throws IOException {
-        keyFiles();
-        for (int round = 0; ; round++) {
-            List<Fix> fixes = walk();
-            if (fixes.isEmpty() || result.stuck != null) return;
+        for (int round = 0; result.stuck == null; round++) {
+            // While something of this vault moves, a walk could miss it in its old and in its new place.
+            List<Fix> fixes = vault.with(vault.looking, this::walk);
+            if (fixes.isEmpty()) return;
+            if (round == 20) {
+                result.stuck = "Some things in this vault can't be put in order.";
+                return;
+            }
             try {
-                for (Fix f : fixes) f.run();
-                if (round == 20) result.stuck = "Some things in this vault can't be put in order.";
+                for (Fix f : fixes) {
+                    vault.with(vault.changing, () -> {
+                        f.run();
+                        return null;
+                    });
+                }
             } catch (SourceException e) {
-                if (e.kind == Kind.OFFLINE) throw e;
-                result.stuck = e.getMessage();
+                stuck(e);
             }
         }
     }
 
+    /** One thing that can't be put right doesn't end the check, as long as the vault itself is there. */
+    private void stuck(SourceException e) throws IOException {
+        if (e.kind == Kind.OFFLINE || e.kind == Kind.LOCKED) throw e;
+        vault.own();
+        result.stuck = e.getMessage();
+    }
+
     private void keyFiles() throws IOException {
-        for (String name : new String[] {Vault.KEY, Vault.COPY}) {
-            try (Disk.Handle h = vault.disk.open(name, Disk.Mode.READ)) {
-                ByteBuffer b = ByteBuffer.allocate(KeyFile.SIZE);
-                h.read(b, 0);
-                if (h.size() == KeyFile.SIZE && KeyFile.read(b.array()).equals(vault.keyFile())) continue;
-            } catch (SourceException e) {
-                if (e.kind == Kind.OFFLINE) throw e;
-            }
-            try {
-                vault.put(vault.keyFile());
-                result.repaired.add("A damaged key file was written again.");
-            } catch (SourceException e) {
-                result.stuck = e.getMessage();
-            }
-            return;
+        try {
+            if (vault.repairKeys()) result.repaired.add("A damaged key file was written again.");
+        } catch (SourceException e) {
+            stuck(e);
         }
     }
 
     private List<Fix> walk() throws IOException {
         List<Fix> fixes = new ArrayList<>();
         files.clear();
-        result.files = result.folders = 0;
+        result.files = result.folders = result.foreign = result.badSpots = 0;
         result.bytes = 0;
         result.unreadable.clear();
-        // The item that leads to each folder, and its place.
-        Map<Id, Found> ways = new HashMap<>();
+        ways.clear();
         Deque<Found> next = new ArrayDeque<>();
-        Found first = new Found("/", null, new Label(true, Long.MAX_VALUE, 0, vault.top, vault.top, "/"), 0);
-        ways.put(vault.top, first);
+        Found first = new Found("/", null, Label.folder(Long.MAX_VALUE, 0, vault.top, vault.top, "/"));
+        ways.put(vault.top, Collections.singletonList(first));
         next.add(first);
         while (!next.isEmpty()) {
             stop.check();
             Found in = next.remove();
-            Id id = in.label.id;
-            if (!vault.disk.has(Vault.folder(id))) {
-                fixes.add(() -> {
-                    vault.needPlace(id);
-                    result.gone.add(in.path);
-                });
-                continue;
-            }
-            if (in != first) result.folders++;
-            for (String place : vault.places(id)) {
-                Vault.Labels l = vault.labels(place);
-                if (l == null) continue;
-                Label label = l.here;
-                if (label == null) {
-                    if (l.newest() == null) result.unreadable.add(place);
-                    else fixes.add(() -> strayed(place, l));
-                    continue;
-                }
-                if (l.first == null || l.second == null) {
-                    fixes.add(() -> {
-                        vault.label(place, label, l.unused(label));
-                        result.repaired.add("One of the two labels of " + FilePath.join(in.path, label.name) + " was written again.");
-                    });
-                }
-                Found f = new Found(FilePath.join(in.path, label.name), place, label, label.isFolder ? 0 : Math.max(0, Contents.plainSize(l.length)));
-                if (!label.isFolder) {
-                    files.add(f);
-                    result.files++;
-                    result.bytes += f.size;
-                } else if (ways.putIfAbsent(label.id, f) == null) {
-                    next.add(f);
-                } else {
-                    Found other = ways.get(label.id), older = other.label.count < label.count ? other : f;
-                    fixes.add(() -> {
-                        // If it came back after the folder was deleted, it would lead to nothing.
-                        vault.disk.delete(older.place);
-                        vault.disk.sync(Vault.parent(older.place));
-                        result.repaired.add("The folder " + older.path + " was in two places. Now it is where it was last.");
-                    });
-                }
+            for (Found f : look(in, fixes)) {
+                if (!ways.containsKey(f.label.id)) next.add(f);
+                ways.computeIfAbsent(f.label.id, id -> new ArrayList<>()).add(f);
             }
         }
+        twice(fixes);
         // Items in a wrong place go first, because one of them can be the way to a folder that seems to be lost.
-        if (fixes.isEmpty()) lost(ways.keySet(), fixes);
+        if (all && fixes.isEmpty()) lost(fixes);
         return fixes;
     }
 
-    private void strayed(String from, Vault.Labels l) throws IOException {
-        String name = putBack(from, l);
-        if (name != null) result.repaired.add("“" + name + "” was in a wrong place and is back.");
+    /** Looks at everything in one folder, and returns the folders in it. */
+    private List<Found> look(Found in, List<Fix> fixes) throws IOException {
+        List<Found> below = new ArrayList<>();
+        Id id = in.label.id;
+        if (!vault.disk.has(Vault.folder(id))) {
+            if (!all) return below;
+            fixes.add(() -> {
+                if (in.place != null && now(in) == null) return;
+                vault.makePlace(id);
+                result.gone.add(in.path);
+            });
+            return below;
+        }
+        if (in.place != null) result.folders++;
+        List<String> names = new ArrayList<>();
+        vault.disk.list(Vault.folder(id), names::add);
+        for (String name : names) {
+            String place = Vault.folder(id) + "/" + name;
+            if (!Vault.isItem(name)) {
+                // On storage that doesn't tell "A" from "a", this can be an item that is in its place.
+                if (!Vault.isItem(name.toLowerCase(Locale.ROOT)) && vault.disk.size(place) >= 2 * Label.SIZE) {
+                    // A program that kept both of two files with the same name has put something behind the name of one.
+                    Vault.Labels l = vault.labels(place);
+                    if (l != null && l.newest() != null) stray(place, fixes);
+                }
+                continue;
+            }
+            // Nothing else is as short as the item of a folder.
+            if (!all && vault.disk.size(place) >= Contents.sealedSize(0)) continue;
+            Vault.Labels l = vault.labels(place);
+            if (l == null) continue;
+            Label label = l.here;
+            if (label == null) {
+                if (l.newest() != null) {
+                    if (all) stray(place, fixes);
+                } else if (l.foreign) {
+                    result.foreign++;
+                } else if (l.trouble != null) {
+                    result.badSpots++;
+                } else {
+                    result.unreadable.add(place);
+                }
+                continue;
+            }
+            Found f = new Found(FilePath.join(in.path, label.name), place, label);
+            if (all && (l.first == null || l.second == null)) {
+                if (written.contains(place)) result.badSpots++;
+                else fixes.add(() -> labelAgain(f));
+            }
+            if (label.isFolder) {
+                below.add(f);
+            } else {
+                files.add(f);
+                result.files++;
+                result.bytes += label.size;
+            }
+        }
+        return below;
+    }
+
+    /** Somebody can have moved, replaced or deleted an item since the walk. Null if it isn't there any more. */
+    private Vault.Labels now(Found f) throws IOException {
+        Vault.Labels l = vault.labels(f.place);
+        return l == null || l.here == null || !l.here.id.equals(f.label.id) ? null : l;
+    }
+
+    private void labelAgain(Found f) throws IOException {
+        Vault.Labels l = now(f);
+        if (l == null) return;
+        written.add(f.place);
+        try {
+            vault.label(f.place, l.here, l.unused(l.here));
+            l = now(f);
+            if (l != null && l.first != null && l.second != null) result.repaired.add("One of the two labels of " + f.path + " was written again.");
+        } catch (SourceException e) {
+            if (e.kind != Kind.DAMAGED) throw e;
+        }
+    }
+
+    private void stray(String place, List<Fix> fixes) {
+        if (strays.add(place)) fixes.add(() -> bringBack(place));
+    }
+
+    /**
+     * Leaves each folder one way to it. A card that was pulled out can leave a second one, and so does somebody who copies
+     * a vault over an older copy of it. The newest way stays, unless some folder could only be reached by an older one.
+     */
+    private void twice(List<Fix> fixes) {
+        if (ways.values().stream().allMatch(w -> w.size() == 1)) return;
+        Map<Id, Found> stay = new HashMap<>();
+        ways.forEach((id, w) -> stay.put(id, Collections.max(w, Comparator.comparingLong(f -> f.label.count))));
+        for (Set<Id> reached = reachedBy(stay); reached.size() < ways.size(); reached = reachedBy(stay)) {
+            Found best = null;
+            for (List<Found> w : ways.values()) {
+                for (Found f : w) {
+                    if (reached.contains(f.label.folder) && !reached.contains(f.label.id) && (best == null || f.label.count > best.label.count)) best = f;
+                }
+            }
+            stay.put(best.label.id, best);
+        }
+        ways.forEach((id, w) -> {
+            Found stays = stay.get(id);
+            for (Found f : w) if (f != stays) fixes.add(() -> removeWay(f, stays));
+        });
+    }
+
+    private Set<Id> reachedBy(Map<Id, Found> stay) {
+        Set<Id> reached = new HashSet<>(Collections.singleton(vault.top));
+        for (boolean more = true; more; ) {
+            more = false;
+            for (Map.Entry<Id, Found> w : stay.entrySet()) {
+                if (reached.contains(w.getValue().label.folder)) more |= reached.add(w.getKey());
+            }
+        }
+        return reached;
+    }
+
+    private void removeWay(Found f, Found stays) throws IOException {
+        Vault.Labels l = now(f);
+        if (l == null || l.here.count != f.label.count || now(stays) == null) return;
+        vault.disk.delete(f.place);
+        // If it came back after the folder was deleted, it would lead to nothing.
+        vault.disk.sync(Vault.parent(f.place));
+        result.repaired.add("The folder " + f.path + " was in two places. Now it is where it was last.");
     }
 
     /** Folders in "data" that no item leads to. */
-    private void lost(Set<Id> known, List<Fix> fixes) throws IOException {
-        Set<Id> lost = new LinkedHashSet<>();
+    private Set<Id> unreached() throws IOException {
+        Set<Id> all = new LinkedHashSet<>();
         vault.disk.list(Vault.DATA, n -> {
             Id id = Id.read(n);
-            if (id != null && !known.contains(id)) lost.add(id);
+            if (id != null && !ways.containsKey(id)) all.add(id);
         });
+        return all;
+    }
+
+    private void lost(List<Fix> fixes) throws IOException {
+        Set<Id> lost = unreached();
         Set<Id> below = new HashSet<>();
+        List<Id> empty = new ArrayList<>();
         Fix way = null;
         for (Id id : new ArrayList<>(lost)) {
+            int mine = 0, foreign = 0;
             List<String> places = vault.places(id);
-            if (places.isEmpty()) {
-                // Left over from a folder that was being made or deleted.
-                vault.remove(Vault.folder(id));
-                lost.remove(id);
-            }
             for (String p : places) {
                 Vault.Labels l = vault.labels(p);
-                Label label = l == null ? null : l.newest();
-                if (label == null || !label.isFolder) continue;
+                if (l == null) continue;
+                if (l.foreign) foreign++;
+                Label label = l.newest();
+                if (label == null) continue;
+                mine++;
+                if (!label.isFolder) continue;
                 below.add(label.id);
                 way = () -> vault.rename(p, l, label, vault.top, free(vault.top, label.name, " (recovered)"));
             }
+            if (places.isEmpty()) empty.add(id);
+            if (foreign == 0 || mine > 0) continue;
+            result.foreign += places.size();
+            lost.remove(id);
         }
+        // An item in another one of these can still lead to it.
+        empty.removeAll(below);
+        // The others are left over from a folder that was being made or deleted. Or they are another vault's.
+        if (!empty.isEmpty() && result.foreign == 0 && !vault.isShared()) for (Id id : empty) vault.remove(Vault.folder(id));
+        lost.removeAll(empty);
         if (lost.isEmpty()) return;
         Set<Id> tops = new LinkedHashSet<>(lost);
         tops.removeAll(below);
@@ -305,32 +458,64 @@ final class Checkup {
         }
     }
 
-    /**
-     * Gives a file that lies somewhere else the place that its label names, or the nearest free one. Returns its name,
-     * or null if it was only a second copy.
-     */
-    private String putBack(String from, Vault.Labels l) throws IOException {
+    /** Gives an item that lies somewhere else the place that its label names, or the nearest free one. */
+    private void bringBack(String from) throws IOException {
+        Vault.Labels l = vault.labels(from);
+        if (l == null || l.newest() == null) return;
         Label label = l.newest();
         boolean there = vault.disk.has(Vault.folder(label.folder));
-        if (there) {
-            String home = vault.place(label.folder, label.name);
-            Vault.Labels other = vault.labels(home);
-            Label o = other == null ? null : other.here;
-            boolean same = o != null && o.id.equals(label.id);
-            if (same && whole(home, o)) {
-                vault.disk.delete(from);
-                return null;
-            }
-            if (other == null || same) {
-                vault.disk.move(from, home);
-                vault.disk.sync(Vault.parent(home));
-                return label.name;
-            }
+        String home = there ? vault.place(label.folder, label.name) : null, name = label.name;
+        Vault.Labels other = there ? vault.labels(home) : null;
+        if (other != null && other.here != null && other.here.id.equals(label.id)) {
+            if (label.isFolder) vault.disk.delete(from);
+            else vault.copies.computeIfAbsent(home, h -> new ArrayList<>()).add(from);
+            return;
         }
-        Id folder = there ? label.folder : vault.top;
-        String name = free(folder, label.name, " (recovered)");
-        vault.rename(from, l, label, folder, name);
-        return name;
+        if (there && other == null) {
+            vault.disk.move(from, home);
+            vault.disk.sync(Vault.parent(home));
+        } else {
+            Id folder = there ? label.folder : vault.top;
+            name = free(folder, label.name, " (recovered)");
+            vault.rename(from, l, label, folder, name);
+        }
+        back++;
+        if (all) result.repaired.add("“" + name + "” was in a wrong place and is back.");
+    }
+
+    /**
+     * Takes away the second copies of files. That comes last, because each file is read to the end before its copy goes,
+     * and others can work in the vault meanwhile. Until then the vault knows that they belong together.
+     */
+    private void copies() throws IOException {
+        Set<String> changed = new LinkedHashSet<>();
+        for (String home : new ArrayList<>(vault.copies.keySet())) {
+            for (String copy : new ArrayList<>(vault.copies.getOrDefault(home, Collections.emptyList()))) {
+                stop.check();
+                Vault.Labels a = vault.with(vault.looking, () -> vault.labels(home)), b = vault.with(vault.looking, () -> vault.labels(copy));
+                if (a == null || a.here == null || b == null || b.newest() == null || !a.here.id.equals(b.newest().id)) continue;
+                boolean good = Boolean.TRUE.equals(whole(home, a.here));
+                if (!good && !Boolean.TRUE.equals(whole(copy, b.newest()))) continue;
+                vault.with(vault.changing, () -> {
+                    Vault.Labels now = vault.labels(home);
+                    // The contents of an item never change, but another one can have its place by now.
+                    if (now == null || now.here == null || !now.here.id.equals(a.here.id)) return null;
+                    if (good) {
+                        vault.disk.delete(copy);
+                        changed.add(Vault.parent(copy));
+                    } else if (vault.place(b.newest().folder, b.newest().name).equals(home)) {
+                        vault.disk.move(copy, home);
+                        vault.disk.sync(Vault.parent(home));
+                        back++;
+                        if (all) result.repaired.add("“" + b.newest().name + "” was damaged, and a second copy has its place now.");
+                    }
+                    return null;
+                });
+            }
+            vault.copies.remove(home);
+        }
+        // One that came back later would look like a file that only missed its last step.
+        for (String folder : changed) vault.disk.sync(folder);
     }
 
     /** The name with something after it, and a number if that is taken too. */

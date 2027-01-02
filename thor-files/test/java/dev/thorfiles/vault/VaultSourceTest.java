@@ -92,21 +92,12 @@ public class VaultSourceTest {
         SourceContract.write(s, "/a/b.bin", data, false);
         s.lock();
         File other = new File(Check.folder(), "Copied");
-        copy(folder, other);
+        Copies.copy(folder, other);
         VaultSource t = new VaultSource("vault-2", other);
         Check.that(t.unlock(PASSWORD, null), "the password");
         Check.same(data, SourceContract.read(t, "/a/b.bin"));
         Check.same(new HashSet<>(Arrays.asList("b.bin", "empty")), SourceContract.list(t, "/a").keySet());
         t.lock();
-    }
-
-    static void copy(File from, File to) throws IOException {
-        if (!from.isDirectory()) {
-            Files.copy(from.toPath(), to.toPath());
-            return;
-        }
-        Check.that(to.mkdir(), "folder");
-        for (File f : from.listFiles()) copy(f, new File(to, f.getName()));
     }
 
     /** Nothing of what was put in can be found in the folder: no contents, no name, no kind of file. */
@@ -485,20 +476,29 @@ public class VaultSourceTest {
     }
 
     @Test
-    public void aPulledCardIsOffline() throws IOException {
+    public void aPulledCardLocksIt() throws IOException {
         SourceContract.write(s, "/a", new byte[3], false);
+        List<String> why = new ArrayList<>(), told = locks();
+        s.onLost(why::add);
         File away = new File(folder.getParentFile(), "away");
-        Check.that(folder.renameTo(away), "pulled");
-        Check.fails(Kind.OFFLINE, () -> s.stat("/a", Stop.NEVER));
-        Check.fails(Kind.OFFLINE, () -> s.list("/", i -> { }, Stop.NEVER));
-        Check.fails(Kind.OFFLINE, () -> s.open("/a", Stop.NEVER));
-        Check.fails(Kind.OFFLINE, () -> s.write("/b", 1, false, Stop.NEVER));
-        Check.fails(Kind.OFFLINE, () -> s.delete("/a", Stop.NEVER));
-        s.lock();
-        Check.fails(Kind.OFFLINE, () -> s.unlock(PASSWORD, null));
-        Check.that(away.renameTo(folder), "back");
-        Check.that(s.unlock(PASSWORD, null), "opens again");
-        Check.same(3L, s.stat("/a", Stop.NEVER).size);
+        List<Check.Body> all = Arrays.asList(() -> s.stat("/a", Stop.NEVER), () -> s.stat("/not there", Stop.NEVER), () -> s.list("/", i -> { }, Stop.NEVER),
+                () -> s.open("/a", Stop.NEVER), () -> s.write("/b", 1, false, Stop.NEVER), () -> s.makeFolder("/b", Stop.NEVER),
+                () -> s.move("/a", "/b", Stop.NEVER), () -> s.delete("/a", Stop.NEVER), () -> s.setTime("/a", 1, Stop.NEVER), () -> s.space("/", Stop.NEVER),
+                () -> s.changePassword("another one".toCharArray()), () -> s.check((p, n, of) -> { }, Stop.NEVER));
+        for (Check.Body b : all) {
+            Check.that(folder.renameTo(away), "pulled");
+            Check.fails(Kind.LOCKED, b);
+            Check.that(!s.isUnlocked(), "it has locked itself");
+            Check.fails(Kind.OFFLINE, () -> s.unlock(PASSWORD, null));
+            Check.that(!folder.exists(), "nothing is written to the old place");
+            Check.that(away.renameTo(folder), "back");
+            Check.that(s.unlock(PASSWORD, null), "opens again");
+            Check.same(3L, s.stat("/a", Stop.NEVER).size);
+        }
+        Check.same(Collections.singleton("a"), SourceContract.list(s, "/").keySet());
+        Check.same(all.size(), why.size(), "sentences for the user");
+        Check.same(all.size(), told.size(), "locks");
+        Check.that(why.get(0).contains("isn't in its place any more"), why.get(0));
     }
 
     @Test
@@ -516,7 +516,7 @@ public class VaultSourceTest {
     @Test
     public void itsFolderExplainsItself() throws IOException {
         Set<String> names = new HashSet<>(Arrays.asList(folder.list()));
-        Check.same(new HashSet<>(Arrays.asList("READ ME.txt", ".nomedia", "vault.key", "vault-copy.key", "data", "new")), names);
+        Check.same(new HashSet<>(Arrays.asList("READ ME.txt", ".nomedia", "vault.key", Vault.ownKey(s.keyFile().vault), "data", "new")), names);
         Check.same("What this is", new String(Files.readAllBytes(new File(folder, "READ ME.txt").toPath()), StandardCharsets.UTF_8));
     }
 }
