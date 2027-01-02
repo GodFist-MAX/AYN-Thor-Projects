@@ -352,6 +352,7 @@ public final class Search {
         run(text, from, to == text.length() ? to + 1 : to, stop, (f, t, m, base) -> {
             if (t > to || f == t && f == last[0]) return true;
             e.add(f, t, m == null ? same : expand(m, with));
+            if ((e.count() & 4095) == 0) Room.check();
             last[0] = t;
             return true;
         });

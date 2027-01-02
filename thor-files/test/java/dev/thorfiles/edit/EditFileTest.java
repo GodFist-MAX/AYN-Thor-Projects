@@ -313,7 +313,7 @@ public final class EditFileTest {
     }
 
     /** Fills the memory, all but so many megabytes. */
-    private static List<byte[]> fill(int free) {
+    static List<byte[]> fill(int free) {
         List<byte[]> full = new ArrayList<>();
         System.gc();
         try {
@@ -325,7 +325,7 @@ public final class EditFileTest {
     }
 
     /** Filling a memory that is larger than on the device takes too long. */
-    private static boolean large() {
+    static boolean large() {
         return Runtime.getRuntime().maxMemory() > 600 << 20;
     }
 

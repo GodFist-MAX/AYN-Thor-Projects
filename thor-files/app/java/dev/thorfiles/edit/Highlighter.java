@@ -36,6 +36,8 @@ public final class Highlighter {
     /** With more lines than this, only what is near the screen is colored. */
     static final int MOST_LINES = 3_000_000;
     private static final int NEAR = 400, CHUNK = 4000, SYMBOLS = 5000, BLOCK = 128, QUIET_MS = 600;
+    /** No more letters than this are looked at on the screen's thread, however few lines they are. */
+    private static final int SOON = 1 << 18;
 
     /** Runs something on the screen's thread, after a while or, with 0, as soon as it can. */
     public interface Later {
@@ -134,7 +136,7 @@ public final class Highlighter {
     /** What is open where a line starts. */
     private Syntax.State before(int line) {
         if (line == 0) return null;
-        if (line > right && line - right <= NEAR) advance(line);
+        if (line > right && line - right <= NEAR && letters(right, line) <= SOON) advance(line);
         if (line <= right) return states.get(line - 1);
         // Most often it is still what it was before the change, or nothing is open.
         Syntax.State s = line - 1 < states.size() ? states.get(line - 1) : null;
@@ -148,15 +150,21 @@ public final class Highlighter {
     private Syntax.State guess(int line) {
         int block = (line - 1) / BLOCK;
         if (guessed != block) {
+            int from = Math.max(0, (block - 1) * BLOCK), to = Math.min(text.lines(), (block + 1) * BLOCK);
+            if (letters(from, to) > SOON) return Syntax.State.CLEAR;
             Syntax.State s = Syntax.State.CLEAR;
             Tokens none = new Tokens();
-            for (int i = Math.max(0, (block - 1) * BLOCK); i < Math.min(text.lines(), (block + 1) * BLOCK); i++) {
+            for (int i = from; i < to; i++) {
                 s = end(text, i, i == 0 ? null : s, none);
                 if (i >= block * BLOCK) guesses[i % BLOCK] = s;
             }
             guessed = block;
         }
         return guesses[(line - 1) % BLOCK];
+    }
+
+    private int letters(int from, int to) {
+        return (to < text.lines() ? text.lineStart(to) : text.length()) - text.lineStart(from);
     }
 
     private void advance(int line) {

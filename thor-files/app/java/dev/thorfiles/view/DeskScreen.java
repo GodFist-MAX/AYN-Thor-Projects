@@ -55,9 +55,10 @@ public abstract class DeskScreen extends Screen {
         name.setMaxLines(2);
         name.setEllipsize(TextUtils.TruncateAt.END);
         if (one) {
+            // All but the main button and the gaps around it.
+            int icons = keys.getChildCount() - 3;
             LinearLayout texts = k.column(name, note);
-            texts.setLayoutParams(new LinearLayout.LayoutParams(0, wrap, beside == null ? 0.8f : 0.6f));
-            keys.setLayoutParams(new LinearLayout.LayoutParams(0, wrap, 1.3f));
+            texts.setLayoutParams(new LinearLayout.LayoutParams(0, wrap, 1));
             note.setMaxLines(2);
             note.setEllipsize(TextUtils.TruncateAt.END);
             if (narrow) {
@@ -65,9 +66,14 @@ public abstract class DeskScreen extends Screen {
                 name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
                 main.iconOnly();
                 if (beside != null) beside.iconOnly();
-                // All but the main button and the gaps around it are icons.
-                keys.setLayoutParams(new LinearLayout.LayoutParams(k.dp(46 * (keys.getChildCount() - 3) + 72), wrap));
-                texts.setLayoutParams(new LinearLayout.LayoutParams(0, wrap, 1));
+                keys.setLayoutParams(new LinearLayout.LayoutParams(k.dp(46 * icons + 72), wrap));
+            } else {
+                // Larger words get their room from the gaps between the buttons.
+                int each = Math.max(k.dp(48), k.dp(80) - (int) (1.4f * Type.LABEL.size(k.context)));
+                main.measure(0, 0);
+                int wide = Math.max(k.dp(150), main.getMeasuredWidth() + k.dp(24));
+                main.setLayoutParams(new LinearLayout.LayoutParams(wide, wrap));
+                keys.setLayoutParams(new LinearLayout.LayoutParams(each * icons + k.dp(8) + wide, wrap));
             }
             LinearLayout l = k.line(texts, k.gap(8));
             if (beside != null) l.addView(beside);

@@ -69,6 +69,7 @@ public final class Edits {
         Between between = new Between(text);
         int at = 0;
         for (int i = 0; i < count; i++) {
+            if ((i & 4095) == 4095) Room.check();
             between.add(at, from[i]);
             between.out.add(with[i]);
             at = to[i];

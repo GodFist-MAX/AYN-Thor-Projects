@@ -5,6 +5,7 @@ import dev.thorfiles.Test;
 import dev.thorfiles.fs.Stop;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Random;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -139,6 +140,29 @@ public final class SearchTest {
             Check.same(e.moved(e.from(i), false) + 2, e.moved(e.from(i), true));
             Check.same('\n', t.charAt(e.moved(e.to(i), false)));
         }
+    }
+
+    /** With nothing left, the next thing that the screen needs would end the app. */
+    @Test
+    public void replacingLeavesMemoryForTheScreen() {
+        if (EditFileTest.large()) return;
+        Rope t = Rope.of("x\n".repeat(20_000));
+        Edits all = plain("x").replaceAll(t, 0, t.length(), "y", Stop.NEVER);
+        List<byte[]> full = EditFileTest.fill(20);
+        int refused = 0;
+        try {
+            plain("x").replaceAll(t, 0, t.length(), "y", Stop.NEVER);
+        } catch (OutOfMemoryError e) {
+            refused++;
+        }
+        try {
+            all.apply(t);
+        } catch (OutOfMemoryError e) {
+            refused++;
+        }
+        full.clear();
+        Check.same(2, refused);
+        Check.same("y\n".repeat(20_000), plain("x").replaceAll(t, 0, t.length(), "y", Stop.NEVER).apply(t).toString());
     }
 
     @Test

@@ -207,7 +207,7 @@ final class PdfScreen extends FileScreen {
         slide = new Track(low, "Page", null, v -> count == 0 ? "" : v + " of " + count, (v, done) -> view.go((int) v - 1, false)).range(1, 2, 1);
         before = low.iconButton(Icons.CHEVRON_UP, "Previous page", () -> turn(-1));
         after = low.iconButton(Icons.CHEVRON_DOWN, "Next page", () -> turn(1));
-        fit = low.mainButton(ViewIcons.PAPER, "", this::otherFit);
+        fit = low.mainButton(ViewIcons.PAPER, "Whole page", this::otherFit);
         LinearLayout keys = keys(low, fit, Arrays.asList(before, low.iconButton(ViewIcons.ZOOM_OUT, "Smaller", () -> view.zoomStep(false))),
                 Arrays.asList(low.iconButton(ViewIcons.ZOOM_IN, "Larger", () -> view.zoomStep(true)), after));
         desk(low, top, bottom, stage, bar(low, bottom == null, slide, keys, null, low.iconButton(Icons.MORE, "Menu", this::menu)));

@@ -201,7 +201,7 @@ final class PhotoScreen extends FileScreen implements PhotoView.Host {
         before = low.iconButton(Icons.CHEVRON_LEFT, "Previous picture", this::previous);
         after = low.iconButton(Icons.CHEVRON_RIGHT, "Next picture", this::next);
         label = "";
-        whole = low.mainButton(Icons.IMAGE, "", () -> view.other());
+        whole = low.mainButton(Icons.IMAGE, "Original", () -> view.other());
         play = low.iconButton(Icons.PLAY, "Slide show", () -> play(!show));
         LinearLayout keys = keys(low, whole, Arrays.asList(before, low.iconButton(ViewIcons.ZOOM_OUT, "Smaller", () -> view.zoomStep(false))),
                 Arrays.asList(low.iconButton(ViewIcons.ZOOM_IN, "Larger", () -> view.zoomStep(true)), after));

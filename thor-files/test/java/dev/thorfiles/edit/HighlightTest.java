@@ -247,6 +247,45 @@ public final class HighlightTest {
         Check.same(Tokens.KEY, piece.at(1));
     }
 
+    /** The screen asks for the last line of a file before anything above it was looked at. */
+    @Test
+    public void theScreenDoesntWaitForVeryLongLines() throws Exception {
+        String row = "{\"id\": 1, \"name\": \"item\"}, ".repeat(3000) + "\n";
+        byte[] b = row.repeat(200).getBytes(StandardCharsets.US_ASCII);
+        long[] read = {0};
+        Rope text = Load.as(new Bytes() {
+            @Override
+            public long size() {
+                return b.length;
+            }
+
+            @Override
+            public void read(long at, byte[] into, int off, int len) {
+                read[0] += len;
+                System.arraycopy(b, (int) at, into, off, len);
+            }
+        }, Encoding.UTF_8, false, null, Stop.NEVER).text;
+        for (int line : new int[] {199, 100, 3}) {
+            Highlighter h = new Highlighter(Languages.named("JSON"), text, r -> { }, (r, ms) -> { }, () -> { });
+            read[0] = 0;
+            Tokens k = new Tokens();
+            h.tokens(line, row.substring(0, Highlighter.LONG), 0, false, k);
+            Check.same(Tokens.KEY, k.at(2));
+            Check.that(read[0] < 2 << 20, read[0] + " bytes are read for line " + line);
+        }
+    }
+
+    /** Above a line of usual length, a good part is looked at. */
+    @Test
+    public void aRemarkFromFarAboveStillCounts() {
+        Rope text = Rope.of("int a = 1; // one of many lines, each about sixty letters long\n".repeat(4980) + "/* a remark\n" + "that goes on\n".repeat(50));
+        Highlighter h = new Highlighter(Languages.of("x.c", ""), text, r -> { }, (r, ms) -> { }, () -> { });
+        Tokens k = new Tokens();
+        h.tokens(4990, text.line(4990), 0, true, k);
+        Check.same(1, k.count());
+        Check.same(text.line(4990).length(), k.to(0));
+    }
+
     @Test
     public void everyLanguageTakesAnyText() {
         Random r = new Random(8);
