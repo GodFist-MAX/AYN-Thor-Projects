@@ -74,6 +74,11 @@ final class Zip extends Reader {
         return trap;
     }
 
+    @Override
+    long order(Tree.Node file) {
+        return ((Item) file).offset;
+    }
+
     /** In how many parts the archive is, by the record at its end. 0 if there is none. */
     static int disks(Feed in) throws IOException {
         long end = end(in);
@@ -635,7 +640,7 @@ final class Zip extends Reader {
             if (b != null) return b;
         }
         closed = i;
-        throw Fail.locked(passwords.isEmpty() ? "This file needs a password." : "This file has another password than the ones before.");
+        throw locked(i, passwords.isEmpty());
     }
 
     /** Null if the password doesn't fit. */

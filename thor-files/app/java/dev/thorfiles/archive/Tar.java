@@ -461,7 +461,7 @@ final class Tar extends Reader {
         Item i = (Item) node;
         if (i.target != null && !i.link && i.packed == 0) {
             Item t = i.twin != null ? i.twin : twin(i.target);
-            if (t == null || t.link || t == i) throw Fail.damaged("This is a second name for “" + i.target + "”, which isn't in the archive.");
+            if (t == null || t.link || t == i) throw Fail.damaged("This is a second name for another file, and that one isn't in the archive.");
             i = t;
         }
         Bytes b = file.piece(i.offset, i.packed);
@@ -476,6 +476,11 @@ final class Tar extends Reader {
     private static Item first(Tree.Node file) {
         Item i = (Item) file;
         return i.twin != null ? i.twin : i;
+    }
+
+    @Override
+    long order(Tree.Node file) {
+        return first(file).offset;
     }
 
     @Override

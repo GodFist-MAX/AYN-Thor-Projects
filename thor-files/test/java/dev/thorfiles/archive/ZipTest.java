@@ -222,7 +222,7 @@ public final class ZipTest {
         for (String n : japanese) z.file(n, n);
         ArchiveSource s = MemorySource.archive(z.bytes(), "a.zip");
         for (String n : japanese) Check.same(n, text(s, "/" + n));
-        Check.same("Shift_JIS", s.charset(Stop.NEVER));
+        Check.same("Shift_JIS", s.charset());
         Check.that(s.samples("IBM437", Stop.NEVER).size() == 3, "names to choose an encoding by");
 
         ArchiveSource russian = MemorySource.archive(new MadeZip().names("IBM866").maker(0).file("Новая папка/Привет.txt", "1").bytes(), "a.zip");
@@ -235,7 +235,7 @@ public final class ZipTest {
 
         ArchiveSource unicode = MemorySource.archive(java(Map.of("Grüße/日本.txt", new byte[] {'x'}), StandardCharsets.UTF_8), "a.zip");
         Check.same("x", text(unicode, "/Grüße/日本.txt"));
-        Check.same(null, unicode.charset(Stop.NEVER), "nothing to guess");
+        Check.same(null, unicode.charset(), "nothing to guess");
     }
 
     @Test

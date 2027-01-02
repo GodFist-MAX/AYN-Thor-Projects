@@ -1,5 +1,6 @@
 package dev.thorfiles.archive;
 
+import dev.thorfiles.fs.Can;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.FileSource;
@@ -198,6 +199,17 @@ final class Parts implements Bytes {
         return names;
     }
 
+    /** Says which parts aren't there, or null if all are. */
+    String lack() {
+        List<String> names = missing();
+        int n = names.size();
+        if (n == 0) return null;
+        String some = n == 1 ? names.get(0) : String.join(", ", names.subList(0, Math.min(n - 1, 3))) + " and " + (n <= 4 ? names.get(n - 1) : n - 3 + " more");
+        int i = 0;
+        while (all.get(i).path != null) i++;
+        return (n == 1 ? "Part " + (i + 1) + " of " + all.size() + " is missing" : n + " of " + all.size() + " parts are missing") + (hidden() ? "" : ": " + some);
+    }
+
     /** Where it goes on behind the first missing part at or after this place. The size of all if nothing follows. */
     long behindHole(long at) {
         boolean hole = false;
@@ -208,8 +220,13 @@ final class Parts implements Bytes {
         return size;
     }
 
+    /** Names from a private place don't get into messages. */
+    boolean hidden() {
+        return source.can().contains(Can.PRIVATE);
+    }
+
     private IOException gone(int i) {
-        return Fail.missing("Part " + (i + 1) + " of " + all.size() + " is missing: " + all.get(i).name);
+        return Fail.missing("Part " + (i + 1) + " of " + all.size() + " is missing" + (hidden() ? "." : ": " + all.get(i).name));
     }
 
     @Override
@@ -249,7 +266,7 @@ final class Parts implements Bytes {
                 } finally {
                     to.limit(limit);
                 }
-                if (n < 0) throw Fail.damaged("“" + p.name + "” is shorter than it was a moment ago.");
+                if (n < 0) throw Fail.damaged("Part " + (now + 1) + " is shorter than it was a moment ago.");
                 at += n;
                 return n;
             }

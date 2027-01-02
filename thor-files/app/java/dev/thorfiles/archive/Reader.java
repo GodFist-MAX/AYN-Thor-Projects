@@ -42,6 +42,8 @@ abstract class Reader implements Closeable {
         /** What the file is called, for archives that don't name what is in them. */
         String name = "";
         long modified = -1;
+        /** True if the archive is in a private place. Then no message has a name from it. */
+        boolean hidden;
         Packed.Way way;
         /** Passwords that have opened something, in the bytes that this kind of archive makes of them. */
         final List<byte[]> passwords = new ArrayList<>();
@@ -82,6 +84,11 @@ abstract class Reader implements Closeable {
     /** The checksum of a file's bytes, or null if the archive has none or checks it by itself. */
     Long crc(Tree.Node file) {
         return null;
+    }
+
+    /** Files that are read in this order are read from the front of the archive to its back. */
+    long order(Tree.Node file) {
+        return 0;
     }
 
     /** Whether the archive around this file is damaged and nothing tells if the file is right. */
@@ -253,6 +260,11 @@ abstract class Reader implements Closeable {
         } else {
             tree.add(tree.folder(p.parts, depth - 1), p.parts.get(depth - 1), n, replace);
         }
+    }
+
+    /** What a message about a file without a password says. */
+    final IOException locked(Tree.Node file, boolean first) {
+        return Fail.locked((setup.hidden ? "This file" : "“" + file.name + "”") + (first ? " needs a password." : " has another password than the ones before."));
     }
 
     /** Opens the bytes of a file so that damage shows: too few, too many, or a wrong sum. */

@@ -1,5 +1,6 @@
 package dev.thorfiles.archive;
 
+import dev.thorfiles.fs.Can;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.FileSource;
@@ -37,6 +38,8 @@ final class Opening implements Closeable {
     private final ReentrantLock reading = new ReentrantLock();
     private volatile boolean unwanted;
     private boolean closed;
+    /** For how many nanoseconds the list was read so far. */
+    volatile long spent;
 
     private Opening(Reader reader, String kind, FileItem item, Parts parts, Packed stream, long packed) {
         this.reader = reader;
@@ -46,6 +49,8 @@ final class Opening implements Closeable {
         this.parts = parts;
         this.stream = stream;
         this.packed = packed;
+        String lack = parts == null ? null : parts.lack();
+        if (lack != null) reader.note(lack + (stream != null ? ". What comes after it can't be read." : ". Files in it can't be opened."));
     }
 
     /**
@@ -66,13 +71,18 @@ final class Opening implements Closeable {
             return;
         }
         try {
-            long end = System.nanoTime() + 50_000_000;
-            while (!unwanted && !reader.done() && System.nanoTime() < end) reader.more(stop);
+            long start = System.nanoTime(), now = start;
+            while (!unwanted && !reader.done() && now - start < 50_000_000) {
+                reader.more(stop);
+                long then = now;
+                now = System.nanoTime();
+                spent += now - then;
+            }
         } catch (StoppedException e) {
             throw e;
         } catch (IOException e) {
             String next = e instanceof Fail.Cut && parts != null ? parts.next : null;
-            fault = next == null ? e : Fail.damaged(e.getMessage() + " It goes on in “" + next + "”, and that part isn't here.");
+            fault = next == null ? e : Fail.damaged(e.getMessage() + " It goes on in " + (parts.hidden() ? "a part that isn't here." : "“" + next + "”, and that part isn't here."));
         } finally {
             reading.unlock();
             if (unwanted) close();
@@ -91,9 +101,10 @@ final class Opening implements Closeable {
 
     static Opening open(FileSource source, String path, Reader.Setup setup, Stop stop) throws IOException {
         FileItem item = source.stat(path, stop);
-        if (item == null || item.folder) throw new SourceException(SourceException.Kind.NOT_FOUND, "“" + FilePath.name(path) + "” isn't there any more.");
+        if (item == null || item.folder) throw new SourceException(SourceException.Kind.NOT_FOUND, "This archive isn't there any more.");
         String name = item.name;
         setup.modified = item.modified;
+        setup.hidden = source.can().contains(Can.PRIVATE);
         Bytes file = new FileBytes(source, path, item.size);
         Parts parts = Parts.whole(name) == null ? null : Parts.of(source, path, stop);
         int disks = 0;
@@ -148,7 +159,7 @@ final class Opening implements Closeable {
             }
         }
         if (Tar.fits(first) || Tar.empty(first) && ending.equals("tar")) return new Opening(new Tar(file, null, setup), "tar", item, parts, null, size);
-        throw unknown(first, name, size);
+        throw unknown(first, size);
     }
 
     private static int disks(Bytes file, Stop stop) throws IOException {
@@ -196,14 +207,14 @@ final class Opening implements Closeable {
         return (int) (c.gap() > 1 << 20 ? Math.min(48 << 20, memory / 10) : Math.min(16 << 20, memory / 20));
     }
 
-    private static SourceException unknown(byte[] b, String name, long size) {
-        String what = Feed.starts(b, 'R', 'a', 'r', '!', 0x1A, 7) ? "a RAR archive" : Feed.starts(b, 0x28, 0xB5, 0x2F, 0xFD) ? "packed with Zstandard"
-                : Feed.starts(b, 4, 0x22, 0x4D, 0x18) ? "packed with LZ4" : Feed.starts(b, 'M', 'S', 'C', 'F') ? "a CAB archive"
-                : Feed.starts(b, '!', '<', 'a', 'r', 'c', 'h', '>') ? "an AR archive" : Feed.starts(b, 0x1F, 0x9D) ? "packed with “compress”"
+    private static SourceException unknown(byte[] b, long size) {
+        String what = Feed.starts(b, 'R', 'a', 'r', '!', 0x1A, 7) ? "a RAR archive" : Feed.starts(b, 0x28, 0xB5, 0x2F, 0xFD) ? "a file packed with Zstandard"
+                : Feed.starts(b, 4, 0x22, 0x4D, 0x18) ? "a file packed with LZ4" : Feed.starts(b, 'M', 'S', 'C', 'F') ? "a CAB archive"
+                : Feed.starts(b, '!', '<', 'a', 'r', 'c', 'h', '>') ? "an AR archive" : Feed.starts(b, 0x1F, 0x9D) ? "a file packed with “compress”"
                 : Feed.starts(b, 0x60, 0xEA) ? "an ARJ archive" : b.length > 6 && b[2] == '-' && b[3] == 'l' && b[6] == '-' ? "an LHA archive" : null;
-        if (size == 0) return Fail.damaged("“" + name + "” is empty.");
-        if (what != null) return Fail.unsupported("“" + name + "” is " + what + ". This app can't read those.");
-        return Fail.unsupported("“" + name + "” isn't an archive that this app knows, or its start is damaged.");
+        if (size == 0) return Fail.damaged("This file is empty.");
+        if (what != null) return Fail.unsupported("This is " + what + ". This app can't read those.");
+        return Fail.unsupported("This isn't an archive that this app knows, or its start is damaged.");
     }
 
     /** If somebody is reading the list right now, that one closes it. Files that are open stay so. */

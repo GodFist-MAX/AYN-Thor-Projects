@@ -189,7 +189,7 @@ public final class TarTest {
         ArchiveSource s = open(t.add('2', "链接", "软件下载.txt", NONE));
         for (String n : chinese) Check.same(n, ZipTest.text(s, "/" + n));
         Check.same("软件下载.txt", ZipTest.text(s, "/链接"), "the link's target has the same encoding");
-        Check.that(s.charset(Stop.NEVER).startsWith("GB"), "found out: " + s.charset(Stop.NEVER));
+        Check.that(s.charset().startsWith("GB"), "found out: " + s.charset());
         s.useCharset("ISO-8859-1");
         Check.same(null, s.stat("/软件下载.txt", Stop.NEVER));
         s.useCharset("GBK");

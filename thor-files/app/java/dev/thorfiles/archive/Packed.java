@@ -50,9 +50,12 @@ final class Packed implements Closeable {
         }
     }
 
-    /** Told how far a long way to a place is, in unpacked bytes. All is -1 if the way goes to an end that nobody knows. */
+    /**
+     * Told how far a long way to a place is, in unpacked bytes, and for how many nanoseconds it has been going on. All is
+     * -1 if the way goes to an end that nobody knows. When it's over, however it ends, both numbers are the same.
+     */
     interface Way {
-        void on(long done, long all);
+        void on(long done, long all, long time);
     }
 
     /**
@@ -292,15 +295,19 @@ final class Packed implements Closeable {
             }
             long all = to == Long.MAX_VALUE ? -1 : to - here, began = System.nanoTime(), told = began;
             if (skipped == null && all != 0) skipped = new byte[SKIP];
-            while (decoder.at() < to) {
-                stop.check();
-                if (next(skipped, 0, (int) Math.min(SKIP, to - decoder.at())) < 0) return false;
-                long now = System.nanoTime();
-                if (way != null && now - told > 100_000_000) {
-                    way.on(decoder.at() - here, all);
-                    told = now;
+            try {
+                while (decoder.at() < to) {
+                    stop.check();
+                    if (next(skipped, 0, (int) Math.min(SKIP, to - decoder.at())) < 0) return false;
+                    long now = System.nanoTime();
+                    if (way != null && now - told > 100_000_000) {
+                        told = now;
+                        way.on(decoder.at() - here, all, now - began);
+                    }
+                    if (now - began > most) return false;
                 }
-                if (now - began > most) return false;
+            } finally {
+                if (told != began) way.on(0, 0, System.nanoTime() - began);
             }
             long took = System.nanoTime() - began, done = decoder.at() - here;
             if (done > 1 << 20 && took > 0) learn(done * 1e9 / took);

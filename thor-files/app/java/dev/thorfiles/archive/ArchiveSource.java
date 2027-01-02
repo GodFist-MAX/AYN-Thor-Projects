@@ -1,10 +1,13 @@
 package dev.thorfiles.archive;
 
 import dev.thorfiles.fs.Can;
+import dev.thorfiles.fs.Events;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.FileSink;
 import dev.thorfiles.fs.FileSource;
+import dev.thorfiles.fs.Note;
+import dev.thorfiles.fs.Notes;
 import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.Sources;
 import dev.thorfiles.fs.Space;
@@ -19,6 +22,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
@@ -36,17 +40,36 @@ import java.util.function.Consumer;
  * <p>The list is read while somebody waits for it, and only then. Everything that was found stays, so the next one goes
  * on from there.
  */
-public final class ArchiveSource implements FileSource {
+public final class ArchiveSource implements FileSource, Notes {
+    /** What the app says about an archive. The engine has no screens, so the app's part puts this in. */
+    interface Talk {
+        /** The line above a folder's files, or null. Asked on the main thread, and answers at once. */
+        Note note(ArchiveSource about, String folder);
+
+        /** Something has been taking longer, or it is over, with null. On any thread. */
+        void slow(ArchiveSource about, Progress now);
+    }
+
+    static volatile Talk talk;
+
     private static final String PREFIX = "archive:";
     /** So often it looks whether the archive is still the same file, in nanoseconds. */
     private static final long LOOK_AGAIN = 2_000_000_000L;
     private static final int MOST_LINKS = 40;
+    /** What comes out of an archive has to be larger than this before its size alone looks like a trap. */
+    private static final long HUGE = 1L << 30;
+    /** More bytes than this aren't counted. Two such numbers can still be added. */
+    private static final long MOST = Long.MAX_VALUE / 2;
+    /** At most so often it says how far something is, in nanoseconds. */
+    private static final long TELL_AGAIN = 150_000_000L;
 
     private final Spot spot;
     private final boolean held;
     private final String id;
-    private final List<Runnable> watchers = new CopyOnWriteArrayList<>();
+    private final List<Runnable> watchers = new CopyOnWriteArrayList<>(), hearers = new CopyOnWriteArrayList<>();
     private volatile Opening now;
+    private volatile long told;
+    private final Closeable news;
     private volatile Progress progress;
 
     /** Whoever opens the archive or lets go of it has this. The fields below belong to that one. */
@@ -63,11 +86,20 @@ public final class ArchiveSource implements FileSource {
         public final boolean list;
         /** In bytes. All is -1 if nobody knows it. */
         public final long done, all;
+        /** In milliseconds: how long it took so far, and how long the rest will take, or -1 if nobody knows that. */
+        public final long time, left;
 
-        Progress(boolean list, long done, long all) {
+        private Progress(boolean list, long done, long all, long nanoseconds) {
             this.list = list;
             this.done = done;
             this.all = all;
+            time = nanoseconds / 1_000_000;
+            left = all < done || done <= 0 ? -1 : (long) ((double) time * (all - done) / done);
+        }
+
+        /** From 0 to 1, or -1 if nobody knows. */
+        public double part() {
+            return all <= 0 ? -1 : Math.min(1, done / (double) all);
         }
     }
 
@@ -92,6 +124,30 @@ public final class ArchiveSource implements FileSource {
         spot = archive;
         this.held = held;
         id = id(archive);
+        news = !held || !hidden() ? null : Events.listen(new Events.Listener() {
+            @Override
+            public void locked(String source) {
+                if (source.equals(spot.source.id())) lock();
+            }
+        });
+    }
+
+    /** The place that holds the archive was locked. So nothing of it stays here, and whoever shows it hears the same. */
+    private void lock() {
+        opening.lock();
+        try {
+            forget();
+            wipe();
+        } finally {
+            opening.unlock();
+        }
+        progress = null;
+        Events.locked(id);
+    }
+
+    private void wipe() {
+        for (byte[] p : passwords) Passwords.wipe(p);
+        passwords.clear();
     }
 
     public static String id(Spot archive) {
@@ -122,7 +178,7 @@ public final class ArchiveSource implements FileSource {
     public Set<Can> can() {
         EnumSet<Can> c = EnumSet.of(Can.WATCH);
         Set<Can> outer = spot.source.can();
-        if (outer.contains(Can.PRIVATE)) c.add(Can.PRIVATE);
+        if (hidden()) c.add(Can.PRIVATE);
         Opening o = now;
         if (outer.contains(Can.FAR) || o != null && o.slow()) c.add(Can.FAR);
         return c;
@@ -138,7 +194,7 @@ public final class ArchiveSource implements FileSource {
             throw new StoppedException();
         }
         try {
-            if (closed) throw new SourceException(SourceException.Kind.NOT_FOUND, "“" + name() + "” was closed.");
+            if (closed) throw new SourceException(SourceException.Kind.NOT_FOUND, "This archive was closed.");
             Opening o = now;
             // A server that didn't answer can answer the next time. Damage stays.
             if (o != null && passes(o.fault)) {
@@ -152,7 +208,7 @@ public final class ArchiveSource implements FileSource {
             setup.language = Locale.getDefault().getLanguage();
             setup.charset = charset;
             for (byte[] p : passwords) setup.password(p.clone());
-            setup.way = (done, all) -> progress = new Progress(false, done, all);
+            setup.way = (done, all, time) -> slow(done == all ? null : new Progress(false, done, all, time));
             looked = System.nanoTime();
             return now = Opening.open(spot.source, spot.path, setup, stop);
         } finally {
@@ -196,14 +252,29 @@ public final class ArchiveSource implements FileSource {
 
     private void tell() {
         for (Runnable r : watchers) r.run();
+        for (Runnable r : hearers) r.run();
+    }
+
+    private void slow(Progress p) {
+        progress = p;
+        long time = System.nanoTime();
+        if (p != null && time - told < TELL_AGAIN) return;
+        told = time;
+        for (Runnable r : hearers) r.run();
+        Talk t = talk;
+        if (t != null) t.slow(this, p);
     }
 
     private void more(Opening o, long changes, Stop stop) throws IOException {
         try {
             o.more(changes, stop);
         } finally {
-            if (!o.reader.done()) progress = new Progress(true, o.read(), o.packed);
-            else if (progress != null && progress.list) progress = null;
+            if (!o.reader.done()) {
+                // While the size of a single file is found out, that says how far it is.
+                if (progress == null || progress.list) slow(new Progress(true, o.read(), o.packed, o.spent));
+            } else if (progress != null && progress.list) {
+                slow(null);
+            }
         }
     }
 
@@ -283,7 +354,7 @@ public final class ArchiveSource implements FileSource {
                 long changes = t.changes();
                 if (f == null) f = t.find(folder);
                 if (f != null) {
-                    if (!f.folder()) throw new SourceException(SourceException.Kind.NOT_FOUND, "“" + f.name + "” isn't a folder.");
+                    if (!f.folder()) throw new SourceException(SourceException.Kind.NOT_FOUND, "This is a file, not a folder.");
                     while (true) {
                         from = t.items(f, folder, from, some);
                         if (some.isEmpty()) break;
@@ -301,8 +372,13 @@ public final class ArchiveSource implements FileSource {
         }
     }
 
-    private static SourceException gone(String path) {
-        return new SourceException(SourceException.Kind.NOT_FOUND, "“" + FilePath.name(path) + "” isn't in this archive.");
+    private SourceException gone(String path) {
+        return new SourceException(SourceException.Kind.NOT_FOUND, (hidden() ? "This file" : "“" + FilePath.name(path) + "”") + " isn't in this archive.");
+    }
+
+    /** Names from a private place don't get into messages. */
+    private boolean hidden() {
+        return spot.source.can().contains(Can.PRIVATE);
     }
 
     @Override
@@ -313,12 +389,12 @@ public final class ArchiveSource implements FileSource {
             String to = follow(path, stop);
             Found t = to == null ? null : find(to, stop);
             if (t == null || t.node.folder() || t.node.link) {
-                throw new SourceException(SourceException.Kind.UNSUPPORTED, "“" + f.node.name + "” is a link to “" + f.in.reader.target(f.node, stop) + "”"
-                        + (t != null && t.node.folder() ? ", which is a folder." : ", which isn't in this archive."));
+                String where = hidden() ? "This is a link to something" : "“" + f.node.name + "” is a link to “" + f.in.reader.target(f.node, stop) + "”,";
+                throw Fail.unsupported(where + (t != null && t.node.folder() ? " which is a folder." : " which isn't in this archive."));
             }
             f = t;
         }
-        if (f.node.folder()) throw new SourceException(SourceException.Kind.UNSUPPORTED, "“" + f.node.name + "” is a folder.");
+        if (f.node.folder()) throw new SourceException(SourceException.Kind.UNSUPPORTED, "This is a folder, not a file.");
         return f.in.reader.open(f.node, stop);
     }
 
@@ -423,6 +499,35 @@ public final class ArchiveSource implements FileSource {
         return o == null ? Collections.emptyList() : o.reader.notes();
     }
 
+    @Override
+    public Note note(String folder) {
+        Talk t = talk;
+        return t == null ? null : t.note(this, folder);
+    }
+
+    @Override
+    public Closeable onNote(Runnable changed) {
+        hearers.add(changed);
+        return () -> hearers.remove(changed);
+    }
+
+    @Override
+    public Closeable busy() {
+        return spot.source.busy();
+    }
+
+    /** What kind it is, such as "zip" or "tar.gz", or null as long as it isn't open. */
+    public String kind() {
+        Opening o = now;
+        return o == null ? null : o.kind;
+    }
+
+    /** Whether files far back in it take longer, because everything before them has to be unpacked. */
+    public boolean slow() {
+        Opening o = now;
+        return o != null && o.slow();
+    }
+
     /** What takes longer right now, or null. */
     public Progress progress() {
         return progress;
@@ -441,6 +546,57 @@ public final class ArchiveSource implements FileSource {
         long way = f.in.reader.way(f.node, stop);
         double speed = f.in.reader.speed();
         return new Ahead(way, way == 0 ? 0 : speed == 0 ? -1 : (long) (way * 1000 / speed));
+    }
+
+    /** What all of it comes to, as far as the archive says it. */
+    public static final class Total {
+        public final long files, bytes, packed;
+        /** Files share the same bytes, or a small archive becomes so large that this can't be an accident. */
+        public final boolean trap;
+
+        private Total(long files, long bytes, long packed, boolean trap) {
+            this.files = files;
+            this.bytes = bytes;
+            this.packed = packed;
+            this.trap = trap;
+        }
+    }
+
+    public Total total(Stop stop) throws IOException {
+        Opening o = listed(stop);
+        long bytes = 0;
+        List<Tree.Node> all = o.reader.tree.files();
+        for (Tree.Node n : all) bytes = Math.min(MOST, bytes + Math.max(0, Math.min(MOST, n.size)));
+        return new Total(all.size(), bytes, o.packed, o.reader.trap() || bytes > HUGE && bytes / 1000 > o.packed);
+    }
+
+    /** The paths of all files, in the order in which they are read the fastest. */
+    List<String> files(Stop stop) throws IOException {
+        Reader r = listed(stop).reader;
+        List<Tree.Node> all = r.tree.files();
+        all.removeIf(n -> n.link);
+        all.sort(Comparator.comparingLong(r::order));
+        List<String> paths = new ArrayList<>();
+        for (Tree.Node n : all) paths.add(Tree.path(n));
+        return paths;
+    }
+
+    /** What ended the list before its end, or null. */
+    IOException fault() {
+        Opening o = now;
+        return o == null ? null : o.fault;
+    }
+
+    /** The encoding that names were read with, or null if all of them say theirs. Answers at once. */
+    public String charset() {
+        Opening o = now;
+        return o == null ? null : o.reader.charset();
+    }
+
+    /** Whether that encoding is only what this app found likely, and not the user's choice. */
+    boolean guessed() {
+        Opening o = now;
+        return o != null && o.reader.charset() != null && o.reader.setup.charset == null;
     }
 
     /** Whether any file in it needs a password. */
@@ -465,11 +621,6 @@ public final class ArchiveSource implements FileSource {
         } finally {
             opening.unlock();
         }
-    }
-
-    /** The encoding of names that don't say theirs, or null if there are no such names. */
-    public String charset(Stop stop) throws IOException {
-        return listed(stop).reader.charset();
     }
 
     /** Some names as they would look in another encoding. */
@@ -498,11 +649,11 @@ public final class ArchiveSource implements FileSource {
             if (closed) return;
             closed = true;
             forget();
-            for (byte[] p : passwords) Passwords.wipe(p);
-            passwords.clear();
+            wipe();
         } finally {
             opening.unlock();
         }
+        if (news != null) news.close();
         if (held) spot.release();
     }
 }

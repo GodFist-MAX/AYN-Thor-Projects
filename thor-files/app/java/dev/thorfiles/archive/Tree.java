@@ -3,6 +3,7 @@ package dev.thorfiles.archive;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -191,6 +192,21 @@ final class Tree {
             if (n != null) to.add(item(n, base + n.name));
         }
         return i;
+    }
+
+    /** All files below the top folder, with links but without folders. */
+    synchronized List<Node> files() {
+        List<Node> all = new ArrayList<>();
+        ArrayDeque<Node> folders = new ArrayDeque<>();
+        folders.add(root);
+        while (!folders.isEmpty()) {
+            for (Node n : folders.poll().kids.all) {
+                if (n == null) continue;
+                if (n.kids != null) folders.add(n);
+                else all.add(n);
+            }
+        }
+        return all;
     }
 
     /** What is in the folder itself. */

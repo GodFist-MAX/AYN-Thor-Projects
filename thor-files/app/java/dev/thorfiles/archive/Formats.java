@@ -30,6 +30,12 @@ public final class Formats {
         return whole != null && (looksLikeArchive(whole) || isPackage(whole) || FilePath.ending(name).equals("001"));
     }
 
+    /** What a folder for everything in it is called: "photos" for "photos.tar.gz" and "photos.zip.001". */
+    public static String stem(String name) {
+        String whole = Parts.whole(name);
+        return FilePath.stem(whole != null && opens(name) ? whole : name);
+    }
+
     public static boolean isPackage(String name) {
         return PACKAGES.contains(FilePath.ending(name));
     }

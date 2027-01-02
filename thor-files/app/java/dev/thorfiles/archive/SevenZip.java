@@ -76,7 +76,7 @@ final class SevenZip extends Reader {
     /** Files that were packed together. */
     private static final class Group {
         Graph graph;
-        int firstPacked, files = 1;
+        int number, firstPacked, files = 1;
         /** What comes out of each coder. */
         long[] sizes;
         long sum = -1;
@@ -392,6 +392,7 @@ final class SevenZip extends Reader {
         Graph before = null;
         for (int i = 0; i < n; i++) {
             Group g = s.groups[i] = new Group();
+            g.number = i;
             Graph now = graph(h);
             g.graph = before = now.same(before) ? before : now;
             g.firstPacked = packed;
@@ -570,13 +571,20 @@ final class SevenZip extends Reader {
     Bytes bytes(Tree.Node node, Stop stop) throws IOException {
         Item i = (Item) node;
         if (i.group == null) return new MemoryBytes(new byte[0]);
-        Bytes b = open(i.group, stop);
+        Bytes b = group(i, stop);
         last = b instanceof PackedBytes ? ((PackedBytes) b).stream : null;
         return b.piece(i.offset, i.size);
     }
 
+    @Override
+    long order(Tree.Node file) {
+        Item i = (Item) file;
+        return i.group == null ? -1 : ((long) i.group.number << 44) + i.offset;
+    }
+
     /** A group keeps its marks and its decoder while files are read from it. The last few groups stay. */
-    private Bytes open(Group g, Stop stop) throws IOException {
+    private Bytes group(Item i, Stop stop) throws IOException {
+        Group g = i.group;
         synchronized (open) {
             Bytes b = open.get(g);
             if (b != null) {
@@ -584,7 +592,7 @@ final class SevenZip extends Reader {
                 recent.addLast(g);
                 return b;
             }
-            b = unlocked(g, stop);
+            b = unlocked(i, stop);
             open.put(g, b);
             recent.addLast(g);
             if (recent.size() > 3) close(open.remove(recent.removeFirst()));
@@ -593,12 +601,13 @@ final class SevenZip extends Reader {
         }
     }
 
-    private Bytes unlocked(Group g, Stop stop) throws IOException {
+    private Bytes unlocked(Item i, Stop stop) throws IOException {
+        Group g = i.group;
         if (!g.graph.encrypted()) return bytes(streams, g, null, stop);
         List<byte[]> passwords = setup.passwords();
         for (byte[] p : passwords) if (opens(g, p, 64 << 10, stop)) return bytes(streams, g, p, stop);
         closed = g;
-        throw Fail.locked(passwords.isEmpty() ? "This file needs a password." : "This file has another password than the ones before.");
+        throw locked(i, passwords.isEmpty());
     }
 
     /** Whether the start of a group makes sense with this password. Up to its first file's end, that is certain. */
@@ -791,7 +800,7 @@ final class SevenZip extends Reader {
     long way(Tree.Node file, Stop stop) throws IOException {
         Item i = (Item) file;
         if (i.group == null) return 0;
-        Bytes b = open(i.group, stop);
+        Bytes b = group(i, stop);
         return b instanceof PackedBytes ? ((PackedBytes) b).stream.way(i.offset, stop) : 0;
     }
 
