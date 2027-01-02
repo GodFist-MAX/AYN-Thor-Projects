@@ -206,22 +206,15 @@ public final class Ask extends Overlay {
 
     @Override
     protected View make(Kit k) {
-        LinearLayout l = k.column();
-        l.setBackground(k.box(k.look.menu, 18));
-        l.setClipToOutline(true);
-        k.pad(l, 20, 18);
-        l.setElevation(k.dp(8));
         TextView t = k.text(Type.TITLE, title);
         t.setAccessibilityHeading(true);
         boolean dangerous = false;
         for (Answer a : answers) dangerous |= a.style == Btn.Style.DANGER;
+        View head = t;
         if (icon != null) {
             Btn sign = k.iconButton(icon, title, () -> { }).ink(dangerous ? k.look.bad : k.accent);
             sign.setClickable(false);
-            LinearLayout head = k.line(sign, k.gap(6), k.grow(t));
-            l.addView(head);
-        } else {
-            l.addView(t);
+            head = k.line(sign, k.gap(6), k.grow(t));
         }
         LinearLayout inner = k.column();
         for (Function<Kit, View> f : content) {
@@ -231,11 +224,6 @@ public final class Ask extends Overlay {
             // Rows bring room of their own at their sides, which would stand in from the text above them.
             if (v instanceof Row) p.setMargins(-k.dp(14), k.dp(6), -k.dp(14), 0);
             inner.addView(v, p);
-        }
-        // As high as the content, and less if the display has no room for that.
-        LinearLayout.LayoutParams room = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
-        if (!content.isEmpty()) {
-            l.addView(k.scroll(inner), room);
         }
         Flow buttons = k.flowAtEnd();
         focus = null;
@@ -248,6 +236,10 @@ public final class Ask extends Overlay {
             if (a == safe) focus = b;
             if (a.style == Btn.Style.MAIN) main = b;
         }
+        AskBox l = new AskBox(k, head, content.isEmpty() ? null : k.scroll(inner), buttons);
+        l.setBackground(k.box(k.look.menu, 18));
+        l.setClipToOutline(true);
+        l.setElevation(k.dp(8));
         List<Field> fields = new ArrayList<>();
         fields(inner, fields);
         if (main != null && !dangerous && !preferred) focus = fields.isEmpty() ? main : fields.get(0);
@@ -256,9 +248,6 @@ public final class Ask extends Overlay {
             l.post(fields.get(0)::type);
             if (main != null) fields.get(0).onDone(main::performClick);
         }
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        p.topMargin = k.dp(18);
-        l.addView(buttons, p);
         return l;
     }
 

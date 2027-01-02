@@ -15,6 +15,8 @@ public final class App extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        // Android makes one of these for every process. Those that some parts have for a single service need nothing of this.
+        if (!getPackageName().equals(getProcessName())) return;
         Deck.start(this);
         Prefs.start(this);
         Secrets.start(this);
