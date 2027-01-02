@@ -156,7 +156,9 @@ final class Cloud {
         m.show();
     }
 
-    static void fill(Menu m, Account a) {
+    static void fill(Menu m, Account shown) {
+        // It may have signed in again since the line with this menu was made.
+        Account now = ACCOUNTS.of(shown.id), a = now == null ? shown : now;
         m.note(Rooms.known(a) ? who(a) + "\n" + Rooms.words(a) : who(a));
         m.add(Icons.KEY, "Sign in again", () -> SignInScreen.begin(a.service, a, null));
         if (a.signedIn()) m.add(Icons.OPEN_WITH, "Show on the web", () -> web("/" + a.name));

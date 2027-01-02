@@ -19,8 +19,8 @@ import java.util.function.Consumer;
 final class Json {
     static final Json NONE = new Json(null);
 
-    /** Deeper than any service nests its answers. Without a limit, a hostile answer could overflow the stack. */
-    private static final int DEEPEST = 64;
+    /** Enough for 200 folders inside each other, as pCloud sends them. Without a limit, a hostile answer could overflow the stack. */
+    private static final int DEEPEST = 420;
 
     /** A Map of Json, a List of Json, a String, a Number that is still text, a Boolean, or null. */
     private final Object value;

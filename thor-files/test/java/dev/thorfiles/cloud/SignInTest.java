@@ -22,6 +22,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** The way from a client ID to an account that is there, and back. */
@@ -29,14 +30,18 @@ public class SignInTest {
     /** Stands for the store that encrypts. */
     static final class MemorySafe implements Accounts.Safe {
         final Map<String, String> all = Collections.synchronizedMap(new TreeMap<>());
+        /** For this name, it doesn't answer at the moment. */
+        volatile String silent = "";
 
         @Override
-        public String get(String name) {
+        public String get(String name) throws IOException {
+            if (name.equals(silent)) throw new IOException("The store doesn't answer.");
             return all.get(name);
         }
 
         @Override
-        public void put(String name, String value) {
+        public void put(String name, String value) throws IOException {
+            if (name.equals(silent)) throw new IOException("The store doesn't answer.");
             if (value == null) all.remove(name);
             else all.put(name, value);
         }
@@ -490,6 +495,108 @@ public class SignInTest {
         });
     }
 
+    /** A line on a screen still has the account from before it signed in again. */
+    @Test
+    public void knowsAnAccountThatHasSignedInAgain() throws Exception {
+        each(a -> {
+            a.typeValues();
+            Account before = a.signIn();
+            Check.that(a.signIn() != before, "another one in its place");
+            Check.same(null, a.accounts.refuses(before, before.name));
+            a.accounts.rename(before, "My files");
+            Check.same(Collections.singleton("My files"), SourceContract.list(a.source(), "/").keySet());
+            a.accounts.signOut(before, Stop.NEVER);
+            Check.same(0, a.accounts.all().size());
+            for (String key : a.safe.all.keySet()) Check.that(key.startsWith("cloud.value."), key + " is left behind");
+            for (Check.Body late : Arrays.<Check.Body>asList(() -> a.accounts.signOut(before, Stop.NEVER), () -> a.accounts.rename(before, "Mine"))) {
+                Check.same("“" + before.name + "” isn't signed in any more.", Check.fails(Kind.NOT_FOUND, late).getMessage());
+            }
+            a.start();
+            Check.same(0, a.accounts.all().size());
+        });
+    }
+
+    /** Ending the permission takes as long as the connection wants. Until then, somebody can sign in again. */
+    @Test
+    public void staysWhenItSignsInAgainDuringTheSignOut() throws Exception {
+        try (ServicesTest.Place p = ServicesTest.dropbox()) {
+            App a = new App(p);
+            a.typeValues();
+            Account before = a.signIn();
+            Account[] now = {null};
+            p.server.log = (call, answer) -> {
+                if (!call.url().contains("revoke") || now[0] != null) return;
+                try {
+                    now[0] = a.signIn();
+                } catch (IOException e) {
+                    throw new AssertionError(e);
+                }
+            };
+            Check.fails(StoppedException.class, () -> a.accounts.signOut(before, Stop.NEVER));
+            Check.same(Collections.singletonList(now[0]), a.accounts.all());
+            Check.that(now[0].signedIn() && now[0].lasting().equals(a.safe.get("cloud.token." + before.id)), "with its new permission");
+        }
+    }
+
+    /** Three accounts, and something is wrong with what the device has kept about the second one. */
+    @Test
+    public void keepsTheOthersWhenOneIsDamaged() throws Exception {
+        for (String damaged : new String[] {null, "", "{\"service\":\"dropb", "{\"service\":\"another\"}", "[]"}) {
+            try (ServicesTest.Place p = ServicesTest.dropbox()) {
+                App a = new App(p);
+                a.typeValues();
+                List<String> ids = new ArrayList<>();
+                for (String user : new String[] {"anna@example.com", "ben@example.com", "cleo@example.com"}) {
+                    p.standIn.user = user;
+                    ids.add(a.signIn().id);
+                }
+                a.safe.put("cloud.account." + ids.get(1), damaged);
+                a.start();
+                Check.same(new TreeSet<>(Arrays.asList("Dropbox", "Dropbox 3")), SourceContract.list(a.source(), "/").keySet());
+                SourceContract.list(a.source(), "/Dropbox 3");
+                p.standIn.user = "ben@example.com";
+                Check.same("Dropbox 2", a.signIn().name, "the second one can sign in again");
+                a.start();
+                Check.same(3, a.accounts.all().size());
+                if (damaged == null) Check.same(null, a.safe.get("cloud.token." + ids.get(1)), "nobody could end that permission any more");
+            }
+        }
+    }
+
+    /** Nothing that fails for a moment may shorten the list of accounts. */
+    @Test
+    public void forgetsNobodyWhileTheStoreIsSilent() throws Exception {
+        try (ServicesTest.Place p = ServicesTest.dropbox()) {
+            App a = new App(p);
+            a.typeValues();
+            Account anna = a.signIn();
+            p.standIn.user = "ben@example.com";
+            Account ben = a.signIn();
+            Map<String, String> before = new TreeMap<>(a.safe.all);
+            SignIn third = a.begin(true);
+            p.standIn.user = "cleo@example.com";
+            Check.that(third.back(a.browse(third, true)), "the answer fits");
+            for (String name : Arrays.asList("cloud.accounts", "cloud.account." + anna.id, "cloud.account." + ben.id, "cloud.token." + ben.id)) {
+                a.safe.silent = name;
+                Check.fails(IOException.class, a::start);
+                Check.fails(IOException.class, () -> a.accounts.finish(third, Stop.NEVER));
+                Check.same(before, new TreeMap<>(a.safe.all), name);
+                a.safe.silent = "";
+                Check.same(2, SourceContract.list(a.source(), "/").size(), "it tries again");
+            }
+            // It fails while the list is written.
+            a.safe.silent = "cloud.accounts";
+            Check.fails(IOException.class, () -> a.accounts.signOut(anna, Stop.NEVER));
+            Check.fails(IOException.class, () -> a.accounts.finish(third, Stop.NEVER));
+            Check.same(2, a.accounts.all().size());
+            a.safe.silent = "";
+            a.start();
+            Check.same(2, a.accounts.all().size());
+            a.accounts.signOut(anna, Stop.NEVER);
+            Check.same(Collections.singleton("Dropbox 2"), SourceContract.list(a.source(), "/").keySet());
+        }
+    }
+
     /** The page on this device that the browser goes back to. */
     @Test
     public void listensOnlyForTheRightAnswer() throws Exception {
@@ -511,8 +618,32 @@ public class SignInTest {
         }
         page.close();
         Check.fails(IOException.class, () -> ask(port, "GET / HTTP/1.1"));
-        try (ServerSocket taken = new ServerSocket(0, 1, InetAddress.getByAddress(new byte[] {127, 0, 0, 1}))) {
-            Check.fails(IOException.class, () -> new Loopback(taken.getLocalPort(), ""));
+    }
+
+    /** "localhost" has two addresses. An app that sits at one of them could get the answer, so both have to be free. */
+    @Test
+    public void noticesAnotherAppAtItsAddress() throws Exception {
+        byte[] six = new byte[16];
+        six[15] = 1;
+        for (byte[] address : new byte[][] {{127, 0, 0, 1}, six}) {
+            ServerSocket taken;
+            try {
+                taken = new ServerSocket(0, 1, InetAddress.getByAddress(address));
+            } catch (IOException e) {
+                Check.that(address == six, "only the second address may be missing");
+                try (Loopback one = new Loopback(0, "")) {
+                    Check.that(one.port() > 0, "it works with the first one");
+                }
+                continue;
+            }
+            int port = taken.getLocalPort();
+            try {
+                Check.fails(IOException.class, () -> new Loopback(port, ""));
+            } finally {
+                taken.close();
+            }
+            // Nothing of the first try holds the port.
+            new Loopback(port, "").close();
         }
     }
 

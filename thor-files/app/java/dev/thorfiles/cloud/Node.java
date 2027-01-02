@@ -25,6 +25,10 @@ final class Node {
     String extra = "";
     /** False for a folder that nobody has looked for yet, see {@link Remote#way}. */
     boolean sure = true;
+    /** pCloud: encrypted, and only its own app has the key. What is deleted there can't be brought back either, so this app leaves it alone. */
+    boolean sealed;
+    /** OneDrive: how many items are in this folder, also those that it doesn't show, or -1. */
+    long items = -1;
     /** An address that gives out the content for a while. */
     volatile String ready;
 

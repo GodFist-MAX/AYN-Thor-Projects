@@ -106,6 +106,22 @@ abstract class Remote {
         return null;
     }
 
+    /**
+     * Whether something is in a folder whose list came back empty. A service can keep it to itself without an error, and
+     * then a copy of the folder would be empty, and nobody would know.
+     */
+    boolean hides(Node folder, Stop stop) throws IOException {
+        return false;
+    }
+
+    final SourceException hidden(Node folder) {
+        return new SourceException(Kind.DENIED, api.service.name + " doesn't show what is in “" + folder.name + "”.");
+    }
+
+    /** Throws if something in there must not go into the trash. */
+    void checkTrash(Node item, Stop stop) throws IOException {
+    }
+
     /** Puts an empty folder into the trash. One that isn't empty stays and throws EXISTS. */
     void trashEmpty(Node folder, Stop stop) throws IOException {
         if (!empty(folder, stop)) throw new SourceException(Kind.EXISTS, "“" + folder.name + "” isn't empty.");

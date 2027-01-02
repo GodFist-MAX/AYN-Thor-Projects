@@ -32,13 +32,14 @@ public final class CloudPart implements Part {
         r.dress(CloudSource.ID, new Dress() {
             @Override
             public Icon icon(FileItem item) {
-                return item.path.lastIndexOf('/') == 0 ? Icons.CLOUD : null;
+                return item.path.lastIndexOf('/') == 0 ? Icons.CLOUD : Cloud.SOURCE.sealed(item.path) ? Icons.LOCK : null;
             }
 
             @Override
             public String note(FileItem item) {
-                Account a = item.path.lastIndexOf('/') == 0 ? Cloud.SOURCE.of(item.path) : null;
-                return a == null ? null : a.signedIn() ? Cloud.note(a) : "Sign in again";
+                boolean top = item.path.lastIndexOf('/') == 0;
+                Account a = top || Cloud.SOURCE.sealed(item.path) ? Cloud.SOURCE.of(item.path) : null;
+                return a == null ? null : !top ? "Only " + a.service.name + "'s own app can open this" : a.signedIn() ? Cloud.note(a) : "Sign in again";
             }
         });
         r.action(Action.onItems("cloud.web", "Show on the web", Icons.OPEN_WITH).brief("On the web").group(Action.Group.SHARE)

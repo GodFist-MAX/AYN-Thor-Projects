@@ -21,7 +21,7 @@ final class OneDrive extends Remote {
     private static final String SELECT = "$select=id,name,size,lastModifiedDateTime,fileSystemInfo,folder,file,package,parentReference,remoteItem";
     /** A multiple of 320 KB, which Graph wants, and at most the 10 MB that it recommends. */
     private static final int PIECE = 32 * 320 << 10;
-    private static final String NOT_IN_NAMES = "\"*:<>?/\\|";
+    private static final String NOT_IN_NAMES = "\"*:<>?/\\|", NOTEBOOK = "notebook", VAULT = "vault";
     /** How the label of an account ends that isn't a personal one. */
     static final String WORK = " (work or school)";
 
@@ -52,6 +52,8 @@ final class OneDrive extends Remote {
         if (far.isEmpty()) return node(i, i.text("name"));
         // A folder that somebody shares: what is in it has the IDs of the other drive, and its entry here has one of its own.
         Node n = node(far, i.text("name"));
+        // The Personal Vault says what it is only while somebody has unlocked it.
+        if (!n.folder && n.type.isEmpty() && !far.has("file")) n.type = VAULT;
         n.entry = new Node(i.text("id"), n.name, n.folder);
         n.entry.drive = i.at("parentReference").text("driveId");
         n.entry.parent = n.parent = i.at("parentReference").text("id");
@@ -63,11 +65,12 @@ final class OneDrive extends Remote {
         Node n = new Node(i.text("id"), name, i.has("folder") && !notebook);
         n.drive = i.at("parentReference").text("driveId");
         n.parent = i.at("parentReference").text("id");
-        if (!n.folder) n.size = i.number("size", -1);
+        if (n.folder) n.items = i.at("folder").number("childCount", -1);
+        else n.size = i.number("size", -1);
         n.modified = Drive.time(i.at("fileSystemInfo").text("lastModifiedDateTime"));
         if (n.modified < 0) n.modified = Drive.time(i.text("lastModifiedDateTime"));
         n.sum = Sum.ofBase64(Sum.QUICK_XOR, i.at("file").at("hashes").text("quickXorHash"));
-        if (notebook) n.type = "notebook";
+        if (notebook) n.type = NOTEBOOK;
         return n;
     }
 
@@ -82,10 +85,27 @@ final class OneDrive extends Remote {
 
     @Override
     void list(Node folder, Consumer<Node> out, Stop stop) throws IOException {
-        children(folder, "$top=500&" + SELECT, i -> {
-            out.accept(node(i));
-            return true;
-        }, stop);
+        try {
+            children(folder, "$top=500&" + SELECT, i -> {
+                out.accept(node(i));
+                return true;
+            }, stop);
+        } catch (ApiException e) {
+            // That is what it says for the Personal Vault, which no app can look into, when it doesn't send an empty list.
+            throw folder.entry != null && e.kind == Kind.UNSUPPORTED ? hidden(folder) : e;
+        }
+    }
+
+    @Override
+    boolean hides(Node folder, Stop stop) throws IOException {
+        if (folder.items == 0) return false;
+        for (int n = 0; ; n++) {
+            if (node(api.json(Request.get(at(folder.own()) + "?" + SELECT).about(folder.name), stop)).items <= 0) return false;
+            if (n == 3) return true;
+            // The number can be some seconds behind what was just deleted.
+            Api.sleep(Api.pause << n, stop);
+            if (!empty(folder, stop)) return false;
+        }
     }
 
     /** Goes through a folder until the taker has enough. Even an empty page can have another one after it. */
@@ -144,6 +164,7 @@ final class OneDrive extends Remote {
 
     @Override
     Reply read(Node file, long from, long to, Stop stop) throws IOException {
+        if (file.type.equals(VAULT)) throw new SourceException(Kind.UNSUPPORTED, "Only OneDrive itself can open “" + file.name + "”.");
         if (!file.type.isEmpty()) throw new SourceException(Kind.UNSUPPORTED, "“" + file.name + "” is a notebook that only OneNote can open.");
         String range = "bytes=" + from + "-" + (to - 1), at = file.ready;
         if (at != null) {

@@ -90,6 +90,42 @@ public class MicrosoftTest {
         });
     }
 
+    /** No app gets to see what is in the Personal Vault. A copy of it would be empty, and somebody could take it for a backup. */
+    @Test
+    public void saysThatTheVaultStaysClosed() throws Exception {
+        drive(false, (p, m, box) -> {
+            for (String state : new String[] {"empty", "error"}) {
+                m.vault("Vault, " + state, state);
+                Check.that(SourceContract.list(p.branch, "/").get("Vault, " + state).folder, "it shows up");
+                Check.same("OneDrive doesn't show what is in “Vault, " + state + "”.",
+                        Check.fails(Kind.DENIED, () -> SourceContract.list(p.branch, "/Vault, " + state)).getMessage());
+            }
+            // Nobody has unlocked it. Then it doesn't even say that it is a folder, and must not pass for an empty file.
+            m.vault("Vault, locked", "locked");
+            FileItem i = SourceContract.list(p.branch, "/").get("Vault, locked");
+            Check.same(Arrays.asList(false, -1L), Arrays.asList(i.folder, i.size));
+            Check.same("Only OneDrive itself can open “Vault, locked”.",
+                    Check.fails(Kind.UNSUPPORTED, () -> SourceContract.read(p.branch, "/Vault, locked")).getMessage());
+        });
+    }
+
+    /** OneDrive counts what is in a folder, and may need some seconds for it. */
+    @Test
+    public void takesAnEmptiedFolderForEmpty() throws Exception {
+        both((p, m, box) -> {
+            StandIn.Item sub = m.folder(box, "sub"), a = m.file(sub.id, "a.txt", new byte[] {1});
+            SourceContract.list(p.branch, "/box");
+            a.trashed = true;
+            p.server.answer("items/" + sub.id + "?", Server.Answer.json(200, Json.of("id", sub.id, "name", "sub", "folder", Json.of("childCount", 1),
+                    "parentReference", Json.of("driveId", MicrosoftStandIn.DRIVE, "id", box))), 2);
+            Check.same(0, SourceContract.list(p.branch, "/box/sub").size());
+            SourceContract.list(p.branch, "/box");
+            p.server.calls.clear();
+            Check.same(0, SourceContract.list(p.branch, "/box/sub").size());
+            Check.same(1, p.server.calls.size(), "nobody asks twice about a folder with nothing in it");
+        });
+    }
+
     /** An address for a file works for some minutes. A film takes longer. */
     @Test
     public void getsANewAddressWhenTheOldOneHasEnded() throws Exception {

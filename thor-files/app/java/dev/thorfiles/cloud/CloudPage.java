@@ -49,7 +49,7 @@ final class CloudPage implements SettingsPage {
 
     private static String accounts() {
         StringBuilder b = new StringBuilder();
-        for (Account a : Cloud.all()) b.append(a.id).append(a.signedIn()).append(a.name).append('\n');
+        for (Account a : Cloud.all()) b.append(a.id).append(a.signedIn()).append(a.name).append('\n').append(a.label).append('\n');
         return b.toString();
     }
 

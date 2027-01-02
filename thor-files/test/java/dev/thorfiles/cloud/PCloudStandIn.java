@@ -67,8 +67,37 @@ final class PCloudStandIn extends StandIn {
         return Server.Answer.json(200, Json.of("result", result, "error", error));
     }
 
+    /** The folder for encrypted files. What is in it doesn't say that it is encrypted, and nothing that is deleted there comes back. */
+    Item encrypted(String parent, String name) {
+        Item i = folder(parent, name);
+        i.more.put("encrypted", "1");
+        return i;
+    }
+
     private static Map<String, Object> show(Item i) {
-        return Json.of("id", i.id, "name", i.name, "isfolder", i.folder, "modified", i.modified / 1000, "size", i.folder ? null : i.data.length);
+        return Json.of("id", i.id, "name", i.name, "isfolder", i.folder, "modified", i.modified / 1000, "size", i.folder ? null : i.data.length,
+                "encrypted", i.more.containsKey("encrypted") ? true : null);
+    }
+
+    private Map<String, Object> show(Item folder, boolean files, boolean all) {
+        Map<String, Object> m = show(folder);
+        List<Object> in = new ArrayList<>();
+        for (Item i : in(folder.id)) if (files || i.folder) in.add(all && i.folder ? show(i, files, true) : show(i));
+        m.put("contents", in);
+        return m;
+    }
+
+    private boolean isEncrypted(Item i) {
+        for (; i != null; i = items.get(i.parent)) if (i.more.containsKey("encrypted")) return true;
+        return false;
+    }
+
+    /** Into the trash, apart from what is encrypted. */
+    private void delete(Item i) {
+        i.trashed = true;
+        List<String> gone = new ArrayList<>();
+        for (Item o : items.values()) if (isIn(o, i.id) && isEncrypted(o)) gone.add(o.id);
+        items.keySet().removeAll(gone);
     }
 
     private Item find(Map<String, String> f, String idField) {
@@ -165,11 +194,7 @@ final class PCloudStandIn extends StandIn {
             case "listfolder": {
                 Item i = find(f, "folderid");
                 if (i == null) return no(2005, "Directory does not exist.");
-                Map<String, Object> m = show(i);
-                List<Object> all = new ArrayList<>();
-                for (Item o : in(i.id)) if (!f.containsKey("nofiles") || o.folder) all.add(show(o));
-                m.put("contents", all);
-                return json(c, Json.of("result", 0, "metadata", m));
+                return json(c, Json.of("result", 0, "metadata", show(i, !f.containsKey("nofiles"), f.containsKey("recursive"))));
             }
             case "stat": {
                 Item i = find(f, "fileid");
@@ -187,13 +212,13 @@ final class PCloudStandIn extends StandIn {
                 if (i == null) return no(2005, "Directory does not exist.");
                 boolean all = what.endsWith("recursive");
                 if (!all && !in(i.id).isEmpty()) return no(2006, "Folder is not empty.");
-                i.trashed = true;
+                delete(i);
                 return json(c, all ? Json.of("result", 0, "deletedfiles", 1, "deletedfolders", 1) : Json.of("result", 0));
             }
             case "deletefile": {
                 Item i = find(f, "fileid");
                 if (i == null) return no(2009, "File not found.");
-                i.trashed = true;
+                delete(i);
                 return json(c, Json.of("result", 0));
             }
             case "trash_restore": {

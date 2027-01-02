@@ -27,6 +27,8 @@ final class Drive extends Remote {
 
     private static final String API = "https://www.googleapis.com/drive/v3/", UPLOAD = "https://www.googleapis.com/upload/drive/v3/files";
     private static final String OWN = "application/vnd.google-apps.", FOLDER = OWN + "folder", LINK = OWN + "shortcut";
+    /** Encrypted by a company before Google got it. Google only gives out what it has, and what belongs to the key stays there with the file. */
+    private static final String SEALED = "application/vnd.google-gsuite.encrypted";
     private static final String FIELDS = "id,name,mimeType,size,modifiedTime,md5Checksum,parents,trashed,shortcutDetails(targetId)";
     private static final int PIECE = 8 << 20;
     private static final String SHARED = "shared";
@@ -109,7 +111,7 @@ final class Drive extends Remote {
         n.modified = time(f.text("modifiedTime"));
         n.sum = Sum.of(Sum.MD5, f.text("md5Checksum"));
         if (type.equals(LINK)) n.target = f.at("shortcutDetails").text("targetId");
-        else if (type.startsWith(OWN) && !n.folder) n.type = type;
+        else if ((type.startsWith(OWN) || type.startsWith(SEALED)) && !n.folder) n.type = type;
         // For its own documents, Google names the room that they take and not the size of the file that they become.
         if (n.type.isEmpty()) n.size = f.number("size", -1);
         return n;
@@ -132,6 +134,14 @@ final class Drive extends Remote {
     /** What a search asks for to get what is in the folder. */
     private static String in(Node folder) {
         return (folder.id.equals(SHARED) ? "sharedWithMe = true" : quote(folder.id) + " in parents") + " and trashed = false";
+    }
+
+    /** In a shared folder, somebody can keep one to himself: https://developers.google.com/workspace/drive/api/guides/limited-expansive-access */
+    @Override
+    boolean hides(Node folder, Stop stop) throws IOException {
+        if (folder == shared) return false;
+        Json may = api.json(Request.get(API + "files/" + Request.encode(folder.id) + "?fields=capabilities(canListChildren)").about(folder.name), stop).at("capabilities");
+        return may.has("canListChildren") && !may.yes("canListChildren");
     }
 
     private static String quote(String s) {
@@ -223,6 +233,7 @@ final class Drive extends Remote {
         String at = API + "files/" + Request.encode(file.id);
         if (!file.type.isEmpty()) {
             String[] e = export(file.type);
+            if (file.type.startsWith(SEALED)) throw new SourceException(Kind.UNSUPPORTED, "“" + file.name + "” is encrypted. Only Google Drive itself can open it.");
             if (e == null) throw new SourceException(Kind.UNSUPPORTED, "“" + file.name + "” only exists on Google's own pages. Show it on the web.");
             return api.call(Request.get(at + "/export?mimeType=" + Request.encode(e[2])).about(file.name).patience(120_000), stop);
         }
@@ -357,7 +368,7 @@ final class Drive extends Remote {
     Upload upload(Node folder, String name, Node replace, long size) throws IOException {
         takes(folder);
         if (replace != null && !replace.type.isEmpty()) {
-            throw new SourceException(Kind.UNSUPPORTED, "“" + name + "” is a document on Google's own pages and can't be replaced by a file.");
+            throw new SourceException(Kind.UNSUPPORTED, "“" + name + "” is " + (replace.type.startsWith(SEALED) ? "encrypted" : "a document on Google's own pages") + " and can't be replaced by a file.");
         }
         return new Resumable(folder, name, replace, size);
     }

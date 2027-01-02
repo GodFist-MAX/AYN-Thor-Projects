@@ -205,6 +205,12 @@ public final class CloudSource implements FileSource {
         return path.equals("/") ? null : account(path).branch.page(rest(path), stop);
     }
 
+    /** Whether the service's own app is the only one that can open this folder, as far as somebody has seen it. */
+    boolean sealed(String path) {
+        Account a = isTop(path) ? null : of(path);
+        return a != null && a.branch.sealed(rest(path));
+    }
+
     /** The account whose folder this is in. Null if there is none, or if they aren't loaded yet. */
     public Account of(String path) {
         return accounts.named(top(path));

@@ -29,17 +29,20 @@ final class Names {
     }
 
     /** Whether the name has a sign that {@link #shown} may have put there. */
-    static boolean strange(String shown) {
-        return !plain(shown).equals(shown);
+    static boolean strange(String shown, boolean any) {
+        return !plain(shown, any).equals(shown);
     }
 
-    /** The name with the real signs again. */
-    static String plain(String shown) {
-        if (shown.equals("" + EMPTY)) return "";
-        if (shown.equals("" + DOT) || shown.equals("" + DOT + DOT)) return shown.replace(DOT, '.');
+    /**
+     * The name with the real signs again. Any: the service takes every sign in a name. Elsewhere a "/" can only be a real
+     * wide one, and asking for "Fate/Zero.mkv" would lead to another file, as "." and "" would lead to the folder itself.
+     */
+    static String plain(String shown, boolean any) {
+        if (any && shown.equals("" + EMPTY)) return "";
+        if (any && (shown.equals("" + DOT) || shown.equals("" + DOT + DOT))) return shown.replace(DOT, '.');
         StringBuilder b = null;
         for (int i = 0; i < shown.length(); i++) {
-            char c = shown.charAt(i), to = c == SLASH ? '/' : c == DELETE ? 127 : c >= CONTROLS && c < CONTROLS + 32 ? (char) (c - CONTROLS) : c;
+            char c = shown.charAt(i), to = any && c == SLASH ? '/' : c == DELETE ? 127 : c >= CONTROLS && c < CONTROLS + 32 ? (char) (c - CONTROLS) : c;
             if (to == c) continue;
             if (b == null) b = new StringBuilder(shown);
             b.setCharAt(i, to);

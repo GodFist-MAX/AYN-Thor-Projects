@@ -67,7 +67,7 @@ final class Calls {
         return more.isEmpty() ? null : "the answer to " + c + " has unknown fields: " + more;
     }
 
-    /** All fields of a value, such as "item.name". Elements of a list count like the list itself. */
+    /** All fields of a value, such as "item.name". Elements of a list count like the list itself, and what is in a folder in a folder like the first one. */
     static Set<String> names(Json j) {
         Set<String> all = new TreeSet<>();
         names(j, "", all);
@@ -77,7 +77,7 @@ final class Calls {
     private static void names(Json j, String path, Set<String> all) {
         for (Json e : j.list()) names(e, path, all);
         for (String key : j.keys()) {
-            String p = path.isEmpty() ? key : path + "." + key;
+            String p = path.isEmpty() ? key : key.equals("contents") && path.endsWith(".contents") ? path : path + "." + key;
             Json v = j.at(key);
             boolean leaf = v.keys().isEmpty() && v.list().stream().allMatch(e -> e.keys().isEmpty());
             if (leaf && !(v.list().isEmpty() && v.toString().equals("[]"))) all.add(p);

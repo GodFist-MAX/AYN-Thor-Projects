@@ -10,6 +10,7 @@ import dev.thorfiles.fs.StoppedException;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -70,6 +71,8 @@ final class PCloud extends Remote {
         Node n = new Node(m.text("id"), m.text("name"), m.yes("isfolder"));
         n.parent = folder.id;
         n.path = folder.path + "/" + n.name;
+        // Only the folder itself is known to say it.
+        n.sealed = folder.sealed || m.yes("encrypted");
         if (!n.folder) n.size = m.number("size", -1);
         long t = m.number("modified", -1);
         n.modified = t < 0 ? -1 : t * 1000;
@@ -108,6 +111,20 @@ final class PCloud extends Remote {
         boolean[] some = {false};
         api.json(call("listfolder", folder.name, "folderid", number(folder)), "contents", m -> some[0] = true, stop);
         return !some[0];
+    }
+
+    /** Folders with encrypted files can be anywhere, and with them in it, a folder would be gone for good. */
+    @Override
+    void checkTrash(Node item, Stop stop) throws IOException {
+        if (!item.folder) return;
+        List<String> found = new ArrayList<>();
+        api.json(call("listfolder", item.name, "folderid", number(item), "recursive", 1, "nofiles", 1), "contents", m -> sealed(m, found), stop);
+        if (!found.isEmpty()) throw new SourceException(Kind.DENIED, "“" + found.get(0) + "” in there is encrypted, and only pCloud's own app can delete it.");
+    }
+
+    private static void sealed(Json folder, List<String> found) {
+        if (folder.yes("encrypted")) found.add(folder.text("name"));
+        for (Json m : folder.at("contents").list()) sealed(m, found);
     }
 
     /** pCloud looks by itself whether the folder is empty. */

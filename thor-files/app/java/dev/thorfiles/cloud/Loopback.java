@@ -17,22 +17,43 @@ import java.util.function.Predicate;
  * and only for this device.
  */
 final class Loopback implements Closeable {
-    private static final int LONGEST = 16 << 10;
+    private static final int LONGEST = 16 << 10, TRIES = 20;
+    /** "localhost" is one of these two, and the browser decides which. */
+    private static final byte[] FOUR = {127, 0, 0, 1}, SIX = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
 
     private final List<ServerSocket> doors = new ArrayList<>();
     private final String page;
 
-    /** Port 0: any that is free. Page: what the browser shows when everything has worked. */
+    /**
+     * Port 0: any that is free. Page: what the browser shows when everything has worked. Throws if another app has the
+     * port at one of the two addresses, because then that app could get the answer.
+     */
     Loopback(int port, String page) throws IOException {
         this.page = page;
-        // "localhost" is one of these two, and the browser decides which.
-        doors.add(new ServerSocket(port, 8, InetAddress.getByAddress("localhost", new byte[] {127, 0, 0, 1})));
-        try {
-            byte[] six = new byte[16];
-            six[15] = 1;
-            doors.add(new ServerSocket(port(), 8, InetAddress.getByAddress("localhost", six)));
+        for (int n = 1; ; n++) {
+            doors.add(door(FOUR, port));
+            try {
+                doors.add(door(SIX, port()));
+                return;
+            } catch (IOException e) {
+                // A device without IPv6 has only the first address.
+                if (!has(SIX)) return;
+                close();
+                doors.clear();
+                if (port != 0 || n == TRIES) throw e;
+            }
+        }
+    }
+
+    private static ServerSocket door(byte[] address, int port) throws IOException {
+        return new ServerSocket(port, 8, InetAddress.getByAddress("localhost", address));
+    }
+
+    private static boolean has(byte[] address) {
+        try (ServerSocket any = door(address, 0)) {
+            return any.isBound();
         } catch (IOException e) {
-            // A device without IPv6, where the browser takes the other one.
+            return false;
         }
     }
 

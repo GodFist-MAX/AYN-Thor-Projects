@@ -176,6 +176,42 @@ public class GoogleTest {
         });
     }
 
+    /** Google gives out what it has, which nobody can open, and what belongs to the key stays there with the file. */
+    @Test
+    public void readsNothingThatACompanyHasEncrypted() throws Exception {
+        drive((p, g, box) -> {
+            StandIn.Item i = g.encrypted(box, "contract.pdf", b("nobody can read this"));
+            for (boolean seen : new boolean[] {false, true}) {
+                if (seen) Check.same(-1L, SourceContract.list(p.branch, "/box").get("contract.pdf").size);
+                Check.same("“contract.pdf” is encrypted. Only Google Drive itself can open it.",
+                        Check.fails(Kind.UNSUPPORTED, () -> read(p.branch, "/box/contract.pdf")).getMessage());
+            }
+            Check.same("“contract.pdf” is encrypted and can't be replaced by a file.",
+                    Check.fails(Kind.UNSUPPORTED, () -> SourceContract.write(p.branch, "/box/contract.pdf", b("x"), true)).getMessage());
+            // In another place there, it is still the same file.
+            p.branch.makeFolder("/box/old", Stop.NEVER);
+            p.branch.move("/box/contract.pdf", "/box/old/2026.pdf", Stop.NEVER);
+            Check.same("2026.pdf", i.name);
+            p.branch.trash("/box/old/2026.pdf", Stop.NEVER);
+            Check.that(i.trashed, "it can go into the trash");
+        });
+    }
+
+    /** In a shared folder, somebody can keep one to himself. Google sends an empty list for it, and no error. */
+    @Test
+    public void saysWhatItDoesntShow() throws Exception {
+        drive((p, g, box) -> {
+            StandIn.Item trip = g.folder(box, "Trip"), ben = g.folder(trip.id, "Bens photos");
+            g.file(ben.id, "photo.jpg", b("photo"));
+            g.folder(trip.id, "empty");
+            ben.more.put("limited", "1");
+            Check.same(set("Bens photos", "empty"), names(p.branch, "/box/Trip"));
+            Check.same("Google Drive doesn't show what is in “Bens photos”.", Check.fails(Kind.DENIED, () -> names(p.branch, "/box/Trip/Bens photos")).getMessage());
+            Check.same(set(), names(p.branch, "/box/Trip/empty"));
+            Check.same(set(), names(p.branch, "/Shared with me"));
+        });
+    }
+
     @Test
     public void followsShortcuts() throws Exception {
         drive((p, g, box) -> {

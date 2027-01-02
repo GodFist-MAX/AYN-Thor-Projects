@@ -5,6 +5,7 @@ import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.SourceException.Kind;
 import dev.thorfiles.fs.Stop;
+import dev.thorfiles.fs.StoppedException;
 
 import java.io.File;
 import java.io.IOException;
@@ -36,7 +37,8 @@ public final class Accounts {
     /** By its key, what stood in keys/cloud.properties on the computer that built the app, or null. */
     private final UnaryOperator<String> built;
     private final File spool;
-    private final List<Account> all = new CopyOnWriteArrayList<>();
+    /** Never changes itself. Another list takes its place. */
+    private volatile List<Account> all = new ArrayList<>();
     private final List<Runnable> watchers = new CopyOnWriteArrayList<>();
     private volatile Consumer<Account> user = a -> { };
     private volatile boolean loaded;
@@ -56,19 +58,36 @@ public final class Accounts {
             if (loaded) return;
             List<Account> found = new ArrayList<>();
             for (String id : text(LIST).split(" ")) {
-                Json a = id.isEmpty() ? Json.NONE : Json.parse(text(ACCOUNT + id));
-                Service s = Service.of(a.text("service"));
-                if (s == null) continue;
-                Account one = new Account(this, http, spool, id, s, new Client(a.text("client"), a.text("secret")), a.text("host"), a.text("who"), a.text("label"),
-                        a.text("name"), text(TOKEN + id));
-                for (Json old : a.at("before").list()) one.before.add(old.text());
-                found.add(one);
+                Account one = id.isEmpty() ? null : read(id);
+                if (one != null) found.add(one);
             }
             Spool.clear(spool);
-            all.addAll(found);
+            all = found;
             loaded = true;
         }
         changed();
+    }
+
+    /**
+     * Null if its entry is gone or makes no sense, so that it doesn't take the other accounts along. If the store doesn't
+     * answer, this throws, because then nobody knows what there is, and a list without it must not be written down.
+     */
+    private Account read(String id) throws IOException {
+        String entry = text(ACCOUNT + id), lasting = text(TOKEN + id);
+        Json a;
+        try {
+            a = Json.parse(entry);
+        } catch (IOException e) {
+            // Nobody could see or end this permission any more.
+            if (!lasting.isEmpty()) safe.put(TOKEN + id, null);
+            return null;
+        }
+        Service s = Service.of(a.text("service"));
+        if (s == null) return null;
+        Account one = new Account(this, http, spool, id, s, new Client(a.text("client"), a.text("secret")), a.text("host"), a.text("who"), a.text("label"),
+                a.text("name"), lasting);
+        for (Json old : a.at("before").list()) one.before.add(old.text());
+        return one;
     }
 
     boolean loaded() {
@@ -88,6 +107,13 @@ public final class Accounts {
     public Account of(String id) {
         for (Account a : all) if (a.id.equals(id)) return a;
         return null;
+    }
+
+    /** The same account as it is now. A screen may still have the one from before it signed in again. */
+    private Account now(Account a) throws SourceException {
+        Account now = of(a.id);
+        if (now == null) throw new SourceException(Kind.NOT_FOUND, "“" + a.name + "” isn't signed in any more.");
+        return now;
     }
 
     /** Also by a name that it had before, because favorites and rules still have that one. */
@@ -200,11 +226,12 @@ public final class Accounts {
         String id = old == null ? UUID.randomUUID().toString().substring(0, 8) : old.id, name = old == null ? free(s.service.name) : old.name;
         Account now = new Account(this, http, spool, id, s.service, s.client, s.host(), who.id, who.label, name, lasting);
         if (old != null) now.before.addAll(old.before);
+        List<Account> next = new ArrayList<>(all);
+        if (old == null) next.add(now);
+        else next.set(next.indexOf(old), now);
         safe.put(TOKEN + id, lasting);
         store(now);
-        if (old == null) all.add(now);
-        else all.set(all.indexOf(old), now);
-        storeList();
+        become(next);
         changed();
         return now;
     }
@@ -222,22 +249,25 @@ public final class Accounts {
                 "host", a.host, "client", a.client.id, "secret", a.client.secret)));
     }
 
-    private void storeList() throws IOException {
+    /** These are the accounts from now on. If that can't be written down, it stays as it was. */
+    private void become(List<Account> next) throws IOException {
         StringBuilder b = new StringBuilder();
-        for (Account a : all) b.append(b.length() == 0 ? "" : " ").append(a.id);
+        for (Account a : next) b.append(b.length() == 0 ? "" : " ").append(a.id);
         safe.put(LIST, b.length() == 0 ? null : b.toString());
+        all = next;
     }
 
     /** Why an account can't have this name, or null. */
     SourceException refuses(Account a, String name) {
         if (!FilePath.isName(name)) return new SourceException(Kind.BAD_NAME, "“" + name + "” can't be a name.");
         Account there = named(name);
-        return there == null || there == a || !there.name.equals(name) ? null : new SourceException(Kind.EXISTS, "“" + name + "” is there already.");
+        return there == null || there.id.equals(a.id) || !there.name.equals(name) ? null : new SourceException(Kind.EXISTS, "“" + name + "” is there already.");
     }
 
-    void rename(Account a, String name) throws IOException {
+    void rename(Account shown, String name) throws IOException {
         Account other;
         synchronized (this) {
+            Account a = now(shown);
             SourceException no = refuses(a, name);
             if (no != null) throw no;
             if (a.name.equals(name)) return;
@@ -268,7 +298,8 @@ public final class Accounts {
      * Forgets an account on this device. True if the service has also taken back the permission. Otherwise the user
      * can do that on the service's website.
      */
-    boolean signOut(Account a, Stop stop) throws IOException {
+    boolean signOut(Account shown, Stop stop) throws IOException {
+        Account a = now(shown);
         boolean revoked = false;
         try {
             revoked = a.signedIn() && a.branch.remote.revoke(a.lasting(), stop);
@@ -276,8 +307,11 @@ public final class Accounts {
             // Without a connection, or if the permission has ended already, it is still forgotten here.
         }
         synchronized (this) {
-            all.remove(a);
-            storeList();
+            // Somebody has signed in again or out in the meantime, and that counts.
+            if (of(a.id) != a) throw new StoppedException();
+            List<Account> next = new ArrayList<>(all);
+            next.remove(a);
+            become(next);
             safe.put(TOKEN + a.id, null);
             safe.put(ACCOUNT + a.id, null);
         }

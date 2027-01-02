@@ -62,6 +62,19 @@ final class MicrosoftStandIn extends StandIn {
         return item("01" + random(32, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"), parent, name, true);
     }
 
+    /**
+     * The Personal Vault, an entry that leads to a folder in another place. No app gets what is in it: some have got an
+     * empty list, others an error, and while it is locked, nothing says that it is a folder. State: "empty", "error" or "locked".
+     * https://github.com/microsoftgraph/msgraph-sdk-dotnet/discussions/2965, https://github.com/rclone/rclone/issues/8736
+     */
+    Item vault(String name, String state) {
+        Item real = folder(OTHER_ROOT, "Vault"), entry = file(ROOT, name, new byte[0]);
+        entry.more.put("leads to", real.id);
+        real.more.put("vault", state);
+        file(real.id, "passport.jpg", new byte[] {1, 2, 3});
+        return entry;
+    }
+
     private static Server.Answer error(int status, String code, String message) {
         return Server.Answer.json(status, Json.of("error", Json.of("code", code, "message", message, "innerError", Json.of("request-id", "0"))));
     }
@@ -203,7 +216,8 @@ final class MicrosoftStandIn extends StandIn {
         m.put("size", i.data.length);
         m.put("lastModifiedDateTime", Instant.ofEpochMilli(i.modified).toString());
         m.put("fileSystemInfo", Json.of("lastModifiedDateTime", Instant.ofEpochMilli(i.modified).toString()));
-        if (i.folder) m.put("folder", Json.of());
+        if ("locked".equals(i.more.get("vault"))) return m;
+        if (i.folder) m.put("folder", Json.of("childCount", in(i.id).size()));
         else if (i.more.containsKey("notebook")) m.put("package", Json.of("type", "oneNote"));
         else m.put("file", Json.of("hashes", Json.of("quickXorHash", Base64.getEncoder().encodeToString(Sum.digest(Sum.QUICK_XOR).digest(i.data)))));
         m.put("parentReference", Json.of("driveId", i.more.get("drive"), "id", i.parent.isEmpty() ? null : i.parent));
@@ -220,6 +234,7 @@ final class MicrosoftStandIn extends StandIn {
 
     private Server.Answer list(Server.Call c, Item folder) throws IOException {
         if (!folder.folder) return error(400, "invalidRequest", "Not a folder");
+        if (folder.more.containsKey("vault")) return folder.more.get("vault").equals("empty") ? json(c, Json.of("value", Arrays.asList())) : error(400, "invalidRequest", "ObjectHandle is Invalid");
         Map<String, String> q = c.fields();
         int top = Math.min(pageSize, Integer.parseInt(q.getOrDefault("$top", "200"))), from = Integer.parseInt(q.getOrDefault("$skiptoken", "0"));
         List<Item> all = in(folder.id);

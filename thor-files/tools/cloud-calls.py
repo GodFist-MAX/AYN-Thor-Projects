@@ -36,9 +36,10 @@ PAGES = {
         "https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow"],
     "https://my.pcloud.com/oauth2/authorize": [PCLOUD + "oauth_2.0/authorize.html"],
 }
-# Names that a service only explains in its guides.
+# Names that a service only explains in its guides, or that only its own app shows.
 EXPLAINED = {"@microsoft.graph.conflictBehavior": "https://learn.microsoft.com/en-us/graph/api/driveitem-createuploadsession",
-             "$skiptoken": "https://learn.microsoft.com/en-us/graph/api/driveitem-list-children"}
+             "$skiptoken": "https://learn.microsoft.com/en-us/graph/api/driveitem-list-children",
+             "encrypted": "https://raw.githubusercontent.com/pcloudcom/console-client/master/pCloudCC/lib/pclsync/pdiff.c"}
 
 folder = sys.argv[1] if len(sys.argv) == 2 else sys.exit(__doc__)
 faults = []
@@ -197,7 +198,7 @@ def pcloud(call):
     page, item = PCLOUD + group + "/" + name + ".html", words(PCLOUD_ITEM)
     here = words(page) | {"timeformat", "result"}
     report(call, "the page", [n for n in call["?"] + call[":"] if n not in here])
-    report(call, "the answer", [n for n in call["<"] if not set(n.split(".")) <= here | item | {"metadata", "error"}])
+    report(call, "the answer", [n for n in call["<"] if not set(n.split(".")) <= here | item | {"metadata", "error"} | set(EXPLAINED)])
 
 
 count = 0

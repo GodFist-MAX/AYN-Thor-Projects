@@ -69,6 +69,13 @@ final class GoogleStandIn extends StandIn {
         return i;
     }
 
+    /** A PDF that a company has encrypted itself, see https://developers.google.com/workspace/cse/guides/handle-cse-files. */
+    Item encrypted(String parent, String name, byte[] data) {
+        Item i = file(parent, name, data);
+        i.more.put("mime", "application/vnd.google-gsuite.encrypted; content=\"application/pdf\"");
+        return i;
+    }
+
     Item link(String parent, String name, Item target) {
         Item i = document(parent, name, "shortcut");
         i.more.put("target", target.id);
@@ -174,6 +181,7 @@ final class GoogleStandIn extends StandIn {
         if (!i.parent.isEmpty()) all.put("parents", Arrays.asList(i.parent));
         all.put("modifiedTime", Instant.ofEpochMilli(i.modified).toString());
         all.put("webViewLink", "https://drive.google.com/file/d/" + i.id + "/view");
+        all.put("capabilities", Json.of("canListChildren", i.folder && !i.more.containsKey("limited"), "canDownload", !i.folder));
         if (i.more.containsKey("target")) all.put("shortcutDetails", Json.of("targetId", i.more.get("target"), "targetMimeType", mime(items.get(i.more.get("target")))));
         else if (!i.folder) all.put("size", "" + i.data.length);
         if (!i.folder && !mime(i).startsWith("application/vnd.google-apps.")) all.put("md5Checksum", sum(Sum.MD5, i.data));
@@ -239,7 +247,8 @@ final class GoogleStandIn extends StandIn {
                 seen.more.putAll(i.more);
             }
             Query query = new Query(q.get("q"), seen);
-            if (query.fits()) all.add(seen);
+            // Somebody keeps that folder to himself. There is no error, only an empty list.
+            if (query.fits() && !(items.containsKey(seen.parent) && items.get(seen.parent).more.containsKey("limited"))) all.add(seen);
         }
         if ("name".equals(q.get("orderBy"))) all.sort(Comparator.comparing((Item i) -> i.name, String.CASE_INSENSITIVE_ORDER));
         else mistake("the app wants lists in the order of names");

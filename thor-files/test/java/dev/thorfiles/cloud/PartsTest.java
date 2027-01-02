@@ -88,8 +88,12 @@ public class PartsTest {
         for (String s : new String[] {"a/b", "", ".", "..", "a\nb\tc", "\u007f", "//", "normal.txt", "日本", ".hidden"}) {
             String shown = Names.shown(s);
             Check.that(!shown.isEmpty() && shown.indexOf('/') < 0 && !shown.equals(".") && !shown.equals("..") && shown.chars().noneMatch(c -> c < 32 || c == 127), shown);
-            Check.same(s, Names.plain(shown));
-            Check.same(!shown.equals(s), Names.strange(shown));
+            Check.same(s, Names.plain(shown, true));
+            Check.same(!shown.equals(s), Names.strange(shown, true));
+            // Where a name can't have these signs, they are what they look like.
+            boolean line = s.chars().anyMatch(c -> c < 32 || c == 127);
+            Check.same(line ? s : shown, Names.plain(shown, false));
+            Check.same(line, Names.strange(shown, false));
         }
     }
 

@@ -38,6 +38,7 @@ final class Branch implements FileSource {
     private static final long FRESH = TimeUnit.MINUTES.toNanos(10);
     /** If something isn't found, only folders that were seen in this time aren't asked for again. */
     private static final long JUST_NOW = TimeUnit.MINUTES.toNanos(1);
+    private static final long RIGHT_AFTER = TimeUnit.SECONDS.toNanos(10);
     private static final int KEPT = 10_000, MARK = 6, DEEPEST = 200;
     /** So many milliseconds a change that is on its way may go on after a stop. Tests make it shorter. */
     static long late = 10_000;
@@ -45,9 +46,12 @@ final class Branch implements FileSource {
     private static final class Seen {
         final Node node;
         final long at = System.nanoTime();
+        /** When a whole list of this folder had no other folder in it, or null. */
+        Long flat;
 
-        Seen(Node node) {
+        Seen(Node node, Seen before) {
             this.node = node;
+            flat = before != null && before.node.id.equals(node.id) ? before.flat : null;
         }
 
         boolean older(long nanos) {
@@ -106,7 +110,7 @@ final class Branch implements FileSource {
 
     private Node keep(String path, Node n) {
         synchronized (seen) {
-            if (n.sure) seen.put(key(path), new Seen(n));
+            if (n.sure) seen.put(key(path), new Seen(n, seen.get(key(path))));
         }
         return n;
     }
@@ -153,23 +157,29 @@ final class Branch implements FileSource {
 
     // Finding
 
-    /** The folder at a path, or null. Sure: somebody has to have seen that it is there. */
+    /** Only what the app can open and may change, see {@link Node#sealed}. */
+    private Node free(Node n) throws SourceException {
+        if (n.sealed) throw new SourceException(Kind.DENIED, "Only " + name() + "'s own app can open this.");
+        return n;
+    }
+
+    /** The folder at a path, for what is in it, or null. Sure: somebody has to have seen that it is there. */
     private Node folder(String path, boolean sure, Stop stop) throws IOException {
         if (path.equals("/")) return remote.root(stop);
         Seen s = seen(path);
-        if (s != null && s.node.folder && !s.older(FRESH)) return s.node;
+        if (s != null && s.node.folder && !s.older(FRESH)) return free(s.node);
         if (path.length() > 8_000) return null;
         Node above = folder(FilePath.parent(path), false, stop);
         if (above == null) return null;
         String name = FilePath.name(path);
-        if (!sure && !remote.twins() && !Names.strange(name)) {
+        if (!sure && !remote.twins() && !Names.strange(name, false)) {
             Node n = remote.way(above, name, stop);
-            return n == null ? null : keep(path, n);
+            return n == null ? null : free(keep(path, n));
         }
         List<Node> all = new ArrayList<>(named(above, name, stop));
         all.removeIf(n -> !n.folder);
         if (all.isEmpty()) return null;
-        return keep(path, only(path, all));
+        return free(keep(path, only(path, all)));
     }
 
     /** What has a name in a folder, as it shows here. */
@@ -177,8 +187,8 @@ final class Branch implements FileSource {
         List<Node> all = new ArrayList<>();
         try {
             all.addAll(remote.named(folder, shown, stop));
-            if (Names.strange(shown)) {
-                all.addAll(remote.named(folder, Names.plain(shown), stop));
+            if (Names.strange(shown, remote.twins())) {
+                for (Node n : remote.named(folder, Names.plain(shown, remote.twins()), stop)) if (Names.shown(n.name).equals(shown)) all.add(n);
                 // Some of its signs may be real and others not.
                 if (all.isEmpty()) remote.list(folder, n -> {
                     if (Names.shown(n.name).equals(shown)) all.add(n);
@@ -281,8 +291,10 @@ final class Branch implements FileSource {
             forget(folder);
             Node now = folder(folder, true, stop);
             if (now == null) throw remote.no(Kind.NOT_FOUND, FilePath.name(folder));
-            if (!remote.same(now, n)) list(now, folder, out, stop);
+            if (!remote.same(now, n)) some = list(now, folder, out, stop);
+            n = now;
         }
+        if (!some && remote.hides(n, stop)) throw remote.hidden(n);
         forgetGone(folder, start);
     }
 
@@ -290,6 +302,8 @@ final class Branch implements FileSource {
         Paths paths = new Paths(folder, out);
         remote.list(n, paths::take, stop);
         paths.end();
+        Seen s = seen(folder);
+        if (s != null) s.flat = paths.folders ? null : Long.valueOf(System.nanoTime());
         return paths.some;
     }
 
@@ -304,7 +318,7 @@ final class Branch implements FileSource {
         /** The names that files have here, and the ID behind each path. */
         private final Set<String> names = new HashSet<>();
         private final Map<String, Node> given = new HashMap<>();
-        boolean some;
+        boolean some, folders;
 
         Paths(String folder, Consumer<FileItem> out) {
             this.folder = folder;
@@ -313,6 +327,7 @@ final class Branch implements FileSource {
 
         void take(Node n) {
             some = true;
+            folders |= n.folder;
             if (!remote.twins()) {
                 give(FilePath.join(folder, Names.shown(n.name)), n);
             } else if (!n.extra.isEmpty()) {
@@ -374,7 +389,7 @@ final class Branch implements FileSource {
         stop.check();
         Seen s = seen(path);
         Node n = s == null || s.older(FRESH) ? null : s.node;
-        if (n != null && !n.folder && !n.link() && n.size > 0 && n.size <= CloudChannel.FIRST) {
+        if (n != null && !n.folder && !n.link() && !n.sealed && n.size > 0 && n.size <= CloudChannel.FIRST) {
             // Small files come at once. That also shows whether it is still the one from the list, so nobody has to ask.
             try {
                 return new CloudChannel(remote, n, stop).loaded();
@@ -385,7 +400,7 @@ final class Branch implements FileSource {
         n = one(path, stop);
         if (n.link()) n = target(path, n, stop);
         if (n.folder) throw isFolder(path);
-        return new CloudChannel(remote, n, stop);
+        return new CloudChannel(remote, free(n), stop);
     }
 
     private Node target(String path, Node link, Stop stop) throws IOException {
@@ -475,7 +490,7 @@ final class Branch implements FileSource {
         List<Node> all = look(path, stop);
         String name = FilePath.name(path);
         if (!all.isEmpty() && (!replace || all.get(0).folder)) throw remote.no(Kind.EXISTS, name);
-        Node old = all.isEmpty() ? null : only(path, all), link = old != null && old.link() ? old : null;
+        Node old = all.isEmpty() ? null : free(only(path, all)), link = old != null && old.link() ? old : null;
         if (old == null) checkName(name);
         if (size < 0 && remote.needsSize()) return new Spool(spool, now -> write(top, path, now, replace, stop));
         Upload up = remote.upload(folder, old == null ? name : old.name, link == null ? old : null, size);
@@ -498,16 +513,16 @@ final class Branch implements FileSource {
     }
 
     /** The name that an item gets in the service when its path ends with this one. */
-    private static String realName(String from, String to, Node n) {
+    private String realName(String from, String to, Node n) {
         if (to.equals(from)) return n.name;
         String[] m = Names.unmarked(to);
         // The mark isn't part of its name, so it stays out of it.
         if (m != null && n.id.endsWith(m[1]) && !Names.shown(n.name).equals(from)) to = m[0];
-        return Names.shown(n.name).equals(n.name) ? to : Names.plain(to);
+        return Names.shown(n.name).equals(n.name) ? to : Names.plain(to, remote.twins());
     }
 
-    /** Whether something else is at the path. */
-    private void free(String path, Node but, Stop stop) throws IOException {
+    /** Throws if something else is at the path. */
+    private void vacant(String path, Node but, Stop stop) throws IOException {
         for (Node n : look(path, stop)) if (!remote.same(n, but)) throw remote.no(Kind.EXISTS, FilePath.name(path));
     }
 
@@ -517,8 +532,8 @@ final class Branch implements FileSource {
         if (from.equals("/")) throw remote.no(Kind.DENIED, name());
         if (from.equals(to)) return;
         if (FilePath.isIn(from, to)) throw new SourceException(Kind.UNSUPPORTED, "A folder can't go into itself.");
-        Node n = one(from, stop), folder = into(to, stop);
-        free(to, n, stop);
+        Node n = free(one(from, stop)), folder = into(to, stop);
+        vacant(to, n, stop);
         String name = realName(FilePath.name(from), FilePath.name(to), n);
         if (!name.equals(n.name)) checkName(name);
         Node now = change(stop, late -> remote.move(n, folder, name, late));
@@ -531,7 +546,7 @@ final class Branch implements FileSource {
     public boolean copyInside(String from, String to, Stop stop) throws IOException {
         stop.check();
         if (from.equals("/") || FilePath.isIn(from, to)) return false;
-        Node n = one(from, stop), folder = into(to, stop);
+        Node n = free(one(from, stop)), folder = into(to, stop);
         for (Node there : look(to, stop)) throw remote.no(Kind.EXISTS, there.name);
         String name = realName(FilePath.name(from), FilePath.name(to), n);
         checkName(name);
@@ -546,7 +561,7 @@ final class Branch implements FileSource {
     public void delete(String path, Stop stop) throws IOException {
         stop.check();
         if (path.equals("/")) throw remote.no(Kind.DENIED, name());
-        Node n = one(path, stop);
+        Node n = free(one(path, stop));
         change(stop, late -> {
             // For a folder that somebody shares, this only takes the way to it out of the user's own drive.
             if (n.folder && n.entry == null) remote.trashEmpty(n, late);
@@ -560,7 +575,10 @@ final class Branch implements FileSource {
     public String trash(String path, Stop stop) throws IOException {
         stop.check();
         if (path.equals("/")) throw remote.no(Kind.DENIED, name());
-        Node n = one(path, stop), own = n.own();
+        Node n = free(one(path, stop)), own = n.own();
+        Seen s = seen(path);
+        // Right after a list nobody has to ask, so there is no time in which somebody could put something in there.
+        if (n.folder && (s == null || s.flat == null || System.nanoTime() - s.flat > RIGHT_AFTER)) remote.checkTrash(n, stop);
         boolean back = remote.restores(own, stop);
         change(stop, late -> {
             remote.trash(n, late);
@@ -593,7 +611,7 @@ final class Branch implements FileSource {
     @Override
     public void setTime(String path, long modified, Stop stop) throws IOException {
         stop.check();
-        Node n = one(path, stop);
+        Node n = free(one(path, stop));
         if (!remote.canSetTime() || n.folder) throw remote.no(Kind.UNSUPPORTED, FilePath.name(path));
         keep(path, change(stop, late -> remote.setTime(n, modified, late)));
     }
@@ -626,6 +644,12 @@ final class Branch implements FileSource {
     @Override
     public Closeable watch(String folder, Runnable changed) {
         return null;
+    }
+
+    /** Whether only the service's own app can open what is there, as far as somebody has seen it. */
+    boolean sealed(String path) {
+        Seen s = seen(path);
+        return s != null && s.node.sealed;
     }
 
     /** For a test: as if the app had just started. */

@@ -30,7 +30,7 @@ GET https://www.googleapis.com/drive/v3/files/generateIds
   < ids
 GET https://www.googleapis.com/drive/v3/files/{}
   ? alt fields
-  < id md5Checksum mimeType modifiedTime name parents shortcutDetails.targetId size trashed webViewLink
+  < capabilities.canListChildren id md5Checksum mimeType modifiedTime name parents shortcutDetails.targetId size trashed webViewLink
 PATCH https://www.googleapis.com/drive/v3/files/{}
   ? addParents fields removeParents
   : modifiedTime name trashed
@@ -109,20 +109,20 @@ GET https://graph.microsoft.com/v1.0/me/drive
   < driveType id owner.user.displayName quota.remaining quota.total
 GET https://graph.microsoft.com/v1.0/me/drive/root
   ? $select
-  < id name fileSystemInfo.lastModifiedDateTime folder lastModifiedDateTime parentReference.driveId size
+  < id name fileSystemInfo.lastModifiedDateTime folder.childCount lastModifiedDateTime parentReference.driveId size
 GET https://graph.microsoft.com/v1.0/drives/{}/items/{item}
   ? $select
-  < file.hashes.quickXorHash fileSystemInfo.lastModifiedDateTime folder id lastModifiedDateTime name package.type parentReference.driveId parentReference.id remoteItem.fileSystemInfo.lastModifiedDateTime remoteItem.folder remoteItem.id remoteItem.parentReference.driveId remoteItem.parentReference.id size webUrl
+  < file.hashes.quickXorHash fileSystemInfo.lastModifiedDateTime folder.childCount id lastModifiedDateTime name package.type parentReference.driveId parentReference.id remoteItem.fileSystemInfo.lastModifiedDateTime remoteItem.folder.childCount remoteItem.id remoteItem.parentReference.driveId remoteItem.parentReference.id size webUrl
 PATCH https://graph.microsoft.com/v1.0/drives/{}/items/{item}
   : fileSystemInfo.lastModifiedDateTime name parentReference.id
-  < file.hashes.quickXorHash fileSystemInfo.lastModifiedDateTime folder id lastModifiedDateTime name package.type parentReference.driveId parentReference.id remoteItem.fileSystemInfo.lastModifiedDateTime remoteItem.folder remoteItem.id remoteItem.parentReference.driveId remoteItem.parentReference.id size
+  < file.hashes.quickXorHash fileSystemInfo.lastModifiedDateTime folder.childCount id lastModifiedDateTime name package.type parentReference.driveId parentReference.id remoteItem.fileSystemInfo.lastModifiedDateTime remoteItem.folder.childCount remoteItem.id remoteItem.parentReference.driveId remoteItem.parentReference.id size
 DELETE https://graph.microsoft.com/v1.0/drives/{}/items/{item}
 GET https://graph.microsoft.com/v1.0/drives/{}/items/{item}/children
   ? $select $skiptoken $top
-  < @odata.nextLink value.file.hashes.quickXorHash value.fileSystemInfo.lastModifiedDateTime value.folder value.id value.lastModifiedDateTime value.name value.package.type value.parentReference.driveId value.parentReference.id value.remoteItem.fileSystemInfo.lastModifiedDateTime value.remoteItem.folder value.remoteItem.id value.remoteItem.parentReference.driveId value.remoteItem.parentReference.id value.size
+  < @odata.nextLink value.file.hashes.quickXorHash value.fileSystemInfo.lastModifiedDateTime value.folder.childCount value.id value.lastModifiedDateTime value.name value.package.type value.parentReference.driveId value.parentReference.id value.remoteItem.fileSystemInfo.lastModifiedDateTime value.remoteItem.folder.childCount value.remoteItem.id value.remoteItem.parentReference.driveId value.remoteItem.parentReference.id value.size
 POST https://graph.microsoft.com/v1.0/drives/{}/items/{item}/children
   : @microsoft.graph.conflictBehavior folder name
-  < fileSystemInfo.lastModifiedDateTime folder id lastModifiedDateTime name parentReference.driveId parentReference.id size
+  < fileSystemInfo.lastModifiedDateTime folder.childCount id lastModifiedDateTime name parentReference.driveId parentReference.id size
 GET https://graph.microsoft.com/v1.0/drives/{}/items/{item}/content
 PUT https://graph.microsoft.com/v1.0/drives/{}/items/{item}/content
   ? @microsoft.graph.conflictBehavior
@@ -133,7 +133,7 @@ POST https://graph.microsoft.com/v1.0/drives/{}/items/{item}/createUploadSession
   : item.@microsoft.graph.conflictBehavior item.fileSystemInfo.lastModifiedDateTime item.name
   < expirationDateTime nextExpectedRanges uploadUrl
 POST https://graph.microsoft.com/v1.0/me/drive/items/{item}/restore
-  < file.hashes.quickXorHash fileSystemInfo.lastModifiedDateTime folder id lastModifiedDateTime name parentReference.driveId parentReference.id remoteItem.fileSystemInfo.lastModifiedDateTime remoteItem.folder remoteItem.id remoteItem.parentReference.driveId remoteItem.parentReference.id size
+  < file.hashes.quickXorHash fileSystemInfo.lastModifiedDateTime folder.childCount id lastModifiedDateTime name parentReference.driveId parentReference.id remoteItem.fileSystemInfo.lastModifiedDateTime remoteItem.folder.childCount remoteItem.id remoteItem.parentReference.driveId remoteItem.parentReference.id size
 
 # pCloud, whose calls may go to api.pcloud.com or to eapi.pcloud.com, in the address or as a form
 GET https://my.pcloud.com/oauth2/authorize
@@ -148,11 +148,11 @@ POST https://api.pcloud.com/logout
   : timeformat
   < auth_deleted result
 POST https://api.pcloud.com/listfolder
-  : folderid nofiles path timeformat
-  < metadata.contents.id metadata.contents.isfolder metadata.contents.modified metadata.contents.name metadata.contents.size metadata.id metadata.isfolder metadata.modified metadata.name result
+  : folderid nofiles path recursive timeformat
+  < metadata.contents.encrypted metadata.contents.id metadata.contents.isfolder metadata.contents.modified metadata.contents.name metadata.contents.size metadata.encrypted metadata.id metadata.isfolder metadata.modified metadata.name result
 POST https://api.pcloud.com/stat
   : path timeformat
-  < metadata.id metadata.isfolder metadata.modified metadata.name metadata.size result
+  < metadata.encrypted metadata.id metadata.isfolder metadata.modified metadata.name metadata.size result
 POST https://api.pcloud.com/createfolder
   : folderid name timeformat
   < metadata.id metadata.isfolder metadata.modified metadata.name result

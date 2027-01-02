@@ -10,6 +10,7 @@ import dev.thorfiles.fs.Stop;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import java.util.TreeSet;
 
 /** What only pCloud has: names that differ in their case, and files that arrive in one go or not at all. */
@@ -118,6 +119,85 @@ public class PCloudTest {
             Check.same(data, SourceContract.read(p.branch, "/box/a.bin"));
             Check.same(1, p.server.count("getfilelink"), "one address is enough for the whole file");
             Check.that(p.server.count("//c63.pcloud.com/") > 0, "and the content comes from there");
+        });
+    }
+
+    /**
+     * pCloud only has these files encrypted, and the key for each of them belongs to the file there. What another app
+     * loads is of no use to anybody, and what it deletes is gone for good. So nothing happens in there, and nothing to it.
+     */
+    @Test
+    public void changesNothingThatIsEncrypted() throws Exception {
+        drive((p, c, box) -> {
+            String crypto = "/box/Crypto Folder", name = "V2WCZRP2AL52VZDP2AP5PEL34M", file = crypto + "/" + name;
+            StandIn.Item folder = c.encrypted(box, "Crypto Folder"), one = c.file(folder.id, name, SourceContract.bytes(4096, 1));
+            StandIn.Item deep = c.folder(folder.id, "V3DEEP"), two = c.file(deep.id, name, SourceContract.bytes(50, 2));
+            c.file(box, "a.txt", new byte[] {1});
+            c.folder(box, "other");
+            int all = c.items.size();
+            List<Check.Body> deeds = Arrays.asList(
+                    () -> SourceContract.list(p.branch, crypto),
+                    () -> SourceContract.list(p.branch, crypto + "/V3DEEP"),
+                    () -> p.branch.stat(file, Stop.NEVER),
+                    () -> p.branch.stat(crypto + "/V3DEEP/" + name, Stop.NEVER),
+                    () -> SourceContract.read(p.branch, file),
+                    () -> SourceContract.write(p.branch, file, new byte[] {1}, true),
+                    () -> SourceContract.write(p.branch, crypto + "/new.txt", new byte[] {1}, false),
+                    () -> p.branch.makeFolder(crypto + "/new", Stop.NEVER),
+                    () -> p.branch.move(file, "/box/" + name, Stop.NEVER),
+                    () -> p.branch.move("/box/a.txt", crypto + "/a.txt", Stop.NEVER),
+                    () -> p.branch.move(crypto, "/box/Private", Stop.NEVER),
+                    () -> p.branch.move(crypto, "/box/other/Crypto Folder", Stop.NEVER),
+                    () -> p.branch.copyInside(file, "/box/" + name, Stop.NEVER),
+                    () -> p.branch.copyInside("/box/a.txt", crypto + "/a.txt", Stop.NEVER),
+                    () -> p.branch.copyInside(crypto, "/box/other/Crypto Folder", Stop.NEVER),
+                    () -> p.branch.delete(file, Stop.NEVER),
+                    () -> p.branch.delete(crypto, Stop.NEVER),
+                    () -> p.branch.trash(file, Stop.NEVER),
+                    () -> p.branch.trash(crypto, Stop.NEVER),
+                    () -> p.branch.setTime(file, 1_600_000_000_000L, Stop.NEVER),
+                    () -> p.branch.setTime(crypto, 1_600_000_000_000L, Stop.NEVER));
+            for (boolean seen : new boolean[] {false, true}) for (Check.Body deed : deeds) {
+                p.restart();
+                if (seen) SourceContract.list(p.branch, "/box");
+                String which = "deed " + deeds.indexOf(deed) + (seen ? ", after a list" : ", right after the start");
+                try {
+                    Check.same("Only pCloud's own app can open this.", Check.fails(Kind.DENIED, deed).getMessage(), which);
+                } catch (AssertionError e) {
+                    throw new AssertionError(which + ": " + e.getMessage(), e);
+                }
+            }
+            Check.same(all, c.items.size());
+            Check.that(c.items.values().stream().noneMatch(i -> i.trashed), "nothing is gone");
+            Check.same(Arrays.asList(box, "Crypto Folder", folder.id, name, deep.id, name, 1, 1),
+                    Arrays.asList(folder.parent, folder.name, one.parent, one.name, two.parent, two.name, one.version, two.version));
+
+            // But it is there, and the website opens it.
+            p.restart();
+            Check.that(p.branch.stat(crypto, Stop.NEVER).folder && SourceContract.list(p.branch, "/box").get("Crypto Folder").folder, "it shows up");
+            Check.same(Arrays.asList(true, false), Arrays.asList(p.branch.sealed(crypto), p.branch.sealed("/box/other")));
+            Check.that(p.branch.page(crypto, Stop.NEVER).endsWith("folder=" + folder.id.substring(1)), "a page for it");
+            Check.fails(Kind.EXISTS, () -> p.branch.makeFolder(crypto, Stop.NEVER));
+        });
+    }
+
+    /** Folders with encrypted files can be in any other one, and would go for good with it. */
+    @Test
+    public void keepsWhatHoldsEncryptedFiles() throws Exception {
+        drive((p, c, box) -> {
+            StandIn.Item work = c.folder(box, "Work"), year = c.folder(work.id, "2026"), secret = c.encrypted(year.id, "Private"), file = c.file(secret.id, "V2", new byte[] {1});
+            Check.same("“Private” in there is encrypted, and only pCloud's own app can delete it.",
+                    Check.fails(Kind.DENIED, () -> p.branch.trash("/box/Work", Stop.NEVER)).getMessage());
+            Check.that(!work.trashed && c.items.containsKey(file.id), "nothing is gone");
+            // With another name or in another place, it is still the same folder.
+            p.branch.move("/box/Work", "/box/Old work", Stop.NEVER);
+            Check.same("Old work", work.name);
+
+            StandIn.Item plain = c.folder(box, "deep");
+            String in = plain.id;
+            for (int n = 0; n < 150; n++) in = c.folder(in, "deeper").id;
+            p.branch.restore(p.branch.trash("/box/deep", Stop.NEVER), Stop.NEVER);
+            Check.that(!plain.trashed, "any other folder goes, and comes back");
         });
     }
 

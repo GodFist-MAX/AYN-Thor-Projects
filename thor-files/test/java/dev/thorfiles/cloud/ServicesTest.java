@@ -188,6 +188,42 @@ public class ServicesTest {
         });
     }
 
+    /** Japanese titles often have a wide slash. "Fate／Zero.mkv" isn't "Zero.mkv" in the folder "Fate". */
+    @Test
+    public void tellsAWideSlashFromAFolder() throws Exception {
+        each(p -> {
+            byte[] mine = {1}, other = {2, 2};
+            String wide = "/box/Fate／Zero.mkv", far = "/box/Fate/Zero.mkv";
+            p.branch.makeFolder("/box/Fate", Stop.NEVER);
+            SourceContract.write(p.branch, far, other, false);
+            p.restart();
+            Check.same(null, p.branch.stat(wide, Stop.NEVER));
+            Check.fails(Kind.NOT_FOUND, () -> p.branch.delete(wide, Stop.NEVER));
+            Check.fails(Kind.NOT_FOUND, () -> p.branch.move(wide, "/box/x.mkv", Stop.NEVER));
+            SourceContract.write(p.branch, wide, mine, false);
+            p.restart();
+            Check.same(mine, SourceContract.read(p.branch, wide));
+            Check.same(other, SourceContract.read(p.branch, far));
+            SourceContract.write(p.branch, wide, new byte[] {3}, true);
+            p.branch.move(wide, "/box/Fate／Stay.mkv", Stop.NEVER);
+            p.branch.delete("/box/Fate／Stay.mkv", Stop.NEVER);
+            Check.same(other, SourceContract.read(p.branch, far));
+
+            // These look like a name for the folder itself, or for the one above it.
+            for (String name : new String[] {"␣", "．", "．．"}) {
+                p.restart();
+                Check.same(null, p.branch.stat("/box/" + name, Stop.NEVER), name);
+                SourceContract.write(p.branch, "/box/" + name, mine, false);
+                p.restart();
+                Check.same(mine, SourceContract.read(p.branch, "/box/" + name), name);
+                p.branch.move("/box/" + name, "/box/Fate/" + name, Stop.NEVER);
+                p.branch.delete("/box/Fate/" + name, Stop.NEVER);
+            }
+            Check.same(new TreeSet<>(Arrays.asList("Fate")), new TreeSet<>(SourceContract.list(p.branch, "/box").keySet()));
+            Check.same(1, SourceContract.list(p.branch, "/box/Fate").size());
+        });
+    }
+
     /** Each single request of an upload may be the one whose answer gets lost. Afterwards the file is there once and is right. */
     @Test(seconds = 120)
     public void uploadsOnceWhateverGetsLost() throws Exception {
