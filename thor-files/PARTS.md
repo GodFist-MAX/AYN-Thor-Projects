@@ -25,6 +25,8 @@ A test is a method with `@Test` in a class whose name ends with `Test`. Each one
 
 `SourceContract` checks what every `FileSource` has to keep to: `writing(source, folder)` and `reading(source, files)`. Call them from a test of your own source.
 
+Android 13 lacks some of what Java 17 and Android 15 have, and code that uses it compiles all the same. So before `build.sh` signs the app, `tools/android13.sh` names each such class, method and field in it and in its libraries, and the build fails. What may stay has a line with the reason in `tools/android13.txt`. What the code looks up by name doesn't show there.
+
 ## Joining in
 
 A part has one class that says what it adds: `dev.thorfiles.<package>.<Name>Part`, named in the list `PARTS` in `app/Registry.java`. It is found by that name, so a build without the part still works. `dev/java/dev/thorfiles/gallery/` is a complete small part with one of everything. `DEV=1 ./build.sh` puts it into the app, as the tool "Gallery".

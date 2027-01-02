@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds build/thor-files.apk without Gradle: aapt2 -> javac -> R8 -> zipalign -> apksigner.
 # Tools: a JDK 17 or newer (JAVA_HOME_17, default CrossBar's), android.jar for API 35 (ANDROID_JAR) and
-# Android build-tools 37 with aapt2, R8, zipalign and apksigner (BUILD_TOOLS).
+# Android build-tools 37 with aapt2, R8, dexdump, zipalign and apksigner (BUILD_TOOLS).
 # DEV=1 ./build.sh also puts dev/java in: a tool that shows every element of the kit.
 # The app's visible name is the string app_name in app/res/values/strings.xml, and nowhere else.
 set -euo pipefail
@@ -67,6 +67,8 @@ unzip -q -o "$OUT/dex.zip" 'META-INF/services/*' -d "$OUT/apk" 2>/dev/null || tr
 ( cd "$OUT/apk" && zip -q -X -r "$OUT/unsigned.apk" . )
 
 "$BT/zipalign" -f -p 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
+# Before it is signed, so that nobody installs an app that breaks on Android 13.
+bash tools/android13.sh "$OUT/aligned.apk"
 "$BT/apksigner" sign --ks "$KS" --ks-pass "file:$KSPASS" --out "$APK" "$OUT/aligned.apk"
 "$BT/apksigner" verify "$APK"
 rm -f "$APK.idsig"

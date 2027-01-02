@@ -1,0 +1,7 @@
+# What the app uses although Android 13 doesn't have it. tools/android13.sh lets these through, in the named place only.
+# what | where | why that can't break on Android 13
+# "what" is a class, a package, or a class with the name of a method or field: java.util.Random.nextLong. A class counts
+# with all that is in it, and with the methods that take one. "where" is a class or a package.
+android.graphics.pdf.LoadParams | dev.thorfiles.view.PdfService | Opens a PDF with a password. PdfService.passwords() asks first whether this Android can do that, and without it the app offers another app.
+android.graphics.pdf.PdfRendererPreV | dev.thorfiles.view.PdfService | Comes with the updates of Android's PDF module, and passwords() asks for the one that brought it.
+android.graphics.pdf.RenderParams | dev.thorfiles.view.PdfService | Only for the pages of a PdfRendererPreV.
