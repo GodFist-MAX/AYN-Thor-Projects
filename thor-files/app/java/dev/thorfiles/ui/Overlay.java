@@ -62,7 +62,7 @@ public abstract class Overlay {
     protected void closed() {
     }
 
-    /** From which side it comes: {@link Gravity#RIGHT}, {@link Gravity#BOTTOM}, or 0 for a short fade. */
+    /** From which side it comes: {@link Gravity#LEFT}, {@link Gravity#RIGHT}, {@link Gravity#BOTTOM}, or 0 for a short fade. */
     protected int side() {
         return 0;
     }
@@ -125,7 +125,7 @@ public abstract class Overlay {
         holder.animate().alpha(1).setDuration(110).start();
         if (side() == 0) return;
         float far = s.getResources().getDisplayMetrics().density * 48;
-        content.setTranslationX(side() == Gravity.RIGHT ? far : 0);
+        content.setTranslationX(side() == Gravity.RIGHT ? far : side() == Gravity.LEFT ? -far : 0);
         content.setTranslationY(side() == Gravity.BOTTOM ? far : 0);
         content.animate().translationX(0).translationY(0).setDuration(150).start();
     }

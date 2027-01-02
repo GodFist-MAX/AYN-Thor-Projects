@@ -87,6 +87,13 @@ An `Action` gets a `Pick`: the source, the folder, the chosen items, and with `o
 
 Whatever changes files goes through `Registry.get().jobs()`. It asks about conflicts, shows its progress, can undo, and tells the panes. Only what a file means to your part alone, such as saving a text, is written directly. Call `Events.changed(source id, folder)` after that.
 
+- Ask the registry for it each time, also inside the part that made it. A copy that starts there shows how the files move from one pane to the other.
+- A job that leaves a file out and goes on says so with `Progress.problem(spot, why)`.
+- When `list` hands over items and then throws `DAMAGED`, the pane keeps what it got, and the folder counts as shown. What is wrong belongs into `notes`.
+- `Thumbs.get(source, item, pixels, then)` is the small picture of a file, or null until `then` runs. Those of private files stay in memory. For files on servers there are some only if the user wants them.
+
+The tool bar holds the actions that the user picked, by their ids. `brief("Move")` is the word under the icon.
+
 ## Screens
 
 A `Screen` covers the panes. `Deck.open(screen)` shows it, an `Opener` or a `Tool` makes it.
@@ -98,6 +105,7 @@ A `Screen` covers the panes. `Deck.open(screen)` shows it, an `Opener` or a `Too
 - `save()` gives a short text with which it comes back after Android has ended the app.
 - `spot()` is the file it shows. When that source is locked, the screen closes by itself.
 - `fullScreen`, `keepOn`, `again` and `changed` are for the screen to call.
+- `stick(dx, dy)` gets the right stick before the lists do. `repeats(key)` says which buttons go on while they are held, besides the directions. `hintsPlace()` is a place of your own for the line about the buttons.
 
 An `Opening` has the file, its source (held for as long as the screen is open) and `around`, the files of the folder in the order of the pane.
 
@@ -122,7 +130,7 @@ Kit.fill(top, k.scroll(k.pad(k.column(
 | For | Use |
 |---|---|
 | Text | `text(Type, s)`, `head(s)`. `Type` has `TITLE`, `BODY`, `NOTE`, `MONO` and some more |
-| Buttons | `button`, `mainButton` (one per screen), `dangerButton`, `iconButton`, `toolButton` |
+| Buttons | `button`, `mainButton` (one per screen), `dangerButton`, `flatButton`, `iconButton`, `toolButton` |
 | Lines | `row`, `link`, `toggle`, `choice`, `slide`, `clock`, `days`, `amount` |
 | Typing | `field`, `password`. With `error("…")` a field says what is wrong |
 | Choosing | `chips(several, changed)` |
@@ -135,13 +143,19 @@ Kit.fill(top, k.scroll(k.pad(k.column(
 
 Above a screen, for a short time:
 
-- `new Ask("Delete 3 files?").text("…").danger("Delete", …).cancel("Keep them").show()` asks. The focus starts on the safe answer. `view(k -> …)` puts anything into it, `mainIf` keeps it open while something is wrong, and `answer(stop)` waits for the answer on a background thread.
+- `new Ask("Delete 3 files?").text("…").danger("Delete", …).cancel("Keep them").show()` asks. The focus starts on the safe answer. `view(k -> …)` puts anything into it, `mainIf` keeps it open while something is wrong, and `answer(stop)` waits for the answer on a background thread. With a single field in it, the end of typing presses the main button.
 - `new Menu("photo.jpg").add(icon, "Rename", …).danger(…).show()` is a menu.
 - `Say.it("3 files in the trash", "Undo", …)` is a short message. `Say.failed(e)` says why something didn't work.
 
 An overlay goes over to the other display when its own goes dark, and waits while the app doesn't show. `make` can therefore run again: what the user has typed or chosen belongs into fields.
 
 A settings page gets a `Form`, whose lines store their values by themselves: `f.toggle(prefs, "checks", true, "Check copies", "Reads each file again", null)`.
+
+### Dragging
+
+`Stage.of(view).grab(grip)` hands the rest of a touch to a `Stage.Grip`, and the views below get a cancel. B ends it. What floats under the finger goes into `stage.effects()`, which lies above everything and can't be touched. A finger can't cross from one display to the other, so whatever can be dragged needs a second way there.
+
+`Lines.Adapter` has what a list needs for it: `pull(i)` when a long press starts to move, `letGo(i)` when it doesn't, `holdEmpty()` for the space below the rows, and `holdIcon(i)` when it starts on the icon.
 
 ### Colors
 
