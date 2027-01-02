@@ -1,0 +1,191 @@
+# All that the app asks the four services for, and all that it reads in their answers.
+# The stand-ins in the tests refuse anything else, and answer with nothing else.
+# tools/cloud-calls.py compares this list with the services' own descriptions.
+#
+#   METHOD address       {} is one name in it, {item} is an ID or a name in a folder as Microsoft Graph takes it
+#     ? fields of the address
+#     : fields of the body, which is JSON or a form
+#     < fields of the answer
+
+# Google's sign-in and Google Drive
+GET https://accounts.google.com/o/oauth2/v2/auth
+  ? client_id code_challenge code_challenge_method login_hint prompt redirect_uri response_type scope state
+POST https://oauth2.googleapis.com/token
+  : client_id client_secret code code_verifier grant_type redirect_uri refresh_token
+  < access_token expires_in refresh_token scope token_type error error_description
+POST https://oauth2.googleapis.com/revoke
+  : token
+GET https://www.googleapis.com/drive/v3/about
+  ? fields
+  < storageQuota.limit storageQuota.usage user.displayName user.emailAddress user.permissionId
+GET https://www.googleapis.com/drive/v3/files
+  ? fields orderBy pageSize pageToken q
+  < files.id files.md5Checksum files.mimeType files.modifiedTime files.name files.parents files.shortcutDetails.targetId files.size files.trashed nextPageToken
+POST https://www.googleapis.com/drive/v3/files
+  ? fields
+  : id mimeType modifiedTime name parents
+  < id md5Checksum mimeType modifiedTime name parents shortcutDetails.targetId size trashed
+GET https://www.googleapis.com/drive/v3/files/generateIds
+  ? count space type
+  < ids
+GET https://www.googleapis.com/drive/v3/files/{}
+  ? alt fields
+  < id md5Checksum mimeType modifiedTime name parents shortcutDetails.targetId size trashed webViewLink
+PATCH https://www.googleapis.com/drive/v3/files/{}
+  ? addParents fields removeParents
+  : modifiedTime name trashed
+  < id md5Checksum mimeType modifiedTime name parents shortcutDetails.targetId size trashed
+POST https://www.googleapis.com/drive/v3/files/{}/copy
+  ? fields
+  : id modifiedTime name parents
+  < id md5Checksum mimeType modifiedTime name parents shortcutDetails.targetId size trashed
+GET https://www.googleapis.com/drive/v3/files/{}/export
+  ? mimeType
+POST https://www.googleapis.com/upload/drive/v3/files
+  ? fields uploadType
+  : modifiedTime name parents
+PATCH https://www.googleapis.com/upload/drive/v3/files/{}
+  ? fields uploadType
+  : modifiedTime
+  < id md5Checksum mimeType modifiedTime name parents shortcutDetails.targetId size trashed
+
+# Dropbox
+GET https://www.dropbox.com/oauth2/authorize
+  ? client_id code_challenge code_challenge_method force_reauthentication redirect_uri response_type scope state token_access_type
+POST https://api.dropboxapi.com/oauth2/token
+  : client_id code code_verifier grant_type redirect_uri refresh_token
+  < access_token account_id expires_in refresh_token scope token_type uid error error_description
+POST https://api.dropboxapi.com/2/auth/token/revoke
+POST https://api.dropboxapi.com/2/users/get_current_account
+  < account_id email
+POST https://api.dropboxapi.com/2/users/get_space_usage
+  < allocation..tag allocation.allocated allocation.used used
+POST https://api.dropboxapi.com/2/files/list_folder
+  : limit path
+  < cursor entries..tag entries.client_modified entries.content_hash entries.is_downloadable entries.name entries.path_display entries.rev entries.size has_more
+POST https://api.dropboxapi.com/2/files/list_folder/continue
+  : cursor
+  < cursor entries..tag entries.client_modified entries.content_hash entries.is_downloadable entries.name entries.path_display entries.rev entries.size has_more
+POST https://api.dropboxapi.com/2/files/get_metadata
+  : path
+  < .tag client_modified content_hash is_downloadable name path_display rev size
+POST https://api.dropboxapi.com/2/files/create_folder_v2
+  : path
+  < metadata.name metadata.path_display
+POST https://api.dropboxapi.com/2/files/move_v2
+  : from_path to_path
+  < metadata..tag metadata.client_modified metadata.content_hash metadata.is_downloadable metadata.name metadata.path_display metadata.rev metadata.size
+POST https://api.dropboxapi.com/2/files/copy_v2
+  : from_path to_path
+  < metadata..tag metadata.client_modified metadata.content_hash metadata.is_downloadable metadata.name metadata.path_display metadata.rev metadata.size
+POST https://api.dropboxapi.com/2/files/delete_v2
+  : path
+  < metadata..tag metadata.name metadata.path_display
+POST https://api.dropboxapi.com/2/files/restore
+  : path rev
+  < client_modified content_hash is_downloadable name path_display rev size
+POST https://content.dropboxapi.com/2/files/download
+  : path
+POST https://content.dropboxapi.com/2/files/upload
+  : autorename client_modified content_hash mode mode..tag mode.update path
+  < client_modified content_hash is_downloadable name path_display rev size
+POST https://content.dropboxapi.com/2/files/upload_session/start
+  : close
+  < session_id
+POST https://content.dropboxapi.com/2/files/upload_session/append_v2
+  : cursor.offset cursor.session_id
+POST https://content.dropboxapi.com/2/files/upload_session/finish
+  : commit.autorename commit.client_modified commit.mode commit.mode..tag commit.mode.update commit.path cursor.offset cursor.session_id
+  < client_modified content_hash is_downloadable name path_display rev size
+
+# Microsoft's sign-in and OneDrive
+GET https://login.microsoftonline.com/common/oauth2/v2.0/authorize
+  ? client_id code_challenge code_challenge_method login_hint prompt redirect_uri response_mode response_type scope state
+POST https://login.microsoftonline.com/common/oauth2/v2.0/token
+  : client_id code code_verifier grant_type redirect_uri refresh_token scope
+  < access_token expires_in refresh_token scope token_type error error_description
+GET https://graph.microsoft.com/v1.0/me/drive
+  ? $select
+  < driveType id owner.user.displayName quota.remaining quota.total
+GET https://graph.microsoft.com/v1.0/me/drive/root
+  ? $select
+  < id name fileSystemInfo.lastModifiedDateTime folder lastModifiedDateTime parentReference.driveId size
+GET https://graph.microsoft.com/v1.0/drives/{}/items/{item}
+  ? $select
+  < file.hashes.quickXorHash fileSystemInfo.lastModifiedDateTime folder id lastModifiedDateTime name package.type parentReference.driveId parentReference.id remoteItem.fileSystemInfo.lastModifiedDateTime remoteItem.folder remoteItem.id remoteItem.parentReference.driveId remoteItem.parentReference.id size webUrl
+PATCH https://graph.microsoft.com/v1.0/drives/{}/items/{item}
+  : fileSystemInfo.lastModifiedDateTime name parentReference.id
+  < file.hashes.quickXorHash fileSystemInfo.lastModifiedDateTime folder id lastModifiedDateTime name package.type parentReference.driveId parentReference.id size
+DELETE https://graph.microsoft.com/v1.0/drives/{}/items/{item}
+GET https://graph.microsoft.com/v1.0/drives/{}/items/{item}/children
+  ? $select $skiptoken $top
+  < @odata.nextLink value.file.hashes.quickXorHash value.fileSystemInfo.lastModifiedDateTime value.folder value.id value.lastModifiedDateTime value.name value.package.type value.parentReference.driveId value.parentReference.id value.remoteItem.fileSystemInfo.lastModifiedDateTime value.remoteItem.folder value.remoteItem.id value.remoteItem.parentReference.driveId value.remoteItem.parentReference.id value.size
+POST https://graph.microsoft.com/v1.0/drives/{}/items/{item}/children
+  : @microsoft.graph.conflictBehavior folder name
+  < fileSystemInfo.lastModifiedDateTime folder id lastModifiedDateTime name parentReference.driveId parentReference.id size
+GET https://graph.microsoft.com/v1.0/drives/{}/items/{item}/content
+PUT https://graph.microsoft.com/v1.0/drives/{}/items/{item}/content
+  ? @microsoft.graph.conflictBehavior
+  < file.hashes.quickXorHash fileSystemInfo.lastModifiedDateTime id lastModifiedDateTime name parentReference.driveId parentReference.id size
+POST https://graph.microsoft.com/v1.0/drives/{}/items/{item}/copy
+  : name parentReference.driveId parentReference.id
+POST https://graph.microsoft.com/v1.0/drives/{}/items/{item}/createUploadSession
+  : item.@microsoft.graph.conflictBehavior item.fileSystemInfo.lastModifiedDateTime item.name
+  < expirationDateTime nextExpectedRanges uploadUrl
+POST https://graph.microsoft.com/v1.0/me/drive/items/{item}/restore
+  < file.hashes.quickXorHash fileSystemInfo.lastModifiedDateTime folder id lastModifiedDateTime name parentReference.driveId parentReference.id size
+
+# pCloud, whose calls may go to api.pcloud.com or to eapi.pcloud.com, in the address or as a form
+GET https://my.pcloud.com/oauth2/authorize
+  ? client_id force_reapprove redirect_uri response_type state
+POST https://api.pcloud.com/oauth2_token
+  : client_id client_secret code
+  < access_token error result token_type uid
+POST https://api.pcloud.com/userinfo
+  : timeformat
+  < email quota result usedquota userid
+POST https://api.pcloud.com/logout
+  : timeformat
+  < auth_deleted result
+POST https://api.pcloud.com/listfolder
+  : folderid nofiles path timeformat
+  < metadata.contents.id metadata.contents.isfolder metadata.contents.modified metadata.contents.name metadata.contents.size metadata.id metadata.isfolder metadata.modified metadata.name result
+POST https://api.pcloud.com/stat
+  : path timeformat
+  < metadata.id metadata.isfolder metadata.modified metadata.name metadata.size result
+POST https://api.pcloud.com/createfolder
+  : folderid name timeformat
+  < metadata.id metadata.isfolder metadata.modified metadata.name result
+POST https://api.pcloud.com/deletefolder
+  : folderid timeformat
+  < result
+POST https://api.pcloud.com/deletefolderrecursive
+  : folderid timeformat
+  < deletedfiles deletedfolders result
+POST https://api.pcloud.com/deletefile
+  : fileid path timeformat
+  < result
+POST https://api.pcloud.com/trash_restore
+  : fileid folderid timeformat
+  < result
+POST https://api.pcloud.com/getfilelink
+  : fileid skipfilename timeformat
+  < expires hosts path result
+POST https://api.pcloud.com/checksumfile
+  : fileid timeformat
+  < result sha1
+POST https://api.pcloud.com/renamefile
+  : fileid timeformat tofolderid toname
+  < metadata.deletedfileid metadata.id metadata.isfolder metadata.modified metadata.name metadata.size result
+POST https://api.pcloud.com/renamefolder
+  : folderid timeformat tofolderid toname
+  < metadata.id metadata.isfolder metadata.modified metadata.name result
+POST https://api.pcloud.com/copyfile
+  : fileid mtime noover timeformat tofolderid toname
+  < metadata.id metadata.isfolder metadata.modified metadata.name metadata.size result
+PUT https://api.pcloud.com/uploadfile
+  ? filename folderid mtime nopartial timeformat
+  < fileids metadata.id metadata.isfolder metadata.modified metadata.name metadata.size result
+POST https://api.pcloud.com/uploadfile
+  : folderid mtime nopartial timeformat
+  < fileids metadata.id metadata.isfolder metadata.modified metadata.name metadata.size result
