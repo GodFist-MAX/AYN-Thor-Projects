@@ -11,6 +11,8 @@ import dev.thorfiles.ui.Field;
 import dev.thorfiles.ui.Icons;
 import dev.thorfiles.ui.Kit;
 import dev.thorfiles.ui.Say;
+import dev.thorfiles.ui.Stage;
+import dev.thorfiles.ui.Stages;
 import dev.thorfiles.ui.Texts;
 import dev.thorfiles.ui.Type;
 import dev.thorfiles.ui.Work;
@@ -107,7 +109,13 @@ final class FindPane {
 
     /** Where to type. */
     void type() {
-        if (what != null) what.selectAll().type();
+        if (what == null) return;
+        for (Stage s : Stages.all()) {
+            if (s.getWindowToken() != what.getWindowToken()) continue;
+            Stages.use(s);
+            s.focus(what);
+        }
+        what.selectAll().type();
     }
 
     private void how(Set<String> on) {

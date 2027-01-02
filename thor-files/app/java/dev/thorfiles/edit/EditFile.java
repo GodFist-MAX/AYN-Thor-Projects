@@ -171,6 +171,11 @@ public final class EditFile {
 
     // ---------- drafts from before ----------
 
+    /** The id of what is kept of it on the disk, see {@link Left#id}; null if nothing is kept there. */
+    public String draft() {
+        return draft.folder == null ? null : draft.folder.getName();
+    }
+
     /** Unsaved text that an earlier run of the app left. */
     public static final class Left {
         final File folder;
@@ -186,6 +191,10 @@ public final class EditFile {
             path = look.about.path;
             name = look.about.name;
             changed = look.changed;
+        }
+
+        public String id() {
+            return folder.getName();
         }
 
         public void discard() {

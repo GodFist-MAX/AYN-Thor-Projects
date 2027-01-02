@@ -1,5 +1,8 @@
 package dev.thorfiles.edit;
 
+import android.app.Activity;
+import android.content.Context;
+import android.content.ContextWrapper;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Rect;
@@ -14,15 +17,20 @@ import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
 import android.widget.Magnifier;
 import android.widget.OverScroller;
 
+import dev.thorfiles.ui.Field;
 import dev.thorfiles.ui.Kit;
 import dev.thorfiles.ui.PadView;
 import dev.thorfiles.ui.Press;
+import dev.thorfiles.ui.Stage;
+import dev.thorfiles.ui.Stages;
 import dev.thorfiles.ui.Type;
 
 import java.util.LinkedHashMap;
@@ -52,6 +60,9 @@ final class CodeView extends View implements PadView, TextDoc.Watcher, LineBoxes
 
         /** It is higher or lower than before, for example because Android's keyboard came up. */
         void resized();
+
+        /** The user comes back to it from somewhere else, perhaps from an app that changed the file. */
+        void back();
     }
 
     static final float LEAST = 7, MOST = 48, NORMAL = 13.5f;
@@ -1138,10 +1149,27 @@ final class CodeView extends View implements PadView, TextDoc.Watcher, LineBoxes
         if (typingNow && isAttachedToWindow()) postDelayed(blink, BLINK);
     }
 
+    /** While a field on the other display is typed in, a keyboard's keys still come to this window if it was touched last. */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        if (Field.typing()) for (Stage s : Stages.all()) if (s.getWindowToken() != getWindowToken() && s.findFocus() instanceof EditText) return s.dispatchKeyEvent(e);
+        return super.dispatchKeyEvent(e);
+    }
+
     @Override
     protected void onAttachedToWindow() {
+        // Otherwise Android shows its keyboard as soon as this window comes to the front for the first time.
+        for (Context c = getContext(); c instanceof ContextWrapper; c = ((ContextWrapper) c).getBaseContext()) {
+            if (c instanceof Activity) ((Activity) c).getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
         super.onAttachedToWindow();
         wake();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean on) {
+        super.onWindowFocusChanged(on);
+        if (on) host.back();
     }
 
     @Override

@@ -735,6 +735,11 @@ final class EditScreen extends DeskScreen {
         public void resized() {
             stage.post(EditScreen.this::arrange);
         }
+
+        @Override
+        public void back() {
+            look();
+        }
     }
 
     private final class OfKeys implements CodeKeys.Out {
@@ -1330,11 +1335,17 @@ final class EditScreen extends DeskScreen {
             return false;
         }
         if (file == null || !doc.unsaved()) return true;
-        new Ask("Save the changes?").icon(ViewIcons.SAVE).text(called).main("Save", () -> save(this::close)).button("Keep them for later", this::close).danger("Discard them", () -> {
+        new Ask("Save the changes?").icon(ViewIcons.SAVE).text(called).main("Save", () -> save(this::close)).button("Keep them for later", this::keepForLater).danger("Discard them", () -> {
             drop = true;
             close();
         }).cancel("Cancel").show();
         return false;
+    }
+
+    private void keepForLater() {
+        String id = file == null ? null : file.draft();
+        if (id != null) Drafts.known(id);
+        close();
     }
 
     @Override

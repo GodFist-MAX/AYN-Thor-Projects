@@ -10,6 +10,7 @@ import dev.thorfiles.app.Pick;
 import dev.thorfiles.app.Registry;
 import dev.thorfiles.app.Screen;
 import dev.thorfiles.app.Tool;
+import dev.thorfiles.fs.Events;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.Kind;
 import dev.thorfiles.fs.Spot;
@@ -19,6 +20,7 @@ import dev.thorfiles.ui.Icons;
 import dev.thorfiles.ui.Look;
 import dev.thorfiles.ui.Menu;
 import dev.thorfiles.ui.Say;
+import dev.thorfiles.ui.Texts;
 import dev.thorfiles.ui.Work;
 import dev.thorfiles.view.Keep;
 
@@ -29,10 +31,10 @@ import java.util.List;
 /** What the editor adds to the app. */
 public final class EditPart implements Part {
     /** More than this nobody wants to look through in a menu. */
-    private static final int MOST = 300;
+    private static final int MOST = 300, REMIND_MS = 3000;
 
     /** Opens texts of every kind, also those whose name says nothing. */
-    private static final class Texts implements Opener {
+    private static final class Editor implements Opener {
         @Override
         public String id() {
             return "edit.text";
@@ -78,11 +80,13 @@ public final class EditPart implements Part {
     @Override
     public void register(Registry r) {
         Clip.start();
-        r.opener(new Texts());
+        r.opener(new Editor());
         r.life(new Life() {
             @Override
             public void front() {
                 EditScreen.appShows();
+                // Until then the editors that come back by themselves have taken their texts.
+                Work.later(REMIND_MS, EditPart::remind);
             }
 
             @Override
@@ -90,11 +94,23 @@ public final class EditPart implements Part {
                 EditScreen.appHides();
             }
         });
+        Events.listen(new Events.Listener() {
+            @Override
+            public void forget(String source, String path) {
+                Work.run(() -> Drafts.forget(source, path));
+            }
+        });
         r.tool(new Tool("edit.drafts", "Unsaved texts", "What was written and never saved", Icons.EDIT, state -> new DraftsScreen()));
         r.action(Action.onItems("edit.edit", "Edit", Icons.EDIT).group(Action.Group.OPEN).when(p -> p.items.size() == 1 && text(p.one()))
                 .run(p -> Deck.editFile(p.spot(p.one()), p.one())));
         r.action(Action.onItems("edit.compare", "Compare", Icons.COMPARE).group(Action.Group.MORE).label(p -> p.items.size() == 2 ? "Compare" : "Compare with…")
                 .when(p -> (p.items.size() == 2 || p.items.size() == 1 && p.other != null) && p.items.stream().allMatch(EditPart::perhaps)).run(EditPart::compare));
+    }
+
+    private static void remind() {
+        Work.run(stop -> Drafts.news(), n -> {
+            if (n > 0) Say.it(n == 1 ? "A text has changes that aren't saved." : Texts.number(n) + " texts have changes that aren't saved.", "Show", () -> Deck.openTool("edit.drafts"));
+        }, e -> { });
     }
 
     private static boolean text(FileItem f) {
