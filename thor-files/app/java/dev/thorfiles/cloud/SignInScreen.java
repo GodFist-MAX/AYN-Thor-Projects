@@ -23,6 +23,8 @@ import dev.thorfiles.ui.Hints;
 import dev.thorfiles.ui.Icons;
 import dev.thorfiles.ui.Kit;
 import dev.thorfiles.ui.Say;
+import dev.thorfiles.ui.Stage;
+import dev.thorfiles.ui.Stages;
 import dev.thorfiles.ui.Type;
 import dev.thorfiles.ui.Work;
 
@@ -90,7 +92,7 @@ final class SignInScreen extends Screen {
                     }).show();
         }, e -> {
             if (done != null) done.accept(false);
-            Deck.open(new ServiceScreen(s));
+            ServiceScreen.show(s);
             Say.failed(e);
         });
     }
@@ -235,6 +237,13 @@ final class SignInScreen extends Screen {
         }
     }
 
+    /** Nobody needs the page after "Cancel". */
+    @Override
+    protected boolean back() {
+        if (step == Step.WAITING && !noBrowser) Browser.back(Deck.context());
+        return true;
+    }
+
     @Override
     protected void closed() {
         if (open == this) open = null;
@@ -264,6 +273,8 @@ final class SignInScreen extends Screen {
         first = null;
         fill(k, l);
         Kit.fill(top, k.scroll(k.pad(l, 16, 16)));
+        // After the browser, this is what the user goes on with.
+        Stages.use(Stage.of(top));
     }
 
     @Override
@@ -289,18 +300,18 @@ final class SignInScreen extends Screen {
                     Btn page = k.mainButton(Icons.OPEN_WITH, "Open the page again", this::browse);
                     first = page;
                     l.addView(k.empty(Icons.CLOUD, "Go on in the browser", service.name + " asks there whether this app may see and change your files. After that, you come back here by yourself.", page));
-                    add(k, l, others(k, address(k), service.showsCode() ? k.button(Icons.KEY, "Use a code instead", () -> start(true)) : null));
                     Btn fold = k.flatButton(more ? Icons.CHEVRON_UP : Icons.CHEVRON_DOWN, "It doesn't come back?", () -> {
                         more = !more;
                         again();
                     });
                     add(k, l, others(k, fold));
                     if (more) {
-                        add(k, l, answer(k));
                         TextView t = k.text(Type.NOTE, "If the browser shows an error of " + service.name + ", a value is wrong or a step is still missing.", k.look.dim);
                         t.setGravity(Gravity.CENTER);
                         add(k, l, t);
-                        add(k, l, others(k, values(k)));
+                        add(k, l, others(k, values(k), service.showsCode() ? k.button(Icons.TEXT, "Use a code instead", () -> start(true)) : null, address(k)));
+                        // No browser shows an address that only leads back to this app.
+                        if (signIn.redirect.startsWith("http:")) add(k, l, answer(k));
                     }
                 }
                 break;
@@ -334,7 +345,7 @@ final class SignInScreen extends Screen {
     private Btn values(Kit k) {
         return k.button(Icons.KEY, "Look at its " + service.values.get(0).label, () -> {
             close();
-            Deck.open(new ServiceScreen(service));
+            ServiceScreen.show(service);
         });
     }
 

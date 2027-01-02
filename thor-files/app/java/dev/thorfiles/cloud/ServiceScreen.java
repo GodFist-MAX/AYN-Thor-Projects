@@ -32,6 +32,8 @@ import java.util.List;
 final class ServiceScreen extends Screen {
     private static final int WIDE = 720;
     private static final long SOON = 600;
+    /** The last one that was opened, until it closes. */
+    private static ServiceScreen last;
 
     private final Service service;
     /** What is in the fields, what is stored, and what was built into the app. All null until they are read. */
@@ -47,7 +49,7 @@ final class ServiceScreen extends Screen {
     private int at = -1;
     private View step, page;
 
-    ServiceScreen(Service service) {
+    private ServiceScreen(Service service) {
         this.service = service;
         int n = service.values.size();
         Work.run(stop -> {
@@ -63,6 +65,13 @@ final class ServiceScreen extends Screen {
             built = all[1];
             again();
         }, Say::failed);
+    }
+
+    /** Opens the screen of this service, if it isn't the one in front already. */
+    static void show(Service s) {
+        if (last != null && last.service == s && last.isFront()) return;
+        last = new ServiceScreen(s);
+        Deck.open(last);
     }
 
     @Override
@@ -81,7 +90,7 @@ final class ServiceScreen extends Screen {
             Kit.fill(top, k.column(bar(k, service.name), k.growDown(k.scroll(mine))));
             Kit.fill(bottom, k.column(bar(k, "Steps at " + service.name), k.growDown(k.scroll(steps))));
         } else if (top.getResources().getConfiguration().screenWidthDp < WIDE) {
-            View all = k.column(mine, k.rule(), k.head("Steps at " + service.name), steps), to = step;
+            View all = k.column(mine, k.rule(), k.pad(k.column(k.head("Steps at " + service.name)), 8, 0), steps), to = step;
             ScrollView scroll = k.scroll(all);
             Kit.fill(top, k.column(bar(k, service.name), k.growDown(scroll)));
             if (to != null) scroll.post(() -> {
@@ -258,6 +267,7 @@ final class ServiceScreen extends Screen {
 
     @Override
     protected void closed() {
+        if (last == this) last = null;
         keep(() -> { });
     }
 

@@ -3,7 +3,6 @@ package dev.thorfiles.cloud;
 import android.view.View;
 import android.widget.LinearLayout;
 
-import dev.thorfiles.app.Deck;
 import dev.thorfiles.app.Place;
 import dev.thorfiles.app.PlaceGroup;
 import dev.thorfiles.fs.Events;
@@ -89,7 +88,7 @@ final class CloudPlaces extends PlaceGroup {
             l.addView(r.run(() -> {
                 m.close();
                 if (Cloud.ready(s)) SignInScreen.begin(s, null, null);
-                else Deck.open(new ServiceScreen(s));
+                else ServiceScreen.show(s);
             }));
         }
         return l;

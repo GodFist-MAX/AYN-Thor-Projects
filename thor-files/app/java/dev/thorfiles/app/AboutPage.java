@@ -38,6 +38,8 @@ final class AboutPage implements SettingsPage {
         why(Manifest.permission.POST_NOTIFICATIONS, "Notifications", "How far a copy is while you do something else.");
         why(Manifest.permission.FOREGROUND_SERVICE, "Go on in the background", "So that a long copy isn't cut off.");
         why(Manifest.permission.WAKE_LOCK, "Keep the device awake", "Until a copy is done.");
+        why(Manifest.permission.FOREGROUND_SERVICE_DATA_SYNC, "Move files in the background", "Also while the browser covers the app, when you sign in to an account.");
+        why(Manifest.permission.RECEIVE_BOOT_COMPLETED, "Start with the device", "So that your rules go on after a restart, without the app being opened first.");
         why("moe.shizuku.manager.permission.API_V23", "Shizuku", "To open folders that Android keeps closed, if you turn it on.");
     }
 

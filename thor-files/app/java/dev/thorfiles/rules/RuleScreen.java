@@ -2,7 +2,6 @@ package dev.thorfiles.rules;
 
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import dev.thorfiles.app.Deck;

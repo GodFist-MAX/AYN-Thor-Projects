@@ -1,6 +1,5 @@
 package dev.thorfiles.cloud;
 
-import dev.thorfiles.app.Deck;
 import dev.thorfiles.app.Form;
 import dev.thorfiles.app.SettingsPage;
 import dev.thorfiles.ui.Icon;
@@ -62,7 +61,7 @@ final class CloudPage implements SettingsPage {
         if (!Cloud.all().isEmpty()) f.head("Accounts");
         for (Account a : Cloud.all()) f.view(row(f, a));
         f.head("Services");
-        for (Service s : Service.all()) f.link(Icons.KEY, s.name, () -> Cloud.state(s), () -> Deck.open(new ServiceScreen(s)));
+        for (Service s : Service.all()) f.link(Icons.KEY, s.name, () -> Cloud.state(s), () -> ServiceScreen.show(s));
         f.head("What goes over the internet");
         f.text("Only what you do with your files, and only between this device and the service. The app has no server of its own. "
                 + "Your password stays with the service, because you sign in in the browser. What this device keeps is encrypted and in no backup.");

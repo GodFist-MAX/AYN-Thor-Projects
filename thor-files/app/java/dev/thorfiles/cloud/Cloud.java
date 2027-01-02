@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** The accounts as the app's screens see them, and what the user can do with one. */
 final class Cloud {
@@ -191,8 +192,17 @@ final class Cloud {
         new Ask("Sign out of “" + a.name + "”?").icon(Icons.CLOUD)
                 .text("The files stay at " + a.service.name + ". Favorites in this account go, and rules that use it are switched off.")
                 .danger("Sign out", () -> {
-                    Say.it("Signing out of “" + a.name + "”…");
-                    Work.run(stop -> ACCOUNTS.signOut(a, stop), back -> signedOut(a, back), Say::failed);
+                    AtomicBoolean over = new AtomicBoolean();
+                    Work.later(700, () -> {
+                        if (!over.get()) Say.it("Signing out of “" + a.name + "”…");
+                    });
+                    Work.run(stop -> ACCOUNTS.signOut(a, stop), back -> {
+                        over.set(true);
+                        signedOut(a, back);
+                    }, e -> {
+                        over.set(true);
+                        Say.failed(e);
+                    });
                 }).cancel("Cancel").show();
     }
 
