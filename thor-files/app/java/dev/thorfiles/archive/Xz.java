@@ -233,7 +233,7 @@ final class Xz extends Decoder {
         if (c.getValue() != in.u32()) throw damaged();
         byte[] f = new byte[12];
         in.full(f, 0, 12);
-        if (f[10] != 'Y' || f[11] != 'Z' || crc(f, 4, 6) != Feed.u32(f, 0) || (Feed.u32(f, 4) + 1) * 4 != size || f[9] != kind) throw damaged();
+        if (f[10] != 'Y' || f[11] != 'Z' || crc(f, 4, 6) != Feed.u32(f, 0) || (Feed.u32(f, 4) + 1) * 4 != size || f[8] != 0 || f[9] != kind) throw damaged();
         int zeros = 0;
         while (in.need(1) > 0 && in.buf[in.pos] == 0) {
             in.pos++;
@@ -322,7 +322,7 @@ final class Xz extends Decoder {
             byte[] f = new byte[12];
             in.seek(end - 12);
             in.full(f, 0, 12);
-            if (f[10] != 'Y' || f[11] != 'Z' || crc(f, 4, 6) != Feed.u32(f, 0)) return -1;
+            if (f[10] != 'Y' || f[11] != 'Z' || crc(f, 4, 6) != Feed.u32(f, 0) || f[8] != 0 || (f[9] & 0xF0) != 0) return -1;
             long index = (Feed.u32(f, 4) + 1) * 4, from = end - 12 - index;
             if (from < 12 || index > 16L * MOST_BLOCKS) return -1;
             in.seek(from);

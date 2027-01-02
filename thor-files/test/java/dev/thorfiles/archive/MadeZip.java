@@ -15,6 +15,7 @@ public final class MadeZip {
     private long size = -1, packed = -1, offset = -1;
     private int maker = 3, mode = 0100644, method;
     private boolean large;
+    private String second;
 
     public MadeZip names(String charset) {
         names = Charset.forName(charset);
@@ -56,6 +57,12 @@ public final class MadeZip {
         return this;
     }
 
+    /** The next file gets this name as well, in the field that Info-ZIP has for names in Unicode. */
+    public MadeZip second(String name) {
+        second = name;
+        return this;
+    }
+
     /** Where the file before starts. */
     public int last() {
         return last;
@@ -70,24 +77,27 @@ public final class MadeZip {
         CRC32 c = new CRC32();
         c.update(data);
         last = out.size();
+        byte[] more = second == null ? new byte[0] : second(raw, second.getBytes(StandardCharsets.UTF_8));
         if (offset < 0) {
             number(out, 0x04034B50L, 4);
             fields(out, raw, data.length, data.length, c.getValue());
-            number(out, 0, 2);
+            number(out, more.length, 2);
             out.writeBytes(raw);
+            out.writeBytes(more);
             out.writeBytes(data);
         }
         long realSize = size < 0 ? data.length : size, realPacked = packed < 0 ? data.length : packed, place = offset < 0 ? last : offset;
         number(list, 0x02014B50L, 4);
         number(list, maker << 8 | 20, 2);
         fields(list, raw, large ? 0xFFFFFFFFL : realSize, large ? 0xFFFFFFFFL : realPacked, c.getValue());
-        number(list, large ? 32 : 0, 2);
+        number(list, more.length + (large ? 32 : 0), 2);
         number(list, 0, 2);
         number(list, large ? 0xFFFF : 0, 2);
         number(list, 0, 2);
         number(list, (long) mode << 16, 4);
         number(list, large ? 0xFFFFFFFFL : place, 4);
         list.writeBytes(raw);
+        list.writeBytes(more);
         if (large) {
             number(list, 1, 2);
             number(list, 28, 2);
@@ -100,7 +110,20 @@ public final class MadeZip {
         size = packed = offset = -1;
         mode = 0100644;
         method = 0;
+        second = null;
         return this;
+    }
+
+    private static byte[] second(byte[] raw, byte[] name) {
+        ByteArrayOutputStream to = new ByteArrayOutputStream();
+        CRC32 c = new CRC32();
+        c.update(raw);
+        number(to, 0x7075, 2);
+        number(to, 5 + name.length, 2);
+        number(to, 1, 1);
+        number(to, c.getValue(), 4);
+        to.writeBytes(name);
+        return to.toByteArray();
     }
 
     private void fields(ByteArrayOutputStream to, byte[] name, long size, long packed, long crc) {

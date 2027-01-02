@@ -165,6 +165,28 @@ public final class SevenZipTest {
         }
     }
 
+    /** Which files are empty has to be known before anything about the empty ones can be. */
+    @Test
+    public void fieldsInTheWrongOrder() throws Exception {
+        byte[] start = list(1, 4, 6, 0L, 1L, 9, 1L, 0, 7, 11, 1L, 0, 1L, COPY, 12, 1L, 0, 0), n = names("a", "b", "c"), names = list(17, (long) n.length + 1, 0, n);
+        byte[] two = {14, 1, 0x60}, none = {14, 1, 0}, file = {15, 1, 0x40}, gone = {16, 1, 0x40};
+        ArchiveSource s = open(archive(utf8("1"), list(start, 5, 3L, two, file, gone, names, 0, 0)));
+        Check.same(List.of("/a", "/b/"), ZipTest.paths(s));
+        for (byte[] fields : new byte[][] {list(file, two), list(gone, two), list(two, file, none), list(none, file, two), list(two, gone, none), list(file)}) {
+            Check.fails(Kind.DAMAGED, () -> SourceContract.list(open(archive(utf8("1"), list(start, 5, 3L, fields, names, 0, 0))), "/"));
+        }
+    }
+
+    /** Each of these fields says that it is empty, and would be read for a million files. */
+    @Test(seconds = 5)
+    public void emptyFields() throws Exception {
+        for (int kind : new int[] {14, 18, 19, 20, 21}) {
+            byte[] fields = new byte[1 << 21];
+            for (int i = 0; i < fields.length; i += 2) fields[i] = (byte) kind;
+            Check.fails(Kind.DAMAGED, () -> SourceContract.list(open(archive(new byte[0], list(1, 5, 1L << 20, fields, 0, 0))), "/"));
+        }
+    }
+
     /** A list that leads to itself, or a list in a list in a list. */
     @Test
     public void listsInLists() throws Exception {

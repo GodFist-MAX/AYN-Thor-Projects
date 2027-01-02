@@ -111,6 +111,7 @@ final class Names {
      * every program takes them for the same file.
      *
      * @param inside whether "/a" and "../a" count as "a" too, as they do for what is unpacked into a folder
+     * @return never 0, which stands for no name at all
      */
     static long id(byte[] path, boolean inside) {
         long h = 0xCBF29CE484222325L;
@@ -121,7 +122,7 @@ final class Names {
             for (int i = from; i < end; i++) h = (h ^ path[i] & 0xFF) * 0x100000001B3L;
             h = (h ^ '/') * 0x100000001B3L;
         }
-        return h;
+        return h == 0 ? 1 : h;
     }
 
     /** Always leaves room for a number. */

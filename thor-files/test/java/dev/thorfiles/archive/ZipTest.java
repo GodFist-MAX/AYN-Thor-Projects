@@ -113,6 +113,23 @@ public final class ZipTest {
     }
 
     /** Cut to what a file system takes, they are the same. The number that tells them apart has to survive the cut. */
+    /** Info-ZIP writes letters that an old program can't show as numbers, and the real name behind that. The real one is shorter. */
+    @Test
+    public void secondNames() throws Exception {
+        byte[] b = new MadeZip().names("US-ASCII").second("日本/").file("#U65e5#U672c/", "").second("日本/語").file("#U65e5#U672c/#U8a9e", "one")
+                .second("é").file("#U00e9.txt", "two").second("x/").file("a file", "three").bytes();
+        List<String> all = List.of("/x/", "/é", "/日本/", "/日本/語");
+        ArchiveSource s = MemorySource.archive(b, "a.zip");
+        Check.same(all, paths(s));
+        Check.same("one", text(s, "/日本/語"));
+        // The same without the list at the end.
+        int list = b.length - 22 - (int) Feed.u32(b, b.length - 10);
+        s = MemorySource.archive(Arrays.copyOf(b, list), "a.zip");
+        Check.same(all, paths(s));
+        Check.same("one", text(s, "/日本/語"));
+        Check.same("two", text(s, "/é"));
+    }
+
     @Test
     public void longNamesThatAreAlike() throws Exception {
         String japanese = "夏休みの旅行で撮った写真と動画".repeat(7), pictures = "\uD83C\uDF31".repeat(70);

@@ -516,7 +516,7 @@ final class Zip extends Reader {
             return;
         }
         // Without the list nobody says which names are links. They end up as small files with the target in them.
-        i.folder = i.raw[n - 1] == '/';
+        i.folder = i.raw[i.raw.length - 1] == '/';
         in.seek(i.packed > in.size() - data ? in.size() : data + i.packed);
         if (Arrays.binarySearch(known, offset) >= 0) return;
         if (names == null && Encodings.utf8(i.raw) != null) {

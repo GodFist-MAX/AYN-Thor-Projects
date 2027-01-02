@@ -106,6 +106,8 @@ final class Tree {
     /** Adds a file or a link. It takes the place of an older version of itself. If something else has its name, it gets a number. */
     synchronized void add(Node folder, String name, Node file) {
         Node there = find(folder, name), old = file.id() == 0 ? null : moved.get(file.id());
+        // Somebody can make two names that have the same id. Then only one of them is known by it.
+        if (old != null && old.up != folder) old = null;
         if (old == null && there != null && file.id() != 0 && there.id() == file.id()) old = there;
         if (old != null) {
             remove(old);

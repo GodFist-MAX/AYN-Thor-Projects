@@ -75,6 +75,7 @@ head -n 40 words.txt > lines.txt
 7z a -bd -tzip -v3k "$OUT/album-parts.zip" album/story.txt album/noise.bin > /dev/null
 
 7z a -bd -snl "$OUT/album.7z" album > /dev/null
+7z a -bd -snl -mhc=off -ms=3f "$OUT/album-plain.7z" album > /dev/null
 7z a -bd -mhe=on -psecret -ms=off "$OUT/album-closed.7z" album/story.txt album/noise.bin "album/read me.txt" > /dev/null
 7z a -bd -psecret -m0=Copy "$OUT/album-lock.7z" album/story.txt album/noise.bin "album/read me.txt" > /dev/null
 7z a -bd -m0=BCJ2 -m1=LZMA:d=64k -m2=LZMA:d=64k -m3=LZMA:d=64k -mb0s0:1 -mb0s1:2 -mb0s2:3 "$OUT/calls.7z" calls.bin album/story.txt > /dev/null

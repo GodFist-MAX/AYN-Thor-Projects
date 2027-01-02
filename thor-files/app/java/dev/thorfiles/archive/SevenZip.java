@@ -98,14 +98,16 @@ final class SevenZip extends Reader {
     /** The list, as a row of bytes. */
     private static final class Head {
         final byte[] b;
-        int at;
+        /** Where the next number is, and where the piece that is being read ends. */
+        int at, end;
 
         Head(byte[] b) {
             this.b = b;
+            end = b.length;
         }
 
         int u8() throws IOException {
-            if (at >= b.length) throw wrong();
+            if (at >= end) throw wrong();
             return b[at++] & 0xFF;
         }
 
@@ -133,7 +135,7 @@ final class SevenZip extends Reader {
         }
 
         void skip(long n) throws IOException {
-            if (n > b.length - at) throw wrong();
+            if (n > end - at) throw wrong();
             at += (int) n;
         }
 
@@ -301,7 +303,7 @@ final class SevenZip extends Reader {
             long size = h.number();
             int from = h.at;
             h.skip(size);
-            int end = h.at;
+            h.end = h.at;
             h.at = from;
             switch ((int) Math.min(what, 100)) {
                 case EMPTY:
@@ -334,10 +336,12 @@ final class SevenZip extends Reader {
                 default:
                     break;
             }
-            h.at = end;
+            h.at = h.end;
+            h.end = h.b.length;
         }
         int full = files - empties;
         if (full > streams.sizes.length) throw wrong();
+        if (emptyFile != null && emptyFile.length != empties || anti != null && anti.length != empties) throw wrong();
     }
 
     private Streams streams(Head h) throws IOException {

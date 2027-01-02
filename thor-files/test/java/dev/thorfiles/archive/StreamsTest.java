@@ -22,6 +22,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
 import java.util.Arrays;
 import java.util.Random;
+import java.util.zip.CRC32;
 import java.util.zip.Deflater;
 import java.util.zip.GZIPOutputStream;
 
@@ -155,6 +156,33 @@ public final class StreamsTest {
         for (int i = 0; i < 40; i++) {
             byte[] a = Mem.data(r, r.nextInt(120_000)), b = Mem.data(r, r.nextInt(120_000));
             check(Mem.join(a, b), Codecs.xz(Mem.bytes(Mem.join(xz(a), new byte[4 * r.nextInt(4)], xz(b), new byte[4 * r.nextInt(4)]))), "xz " + i);
+        }
+    }
+
+    /** Flags at the end that no .xz has, with a sum that fits to them. What is in front of it can be read, and the end is called damaged. */
+    @Test
+    public void xzWithAStrangeEnd() throws Exception {
+        byte[] words = words();
+        for (String name : new String[] {"words.xz", "words-blocks.xz"}) {
+            for (int[] flags : new int[][] {{1, 10}, {0, 0x8A}, {0, 0x1A}, {0, 0xFF}, {0x80, 0}}) {
+                byte[] b = Mem.sample(name);
+                int end = b.length - 12;
+                b[end + 8] = (byte) flags[0];
+                b[end + 9] = (byte) flags[1];
+                CRC32 c = new CRC32();
+                c.update(b, end + 4, 6);
+                for (int i = 0; i < 4; i++) b[end + i] = (byte) (c.getValue() >> 8 * i);
+                Decoder.Codec codec = Codecs.xz(Mem.bytes(b));
+                Check.same(-1L, codec.size(Stop.NEVER));
+                ByteArrayOutputStream got = new ByteArrayOutputStream();
+                try (Decoder d = codec.start(Stop.NEVER)) {
+                    byte[] some = new byte[10_000];
+                    Check.fails(SourceException.Kind.DAMAGED, () -> {
+                        for (int n; (n = d.read(some, 0, some.length)) >= 0; ) got.write(some, 0, n);
+                    });
+                }
+                Check.same(words, got.toByteArray());
+            }
         }
     }
 
