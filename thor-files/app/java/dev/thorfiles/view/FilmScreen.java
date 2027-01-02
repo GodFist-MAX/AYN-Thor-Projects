@@ -317,19 +317,19 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
     }
 
     private View controls(Kit k, boolean one) {
-        time = new Timeline(k, (v, done) -> {
+        time = new Timeline(k, this::toggle, (v, done) -> {
             touch();
             if (player == null) return;
             player.seek(v, done);
             if (done) keep();
         });
-        before = k.iconButton(Icons.PREVIOUS, "The film before", this::previous);
-        after = k.iconButton(Icons.NEXT, "The next film", this::next);
+        before = k.iconButton(Icons.PREVIOUS, "Previous film", this::previous);
+        after = k.iconButton(Icons.NEXT, "Next film", this::next);
         toggle = k.mainButton(Icons.PLAY, "Play", this::toggle);
         over = k.button(Icons.REFRESH, "Start over", this::over);
-        LinearLayout keys = keys(k, toggle, Arrays.asList(before, k.iconButton(ViewIcons.BACK_10, "10 seconds back", () -> by(-STEP))),
-                Arrays.asList(k.iconButton(ViewIcons.FORWARD_10, "10 seconds on", () -> by(STEP)), after));
-        return bar(k, one, time.view, keys, over, k.iconButton(Icons.MOON, "Darken this display", () -> dark(true)), k.iconButton(Icons.MORE, "Menu", this::menu));
+        LinearLayout keys = keys(k, toggle, Arrays.asList(before, k.iconButton(ViewIcons.BACK_10, "Back 10 seconds", () -> by(-STEP))),
+                Arrays.asList(k.iconButton(ViewIcons.FORWARD_10, "Forward 10 seconds", () -> by(STEP)), after));
+        return bar(k, one, time, keys, over, k.iconButton(Icons.MOON, "Darken this display", () -> dark(true)), k.iconButton(Icons.MORE, "Menu", this::menu));
     }
 
     /** Shows everything anew that depends on the file. */
@@ -402,12 +402,12 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
             }));
         }
         if (subtitles != null) {
-            l.addView(k.slide("Subtitles later or earlier", -15_000, 15_000, 250, delay, v -> v == 0 ? "As in the file" : String.format(Locale.getDefault(), "%.2f s %s", Math.abs(v) / 1000.0, v > 0 ? "later" : "earlier"), (v, done) -> {
+            l.addView(k.slide("Subtitle timing", -15_000, 15_000, 250, delay, v -> v == 0 ? "As in the file" : String.format(Locale.getDefault(), "%.2f s %s", Math.abs(v) / 1000.0, v > 0 ? "later" : "earlier"), (v, done) -> {
                 delay = v;
                 tick();
                 if (done) keep();
             }));
-            l.addView(k.slide("Size of the subtitles", 60, 220, 10, prefs.number("film.lines", 100), v -> v + " %", (v, done) -> {
+            l.addView(k.slide("Subtitle size", 60, 220, 10, prefs.number("film.lines", 100), v -> v + " %", (v, done) -> {
                 view.captions.setScale(v / 100f);
                 if (done) prefs.put("film.lines", v);
             }));
@@ -417,7 +417,7 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
             prefs.put("film.speed", v);
             if (player != null) player.setSpeed(v / 100f);
         }));
-        l.addView(k.toggle("Fill the display", "Cuts off what sticks out of it", prefs.is("film.fill", false), on -> {
+        l.addView(k.toggle("Fill the display", "Crops the edges of the picture", prefs.is("film.fill", false), on -> {
             prefs.put("film.fill", on);
             view.setFit(on ? FilmView.Fit.FILL : FilmView.Fit.ALL);
         }));
@@ -425,7 +425,7 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
             prefs.put("film.dark", on);
             touch();
         }));
-        l.addView(k.toggle("Go on with the next film", "When this one ends", prefs.is("film.next", false), on -> prefs.put("film.next", on)));
+        l.addView(k.toggle("Play the next film", "When this one ends", prefs.is("film.next", false), on -> prefs.put("film.next", on)));
         links(k, l);
         return k.scroll(l);
     }
@@ -567,10 +567,17 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
         if (message) words = "It can't be played here.";
         else if (player == null || player.waiting()) words = "Loading…";
         else if (player.silent() || player.ready() && player.sounds().isEmpty()) words = "It has no sound that Android can play. Another app may play it: " + "Options, Open with another app.";
-        else if (resumed > 0) words = "It went on at " + Texts.length(resumed) + ".";
+        else if (resumed > 0) words = "Resumed at " + Texts.length(resumed);
         else words = files().size() > 1 ? "Film " + (at() + 1) + " of " + files().size() : Texts.size(item().size);
         note.setText(words);
         tick();
+    }
+
+    /** Whether the list goes along with the film. It doesn't while somebody looks for another line in it. */
+    private boolean along(int old) {
+        if (System.currentTimeMillis() - touched > LEFT_ALONE) return true;
+        Stage s = Stage.of(list);
+        return s != null && s.focus() != list && old >= list.firstShown() && old <= list.lastShown();
     }
 
     /** The time, the line that is spoken, and the subtitles on the picture. */
@@ -592,7 +599,7 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
                 line = i;
                 if (old >= 0) list.changed(old);
                 if (i >= 0) list.changed(i);
-                if (i >= 0 && (fresh || System.currentTimeMillis() - touched > LEFT_ALONE)) {
+                if (i >= 0 && (fresh || along(old))) {
                     // A few lines of what comes next stay in sight.
                     list.row(Math.min(i + 3, subtitles.count() - 1));
                     list.row(i);
@@ -705,8 +712,8 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
 
     @Override
     protected List<Hints.Hint> hints(boolean second) {
-        if (second) return Hints.of("L1/R1", "1 minute back, on", "X", "Start over");
-        List<Hints.Hint> all = hintsWith("X", "Play, pause", "L1/R1", "Film before, next", "Y", "Menu");
+        if (second) return Hints.of("L1/R1", "Back, forward 1 minute", "X", "Start over");
+        List<Hints.Hint> all = hintsWith("X", "Play, pause", "L1/R1", "Previous, next film", "Y", "Menu");
         if (!one()) all.addAll(Hints.of("Start", "Darken"));
         return all;
     }

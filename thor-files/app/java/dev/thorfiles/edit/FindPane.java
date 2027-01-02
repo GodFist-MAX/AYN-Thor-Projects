@@ -89,8 +89,8 @@ final class FindPane {
         Chips how = k.chips(true, this::how);
         how.add(LETTERS, "Aa", null, letters).add(WORDS, "Whole words", null, words).add(PATTERN, "Pattern .*", null, pattern);
         count = k.text(Type.BODY, "", k.look.dim);
-        before = k.iconButton(Icons.CHEVRON_UP, "The one before", () -> next(true));
-        after = k.iconButton(Icons.CHEVRON_DOWN, "The next one", () -> next(false));
+        before = k.iconButton(Icons.CHEVRON_UP, "Previous match", () -> next(true));
+        after = k.iconButton(Icons.CHEVRON_DOWN, "Next match", () -> next(false));
         put = k.field("Replace with", with).onChange(s -> with = s);
         one = k.button("Replace", this::replace);
         all = k.button("Replace all", this::replaceAll);

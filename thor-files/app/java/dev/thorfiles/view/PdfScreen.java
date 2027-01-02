@@ -207,8 +207,8 @@ final class PdfScreen extends FileScreen {
         }
         slide = low.slide("Page", 1, 2, 1, 1, v -> count == 0 ? "" : v + " of " + count, (v, done) -> view.go((int) v - 1, false));
         slide.compact(true);
-        before = low.iconButton(Icons.CHEVRON_UP, "The page before", () -> turn(-1));
-        after = low.iconButton(Icons.CHEVRON_DOWN, "The next page", () -> turn(1));
+        before = low.iconButton(Icons.CHEVRON_UP, "Previous page", () -> turn(-1));
+        after = low.iconButton(Icons.CHEVRON_DOWN, "Next page", () -> turn(1));
         fit = low.mainButton(ViewIcons.PAPER, "", this::otherFit);
         LinearLayout keys = keys(low, fit, Arrays.asList(before, low.iconButton(ViewIcons.ZOOM_OUT, "Smaller", () -> view.zoomStep(false))),
                 Arrays.asList(low.iconButton(ViewIcons.ZOOM_IN, "Larger", () -> view.zoomStep(true)), after));
@@ -377,7 +377,7 @@ final class PdfScreen extends FileScreen {
     @Override
     protected List<Hints.Hint> hints(boolean second) {
         if (second) return Hints.of("L1/R1", "Smaller, larger");
-        return hintsWith("X", fit() == PdfView.Fit.WIDTH ? "Whole page" : "Page width", "L1/R1", "File before, next", "Y", "Menu");
+        return hintsWith("X", fit() == PdfView.Fit.WIDTH ? "Whole page" : "Page width", "L1/R1", "Previous, next file", "Y", "Menu");
     }
 
     @Override

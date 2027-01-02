@@ -88,7 +88,7 @@ final class CodeKeys extends Drawn implements PadView {
         fill();
         now = strip ? keys.get(0) : keys.get(at(4, 0.5f));
         setClickable(true);
-        setContentDescription("Keys to write with");
+        setContentDescription("Keyboard");
     }
 
     private static String often(Syntax s) {
@@ -330,8 +330,8 @@ final class CodeKeys extends Drawn implements PadView {
             case TYPE:
             case SPACE:
                 return "Type";
-            case SHIFT: return "Capitals";
-            case PAGE: return "More signs";
+            case SHIFT: return "Capital letters";
+            case PAGE: return "More symbols";
             case ENTER: return "New line";
             case DELETE: return "Delete";
             case TAB: return "Tab";

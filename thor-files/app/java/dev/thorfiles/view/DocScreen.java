@@ -233,10 +233,10 @@ final class DocScreen extends FileScreen {
         if (doc != null) view.place(doc, pictures, row, part);
         slide = low.slide("Place", 0, WHOLE, 1, 0, v -> doc == null ? "" : v / 10 + " %", (v, done) -> slid(v, done));
         slide.compact(true);
-        chapterBefore = low.iconButton(Icons.PREVIOUS, "The chapter before", () -> chapter(-1));
-        before = low.iconButton(Icons.CHEVRON_UP, "The page before", () -> view.page(-1));
+        chapterBefore = low.iconButton(Icons.PREVIOUS, "Previous chapter", () -> chapter(-1));
+        before = low.iconButton(Icons.CHEVRON_UP, "Previous page", () -> view.page(-1));
         page = low.mainButton(Icons.CHEVRON_DOWN, "Next page", () -> view.page(1));
-        chapterAfter = low.iconButton(Icons.NEXT, "The next chapter", () -> chapter(1));
+        chapterAfter = low.iconButton(Icons.NEXT, "Next chapter", () -> chapter(1));
         home = low.button(Icons.UNDO, "Back to where you were", this::home);
         LinearLayout keys = keys(low, page, Arrays.asList(chapterBefore, before), Arrays.asList(low.iconButton(Icons.SEARCH, "Find", this::find), chapterAfter));
         desk(low, top, bottom, stage, bar(low, bottom == null, slide, keys, home, low.iconButton(Icons.MORE, "Menu", this::menu)));
@@ -254,7 +254,7 @@ final class DocScreen extends FileScreen {
         List<Tabs.Tab> all = new ArrayList<>();
         if (doc != null && !doc.chapters.isEmpty()) all.add(new Tabs.Tab(CHAPTERS, "Chapters", ViewIcons.CHAPTERS, this::chapters));
         if (doc != null) all.add(new Tabs.Tab(FIND, "Find", Icons.SEARCH, seek::make));
-        all.add(new Tabs.Tab(LOOK, "Look", ViewIcons.LETTERS, this::looks));
+        all.add(new Tabs.Tab(LOOK, "Style", ViewIcons.LETTERS, this::looks));
         all.add(new Tabs.Tab(ABOUT, "About", Icons.INFO, this::about));
         tabs.set(all, tab != null ? tab : CHAPTERS);
         turned();
@@ -480,7 +480,7 @@ final class DocScreen extends FileScreen {
 
     /** What can be done with the rows that are marked with the controller. */
     private void choose() {
-        Menu m = new Menu("What is marked");
+        Menu m = new Menu("Marked text");
         m.add(Icons.COPY, "Copy", Press.of(Press.Key.X), this::copy);
         Map<String, String> links = view.links();
         for (Map.Entry<String, String> l : links.entrySet()) {
@@ -491,7 +491,7 @@ final class DocScreen extends FileScreen {
             });
         }
         m.line();
-        m.add(ViewIcons.SELECT, "Mark everything", () -> view.selectAll());
+        m.add(ViewIcons.SELECT, "Mark all", () -> view.selectAll());
         m.show();
     }
 
@@ -597,20 +597,20 @@ final class DocScreen extends FileScreen {
     private View looks(Kit k) {
         LinearLayout l = k.column();
         l.setPadding(k.dp(4), 0, k.dp(4), k.dp(16));
-        l.addView(k.slide("Size of the letters", (long) DocView.SMALLEST, (long) DocView.LARGEST, 1, prefs.number(SIZE, NORMAL), Long::toString, (v, done) -> {
+        l.addView(k.slide("Text size", (long) DocView.SMALLEST, (long) DocView.LARGEST, 1, prefs.number(SIZE, NORMAL), Long::toString, (v, done) -> {
             if (done) prefs.put(SIZE, v);
             look(v);
         }));
-        l.addView(k.choice("Letters", null, new String[] {"Plain", "Serif", "Typed"}, Typeset.Letters.valueOf(prefs.text(LETTERS, Typeset.Letters.PLAIN.name())).ordinal(),
+        l.addView(k.choice("Font", null, new String[] {"Sans serif", "Serif", "Monospace"}, Typeset.Letters.valueOf(prefs.text(LETTERS, Typeset.Letters.PLAIN.name())).ordinal(),
                 i -> set(LETTERS, Typeset.Letters.values()[i].name())));
         l.addView(k.choice("Paper", null, new String[] {"Like the app", "White", "Warm", "Dark", "Black"}, Paper.Kind.valueOf(prefs.text(PAPER, Paper.Kind.APP.name())).ordinal(),
                 i -> set(PAPER, Paper.Kind.values()[i].name())));
-        l.addView(k.slide("Room between the lines", 10, 20, 1, prefs.number(LEADING, 13), v -> v / 10 + "." + v % 10, (v, done) -> {
+        l.addView(k.slide("Line spacing", 10, 20, 1, prefs.number(LEADING, 13), v -> v / 10 + "." + v % 10, (v, done) -> {
             if (!done) return;
             prefs.put(LEADING, v);
             look(prefs.number(SIZE, NORMAL));
         }));
-        l.addView(k.toggle("Short lines", "Long ones are harder to read", prefs.is(NARROW, true), on -> {
+        l.addView(k.toggle("Short lines", "Easier to read than lines across the whole display", prefs.is(NARROW, true), on -> {
             prefs.put(NARROW, on);
             look(prefs.number(SIZE, NORMAL));
         }));
@@ -627,9 +627,9 @@ final class DocScreen extends FileScreen {
         if (doc != null && (doc.cut || !doc.missing.isEmpty())) {
             l.addView(k.pad(k.text(Type.LABEL, "Not shown here"), 14, 6));
             for (String s : doc.missing) l.addView(k.row(Icons.INFO, s, null));
-            if (doc.cut) l.addView(k.row(Icons.WARNING, "The end: the document is too long.", null));
+            if (doc.cut) l.addView(k.row(Icons.WARNING, "The end, because the document is too long", null));
         }
-        if (Languages.knows(f.name)) l.addView(k.link(Icons.EDIT, "Edit it as a text", null, () -> Deck.editFile(spot(), f)));
+        if (Languages.knows(f.name)) l.addView(k.link(Icons.EDIT, "Edit as text", null, () -> Deck.editFile(spot(), f)));
         links(k, l);
         return k.scroll(l);
     }
@@ -689,8 +689,8 @@ final class DocScreen extends FileScreen {
     @Override
     protected List<Hints.Hint> hints(boolean second) {
         if (view != null && view.marking()) return second ? Hints.of("↕", "More") : Hints.of("X", "Copy", "B", "Done");
-        if (second) return Hints.of("↕", "Chapter", "X", "Page before", "L1/R1", "Smaller, larger", "Y", "Find");
-        List<Hints.Hint> all = hintsWith("X", "Next page", "L1/R1", "File before, next", "Y", "Menu");
+        if (second) return Hints.of("↕", "Chapter", "X", "Previous page", "L1/R1", "Smaller, larger", "Y", "Find");
+        List<Hints.Hint> all = hintsWith("X", "Next page", "L1/R1", "Previous, next file", "Y", "Menu");
         if (!back.isEmpty() && back.peek().link) all.addAll(0, Hints.of("B", "Back from the link"));
         return all;
     }

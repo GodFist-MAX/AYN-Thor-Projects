@@ -140,12 +140,12 @@ final class MusicScreen extends DeskScreen {
     }
 
     private View controls(Kit k, boolean one) {
-        time = new Timeline(k, (v, done) -> music.seek(v, done));
+        time = new Timeline(k, music::toggle, (v, done) -> music.seek(v, done));
         toggle = k.mainButton(Icons.PLAY, "Play", music::toggle);
-        shuffle = k.iconButton(Icons.SHUFFLE, "Play them in any order", () -> music.setShuffle(!music.queue.shuffle()));
+        shuffle = k.iconButton(Icons.SHUFFLE, "Shuffle", () -> music.setShuffle(!music.queue.shuffle()));
         repeat = k.iconButton(Icons.REPEAT, "Repeat", this::repeat);
-        return bar(k, one, time.view, keys(k, toggle, Arrays.asList(shuffle, k.iconButton(Icons.PREVIOUS, "The song before", music::previous)),
-                Arrays.asList(k.iconButton(Icons.NEXT, "The next song", music::next), repeat)), null, k.iconButton(Icons.MORE, "Menu", this::menu));
+        return bar(k, one, time, keys(k, toggle, Arrays.asList(shuffle, k.iconButton(Icons.PREVIOUS, "Previous song", music::previous)),
+                Arrays.asList(k.iconButton(Icons.NEXT, "Next song", music::next), repeat)), null, k.iconButton(Icons.MORE, "Menu", this::menu));
     }
 
     private void repeat() {
@@ -334,11 +334,11 @@ final class MusicScreen extends DeskScreen {
             Song s = listed.get(i);
             int at = music.queue.index();
             Menu m = new Menu(s.name());
-            if (i != at) m.add(Icons.NEXT, "Play it next", () -> music.move(i, i > at ? at + 1 : at));
+            if (i != at) m.add(Icons.NEXT, "Play next", () -> music.move(i, i > at ? at + 1 : at));
             if (i > 0) m.add(Icons.CHEVRON_UP, "Move up", () -> music.move(i, i - 1));
             if (i < listed.size() - 1) m.add(Icons.CHEVRON_DOWN, "Move down", () -> music.move(i, i + 1));
-            m.add(Icons.FOLDER, "Show it in its folder", () -> Deck.showItem(s.spot));
-            m.add(Icons.CLOSE, "Take it off the list", () -> music.remove(i));
+            m.add(Icons.FOLDER, "Show in its folder", () -> Deck.showItem(s.spot));
+            m.add(Icons.CLOSE, "Remove from the list", () -> music.remove(i));
             m.show();
         }
 
@@ -362,16 +362,16 @@ final class MusicScreen extends DeskScreen {
         String[] names = new String[SLEEPS.length];
         int sleeps = music.sleeps(), chosen = 0;
         for (int i = 0; i < names.length; i++) {
-            names[i] = SLEEPS[i] == 0 ? "Never" : SLEEPS[i] < 0 ? "After this song" : "In " + SLEEPS[i] + " minutes";
+            names[i] = SLEEPS[i] == 0 ? "Off" : SLEEPS[i] < 0 ? "After this song" : "In " + SLEEPS[i] + " minutes";
             if (sleeps < 0 ? SLEEPS[i] < 0 : sleeps > 0 && SLEEPS[i] >= sleeps && chosen == 0) chosen = i;
         }
-        l.addView(k.choice("Pause by itself", "For falling asleep with music", names, chosen, i -> music.sleep(SLEEPS[i])));
-        l.addView(k.slide("Speed of books and shows", 50, 300, 10, music.speed(), v -> v / 100 + "." + v % 100 / 10 + "×", (v, done) -> {
+        l.addView(k.choice("Sleep timer", "Pauses the music by itself", names, chosen, i -> music.sleep(SLEEPS[i])));
+        l.addView(k.slide("Speed for audiobooks and podcasts", 50, 300, 10, music.speed(), v -> v / 100 + "." + v % 100 / 10 + "×", (v, done) -> {
             if (done) music.setSpeed(v);
         }).note("For everything that is longer than 20 minutes. Songs always play as they are."));
         l.addView(k.link(Icons.OPEN_WITH, "Open with another app", null, this::elsewhere));
         if (one()) l.addView(k.link(Icons.MORE, "More for this file", "Details, share, rename, delete", this::menu));
-        l.addView(k.link(Icons.STOP, "Stop and empty the list", null, music::stop));
+        l.addView(k.link(Icons.STOP, "Stop and clear the list", null, music::stop));
         return k.scroll(l);
     }
 
@@ -417,8 +417,8 @@ final class MusicScreen extends DeskScreen {
 
     @Override
     protected List<Hints.Hint> hints(boolean second) {
-        if (second) return Hints.of("L1/R1", "10 seconds back, on");
-        return hintsWith("X", "Play, pause", "L1/R1", "Song before, next", "Y", "Menu");
+        if (second) return Hints.of("L1/R1", "Back, forward 10 seconds");
+        return hintsWith("X", "Play, pause", "L1/R1", "Previous, next song", "Y", "Menu");
     }
 
     @Override

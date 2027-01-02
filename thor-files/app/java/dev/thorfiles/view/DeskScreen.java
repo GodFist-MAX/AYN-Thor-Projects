@@ -11,7 +11,6 @@ import dev.thorfiles.ui.Hints;
 import dev.thorfiles.ui.Icons;
 import dev.thorfiles.ui.Kit;
 import dev.thorfiles.ui.Press;
-import dev.thorfiles.ui.Row;
 import dev.thorfiles.ui.Type;
 
 import java.util.ArrayList;
@@ -41,7 +40,7 @@ public abstract class DeskScreen extends Screen {
      * The controls: the name of what shows with a note, a line to move along, and the buttons. extra: what stands beside
      * the name with two displays. beside: a button that belongs to the note, or null.
      */
-    protected final View bar(Kit k, boolean one, Row line, LinearLayout keys, Btn beside, View... extra) {
+    protected final View bar(Kit k, boolean one, View line, LinearLayout keys, Btn beside, View... extra) {
         name = k.text(one ? Type.HEAD : Type.TITLE, "");
         note = k.text(Type.NOTE, "", k.look.dim);
         int wrap = ViewGroup.LayoutParams.WRAP_CONTENT;

@@ -198,14 +198,14 @@ final class PhotoScreen extends FileScreen implements PhotoView.Host {
         stage.addView(over);
         slide = low.slide("Picture", 1, 2, 1, 1, v -> v + " of " + files().size(), (v, done) -> go((int) v - 1));
         slide.compact(true);
-        before = low.iconButton(Icons.CHEVRON_LEFT, "The picture before", this::previous);
-        after = low.iconButton(Icons.CHEVRON_RIGHT, "The next picture", this::next);
+        before = low.iconButton(Icons.CHEVRON_LEFT, "Previous picture", this::previous);
+        after = low.iconButton(Icons.CHEVRON_RIGHT, "Next picture", this::next);
         label = "";
         whole = low.mainButton(Icons.IMAGE, "", () -> view.other());
         play = low.iconButton(Icons.PLAY, "Slide show", () -> play(!show));
         LinearLayout keys = keys(low, whole, Arrays.asList(before, low.iconButton(ViewIcons.ZOOM_OUT, "Smaller", () -> view.zoomStep(false))),
                 Arrays.asList(low.iconButton(ViewIcons.ZOOM_IN, "Larger", () -> view.zoomStep(true)), after));
-        desk(low, top, bottom, stage, bar(low, bottom == null, files().size() > 1 ? slide : null, keys, null, low.iconButton(Icons.ROTATE, "Turn it to the right", this::turn), play,
+        desk(low, top, bottom, stage, bar(low, bottom == null, files().size() > 1 ? slide : null, keys, null, low.iconButton(Icons.ROTATE, "Rotate right", this::turn), play,
                 low.iconButton(Icons.MORE, "Menu", this::menu)));
         now = at();
         view.news(true);
@@ -436,10 +436,10 @@ final class PhotoScreen extends FileScreen implements PhotoView.Host {
         LinearLayout l = k.column();
         l.setPadding(k.dp(4), 0, k.dp(4), k.dp(16));
         if (one()) {
-            l.addView(k.link(Icons.ROTATE, "Turn it to the right", null, this::turn));
+            l.addView(k.link(Icons.ROTATE, "Rotate right", null, this::turn));
             l.addView(k.link(Icons.PLAY, "Start the slide show", null, () -> play(true)).enabled(files().size() > 1));
         }
-        l.addView(k.choice("Around the picture", null, new String[] {"Black", "Like the app"}, prefs.is(BLACK, true) ? 0 : 1, i -> {
+        l.addView(k.choice("Background", null, new String[] {"Black", "Like the app"}, prefs.is(BLACK, true) ? 0 : 1, i -> {
             prefs.put(BLACK, i == 0);
             view.around(around(Kit.of(stage)));
         }));
@@ -449,7 +449,7 @@ final class PhotoScreen extends FileScreen implements PhotoView.Host {
             words[i] = PAUSES[i] + " s";
             if (PAUSES[i] * 1000 == pause()) chosen = i;
         }
-        l.addView(k.choice("Slide show", "So long each picture shows", words, chosen, i -> prefs.put(PAUSE, PAUSES[i])));
+        l.addView(k.choice("Slide show", "How long each picture shows", words, chosen, i -> prefs.put(PAUSE, PAUSES[i])));
         links(k, l);
         return k.scroll(l);
     }
@@ -526,12 +526,12 @@ final class PhotoScreen extends FileScreen implements PhotoView.Host {
 
     @Override
     protected List<Hints.Hint> hints(boolean second) {
-        if (second) return Hints.of("L1/R1", "Smaller, larger", "X", "Turn", "A", "Slide show");
+        if (second) return Hints.of("L1/R1", "Smaller, larger", "X", "Rotate", "A", "Slide show");
         if (show) return Collections.emptyList();
         Photo p = photo(0);
-        if (p == null || p.problem != null) return hintsWith("L1/R1", "Before, next", "Y", "Menu");
+        if (p == null || p.problem != null) return hintsWith("L1/R1", "Previous, next", "Y", "Menu");
         String x = view != null && view.moves() ? view.paused() ? "Go on" : "Pause" : label;
-        return hintsWith("X", x, "L1/R1", "Before, next", "Y", "Menu");
+        return hintsWith("X", x, "L1/R1", "Previous, next", "Y", "Menu");
     }
 
     @Override

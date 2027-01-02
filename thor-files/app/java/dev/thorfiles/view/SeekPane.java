@@ -88,8 +88,8 @@ final class SeekPane<H> {
         Chips how = k.chips(true, this::how);
         how.add(LETTERS, "Aa", null, letters).add(WORDS, "Whole words", null, words).add(PATTERN, "Pattern .*", null, pattern);
         count = k.text(Type.BODY, "", k.look.dim);
-        before = k.iconButton(Icons.CHEVRON_UP, "The one before", () -> next(true));
-        after = k.iconButton(Icons.CHEVRON_DOWN, "The next one", () -> next(false));
+        before = k.iconButton(Icons.CHEVRON_UP, "Previous match", () -> next(true));
+        after = k.iconButton(Icons.CHEVRON_DOWN, "Next match", () -> next(false));
         LinearLayout head = k.column(what, k.gap(8), k.line(k.grow(how), count, k.gap(6), before, after));
         k.pad(head, 14, 2);
         list = new Lines(k, new Places(k));

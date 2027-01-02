@@ -237,7 +237,7 @@ final class CompareScreen extends DeskScreen {
         names.setBackgroundColor(k.look.bar);
         page = k.column(names, k.growDown(view));
         put();
-        before = low.iconButton(Icons.UP, "Difference before", () -> go(-1));
+        before = low.iconButton(Icons.UP, "Previous difference", () -> go(-1));
         next = low.mainButton(Icons.DOWN, below == null ? "Next" : "Next difference", () -> go(1));
         Btn other = low.iconButton(Icons.SWAP, "Swap the two sides", this::swap), more = low.iconButton(Icons.MORE, "Menu", this::menu);
         desk(low, above, below, body, bar(low, below == null, null, keys(low, next, Arrays.asList(before), Arrays.asList(other, more)), null));
@@ -285,10 +285,10 @@ final class CompareScreen extends DeskScreen {
 
     /** What is different although every line is the same. */
     private String same() {
-        StringBuilder s = new StringBuilder(options.spaces || options.letters || options.emptyLines ? "Apart from what doesn't count by the options, the two texts are the same." : "Every line of the two texts is the same.");
+        StringBuilder s = new StringBuilder(options.spaces || options.letters || options.emptyLines ? "Apart from what the options ignore, the two texts are the same." : "Every line of the two texts is the same.");
         if (a.file != null && b.file != null) {
-            if (a.file.doc.end() != b.file.doc.end()) s.append("\n\nThe ends of the lines: ").append(a.file.doc.end().label).append(" in the first, ").append(b.file.doc.end().label).append(" in the second.");
-            if (!a.file.doc.encoding().equals(b.file.doc.encoding())) s.append("\n\nThe encoding: ").append(a.file.doc.encoding().label()).append(" in the first, ").append(b.file.doc.encoding().label()).append(" in the second.");
+            if (a.file.doc.end() != b.file.doc.end()) s.append("\n\nLine endings: ").append(a.file.doc.end().label).append(" in the first, ").append(b.file.doc.end().label).append(" in the second.");
+            if (!a.file.doc.encoding().equals(b.file.doc.encoding())) s.append("\n\nEncoding: ").append(a.file.doc.encoding().label()).append(" in the first, ").append(b.file.doc.encoding().label()).append(" in the second.");
         }
         return s.toString();
     }
@@ -381,15 +381,15 @@ final class CompareScreen extends DeskScreen {
     private View options(Kit k) {
         LinearLayout l = k.column();
         l.setPadding(k.dp(4), 0, k.dp(4), k.dp(16));
-        l.addView(k.toggle("Show all lines", "Otherwise equal lines are folded up", prefs.is(ALL, false), on -> count(ALL, on)));
-        l.addView(k.toggle("Spaces don't count", null, prefs.is(SPACES, false), on -> count(SPACES, on)));
-        l.addView(k.toggle("Capitals count as small letters", null, prefs.is(LETTERS, false), on -> count(LETTERS, on)));
-        l.addView(k.toggle("Empty lines don't count", null, prefs.is(EMPTY, false), on -> count(EMPTY, on)));
-        l.addView(k.toggle("Break long lines", "Otherwise one has to move sideways", prefs.is(WRAP, true), on -> {
+        l.addView(k.toggle("Show all lines", "Otherwise equal lines are hidden", prefs.is(ALL, false), on -> count(ALL, on)));
+        l.addView(k.toggle("Ignore spaces", null, prefs.is(SPACES, false), on -> count(SPACES, on)));
+        l.addView(k.toggle("Ignore upper and lower case", null, prefs.is(LETTERS, false), on -> count(LETTERS, on)));
+        l.addView(k.toggle("Ignore empty lines", null, prefs.is(EMPTY, false), on -> count(EMPTY, on)));
+        l.addView(k.toggle("Wrap long lines", "Otherwise they run past the edge, and you scroll sideways", prefs.is(WRAP, true), on -> {
             prefs.put(WRAP, on);
             look();
         }));
-        l.addView(k.slide("Size of the text", Math.round(CodeView.LEAST * 2), Math.round(CodeView.MOST * 2), 1, prefs.number(SIZE, Math.round(CodeView.NORMAL * 2)),
+        l.addView(k.slide("Text size", Math.round(CodeView.LEAST * 2), Math.round(CodeView.MOST * 2), 1, prefs.number(SIZE, Math.round(CodeView.NORMAL * 2)),
                 v -> v % 2 == 0 ? Long.toString(v / 2) : v / 2 + ".5", (v, done) -> {
                     if (done) prefs.put(SIZE, v);
                     view.look(prefs.is(WRAP, true), v / 2f);
@@ -472,13 +472,13 @@ final class CompareScreen extends DeskScreen {
     private void menu() {
         Menu m = new Menu("Compare").icon(Icons.COMPARE, Kit.of(body).look.dim);
         m.check("Show all lines", prefs.is(ALL, false), () -> turn(ALL));
-        m.check("Spaces don't count", prefs.is(SPACES, false), () -> turn(SPACES));
-        m.check("Capitals count as small letters", prefs.is(LETTERS, false), () -> turn(LETTERS));
-        m.check("Empty lines don't count", prefs.is(EMPTY, false), () -> turn(EMPTY));
+        m.check("Ignore spaces", prefs.is(SPACES, false), () -> turn(SPACES));
+        m.check("Ignore upper and lower case", prefs.is(LETTERS, false), () -> turn(LETTERS));
+        m.check("Ignore empty lines", prefs.is(EMPTY, false), () -> turn(EMPTY));
         m.line().add(Icons.SWAP, "Swap the two sides", this::swap);
         if (a.spot != null) m.add(Icons.EDIT, "Edit the first one", () -> edit(a, line(false)));
         if (b.spot != null) m.add(Icons.EDIT, "Edit the second one", () -> edit(b, line(true)));
-        m.add(Icons.REFRESH, "Read both again", this::load);
+        m.add(Icons.REFRESH, "Reload both", this::load);
         m.show();
     }
 
@@ -504,7 +504,7 @@ final class CompareScreen extends DeskScreen {
 
     @Override
     protected List<Hints.Hint> hints(boolean second) {
-        return second ? super.hints(true) : hintsWith("L1/R1", "Difference", "X", prefs.is(ALL, false) ? "Fold up" : "All lines", "Y", "Menu");
+        return second ? super.hints(true) : hintsWith("L1/R1", "Difference", "X", prefs.is(ALL, false) ? "Hide equal lines" : "Show all lines", "Y", "Menu");
     }
 
     @Override

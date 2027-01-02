@@ -264,10 +264,10 @@ final class EditScreen extends DeskScreen {
         start = -1;
         if (find.active()) find.changed();
         if (file.restored && doc.unsaved()) {
-            Say.it("This is the text from before, with changes that aren't saved yet.", "Discard them", this::discard);
+            Say.it("Your unsaved changes from last time are back.", "Discard them", this::discard);
             look();
         } else if (f.lost != null) {
-            Say.it("The unsaved changes from before can't be read any more. This is the text in the file.");
+            Say.it("Your unsaved changes from last time can't be read any more. This is the text in the file.");
         } else if (file.loaded.broken > 0) {
             Say.it(Texts.count(file.loaded.broken, "place", "places") + " can't be read as " + file.loaded.encoding.label() + ". "
                     + (file.loaded.fragile ? "Saving would change them." : "They stay as they are."), "Encoding", this::readAs);
@@ -280,7 +280,7 @@ final class EditScreen extends DeskScreen {
         doc = null;
         notText = e instanceof EditFile.NotText;
         tooLarge = e instanceof EditFile.TooLarge;
-        problem = notText ? "Its bytes aren't letters in any encoding." : e instanceof EditFile.TooLarge && ((EditFile.TooLarge) e).always
+        problem = notText ? "Its bytes aren't text in any encoding." : e instanceof EditFile.TooLarge && ((EditFile.TooLarge) e).always
                 ? "It is larger than " + Texts.size(EditFile.LARGEST) + "." : tooLarge ? "There isn't enough free space on this device to work with it." : Say.why(e);
         build();
     }
@@ -332,7 +332,7 @@ final class EditScreen extends DeskScreen {
 
     private void discard() {
         if (file == null || !doc.unsaved()) return;
-        new Ask("Discard the changes?").icon(Icons.UNDO).text("The text will be again as it is in the file.").danger("Discard", () -> again(null)).cancel("Cancel").show();
+        new Ask("Discard the changes?").icon(Icons.UNDO).text("The text goes back to what is in the file.").danger("Discard", () -> again(null)).cancel("Cancel").show();
     }
 
     // ---------- places ----------
@@ -431,7 +431,7 @@ final class EditScreen extends DeskScreen {
         if (file == null) {
             note.setText(problem != null ? "" : part > 0 ? "Opening… " + Math.round(part * 100) + " %" : "Opening…");
         } else if (file.problem() != null && doc.unsaved()) {
-            note.setText("Save it soon: what you write can't be kept aside. " + Say.why(file.problem()));
+            note.setText("Save soon: your changes can't be kept safe until then. " + Say.why(file.problem()));
             ink = Kit.of(note).look.warn;
         } else {
             Rope t = doc.text();
@@ -453,7 +453,7 @@ final class EditScreen extends DeskScreen {
 
     private View keys(Kit k) {
         keys = new CodeKeys(k, syntax, false, new OfKeys());
-        keys.setContentDescription("Keys to write with");
+        keys.setContentDescription("Keyboard");
         FrameLayout f = new FrameLayout(k.context);
         Kit.fill(f, keys);
         f.setPadding(k.dp(6), 0, k.dp(6), k.dp(6));
@@ -561,9 +561,9 @@ final class EditScreen extends DeskScreen {
     private View options(Kit k) {
         LinearLayout l = k.column();
         l.setPadding(k.dp(4), 0, k.dp(4), k.dp(16));
-        l.addView(k.toggle("Break long lines", "Otherwise one has to move sideways", prefs.is(WRAP, true), on -> looks(WRAP, on)));
-        l.addView(k.toggle("Numbers of the lines", null, prefs.is(NUMBERS, true), on -> looks(NUMBERS, on)));
-        l.addView(k.slide("Size of the text", Math.round(CodeView.LEAST * 2), Math.round(CodeView.MOST * 2), 1, prefs.number(SIZE, Math.round(CodeView.NORMAL * 2)),
+        l.addView(k.toggle("Wrap long lines", "Otherwise they run past the edge, and you scroll sideways", prefs.is(WRAP, true), on -> looks(WRAP, on)));
+        l.addView(k.toggle("Line numbers", null, prefs.is(NUMBERS, true), on -> looks(NUMBERS, on)));
+        l.addView(k.slide("Text size", Math.round(CodeView.LEAST * 2), Math.round(CodeView.MOST * 2), 1, prefs.number(SIZE, Math.round(CodeView.NORMAL * 2)),
                 v -> v % 2 == 0 ? Long.toString(v / 2) : v / 2 + ".5", (v, done) -> {
                     if (done) prefs.put(SIZE, v);
                     view.look(prefs.is(WRAP, true), prefs.is(NUMBERS, true), v / 2f);
@@ -574,12 +574,12 @@ final class EditScreen extends DeskScreen {
             l.addView(k.link(ViewIcons.LETTERS, "Encoding", how, this::encoding));
             List<String> ends = new ArrayList<>();
             for (LineEnd e : LineEnd.values()) ends.add(e.label);
-            l.addView(k.choice("Ends of the lines", file.loaded.mixedEnds ? "The file has different ones. Lines that you don't change keep theirs." : null,
+            l.addView(k.choice("Line endings", file.loaded.mixedEnds ? "This file mixes them. Lines that you don't change keep theirs." : null,
                     ends.toArray(new String[0]), doc.end().ordinal(), i -> ends(LineEnd.values()[i])));
-            l.addView(k.choice("A step to the right is", null, new String[] {"a tab", "2 spaces", "3 spaces", "4 spaces", "8 spaces"}, step(), this::step));
+            l.addView(k.choice("Indent with", null, new String[] {"A tab", "2 spaces", "3 spaces", "4 spaces", "8 spaces"}, step(), this::step));
             l.addView(k.link(Icons.COMPARE, "Compare with the saved file", null, this::compareSaved));
             l.addView(k.link(ViewIcons.SAVE, "Save as…", null, () -> saveAs(null)));
-            l.addView(k.link(Icons.REFRESH, "Read the file again", "Without what isn't saved", () -> {
+            l.addView(k.link(Icons.REFRESH, "Reload the file", "Without your unsaved changes", () -> {
                 if (doc.unsaved()) discard();
                 else again(null);
             }));
@@ -608,7 +608,7 @@ final class EditScreen extends DeskScreen {
 
     private void language() {
         Menu m = new Menu("Language").icon(Icons.CODE, Kit.of(stage).look.dim);
-        m.check("Find it out", picked == null, () -> speak(null));
+        m.check("Automatic", picked == null, () -> speak(null));
         for (String n : Languages.names()) {
             Syntax s = Languages.named(n);
             m.check(n, picked != null && s.name.equals(syntax.name), () -> speak(s));
@@ -625,8 +625,8 @@ final class EditScreen extends DeskScreen {
 
     private void encoding() {
         new Menu("Encoding").note(doc.encoding().label()).icon(ViewIcons.LETTERS, Kit.of(stage).look.dim)
-                .sub(Icons.REFRESH, "Read the file in another one", encodings(e -> file.loaded.encoding.equals(e), this::read))
-                .sub(ViewIcons.SAVE, "Save the text in another one", encodings(e -> doc.encoding().equals(e), e -> {
+                .sub(Icons.REFRESH, "Read the file in another encoding", encodings(e -> file.loaded.encoding.equals(e), this::read))
+                .sub(ViewIcons.SAVE, "Save the text in another encoding", encodings(e -> doc.encoding().equals(e), e -> {
                     doc.setEncoding(e);
                     refill();
                 })).show();
@@ -647,7 +647,7 @@ final class EditScreen extends DeskScreen {
             again(e);
             return;
         }
-        new Ask("Read the file again?").icon(Icons.REFRESH).text("What isn't saved will be gone.").danger("Read it again", () -> again(e)).cancel("Cancel").show();
+        new Ask("Reload the file?").icon(Icons.REFRESH).text("Your unsaved changes will be lost.").danger("Reload", () -> again(e)).cancel("Cancel").show();
     }
 
     private void refill() {
@@ -958,13 +958,13 @@ final class EditScreen extends DeskScreen {
         m.add(Icons.SEARCH, "Find and replace", Press.second(Press.Key.X), this::search);
         Menu lines = new Menu("Lines");
         lines.add(ViewIcons.SELECT, "Select", typing::selectLines);
-        if (syntax.comment != null || syntax.open != null) lines.add(Icons.CODE, "Make it a comment, or text again", typing::comment);
+        if (syntax.comment != null || syntax.open != null) lines.add(Icons.CODE, "Comment or uncomment", typing::comment);
         lines.add(Icons.UP, "Move up", () -> typing.moveLines(false)).add(Icons.DOWN, "Move down", () -> typing.moveLines(true));
-        lines.add(Icons.COPY, "Double", typing::copyLines).add(ViewIcons.TAB_KEY, "Move in", this::in).add(Icons.BACK, "Move out", typing::untab);
-        lines.add(Icons.SORT, doc.selected() ? "Sort" : "Sort all", this::sort).add(Icons.CLOSE, "Cut spaces at the ends", () -> change(Typing::trimmed, this::adopt));
+        lines.add(Icons.COPY, "Duplicate", typing::copyLines).add(ViewIcons.TAB_KEY, "Indent", this::in).add(Icons.BACK, "Unindent", typing::untab);
+        lines.add(Icons.SORT, doc.selected() ? "Sort" : "Sort all", this::sort).add(Icons.CLOSE, "Trim spaces at the line ends", () -> change(Typing::trimmed, this::adopt));
         lines.danger(Icons.TRASH, "Delete", null, typing::deleteLines);
         m.sub(ViewIcons.CHAPTERS, "Lines", lines);
-        m.sub(ViewIcons.LETTERS, "Letters", new Menu("Letters").add(ViewIcons.LETTERS, "CAPITALS", () -> typing.letters(true)).add(ViewIcons.LETTERS, "small letters", () -> typing.letters(false)));
+        m.sub(ViewIcons.LETTERS, "Upper and lower case", new Menu("Upper and lower case").add(ViewIcons.LETTERS, "UPPER CASE", () -> typing.letters(true)).add(ViewIcons.LETTERS, "lower case", () -> typing.letters(false)));
         if (spot != null) {
             m.line().add(Icons.FILE, "What to do with the file…", this::files);
             if (doc.unsaved()) m.danger(Icons.UNDO, "Discard the changes…", null, this::discard);
@@ -1211,8 +1211,8 @@ final class EditScreen extends DeskScreen {
     }
 
     private void changedBefore(Runnable then) {
-        new Ask("Somebody else changed this file").icon(Icons.WARNING).text("What is in the file now isn't what you began with. If you save, that is gone.")
-                .main("Compare", this::compareSaved).button("Save as…", () -> saveAs(then)).danger("Save mine over it", () -> save(then, true)).cancel("Cancel").show();
+        new Ask("This file changed outside the editor").icon(Icons.WARNING).text("It isn't what you opened any more. Saving replaces those other changes with yours.")
+                .main("Compare", this::compareSaved).button("Save as…", () -> saveAs(then)).danger("Save anyway", () -> save(then, true)).cancel("Cancel").show();
     }
 
     private void cantSave(Exception e, Runnable then) {
@@ -1267,16 +1267,16 @@ final class EditScreen extends DeskScreen {
                 return;
             }
             told = true;
-            Say.it("Somebody else changed this file.", "Look", () -> {
-                if (f == file) new Ask("Somebody else changed this file").icon(Icons.WARNING).text("You have changes that aren't saved.").main("Compare", this::compareSaved)
-                        .button("Keep mine", () -> { }).danger("Read the file again", () -> again(null)).cancel("Cancel").show();
+            Say.it("This file changed outside the editor.", "Show", () -> {
+                if (f == file) new Ask("This file changed outside the editor").icon(Icons.WARNING).text("You have unsaved changes here too.").main("Compare", this::compareSaved)
+                        .button("Keep mine", () -> { }).danger("Reload the file", () -> again(null)).cancel("Cancel").show();
             });
         }, e -> { });
     }
 
     private void compareSaved() {
         if (file == null || spot == null) return;
-        Deck.open(new CompareScreen(new CompareScreen.Side(spot), new CompareScreen.Side(called + " as it is here", doc.text())));
+        Deck.open(new CompareScreen(new CompareScreen.Side(spot), new CompareScreen.Side(called + " (edited)", doc.text())));
     }
 
     // ---------- the controller ----------
@@ -1326,10 +1326,10 @@ final class EditScreen extends DeskScreen {
     protected List<Hints.Hint> hints(boolean second) {
         if (file == null) return hintsWith();
         if (has(keys)) {
-            return second ? Hints.of("A", "Capital", "X", "Delete a word", "L1/R1", "A word back, on")
-                    : Hints.of("X", "Delete", "Y", "Space", "L1/R1", "Left, right", "R2", "Signs", "Start", "New line", "B", "Text");
+            return second ? Hints.of("A", "Capital", "X", "Delete a word", "L1/R1", "Previous, next word")
+                    : Hints.of("X", "Delete", "Y", "Space", "L1/R1", "Left, right", "R2", "Symbols", "Start", "New line", "B", "Text");
         }
-        if (second) return Hints.of("↕↔", "Select", "A", "Select the word", "L1/R1", "Find back, on", "X", "Find");
+        if (second) return Hints.of("↕↔", "Select", "A", "Select the word", "L1/R1", "Previous, next match", "X", "Find");
         return hintsWith("X", "Save", "Y", "Menu", "L1/R1", "Undo, redo", "L2", "Select");
     }
 

@@ -100,7 +100,7 @@ public final class EditPart implements Part {
                 Work.run(() -> Drafts.forget(source, path));
             }
         });
-        r.tool(new Tool("edit.drafts", "Unsaved texts", "What was written and never saved", Icons.EDIT, state -> new DraftsScreen()));
+        r.tool(new Tool("edit.drafts", "Unsaved texts", "What you wrote and haven't saved", Icons.EDIT, state -> new DraftsScreen()));
         r.action(Action.onItems("edit.edit", "Edit", Icons.EDIT).group(Action.Group.OPEN).when(p -> p.items.size() == 1 && text(p.one()))
                 .run(p -> Deck.editFile(p.spot(p.one()), p.one())));
         r.action(Action.onItems("edit.compare", "Compare", Icons.COMPARE).group(Action.Group.MORE).label(p -> p.items.size() == 2 ? "Compare" : "Compare with…")
@@ -109,7 +109,7 @@ public final class EditPart implements Part {
 
     private static void remind() {
         Work.run(stop -> Drafts.news(), n -> {
-            if (n > 0) Say.it(n == 1 ? "A text has changes that aren't saved." : Texts.number(n) + " texts have changes that aren't saved.", "Show", () -> Deck.openTool("edit.drafts"));
+            if (n > 0) Say.it(n == 1 ? "A text has unsaved changes." : Texts.number(n) + " texts have unsaved changes.", "Show", () -> Deck.openTool("edit.drafts"));
         }, e -> { });
     }
 
