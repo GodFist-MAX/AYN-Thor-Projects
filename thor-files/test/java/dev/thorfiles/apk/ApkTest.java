@@ -230,6 +230,34 @@ public final class ApkTest {
         Check.same("German", Languages.name("de", Locale.ENGLISH));
     }
 
+    /** Which of two values somebody with these languages gets. */
+    @Test
+    public void languagesThatAreNear() throws IOException {
+        String[][] all = {{"en-US", "", "en-GB"}, {"en-US", "en", ""}, {"en-PR", "", "en-AU"}, {"en-AU", "en-GB", ""}, {"en-US", "", "en-XA"}, {"en-NZ", "en-GB", "en-IN"}, {"es-MX", "es-419", "es"},
+                {"es-ES", "es", "es-419"}, {"es-AR", "es-AR", "es-419"}, {"pt-AO", "pt-PT", "pt-BR"}, {"pt-AO", "pt-BR", ""}, {"zh-TW", "", "zh-CN"}, {"zh-SG", "zh-CN", "zh-TW"}, {"zh-HK", "zh-TW", "zh"},
+                {"de-CH", "de", ""}, {"de-CH", "", "fr"}, {"de-CH,fr-CH", "fr", ""}, {"de-CH,fr-CH", "de-AT", "fr-CH"}, {"iw-IL", "he", ""}};
+        for (String[] s : all) {
+            Config good = config(s[1]), other = config(s[2]);
+            Config.Want w = want(320, s[0].split(","));
+            Check.that(good.beats(null, w) && good.beats(other, w) && !other.beats(good, w), String.join(" ", s));
+        }
+    }
+
+    private static Config config(String tag) throws IOException {
+        Locale l = Locale.forLanguageTag(tag);
+        byte[] b = new byte[64];
+        b[0] = 64;
+        for (int i = 0; i < 2 && !l.getLanguage().isEmpty(); i++) b[8 + i] = (byte) l.getLanguage().charAt(i);
+        String region = l.getCountry();
+        if (region.length() == 2) for (int i = 0; i < 2; i++) b[10 + i] = (byte) region.charAt(i);
+        if (region.length() == 3) {
+            int x = region.charAt(0) - '0', y = region.charAt(1) - '0', z = region.charAt(2) - '0';
+            b[10] = (byte) (0x80 | z << 2 | y >> 3);
+            b[11] = (byte) (y << 5 | x);
+        }
+        return new Config(new Raw(b));
+    }
+
     @Test
     public void androidsAnswers() {
         Check.that(Said.why(5, "INSTALL_FAILED_UPDATE_INCOMPATIBLE: Package a.b signatures do not match").contains("signed by somebody else"), "another signer");

@@ -2,12 +2,18 @@ package dev.thorfiles.apk;
 
 import dev.thorfiles.fs.SourceException;
 
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /** For which devices a resource is meant. */
 final class Config {
     static final int ANY_DENSITY = 0xFFFE, NO_DENSITY = 0xFFFF;
+    private static final Set<String> AMERICAN = new HashSet<>(Arrays.asList("US", "PR", "VI", "GU", "AS", "MP", "MH", "UM"));
+    /** Countries for trying out whether an app can be translated. */
+    private static final Set<String> MADE_UP = new HashSet<>(Arrays.asList("XA", "XB", "XC"));
     private static final int NIGHT = 0x20, NIGHT_BITS = 0x30, KIND_BITS = 0x0F, NORMAL = 1;
 
     final String language, region, script;
@@ -58,17 +64,37 @@ final class Config {
         return sdk <= w.sdk && network == 0 && !night && kind <= NORMAL && width <= 320;
     }
 
-    /** How well the language fits: the higher the better, 0 for a resource without one, -1 if it is another one. */
+    /**
+     * How well the language fits: the higher the better, and -1 if it is another one. A resource without a language gets 1. Most
+     * apps keep American English there, so it is better for Americans than the English of other countries.
+     */
     private int language(Want w) {
-        if (language.isEmpty()) return 0;
+        if (language.isEmpty()) return 1;
         int n = w.languages.size();
         for (int i = 0; i < n; i++) {
             Locale l = Locale.forLanguageTag(w.languages.get(i));
-            if (!Languages.same(language, l.getLanguage())) continue;
-            boolean exact = region.equals(l.getCountry()) && (script.isEmpty() || script.equals(l.getScript())), loose = region.isEmpty() && script.isEmpty();
-            return (n - i) * 3 + (exact ? 2 : loose ? 1 : 0);
+            String there = l.getCountry();
+            if (!Languages.same(language, l.getLanguage()) || !script(language, region, script).equals(script(language, there, l.getScript()))) continue;
+            boolean exact = region.equals(there);
+            if (MADE_UP.contains(region) && !exact) continue;
+            if (language.equals("en") && AMERICAN.contains(there) && !region.isEmpty() && !AMERICAN.contains(region)) return 0;
+            return 2 + (n - i) * 4 + (exact ? 3 : near(there) ? 2 : region.isEmpty() ? 1 : 0);
         }
         return -1;
+    }
+
+    /** The letters that the language is written in, if it has more than one kind. */
+    private static String script(String language, String region, String script) {
+        if (!script.isEmpty()) return script;
+        if (language.equals("zh")) return region.equals("TW") || region.equals("HK") || region.equals("MO") ? "Hant" : "Hans";
+        return language.equals("sr") ? region.equals("ME") ? "Latn" : "Cyrl" : "";
+    }
+
+    /** Whether the resource is for a group of countries that the wanted one belongs to. */
+    private boolean near(String wanted) {
+        if (language.equals("es")) return region.equals("419") && !wanted.equals("ES");
+        if (language.equals("en")) return region.equals("001") || region.equals("GB");
+        return language.equals("pt") && region.equals("PT") && !wanted.equals("BR");
     }
 
     /** Whether this is the better one of two for what somebody wants. */
@@ -86,6 +112,8 @@ final class Config {
         if (a == ANY_DENSITY || b == ANY_DENSITY) return a == ANY_DENSITY;
         a = a == 0 || a == NO_DENSITY ? 160 : a;
         b = b == 0 || b == NO_DENSITY ? 160 : b;
+        // Of two that are the same, Android takes the later one.
+        if (a == b) return true;
         int high = Math.max(a, b), low = Math.min(a, b);
         boolean larger = wanted >= high || low < wanted && (2L * low - wanted) * high <= (long) wanted * wanted;
         return larger ? a > b : a < b;
