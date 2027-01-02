@@ -215,7 +215,7 @@ public final class Highlighter {
         int v = version, from = right;
         Rope t = text;
         if (from >= t.lines()) {
-            worker.execute(() -> {
+            elsewhere(() -> {
                 List<Symbol> list = list(t, v);
                 screen.run(() -> {
                     working = false;
@@ -232,7 +232,7 @@ public final class Highlighter {
         }
         Syntax.State start = from == 0 ? null : states.get(from - 1);
         int n = Math.min(CHUNK, t.lines() - from);
-        worker.execute(() -> {
+        elsewhere(() -> {
             Syntax.State[] got = new Syntax.State[n];
             Tokens none = new Tokens();
             Syntax.State s = start;
@@ -251,6 +251,20 @@ public final class Highlighter {
                 if (done && v == version && !closed) take(from, got);
                 work();
             }, 0);
+        });
+    }
+
+    /**
+     * Runs on the other thread. The file of a large text can be closed while its lines are being read there, and that only
+     * ends the colors. working stays true then, so nothing is tried again.
+     */
+    private void elsewhere(Runnable r) {
+        worker.execute(() -> {
+            try {
+                r.run();
+            } catch (RuntimeException | OutOfMemoryError | StackOverflowError e) {
+                // The text shows without colors.
+            }
         });
     }
 

@@ -2,7 +2,11 @@ package dev.thorfiles.edit;
 
 import dev.thorfiles.Check;
 import dev.thorfiles.Test;
+import dev.thorfiles.fs.Stop;
 
+import java.io.IOException;
+import java.nio.channels.ClosedChannelException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
@@ -191,6 +195,32 @@ public final class HighlightTest {
                 Check.same(want.count(), got.count(), "seed " + seed + ", line " + line + " <" + s + ">");
                 for (int k = 0; k < want.count(); k++) Check.same(want.kind(k), got.kind(k), "seed " + seed + ", line " + line);
             }
+        }
+    }
+
+    /** As when a large text is closed in its first seconds. */
+    @Test
+    public void aFileThatIsClosedMeanwhileOnlyEndsTheColors() throws Exception {
+        byte[] b = "int a; // one line\n".repeat(20_000).getBytes(StandardCharsets.US_ASCII);
+        for (int reads = 0; reads < 40; reads++) {
+            int[] left = {Integer.MAX_VALUE};
+            Rope text = Load.as(new Bytes() {
+                @Override
+                public long size() {
+                    return b.length;
+                }
+
+                @Override
+                public void read(long at, byte[] into, int off, int len) throws IOException {
+                    if (left[0]-- <= 0) throw new ClosedChannelException();
+                    System.arraycopy(b, (int) at, into, off, len);
+                }
+            }, Encoding.UTF_8, false, null, Stop.NEVER).text;
+            Threads t = new Threads();
+            Highlighter h = new Highlighter(Languages.named("Java"), text, t.worker::add, (x, ms) -> t.screen.add(x), () -> { });
+            left[0] = reads;
+            t.all();
+            h.close();
         }
     }
 

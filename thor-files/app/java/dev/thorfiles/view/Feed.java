@@ -86,7 +86,8 @@ final class Feed implements Closeable {
                     }
                 } catch (StoppedException e) {
                     return;
-                } catch (IOException e) {
+                } catch (IOException | RuntimeException x) {
+                    IOException e = x instanceof IOException ? (IOException) x : new IOException(x);
                     shut(in);
                     in = null;
                     if (lasts(e) || ++tries >= TRIES) {

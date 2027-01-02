@@ -117,7 +117,7 @@ final class CompareScreen extends DeskScreen {
     private final Prefs prefs = Prefs.of("view");
     private final Closeable events;
     private Side a, b;
-    private boolean loaded;
+    private boolean loaded, loading;
     private String problem;
     private StopSwitch working;
     /** Counts what is worked on, so that what comes late for something older is known. */
@@ -169,65 +169,92 @@ final class CompareScreen extends DeskScreen {
         }
     }
 
+    /** Reads both again. What shows until then stays as it is, with its files open, because its lines are still read from them. */
     private void load() {
         if (working != null) working.stop();
         int mine = ++turn;
         problem = null;
+        loading = true;
         Side x = a.anew(), y = b.anew();
+        Compare.Options o = chosen();
+        int around = around();
         working = Work.run(stop -> {
+            Done d;
             try {
                 x.load(stop);
                 y.load(stop);
+                d = compared(x.text, y.text, o, around, stop);
             } catch (IOException | RuntimeException | Error e) {
                 x.close();
                 y.close();
                 throw e;
             }
-            Work.main(() -> there(x, y, mine));
+            Work.main(() -> there(x, y, d, mine));
             return null;
         }, r -> { }, e -> failed(e, mine));
         build();
     }
 
-    private void there(Side x, Side y, int of) {
+    private void there(Side x, Side y, Done d, int of) {
         if (of != turn) {
             x.close();
             y.close();
             return;
         }
-        a.close();
-        b.close();
+        Side p = a, q = b;
         a = x;
         b = y;
         loaded = true;
-        compare();
+        loading = false;
+        show(d);
+        p.close();
+        q.close();
     }
 
     private void failed(Exception e, int of) {
         if (of != turn) return;
+        loading = false;
         problem = e instanceof EditFile.NotText ? "One of the two isn't a text." : e instanceof EditFile.TooLarge ? "One of the two is too large to compare." : Say.why(e);
         rows = null;
         build();
     }
 
+    /** Compares them in another way. */
     private void compare() {
-        if (!loaded) return;
+        if (!loaded || loading) {
+            load();
+            return;
+        }
         if (working != null) working.stop();
-        int mine = ++turn;
+        int mine = ++turn, around = around();
         Rope x = a.text, y = b.text;
+        Compare.Options o = chosen();
+        working = Work.run(stop -> compared(x, y, o, around, stop), this::show, e -> failed(e, mine));
+    }
+
+    private Compare.Options chosen() {
         Compare.Options o = new Compare.Options();
         o.spaces = prefs.is(SPACES, false);
         o.letters = prefs.is(LETTERS, false);
         o.emptyLines = prefs.is(EMPTY, false);
-        int around = prefs.is(ALL, false) ? -1 : AROUND;
-        working = Work.run(stop -> new Done(o, Compare.rows(x, y, Compare.lines(x, y, o, stop), around, stop)), d -> {
-            boolean first = rows == null;
-            options = d.options;
-            rows = d.rows;
-            put();
-            build();
-            if (first) begin();
-        }, e -> failed(e, mine));
+        return o;
+    }
+
+    private int around() {
+        return prefs.is(ALL, false) ? -1 : AROUND;
+    }
+
+    private static Done compared(Rope x, Rope y, Compare.Options o, int around, Stop stop) throws IOException {
+        return new Done(o, Compare.rows(x, y, Compare.lines(x, y, o, stop), around, stop));
+    }
+
+    private void show(Done d) {
+        boolean first = rows == null;
+        options = d.options;
+        rows = d.rows;
+        put();
+        build();
+        if (first) begin();
     }
 
     private void put() {
