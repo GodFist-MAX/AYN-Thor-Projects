@@ -65,6 +65,7 @@ final class Welcome extends Screen {
             fill(top, k, k.pad(l, wide ? 56 : 20, 20));
         } else if (wide) {
             LinearLayout l = k.line(k.grow(words(k)), k.gap(48), k.grow(buttons(k)));
+            l.setGravity(Gravity.TOP);
             fill(top, k, k.pad(l, 40, 16));
         } else {
             fill(top, k, k.pad(k.column(words(k), k.gap(28), buttons(k)), 20, 20));
