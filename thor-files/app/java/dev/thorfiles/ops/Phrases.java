@@ -11,14 +11,15 @@ public final class Phrases {
     private Phrases() {
     }
 
-    /** "Copying 3 items to “Movies”", or "3 items copied to “Movies”" once it is over. */
+    /** "Copying 3 items to “Movies”", or "3 items copied to “Movies”" once all of that is done. */
     public static String title(Job j) {
-        return j.state().ended() ? past(j) : now(j, what(j));
+        return j.state() == Job.State.DONE && j.failed() == 0 ? past(j) : now(j, what(j));
     }
 
     /** One line while it isn't over: "Copying 12 of 40 items to “Movies” · 2 minutes left". */
     public static String line(Job j) {
         Progress.Now p = j.progress();
+        if (j.stopping()) return "Stopping: " + title(j);
         switch (j.state()) {
             case QUEUED: return title(j) + " · after an earlier task";
             case COUNTING: return title(j) + " · " + (p.allItems == 0 ? "counting" : Texts.number(p.allItems) + " counted");
@@ -40,7 +41,7 @@ public final class Phrases {
     public static String end(Job j) {
         int failed = j.failed();
         if (j.state() == Job.State.INTERRUPTED) return now(j, what(j)) + " was interrupted. Nothing is lost.";
-        if (j.state() == Job.State.STOPPED) return j.worked ? "Stopped. " + (j.canUndo() ? "What is done can be undone." : "What is done stays done.") : null;
+        if (j.state() == Job.State.STOPPED) return j.worked || j.canUndo() ? "Stopped. " + (j.canUndo() ? "What is done can be undone." : "What is done stays done.") : null;
         if (failed == 0) return past(j) + (j.notes() > 0 ? ". There is something to know about " + (j.notes() == 1 ? "it" : "them") + "." : "");
         Problem first = first(j);
         if (failed == 1 && first != null) return (first.path == null || j.secret() ? "" : name(first.path) + ": ") + why(first);
@@ -111,7 +112,7 @@ public final class Phrases {
             case RENAME: return "Renaming " + what + again;
             case NEW_FOLDER: return "Making a folder" + again;
             case NEW_FILE: return "Making a file" + again;
-            case TRASH: return "Moving " + what + " into the trash" + again;
+            case TRASH: return (j.forGood ? "Deleting " + what : "Moving " + what + " into the trash") + again;
             case DELETE: return "Deleting " + what;
             case RESTORE: return "Bringing back " + what + again;
             default: return "Working on " + what;

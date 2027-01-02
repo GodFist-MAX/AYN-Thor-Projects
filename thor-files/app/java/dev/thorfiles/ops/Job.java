@@ -101,6 +101,8 @@ public final class Job {
     boolean forget;
     /** WORK: it waits for something that it has asked for, and that waits for other jobs in turn. */
     boolean idle;
+    /** TRASH: some of it can't go into a trash, and the user was asked about that. */
+    volatile boolean forGood;
 
     static final class Answer {
         final Choice choice;
@@ -132,6 +134,11 @@ public final class Job {
 
     public synchronized State state() {
         return halt.paused() && state.active() && state != State.ASKING ? State.PAUSED : state;
+    }
+
+    /** It was told to stop, and still takes away what it has begun. */
+    public boolean stopping() {
+        return halt.stopped() && plainState().active();
     }
 
     public Progress.Now progress() {

@@ -59,6 +59,9 @@ final class Acts {
                     unmark(p);
                 }));
 
+        // An item's menu has those of its folder at its far end, and this is what somebody came here for.
+        r.action(Action.onItems("ops.paste-beside", "Paste", Icons.PASTE).group(Action.Group.TRANSFER).brief("Paste")
+                .when(p -> p.folder != null && !Clip.isEmpty() && writes(p)).label(p -> (Clip.isCut() ? "Move " : "Paste ") + clip() + " into " + Where.name(p.spot())).run(Acts::paste));
         r.action(Action.onFolder("ops.paste", "Paste", Icons.PASTE).group(Action.Group.TRANSFER).brief("Paste").key(KeyEvent.KEYCODE_V, true)
                 .when(p -> !Clip.isEmpty() && writes(p)).label(p -> (Clip.isCut() ? "Move " : "Paste ") + clip() + " here").run(Acts::paste));
         r.action(Action.onFolder("ops.new-folder", "New folder…", Icons.NEW_FOLDER).group(Action.Group.MAKE).brief("New folder").key(KeyEvent.KEYCODE_F7, false)
@@ -70,7 +73,7 @@ final class Acts {
         r.action(Action.onFolder("ops.undo", "Undo", Icons.UNDO).group(Action.Group.CHANGE).brief("Undo").button(Press.second(Press.Key.B)).key(KeyEvent.KEYCODE_Z, true)
                 .label(p -> label("Undo: ", Hub.ops().undoable())).run(p -> board.undo()));
         r.action(Action.onFolder("ops.redo", "Redo", Icons.REDO).group(Action.Group.CHANGE).brief("Redo").key(KeyEvent.KEYCODE_Y, true)
-                .when(p -> Hub.ops().redoable() != null).label(p -> label("Redo: ", Hub.ops().redoable())).run(p -> board.redo()));
+                .when(p -> Hub.ops().redoable() != null).label(p -> label("Redo: ", again())).run(p -> board.redo()));
     }
 
     private static boolean writes(Pick p) {
@@ -93,6 +96,12 @@ final class Acts {
 
     private static void unmark(Pick p) {
         if (p.pane != null) p.pane.unmark();
+    }
+
+    /** What "Redo" does again. */
+    private static Job again() {
+        Job undo = Hub.ops().redoable();
+        return undo == null ? null : Hub.ops().job(undo.undoes());
     }
 
     private static String label(String before, Job j) {

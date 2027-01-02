@@ -286,7 +286,7 @@ final class Board implements Ops.Listener, Life {
         } else if (trouble) {
             Say.it(text, "Show", () -> Tasks.open(j));
         } else if (j.canUndo()) {
-            Say.it(text, j.kind == Job.Kind.UNDO ? "Redo" : "Undo", () -> ops.undo(j));
+            Say.it(text, j.kind == Job.Kind.UNDO && !j.redo() ? "Redo" : "Undo", () -> ops.undo(j));
         } else {
             Say.it(text);
         }

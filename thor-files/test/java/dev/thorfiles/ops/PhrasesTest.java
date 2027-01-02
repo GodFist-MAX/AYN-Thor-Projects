@@ -64,6 +64,25 @@ public final class PhrasesTest {
     }
 
     @Test
+    public void whatOnlyBeganDoesNotCountAsDone() throws Exception {
+        w.a.file("/in/one.txt", "12345", 1000);
+        w.b.folder("/out");
+        w.room(2);
+        w.user = q -> q.kind == Question.Kind.ROOM ? Choice.GO_ON : Choice.STOP;
+        Job full = w.finish(w.ops.copy(w.a.id(), list("/in"), w.b.id(), "/out"));
+        Check.same(Job.State.STOPPED, full.state());
+        Check.same("Copying “in” to “out”", Phrases.title(full));
+        Check.same("Stopped. What is done can be undone.", Phrases.end(full), "the folder is there");
+        Check.same("Undone: the copy of “in” is gone", Phrases.end(w.finish(w.ops.undo(full))));
+        Check.that(!w.b.has("/out/in"), "the folder is gone again");
+        w.b.broken.add("one.txt");
+        w.b.room = 1L << 40;
+        Job one = w.finish(w.ops.move(w.a.id(), list("/in/one.txt"), w.b.id(), "/out"));
+        Check.same("Moving “one.txt” to “out”", Phrases.title(one));
+        w.close();
+    }
+
+    @Test
     public void noNamesFromAPrivatePlace() throws Exception {
         w.a.file("/in/diary.txt", "1", 1000);
         w.b.folder("/secret").can(Can.PRIVATE);
