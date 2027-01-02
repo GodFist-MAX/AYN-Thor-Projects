@@ -25,7 +25,6 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.NotDirectoryException;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Arrays;
 import java.util.Locale;
@@ -67,7 +66,7 @@ final class FolderDisk implements Disk {
     @Override
     public void move(String from, String to) throws IOException {
         try {
-            Files.move(at(from), at(to), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            DeviceSource.renameOver(at(from), at(to));
         } catch (IOException e) {
             throw explain(e);
         }
@@ -193,10 +192,11 @@ final class FolderDisk implements Disk {
         if (m.contains("file too large")) {
             return new SourceException(Kind.TOO_BIG, "This is too big for the file system that the vault is on.", e);
         }
-        if (m.contains("not connected") || m.contains("no such device")) {
+        if (m.contains("not connected") || m.contains("connection abort") || m.contains("no such device")) {
             return new SourceException(Kind.OFFLINE, "The storage that this vault is on isn't connected any more.", e);
         }
-        if (m.contains("input/output error") || m.contains("structure needs cleaning")) {
+        // The first one is what Android says, the second one Linux.
+        if (m.contains("i/o error") || m.contains("input/output error") || m.contains("structure needs cleaning")) {
             return new SourceException(Kind.DAMAGED, "The storage that this vault is on has a fault.", e);
         }
         if (m.contains("read-only")) {
@@ -257,9 +257,14 @@ final class FolderDisk implements Disk {
             }
         }
 
+        /** Whoever writes has asked for {@link #sync} before, so nothing is lost if this fails. */
         @Override
-        public void close() throws IOException {
-            file.close();
+        public void close() {
+            try {
+                file.close();
+            } catch (IOException ignored) {
+                // That is what Android's shared storage says when the file was deleted or replaced in the meantime.
+            }
         }
     }
 }
