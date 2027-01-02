@@ -248,10 +248,13 @@ final class CodeView extends View implements PadView, TextDoc.Watcher, LineBoxes
     }
 
     private int wanted;
+    /** Whether that place is to show in the upper part, and not as the first line. */
+    private boolean shown;
 
     /** Puts a place at the top. */
     void top(int at) {
         wanted = at;
+        shown = false;
         if (pen == null) {
             line = doc.text().lineAt(Math.min(at, doc.text().length()));
             return;
@@ -271,7 +274,8 @@ final class CodeView extends View implements PadView, TextDoc.Watcher, LineBoxes
         int full = oh == 0 || pen == null ? 0 : rows();
         boolean seen = !first && seen(full);
         anew();
-        if (first && wanted > 0) top(wanted);
+        if (first && shown) reveal(wanted, true);
+        else if (first && wanted > 0) top(wanted);
         // The keyboard came up, and what is typed stays in sight.
         if (seen && h < oh) reveal(doc.caret(), false);
         if (oh > 0 && h != oh) host.resized();
@@ -432,6 +436,7 @@ final class CodeView extends View implements PadView, TextDoc.Watcher, LineBoxes
     void reveal(int at, boolean middle) {
         if (pen == null) {
             wanted = at;
+            shown = true;
             return;
         }
         Rope t = doc.text();

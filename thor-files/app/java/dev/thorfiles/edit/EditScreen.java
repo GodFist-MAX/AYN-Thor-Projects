@@ -24,6 +24,7 @@ import dev.thorfiles.fs.Sources;
 import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.Stop;
 import dev.thorfiles.fs.StopSwitch;
+import dev.thorfiles.fs.StoppedException;
 import dev.thorfiles.ui.Ask;
 import dev.thorfiles.ui.Btn;
 import dev.thorfiles.ui.Field;
@@ -176,6 +177,8 @@ final class EditScreen extends DeskScreen {
         Spot held;
         EditFile file;
         Places.Place place;
+        /** Why unsaved text of this file didn't come back. */
+        IOException lost;
     }
 
     private void open(Encoding as) {
@@ -189,8 +192,8 @@ final class EditScreen extends DeskScreen {
             Found f = new Found();
             try {
                 f.held = s == null ? null : s.hold();
-                EditFile.Left old = l != null ? l : as != null ? null : before(s);
-                if (old != null) f.file = EditFile.restore(f.held == null ? null : f.held.source, old, stop);
+                if (as == null) bring(f, l != null ? Collections.singletonList(l) : before(s), stop);
+                if (f.held == null && f.file == null) throw new SourceException(SourceException.Kind.DAMAGED, "This unsaved text can't be read any more.", f.lost);
                 if (f.file == null) f.file = EditFile.open(f.held.source, s.path, Drafts.folder(), Drafts.KEYS, as, Keep.GUESS, (done, total, soFar) -> Work.main(() -> part(mine, done, total, soFar)), stop);
                 if (f.held != null && f.file.size() >= 0) f.place = Keep.places().get(s, f.file.size());
             } catch (IOException | RuntimeException | Error e) {
@@ -203,10 +206,25 @@ final class EditScreen extends DeskScreen {
         build();
     }
 
-    /** What an earlier run of the app left of this file, or null. */
-    private static EditFile.Left before(Spot s) {
-        for (EditFile.Left l : EditFile.left(Drafts.folder(), Drafts.KEYS)) if (l.source.equals(s.source.id()) && l.path.equals(s.path)) return l;
-        return null;
+    /** Brings the newest unsaved text back that can be read. One that can't be read doesn't keep the file from opening. */
+    private static void bring(Found f, List<EditFile.Left> all, Stop stop) throws IOException {
+        for (EditFile.Left l : all) {
+            try {
+                f.file = EditFile.restore(f.held == null ? null : f.held.source, l, stop);
+                if (f.file != null) return;
+            } catch (StoppedException e) {
+                throw e;
+            } catch (IOException e) {
+                f.lost = e;
+            }
+        }
+    }
+
+    /** What earlier runs of the app left of this file, newest first. */
+    private static List<EditFile.Left> before(Spot s) {
+        List<EditFile.Left> all = new ArrayList<>();
+        for (EditFile.Left l : EditFile.left(Drafts.folder(), Drafts.KEYS)) if (l.source.equals(s.source.id()) && l.path.equals(s.path)) all.add(l);
+        return all;
     }
 
     private void part(int of, long done, long total, Rope soFar) {
@@ -238,16 +256,18 @@ final class EditScreen extends DeskScreen {
         if (!placed && top == 0 && f.place != null) top = caret = (int) Math.min(f.place.at, doc.text().length());
         if (!file.restored && caret > 0) doc.moveTo(Math.min(caret, doc.text().length()));
         placed = true;
-        if (file.restored && top == 0) top = doc.caret();
+        boolean away = file.restored && top == 0 || start > 0;
         if (start >= 0) doc.moveTo(top = doc.text().lineStart(Math.min(start, doc.text().lines() - 1)));
         put();
         build();
-        if (start > 0 && view != null) view.post(() -> view.reveal(top, true));
+        if (away && view != null) view.reveal(doc.caret(), true);
         start = -1;
         if (find.active()) find.changed();
         if (file.restored && doc.unsaved()) {
             Say.it("This is the text from before, with changes that aren't saved yet.", "Discard them", this::discard);
             look();
+        } else if (f.lost != null) {
+            Say.it("The unsaved changes from before can't be read any more. This is the text in the file.");
         } else if (file.loaded.broken > 0) {
             Say.it(Texts.count(file.loaded.broken, "place", "places") + " can't be read as " + file.loaded.encoding.label() + ". "
                     + (file.loaded.fragile ? "Saving would change them." : "They stay as they are."), "Encoding", this::readAs);
@@ -945,7 +965,10 @@ final class EditScreen extends DeskScreen {
         lines.danger(Icons.TRASH, "Delete", null, typing::deleteLines);
         m.sub(ViewIcons.CHAPTERS, "Lines", lines);
         m.sub(ViewIcons.LETTERS, "Letters", new Menu("Letters").add(ViewIcons.LETTERS, "CAPITALS", () -> typing.letters(true)).add(ViewIcons.LETTERS, "small letters", () -> typing.letters(false)));
-        if (spot != null) m.line().add(Icons.FILE, "What to do with the file…", this::files);
+        if (spot != null) {
+            m.line().add(Icons.FILE, "What to do with the file…", this::files);
+            if (doc.unsaved()) m.danger(Icons.UNDO, "Discard the changes…", null, this::discard);
+        }
         m.show();
     }
 
