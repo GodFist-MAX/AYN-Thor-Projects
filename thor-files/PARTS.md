@@ -87,6 +87,8 @@ Everything that holds files is a `FileSource`. Its comments say exactly what eac
 
 `Deck.front()` is the pane in use and `Deck.other()` the one across. A `Pane` says where it is, what is in it and what is marked, and can `go` somewhere. `Deck.show(folder)` and `Deck.showItem(file)` close all screens and go there.
 
+The pane in use is the one that was touched last or that has the ring. Everything around the panes, such as the tool bar, menus and boxes, acts on it and never changes it, whichever display they are on. An action therefore works with its `Pick` and not with the display that was touched. While a screen lies over the pane in use, the tools are for the other one.
+
 A pane never asks for a password by itself. After a start, and after a lock, it says "Locked" with a button, and the question comes when the user presses it or goes there.
 
 An `Action` gets a `Pick`: the source, the folder, the chosen items, and with `other` the folder of the pane across. Without marks, the chosen item is the one with the ring. After a touch nobody can see which one that is, so the pick has none until the ring shows again. `when` decides whether it shows, from what is in the pick alone, because it is asked all the time.
@@ -101,14 +103,14 @@ Whatever changes files goes through `Registry.get().jobs()`. It asks about confl
 
 - For a folder that Android keeps closed, the pane asks the `Helper`. With a source from `forPath` it goes on there, and without one it shows `advice`.
 
-The tool bar holds the actions that the user picked, by their ids. `brief("Move")` is the word under the icon.
+The tool bar holds the actions that the user picked, by their ids. `brief("Move")` is the word under the icon. The button at its left end says for which pane the tools are, and the icons have the color of that pane.
 
 ## Screens
 
 A `Screen` covers the panes. `Deck.open(screen)` shows it, an `Opener` or a `Tool` makes it.
 
 - `attach(top, bottom)` builds the views. `bottom` is null in one-screen mode, and `top` can then be either display. It runs again when a display comes or goes, and when the colors or the text size change. So the screen's state lives in its fields, not in its views.
-- `both()` returning false leaves the other display as it is.
+- `both()` returning false leaves the other display as it is. `seen(first, second)` tells a screen which of its own two parts such a screen covers.
 - `press(Press)` gets the buttons of both displays first. `hints()` says what they do, for the line at the bottom.
 - `back()` is asked before it closes. Return false to ask about unsaved work, and call `close()` after the answer.
 - `save()` gives a short text with which it comes back after Android has ended the app.
@@ -189,7 +191,8 @@ The ring is the app's own. Every view that can be clicked gets it, and the D-pad
 - When something scrolls, the focus goes along to what can be seen. Nothing is pressed out of sight.
 - After a touch the ring is gone, and the first direction or A only brings it back.
 - Never take Android's own focus away with `clearFocus()`. Without it a window gets no buttons any more. `Field` knows how to end typing.
-- `stage.messagesAbove(bar)` keeps short messages off a bar at the bottom of your screen.
+- `Stages.use(view)` brings the user to a view, also on the other display.
+- `stage.messagesAbove(bar)` keeps short messages off a bar at the bottom of your screen. While a box or a menu is open, a new message stands at the top, and an older one lies behind it.
 
 ## Buttons
 

@@ -26,7 +26,7 @@ final class Command {
     }
 
     static Command of(Action a, Home home) {
-        Supplier<Pick> pick = () -> a.items ? home.pane().pick() : home.pane().pickFolder();
+        Supplier<Pick> pick = () -> a.items ? home.forTools().pick() : home.forTools().pickFolder();
         return new Command(a.id, a.name, a::brief, a.icon, () -> {
             Pick p = pick.get();
             return p != null && a.fits(p);

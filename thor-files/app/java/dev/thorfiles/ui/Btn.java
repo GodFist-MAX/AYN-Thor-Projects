@@ -19,7 +19,7 @@ public final class Btn extends Drawn {
     private final Words words;
     private Icon icon;
     private boolean upright, on, tight, slim, showLabel = true;
-    private int ink;
+    private int ink, iconInk;
     private String badge;
 
     Btn(Kit k, Style style, Icon icon, String label) {
@@ -98,6 +98,14 @@ public final class Btn extends Drawn {
         return this;
     }
 
+    /** Another color only for the icon, readable on every surface. 0 for the same as the label. */
+    public Btn iconInk(int color) {
+        if (iconInk == color) return this;
+        iconInk = color;
+        invalidate();
+        return this;
+    }
+
     /** A short text on a colored spot at the corner, such as a number. Null for none. */
     public Btn badge(String s) {
         badge = s;
@@ -162,10 +170,11 @@ public final class Btn extends Drawn {
             fill = k.mark();
             color = k.accent;
         }
+        int sign = iconInk != 0 && !strong ? iconInk : color;
         if (!isEnabled()) {
             // A button that can't be used has no fill. Its label stays readable.
             fill = 0;
-            color = look.dim;
+            sign = color = look.dim;
         } else if (isPressed()) {
             fill = strong ? look.pressed(fill) : look.press;
         }
@@ -176,16 +185,16 @@ public final class Btn extends Drawn {
 
         float is = iconSize();
         if (!showLabel || words.isEmpty()) {
-            if (icon != null) icon.draw(c, (w - is) / 2, (h - is) / 2, is, color);
+            if (icon != null) icon.draw(c, (w - is) / 2, (h - is) / 2, is, sign);
         } else if (upright) {
             words.fit(w - 2 * side());
             float all = is + gap() + words.height(), y = (h - all) / 2;
-            if (icon != null) icon.draw(c, (w - is) / 2, y, is, color);
+            if (icon != null) icon.draw(c, (w - is) / 2, y, is, sign);
             words.draw(c, side(), y + is + gap(), w - 2 * side(), true, color);
         } else {
             words.fit(Math.max(1, w - 2 * side() - (int) is - gap()));
             float all = is + gap() + words.width(), x = (w - all) / 2;
-            if (icon != null) icon.draw(c, x, (h - is) / 2, is, color);
+            if (icon != null) icon.draw(c, x, (h - is) / 2, is, sign);
             words.draw(c, x + is + gap(), (h - words.height()) / 2, color);
         }
         if (badge != null) badge(c, w);
