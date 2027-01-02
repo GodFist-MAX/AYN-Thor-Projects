@@ -24,6 +24,7 @@ import java.util.Set;
 abstract class Crew<T> implements Closeable {
     private final String name;
     private final int most;
+    private final boolean quiet;
     private final ArrayDeque<T> waiting = new ArrayDeque<>();
     /** One for each place, so that the work in one of them can end at once. */
     private final Map<String, StopSwitch> stops = new HashMap<>();
@@ -31,10 +32,16 @@ abstract class Crew<T> implements Closeable {
     private final Set<String> gone = new HashSet<>();
     private Held held;
     private int threads, working;
-    private boolean closed;
+    private boolean closed, resting;
 
     Crew(String name, int threads) {
+        this(name, threads, false);
+    }
+
+    /** With "quiet", it leaves the device to whoever has something to do that the user waits for. */
+    Crew(String name, int threads, boolean quiet) {
         this.name = name;
+        this.quiet = quiet;
         most = threads;
     }
 
@@ -99,24 +106,41 @@ abstract class Crew<T> implements Closeable {
 
     /** There is something new for {@link #next}. */
     final synchronized void wake() {
-        for (T job; !closed && threads < most && (job = next()) != null; ) go(job);
+        for (T job; !closed && !resting && threads < most && (job = next()) != null; ) go(job);
         notifyAll();
+    }
+
+    /** With "on", it stops at once, also in the middle of a job, and gives back its sources. Later it goes on with everything that is left. */
+    final void rest(boolean on) {
+        List<StopSwitch> all = new ArrayList<>();
+        synchronized (this) {
+            if (closed || resting == on) return;
+            resting = on;
+            if (on) {
+                all.addAll(stops.values());
+                stops.clear();
+            } else if (!waiting.isEmpty()) {
+                go(Collections.emptyList());
+            }
+            wake();
+        }
+        for (StopSwitch s : all) s.stop();
     }
 
     private void add(Collection<T> jobs) {
         List<T> all = new ArrayList<>(jobs);
         for (int i = all.size() - 1; i >= 0; i--) if (gone.isEmpty() || !gone.contains(place(all.get(i)))) waiting.push(all.get(i));
         Held mine = held;
-        while (threads < most && threads < working + waiting.size()) {
+        while (!resting && threads < most && threads < working + waiting.size()) {
             threads++;
-            thread(name, () -> run(mine)).start();
+            (quiet ? quiet(name, () -> run(mine)) : thread(name, () -> run(mine))).start();
         }
         notifyAll();
     }
 
     /** Whether something is being done or waits for it. */
     final synchronized boolean runs() {
-        return threads > 0;
+        return threads > 0 || !waiting.isEmpty();
     }
 
     final synchronized boolean isClosed() {
@@ -161,7 +185,9 @@ abstract class Crew<T> implements Closeable {
             } catch (RuntimeException e) {
                 bad = new IOException(e.toString(), e); // One file that confuses its source isn't the end of the app.
             }
-            if (bad == null || bad instanceof StoppedException || stop[0].stopped()) {
+            if (bad != null && stop[0].stopped()) {
+                halted(job);
+            } else if (bad == null || bad instanceof StoppedException) {
                 done(next);
             } else if (!isGone(bad)) {
                 failed(job, bad);
@@ -177,14 +203,14 @@ abstract class Crew<T> implements Closeable {
 
     /** The next job, or null if the thread isn't needed any more. */
     private synchronized T take(StopSwitch[] stop, boolean[] last) {
-        while (!closed && !isMore() && working > 0) {
+        while (!closed && !resting && !isMore() && working > 0) {
             try {
                 wait();
             } catch (InterruptedException e) {
                 // Nobody interrupts these threads. What ends them is the stop.
             }
         }
-        if (!waiting.isEmpty() && !closed) {
+        if (!waiting.isEmpty() && !closed && !resting) {
             working++;
             T job = waiting.pop();
             stop[0] = stops.computeIfAbsent(place(job), p -> new StopSwitch());
@@ -203,6 +229,13 @@ abstract class Crew<T> implements Closeable {
         working--;
         if (!closed) add(next);
         else notifyAll();
+    }
+
+    /** Somebody has stopped it in the middle. If that was only for a rest, it is done again. */
+    private synchronized void halted(T job) {
+        working--;
+        if (!closed && !gone.contains(place(job))) waiting.push(job);
+        notifyAll();
     }
 
     private synchronized boolean done(String lost) {

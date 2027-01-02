@@ -6,6 +6,7 @@ import dev.thorfiles.fs.FileSink;
 import dev.thorfiles.fs.FileSource;
 import dev.thorfiles.fs.Kind;
 import dev.thorfiles.fs.Spot;
+import dev.thorfiles.ops.OneThing;
 import dev.thorfiles.ops.Trash;
 
 import java.util.ArrayDeque;
@@ -27,24 +28,26 @@ import java.util.function.IntConsumer;
  * <p>Writing needs the lock of the table. Reading needs none: a row is complete before {@link #rows} counts it, and its
  * name never changes. Other values can, and then {@link #changes} goes up. Whoever has used old rows looks at them again.
  */
-final class FileTable {
-    static final int NONE = -1;
+public final class FileTable {
+    public static final int NONE = -1;
 
-    static final int FOLDER = 1, LINK = 2;
+    public static final int FOLDER = 1, LINK = 2;
     /** Its name starts with a dot, or the one of a folder that it lies in. The places where the walk began don't count. */
-    static final int HIDDEN = 4;
+    public static final int HIDDEN = 4;
     /** It isn't there any more. */
-    static final int GONE = 8;
+    public static final int GONE = 8;
     /** What is in the folder is known. */
     static final int READ = 16;
     /** The folder can't be read. */
-    static final int CLOSED = 32;
+    public static final int CLOSED = 32;
     /** A file that was never finished. */
     static final int PART = 64;
     /** It lies in the app's trash. */
     static final int TRASH = 128;
     /** It lies in a folder of games. */
     static final int GAMES = 256;
+    /** The folder is one thing, such as the one of a vault. Nothing that is in it is kept here, so that nobody can take a part of it away. */
+    public static final int WHOLE = 512;
     private static final int COMES_DOWN = HIDDEN | TRASH | GAMES;
 
     private static final int BITS = 13, ROWS = 1 << BITS, MASK = ROWS - 1, PAGE = 1 << 16;
@@ -117,7 +120,7 @@ final class FileTable {
         }
     }
 
-    int parent(int row) {
+    public int parent(int row) {
         return seen(blocks[row >> BITS].parent[row & MASK]);
     }
 
@@ -134,31 +137,41 @@ final class FileTable {
         return blocks[row >> BITS].flags[row & MASK];
     }
 
-    boolean is(int row, int flag) {
+    public boolean is(int row, int flag) {
         return (flags(row) & flag) != 0;
     }
 
-    Kind kind(int row) {
+    public Kind kind(int row) {
         return KINDS[blocks[row >> BITS].kind[row & MASK]];
     }
 
+    public Group group(int row) {
+        return Group.of(kind(row), is(row, GAMES));
+    }
+
     /** -1 if it isn't known, and for folders. */
-    long size(int row) {
+    public long size(int row) {
         return is(row, FOLDER) ? -1 : blocks[row >> BITS].size[row & MASK];
     }
 
-    long time(int row) {
+    public long time(int row) {
         return blocks[row >> BITS].time[row & MASK];
     }
 
     /** For a place where the walk began, this is its whole path. */
-    String name(int row) {
+    public String name(int row) {
         int at = blocks[row >> BITS].name[row & MASK];
         byte[] p = pages[at >>> 16];
         at &= 0xffff;
         char[] s = new char[length(p, at + 1)];
         copy(p, at + 4, s.length, (p[at] & WIDE) != 0, s);
         return new String(s);
+    }
+
+    /** How long the name is. */
+    int length(int row) {
+        int at = blocks[row >> BITS].name[row & MASK];
+        return length(pages[at >>> 16], (at & 0xffff) + 1);
     }
 
     /** Writes the name into the array, and returns how long it is. Makes no garbage. */
@@ -200,16 +213,16 @@ final class FileTable {
     }
 
     /** The row of the place where the walk began. */
-    int top(int row) {
+    public int top(int row) {
         for (int p; (p = parent(row)) != NONE; ) row = p;
         return row;
     }
 
-    FileSource source(int row) {
+    public FileSource source(int row) {
         return tops.get(top(row));
     }
 
-    String path(int row) {
+    public String path(int row) {
         int p = parent(row);
         if (p == NONE) return name(row);
         List<String> names = new ArrayList<>();
@@ -222,16 +235,16 @@ final class FileTable {
         return s.toString();
     }
 
-    Spot spot(int row) {
+    public Spot spot(int row) {
         return new Spot(source(row), path(row));
     }
 
-    FileItem item(int row) {
+    public FileItem item(int row) {
         return new FileItem(path(row), is(row, FOLDER), is(row, LINK), size(row), time(row));
     }
 
     /** Whether the row is the folder or lies in it. */
-    boolean isIn(int row, int folder) {
+    public boolean isIn(int row, int folder) {
         for (; row != NONE; row = parent(row)) if (row == folder) return true;
         return false;
     }
@@ -310,12 +323,18 @@ final class FileTable {
     }
 
     /**
-     * What is in this folder now. Rows that are still right stay. Gives back the folders in it that nobody has read yet.
+     * What is in this folder now. Rows that are still right stay. Gives back the folders in it that have to be read.
      * Each name has to be in the list only once.
      */
     synchronized List<Integer> fill(int folder, Collection<FileItem> items) {
         if (is(folder, GONE)) return Collections.emptyList();
-        flag(folder, READ, CLOSED);
+        for (FileItem i : items) {
+            if (!OneThing.marks(i)) continue;
+            whole(folder);
+            return Collections.emptyList();
+        }
+        if (is(folder, WHOLE)) changes++;
+        flag(folder, READ, CLOSED | WHOLE);
         List<Integer> unread = new ArrayList<>();
         if (first(folder) != NONE) items = merge(folder, items, unread);
         int down = flags(folder) & COMES_DOWN, first = end;
@@ -361,15 +380,24 @@ final class FileTable {
             }
             last = r;
             now.remove(i.name);
-            if (i.folder && !is(r, READ | CLOSED)) unread.add(r);
             Block b = blocks[r >> BITS];
             int at = r & MASK;
+            // With another time, something in it is different, or it is another folder that has the same name now.
+            if (i.folder && (!is(r, READ | CLOSED) || b.time[at] != i.modified)) unread.add(r);
             if (b.time[at] == i.modified && (i.folder || b.size[at] == i.size)) continue;
             if (!i.folder) b.size[at] = i.size;
             b.time[at] = i.modified;
             changes++;
         }
         return now.values();
+    }
+
+    /** It is one thing, or belongs to one. */
+    synchronized void whole(int folder) {
+        if (is(folder, GONE)) return;
+        each(folder, this::drop);
+        if (!is(folder, WHOLE)) changes++;
+        flag(folder, READ | WHOLE, CLOSED);
     }
 
     /** It is gone with everything in it. */

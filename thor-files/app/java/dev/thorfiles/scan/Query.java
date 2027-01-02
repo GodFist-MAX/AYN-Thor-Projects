@@ -34,7 +34,7 @@ public final class Query {
     public static final Query ALL = new Query();
 
     private String name = "", inside = "";
-    private boolean expression, hidden, turned;
+    private boolean expression, hidden, unfinished, turned;
     private What what = What.ALL;
     private By by = By.BEST;
     private Set<Group> groups = Collections.emptySet();
@@ -49,6 +49,7 @@ public final class Query {
         q.inside = inside;
         q.expression = expression;
         q.hidden = hidden;
+        q.unfinished = unfinished;
         q.turned = turned;
         q.what = what;
         q.by = by;
@@ -78,6 +79,11 @@ public final class Query {
 
     public Query hidden(boolean too) {
         return change(q -> q.hidden = too);
+    }
+
+    /** Only files that were never finished. Otherwise they are always left out. All of them are hidden. */
+    public Query unfinished(boolean is) {
+        return change(q -> q.unfinished = is);
     }
 
     public Query what(What w) {
@@ -129,6 +135,10 @@ public final class Query {
         return hidden;
     }
 
+    public boolean unfinished() {
+        return unfinished;
+    }
+
     public What what() {
         return what;
     }
@@ -163,7 +173,7 @@ public final class Query {
 
     /** Whether everything fits that isn't hidden. */
     public boolean isOpen() {
-        return name.trim().isEmpty() && inside.trim().isEmpty() && what == What.ALL && groups.isEmpty() && !hasSize() && !hasTime();
+        return name.trim().isEmpty() && inside.trim().isEmpty() && what == What.ALL && groups.isEmpty() && !hasSize() && !hasTime() && !unfinished;
     }
 
     boolean hasSize() {
@@ -190,7 +200,8 @@ public final class Query {
         for (Group x : groups) g.append(g.length() == 0 ? "" : ",").append(x.name());
         String[] all = {
                 "name", name, "expression", expression ? "1" : "", "inside", inside, "hidden", hidden ? "1" : "", "what", what.name(), "groups", g.toString(),
-                "min", "" + min, "max", "" + max, "from", "" + from, "until", "" + until, "by", by.name(), "turned", turned ? "1" : ""
+                "min", "" + min, "max", "" + max, "from", "" + from, "until", "" + until, "unfinished", unfinished ? "1" : "", "by", by.name(),
+                "turned", turned ? "1" : ""
         };
         StringBuilder s = new StringBuilder();
         for (int i = 0; i < all.length; i += 2) {
@@ -213,6 +224,7 @@ public final class Query {
             q.inside = all.get("inside");
             q.expression = !all.get("expression").isEmpty();
             q.hidden = !all.get("hidden").isEmpty();
+            q.unfinished = !all.get("unfinished").isEmpty();
             q.turned = !all.get("turned").isEmpty();
             q.what = What.valueOf(all.get("what"));
             q.by = By.valueOf(all.get("by"));
@@ -274,7 +286,7 @@ public final class Query {
         /** How well the row fits: 0 is best, and -1 means that it doesn't. Look at the table's rows() first. */
         int rank(int row) {
             int f = table.flags(row);
-            if ((f & never) != 0 || table.parent(row) == FileTable.NONE) return -1;
+            if ((f & never) != 0 || (f & FileTable.PART) != 0 != unfinished || table.parent(row) == FileTable.NONE) return -1;
             boolean folder = (f & FileTable.FOLDER) != 0;
             if (what == What.FILES && folder || what == What.FOLDERS && !folder) return -1;
             if (!groups.isEmpty() && (folder || !groups.contains(Group.of(table.kind(row), (f & FileTable.GAMES) != 0)))) return -1;

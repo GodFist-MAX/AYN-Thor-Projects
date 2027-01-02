@@ -29,6 +29,7 @@ import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /** A place in memory that only tests change. It can be big, slow, watched, broken, locked or gone. */
 final class Place implements FileSource {
@@ -53,13 +54,14 @@ final class Place implements FileSource {
     private final String id;
     private final EnumSet<Can> can = EnumSet.noneOf(Can.class);
     private final Node top = new Node(true);
+    private long clock = 1_000_000;
     private final Map<String, List<Runnable>> watchers = new HashMap<>();
     Spot inside;
     /** What each look at a folder takes, in milliseconds. */
     volatile long delay;
     /** Why everything fails, such as OFFLINE. */
     volatile SourceException.Kind closed;
-    /** Folders that can't be read, and folders whose list only ends with a stop. */
+    /** What can't be read. And what takes until it is in there no more: a folder, or a file in its first quarter. */
     final Set<String> denied = ConcurrentHashMap.newKeySet(), hangs = ConcurrentHashMap.newKeySet();
     /** Whether each item comes twice, first with a wrong size. */
     volatile boolean twice;
@@ -67,9 +69,13 @@ final class Place implements FileSource {
     volatile int restAfter;
     /** With more than 0: folders with so many folders each, down to this depth, and files everywhere. They take no memory. */
     int madeDeep, madeFolders, madeFiles;
+    /** What is in those files, by their path. */
+    Function<String, Bytes> made = path -> p -> 0;
     /** How often each folder was looked at, and each file opened. */
     final Map<String, Integer> looks = new ConcurrentHashMap<>(), opened = new ConcurrentHashMap<>();
     final AtomicInteger busy = new AtomicInteger(), atOnce = new AtomicInteger(), most = new AtomicInteger(), bytesRead = new AtomicInteger();
+    /** Channels that are open. */
+    final AtomicInteger channels = new AtomicInteger();
     volatile boolean shut;
     volatile Space space;
 
@@ -91,9 +97,20 @@ final class Place implements FileSource {
         return at;
     }
 
+    /** As on a disk, a folder has the time when something in it changed last. */
+    private void put(Node folder, String name, Node what) {
+        if (what == null) folder.kids.remove(name);
+        else folder.kids.put(name, what);
+        folder.modified = ++clock;
+    }
+
     synchronized Place folder(String path) {
         Node at = top;
-        for (String n : path.split("/")) if (!n.isEmpty()) at = at.kids.computeIfAbsent(n, k -> new Node(true));
+        for (String n : path.split("/")) {
+            if (n.isEmpty()) continue;
+            if (!at.kids.containsKey(n)) put(at, n, new Node(true));
+            at = at.kids.get(n);
+        }
         return this;
     }
 
@@ -121,7 +138,7 @@ final class Place implements FileSource {
             n.size = size;
             n.modified = modified;
             n.bytes = bytes;
-            find(in).kids.put(FilePath.name(path), n);
+            put(find(in), FilePath.name(path), n);
         }
         tell(FilePath.parent(path));
         return this;
@@ -137,7 +154,7 @@ final class Place implements FileSource {
 
     Place remove(String path) {
         synchronized (this) {
-            find(FilePath.parent(path)).kids.remove(FilePath.name(path));
+            put(find(FilePath.parent(path)), FilePath.name(path), null);
         }
         tell(FilePath.parent(path));
         return this;
@@ -145,8 +162,9 @@ final class Place implements FileSource {
 
     Place move(String from, String to) {
         synchronized (this) {
-            Node n = find(FilePath.parent(from)).kids.remove(FilePath.name(from));
-            find(FilePath.parent(to)).kids.put(FilePath.name(to), n);
+            Node n = find(from);
+            put(find(FilePath.parent(from)), FilePath.name(from), null);
+            put(find(FilePath.parent(to)), FilePath.name(to), n);
         }
         tell(FilePath.parent(from));
         tell(FilePath.parent(to));
@@ -204,13 +222,33 @@ final class Place implements FileSource {
         return all;
     }
 
+    /** Folders with the key of a vault. Nobody may see what is in them. */
+    synchronized List<String> vaults() {
+        List<String> all = new ArrayList<>();
+        for (String f : folders("/")) find(f).kids.forEach((name, k) -> {
+            if (k.kids == null && name.matches("(?i)vault(-copy)?\\.key") && !all.contains(f)) all.add(f);
+        });
+        return all;
+    }
+
+    /** Puts the key of a vault into this folder, or takes it away. */
+    Place key(String folder, String name) {
+        boolean there;
+        synchronized (this) {
+            there = find(FilePath.join(folder, name)) != null;
+        }
+        return there ? remove(FilePath.join(folder, name)) : file(FilePath.join(folder, name), 1);
+    }
+
     /** Everything in there that can be read, itself left out. */
     synchronized List<FileItem> items(String folder) {
         List<FileItem> all = new ArrayList<>();
         if (find(folder) == null) return all;
+        List<String> shut = vaults();
+        shut.addAll(denied);
         for (String f : folders(folder)) {
             boolean hidden = false;
-            for (String d : denied) hidden |= FilePath.isIn(d, f);
+            for (String d : shut) hidden |= FilePath.isIn(d, f);
             if (!hidden) find(f).kids.forEach((name, k) -> all.add(item(FilePath.join(f, name), k)));
         }
         return all;
@@ -297,10 +335,8 @@ final class Place implements FileSource {
     @Override
     public FileItem stat(String path, Stop stop) throws IOException {
         pass(path, stop);
-        synchronized (this) {
-            Node n = find(path);
-            return n == null ? null : item(path, n);
-        }
+        Node n = at(path);
+        return n == null ? null : item(path, n);
     }
 
     @Override
@@ -311,7 +347,7 @@ final class Place implements FileSource {
             if (shut) throw new AssertionError(id + " is closed");
             pass(folder, stop);
             if (delay > 0) rest(delay, stop);
-            if (hangs.contains(folder)) rest(1_000_000, stop);
+            while (hangs.contains(folder)) rest(5, stop);
             pass(folder, stop);
             if (madeDeep > 0) {
                 make(folder, out);
@@ -345,14 +381,24 @@ final class Place implements FileSource {
     @Override
     public SeekableByteChannel open(String path, Stop stop) throws IOException {
         pass(path, stop);
-        Node n;
-        synchronized (this) {
-            n = find(path);
-        }
+        Node n = at(path);
         if (n == null) throw new SourceException(SourceException.Kind.NOT_FOUND, path + " isn't there");
         if (denied.contains(path)) throw new SourceException(SourceException.Kind.DENIED, path + " can't be read");
-        opened.merge(path, 1, Integer::sum);
+        if (madeDeep == 0) opened.merge(path, 1, Integer::sum);
+        channels.incrementAndGet();
         return new Channel(path, n, stop);
+    }
+
+    private Node at(String path) {
+        if (madeDeep == 0) {
+            synchronized (this) {
+                return find(path);
+            }
+        }
+        Node n = new Node(false);
+        n.size = 100 + Integer.parseInt(path.substring(path.lastIndexOf(' ') + 1, path.length() - 4));
+        n.bytes = made.apply(path);
+        return n;
     }
 
     private final class Channel implements SeekableByteChannel {
@@ -370,6 +416,7 @@ final class Place implements FileSource {
 
         @Override
         public int read(ByteBuffer to) throws IOException {
+            while (at > 0 && at < node.size / 4 && hangs.contains(path)) rest(5, stop);
             pass(path, stop);
             if (at >= node.size) return -1;
             // Never all that was asked for, as it is with a network.
@@ -413,6 +460,7 @@ final class Place implements FileSource {
 
         @Override
         public void close() {
+            if (open) channels.decrementAndGet();
             open = false;
         }
     }

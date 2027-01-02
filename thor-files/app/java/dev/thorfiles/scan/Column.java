@@ -30,4 +30,8 @@ final class Column {
     void add(int row, long value) {
         set(row, get(row) + value);
     }
+
+    void clear() {
+        for (long[] b : blocks) if (b != null) Arrays.fill(b, 0);
+    }
 }

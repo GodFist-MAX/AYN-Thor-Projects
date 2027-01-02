@@ -40,8 +40,16 @@ final class Ranking {
         return rows[i];
     }
 
+    long key(int i) {
+        return keys[i];
+    }
+
     int[] rows() {
         return Arrays.copyOf(rows, size);
+    }
+
+    void clear() {
+        size = sorted = 0;
     }
 
     /** Keeps only so many, the first ones. */
@@ -52,6 +60,10 @@ final class Ranking {
     /** The number of the last one that is kept, once there are so many of them. */
     long last(int most) {
         return size < most ? Long.MAX_VALUE : keys[most - 1];
+    }
+
+    void sort() {
+        sort(() -> false);
     }
 
     /** Puts what has come since the last time into its place. Returns false if somebody didn't want to wait for it. */

@@ -40,7 +40,7 @@ public class SearchTest {
         IndexTest.await("the answer to " + q, () -> s.results().query.equals(q) && !s.results().runs && s.results().seen > 0);
         List<String> out = new ArrayList<>();
         Search.Results r = s.results();
-        for (int i = 0; i < r.size(); i++) out.add(s.item(r.row(i)).path);
+        for (int i = 0; i < r.size(); i++) out.add(s.table.item(r.row(i)).path);
         return out;
     }
 
@@ -54,6 +54,10 @@ public class SearchTest {
             if (System.nanoTime() > end) Check.same(Arrays.asList(paths), found(s));
             Thread.sleep(2);
         }
+    }
+
+    private static boolean isThere(Search s, int row) {
+        return !s.table.is(row, FileTable.GONE);
     }
 
     private static List<String> ask(Search s, Query q) throws Exception {
@@ -120,7 +124,7 @@ public class SearchTest {
         Events.changed(p.id(), "/a");
         Events.changed(p.id(), "/b");
         finds(s, "/b/cat.dog", "/b/cat.new", "/a/cat.txt", "/c/d/cat 3.txt");
-        Check.that(s.isThere(row) && s.item(row).path.equals("/a/cat.txt"), "it still has its row");
+        Check.that(isThere(s, row) && s.table.item(row).path.equals("/a/cat.txt"), "it still has its row");
 
         // Nobody says it, but the user looks at it.
         s.watch(new int[]{row, third});
@@ -130,7 +134,7 @@ public class SearchTest {
         p.remove("/a");
         Events.forget(p.id(), "/a");
         finds(s, "/b/cat.dog", "/b/cat.new", "/c/d/cat.more", "/c/d/cat 3.txt");
-        Check.that(!s.isThere(row), "it is gone");
+        Check.that(!isThere(s, row), "it is gone");
         Events.locked(p.id());
         finds(s);
         s.close();
@@ -214,6 +218,61 @@ public class SearchTest {
         s.close();
     }
 
+    /** Nobody finds a piece of a vault, however deep it lies and however he asks. */
+    @Test
+    public void aVaultIsOneThing() throws Exception {
+        Place p = new Place("search", Can.WATCH);
+        p.text("/Safe box/vault.key", "needle").text("/Safe box/d/ab/cd/piece 1", "needle " + "x".repeat(9000));
+        p.text("/Safe box/d/ab/ef/piece 2", "the needle").text("/Safe box/d/xy/piece 3", "the needle");
+        p.text("/notes/piece 4", "the needle").text("/notes/deep/piece 5", "a needle").file("/box/vault.key/x", 1);
+        Query name = Query.ALL.name("piece").hidden(true);
+        Search s = search(name, p.spot("/"));
+        Check.same("[/notes/deep/piece 5, /notes/piece 4]", sorted(found(s, name)));
+        Check.same("[/notes/deep/piece 5, /notes/piece 4]", sorted(ask(s, Query.ALL.inside("needle").hidden(true))));
+        Check.same("[/notes/piece 4, /notes/deep/piece 5, /box/vault.key/x]", ask(s, Query.ALL.what(Query.What.FILES).by(Query.By.SIZE, false)).toString());
+        Check.same("[/Safe box, /box]", sorted(ask(s, Query.ALL.name("box"))));
+        Check.same("[/box/vault.key]", sorted(ask(s, Query.ALL.name("vault"))));
+        Check.that(!p.looks.containsKey("/Safe box/d") && !p.opened.toString().contains("Safe"), "it doesn't even look: " + p.looks + p.opened);
+
+        // Somebody asks from inside.
+        List<Search> inside = new ArrayList<>();
+        for (String from : new String[]{"/Safe box", "/Safe box/d/ab", "/Safe box/d/xy"}) {
+            Search t = search(name, p.spot(from));
+            inside.add(t);
+            IndexTest.await("it says why", () -> t.results().wrong != null && !t.results().runs);
+            Check.same("0 This folder belongs to a vault. Open the vault to search in it.", t.results().size() + " " + t.results().wrong);
+        }
+        Check.that(!p.looks.containsKey("/Safe box/d/ab"), "nobody looks there");
+
+        // A key comes, and another one goes.
+        s.ask(name);
+        p.key("/notes", "VAULT-COPY.key");
+        Events.changed(p.id(), "/notes");
+        finds(s);
+        p.key("/Safe box", "vault.key");
+        Events.changed(p.id(), "/Safe box");
+        finds(s, "/Safe box/d/ab/cd/piece 1", "/Safe box/d/ab/ef/piece 2", "/Safe box/d/xy/piece 3");
+        finds(inside.get(0), "/Safe box/d/ab/cd/piece 1", "/Safe box/d/ab/ef/piece 2", "/Safe box/d/xy/piece 3");
+        finds(inside.get(1), "/Safe box/d/ab/cd/piece 1", "/Safe box/d/ab/ef/piece 2");
+        Check.same(null, inside.get(1).results().wrong);
+        p.key("/Safe box/d/ab", "vault.key");
+        Events.changed(p.id(), "/Safe box/d/ab");
+        finds(s, "/Safe box/d/xy/piece 3");
+        finds(inside.get(1));
+        finds(inside.get(2), "/Safe box/d/xy/piece 3");
+        // What is above it is never read, but the key there counts.
+        p.key("/Safe box", "vault.key");
+        Events.changed(p.id(), "/Safe box");
+        finds(inside.get(2));
+        IndexTest.await("it says why", () -> inside.get(2).results().wrong != null);
+        for (Search t : inside) t.close();
+        s.close();
+    }
+
+    private static String sorted(List<String> paths) {
+        return new TreeSet<>(paths).toString();
+    }
+
     @Test
     public void nothingIsReadUnasked() throws Exception {
         Place p = new Place("search", Can.FAR);
@@ -248,7 +307,14 @@ public class SearchTest {
                 if (random.nextInt(3) == 0) s.ask(query(random));
                 List<FileItem> all = p.items("/");
                 FileItem one = all.isEmpty() ? null : all.get(random.nextInt(all.size()));
-                switch (random.nextInt(4)) {
+                switch (random.nextInt(5)) {
+                    case 4:
+                        List<String> folders = p.folders("/");
+                        String f = folders.get(random.nextInt(folders.size()));
+                        if (f.equals("/")) break;
+                        p.key(f, "vault.key");
+                        Events.changed(p.id(), f);
+                        break;
                     case 0:
                         String in = folder(p, random);
                         p.text(in + "/" + words[random.nextInt(words.length)] + "-" + i, texts[random.nextInt(texts.length)]);
@@ -327,7 +393,7 @@ public class SearchTest {
     private static void inOrder(Search s, Query q) {
         Search.Results r = s.results();
         for (int i = 1; i < r.size(); i++) {
-            FileItem a = s.item(r.row(i - 1)), b = s.item(r.row(i));
+            FileItem a = s.table.item(r.row(i - 1)), b = s.table.item(r.row(i));
             if (q.turned()) {
                 FileItem swap = a;
                 a = b;

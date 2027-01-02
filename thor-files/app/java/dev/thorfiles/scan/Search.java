@@ -1,7 +1,5 @@
 package dev.thorfiles.scan;
 
-import dev.thorfiles.fs.Can;
-import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.Kind;
 import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.Stop;
@@ -13,11 +11,10 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumSet;
-import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 /**
  * Finds files by their name and by what is in them. One walk through the places is enough for all questions: each new one
@@ -27,6 +24,7 @@ public final class Search implements Closeable {
     private static final long REST = 100;
     /** Nobody looks for a text in these, and opening a hundred thousand photos takes its time. */
     private static final Set<Kind> NO_TEXT = EnumSet.of(Kind.IMAGE, Kind.VIDEO, Kind.AUDIO, Kind.ARCHIVE, Kind.APP, Kind.GAME, Kind.DISC, Kind.FONT, Kind.DATABASE);
+    private static final String VAULT = "This folder belongs to a vault. Open the vault to search in it.";
 
     /** The first place in a file where the text is. */
     public static final class Find {
@@ -52,22 +50,25 @@ public final class Search implements Closeable {
     /** What was found so far. It never changes. A file or folder is known by its row, and keeps it for as long as it is there. */
     public static final class Results {
         public final Query query;
-        /** What is wrong with the question, in a sentence for the user, or null. */
+        /** Why there can be no answer, in words for the user, or null. Something is wrong with the question or with the place. */
         public final String wrong;
         /** Whether there can be more even if nothing changes. */
         public final boolean runs;
         /** How many files and folders it knows, and in how many of the files it has to look for the text and already has. */
         public final int seen, toRead, read;
+        /** How large all of it is. Folders don't count. */
+        public final long bytes;
         private final int[] rows;
         private final Map<Integer, Find> finds;
 
-        private Results(Query query, String wrong, boolean runs, int seen, int toRead, int read, int[] rows, Map<Integer, Find> finds) {
+        private Results(Query query, String wrong, boolean runs, int seen, int toRead, int read, long bytes, int[] rows, Map<Integer, Find> finds) {
             this.query = query;
             this.wrong = wrong;
             this.runs = runs;
             this.seen = seen;
             this.toRead = toRead;
             this.read = read;
+            this.bytes = bytes;
             this.rows = rows;
             this.finds = finds;
         }
@@ -88,13 +89,11 @@ public final class Search implements Closeable {
 
     /** Looks for one text in the files that fit otherwise, in the order of the results. */
     private final class Reading extends Crew<Integer> {
-        /** What is known of a row: one of these, and above them which size and time the file had then. */
-        private static final int OPEN = 1, WITHOUT = 2, WITH = 3, STATES = 3;
+        private static final int OPEN = 1, WITHOUT = 2, WITH = 3;
 
         final TextSearch text;
         final Map<Integer, Find> finds = new ConcurrentHashMap<>();
-        private Column known = new Column();
-        private final Set<Integer> open = new HashSet<>();
+        private Known known = new Known(table);
         private int[] order = {};
         private int at, read;
 
@@ -107,11 +106,11 @@ public final class Search implements Closeable {
             if (!this.text.contains(before.text)) return;
             // Somebody has typed on. A file without "ca" has no "cat" either.
             synchronized (before) {
-                before.retry();
                 known = before.known;
                 before.known = null;
             }
-            for (int row : before.finds.keySet()) known.set(row, 0);
+            known.retry();
+            for (int row : before.finds.keySet()) known.forget(row);
         }
 
         /** These files fit otherwise. Returns those of them that have the text, as far as it has read them. */
@@ -121,10 +120,9 @@ public final class Search implements Closeable {
             int[] with = new int[finds.size()];
             int n = 0;
             for (int row : rows) {
-                long k = known.get(row);
-                if ((k & STATES) < WITHOUT || (k & ~STATES) != stamp(row)) continue;
-                read++;
-                if ((k & STATES) == WITH) with[n++] = row;
+                int k = known.get(row);
+                if (k >= WITHOUT) read++;
+                if (k == WITH) with[n++] = row;
             }
             return Arrays.copyOf(with, n);
         }
@@ -133,24 +131,16 @@ public final class Search implements Closeable {
             return read;
         }
 
-        /** What it has begun and not ended has to begin again. */
         synchronized void retry() {
-            for (int row : open) known.set(row, 0);
-            open.clear();
-        }
-
-        private long stamp(int row) {
-            return (table.size(row) * 0x9E3779B97F4A7C15L ^ table.time(row) << 2) & ~STATES;
+            known.retry();
         }
 
         @Override
         protected synchronized Integer next() {
             while (known != null && at < order.length) {
                 int row = order[at++];
-                long k = known.get(row), stamp = stamp(row);
-                if (k != 0 && (k & ~STATES) == stamp || table.is(row, FileTable.GONE)) continue;
-                known.set(row, stamp | OPEN);
-                open.add(row);
+                if (known.get(row) != 0 || table.is(row, FileTable.GONE)) continue;
+                known.begin(row, OPEN);
                 return row;
             }
             return null;
@@ -163,9 +153,9 @@ public final class Search implements Closeable {
 
         @Override
         protected Collection<Integer> work(Integer row, Held held, Stop stop) throws IOException {
-            long mine;
+            long begun;
             synchronized (this) {
-                mine = known == null ? 0 : known.get(row);
+                begun = known == null ? 0 : known.begun(row);
             }
             Find f = null;
             try {
@@ -175,12 +165,10 @@ public final class Search implements Closeable {
                 // Nobody can say what is in this one.
             }
             synchronized (this) {
-                // Somebody else has it by now, for a newer text or because the file has changed.
-                if (known == null || known.get(row) != mine) return Collections.emptyList();
+                // Somebody types on, and the next one has it now.
+                if (known == null || !known.end(row, begun, f == null ? WITHOUT : WITH)) return Collections.emptyList();
                 if (f == null) finds.remove(row);
                 else finds.put(row, f);
-                known.set(row, mine & ~STATES | (f == null ? WITHOUT : WITH));
-                open.remove(row);
             }
             pulse.poke();
             return Collections.emptyList();
@@ -198,13 +186,16 @@ public final class Search implements Closeable {
         }
     }
 
+    /** Where the rows of the results are. */
+    public final FileTable table;
     private final Index index;
-    private final FileTable table;
     private final Runnable changed;
     private final boolean far;
+    /** Whoever the index belongs to, and who wants to know when this is closed. Null if it is its own. */
+    private final Consumer<Search> owner;
     private final Pulse pulse = new Pulse("thorfiles-search", REST, this::work);
     private volatile Query query = Query.ALL;
-    private volatile Results results = new Results(Query.ALL, null, false, 0, 0, 0, new int[0], Collections.emptyMap());
+    private volatile Results results = new Results(Query.ALL, null, false, 0, 0, 0, 0, new int[0], Collections.emptyMap());
     private volatile boolean started, anew;
 
     // Only on the thread of the pulse.
@@ -213,8 +204,8 @@ public final class Search implements Closeable {
     private Query.Sieve sieve;
     private Ranking ranking;
     private Reading reading;
+    private ByName names;
     private int seen, changes;
-    private char[] one = new char[256], other = new char[256];
 
     /** "changed" comes after each change of the results, on a thread of its own, a few times a second at most. */
     public Search(Collection<Spot> places, Ops ops, Runnable changed) {
@@ -222,10 +213,22 @@ public final class Search implements Closeable {
         table = index.table;
         this.changed = changed;
         far = Walker.threads(places) == Walker.FAR;
+        owner = null;
     }
 
-    private void news() {
-        pulse.poke();
+    /** One that stands on the index of somebody else, who passes the news on. */
+    Search(Index index, Runnable changed, Consumer<Search> owner) {
+        this.index = index;
+        table = index.table;
+        this.changed = changed;
+        far = Walker.threads(index.places()) == Walker.FAR;
+        this.owner = owner;
+        started = true;
+    }
+
+    /** There is something new in the index. */
+    void news() {
+        if (started) pulse.poke();
     }
 
     /** Whether looking through these places costs time and maybe money. Then it waits until the user really wants it. */
@@ -279,23 +282,14 @@ public final class Search implements Closeable {
         return table.isFull();
     }
 
-    public boolean isThere(int row) {
-        return !table.is(row, FileTable.GONE);
-    }
-
-    public FileItem item(int row) {
-        return table.item(row);
-    }
-
-    public Spot spot(int row) {
-        return table.spot(row);
-    }
-
-    /** The user sees these now, so they have to be right. */
+    /** The user sees these rows now, so they have to be right. */
     public void watch(int[] rows) {
-        Set<Integer> folders = new LinkedHashSet<>();
-        for (int r : rows) if (isThere(r) && table.parent(r) != FileTable.NONE) folders.add(table.parent(r));
-        index.watch(folders);
+        index.see(rows);
+    }
+
+    /** Whether to read nothing until somebody says so, because the app is in the background. */
+    public void rest(boolean on) {
+        index.rest(on);
     }
 
     /** Ends everything that works with this source, because it is being taken out. */
@@ -305,9 +299,12 @@ public final class Search implements Closeable {
 
     @Override
     public void close() {
-        index.close();
+        if (owner == null) index.close();
+        else owner.accept(this);
         pulse.end(() -> {
-            if (reading != null) reading.close();
+            if (reading == null) return;
+            reading.close();
+            index.part(reading);
         });
     }
 
@@ -342,9 +339,18 @@ public final class Search implements Closeable {
             reading.wake();
             runs |= reading.runs();
         }
-        results = new Results(q, wrong, started && runs && wrong == null, rows - index.tops().size(), toRead, read, fits,
+        long bytes = 0;
+        for (int row : fits) bytes += Math.max(0, table.size(row));
+        String wrong = this.wrong == null && isWhole() ? VAULT : this.wrong;
+        results = new Results(q, wrong, started && runs && wrong == null, rows - index.tops().size(), toRead, read, bytes, fits,
                 reading == null ? Collections.emptyMap() : reading.finds);
         changed.run();
+    }
+
+    /** Whether all of it belongs to folders that are one thing, in which nobody may find a single file. */
+    private boolean isWhole() {
+        for (int top : index.tops()) if (!table.is(top, FileTable.WHOLE)) return false;
+        return !index.tops().isEmpty();
     }
 
     private void begin(Query q) {
@@ -369,7 +375,9 @@ public final class Search implements Closeable {
     }
 
     private void reset() {
-        ranking = new Ranking(this::compare);
+        names = new ByName(table);
+        boolean turned = answered.by() == Query.By.NAME && answered.turned();
+        ranking = new Ranking(turned ? (a, b) -> names.compare(b, a) : names);
         seen = 0;
     }
 
@@ -384,7 +392,7 @@ public final class Search implements Closeable {
         long time = table.time(row), size = table.size(row);
         switch (answered.by()) {
             case NAME:
-                long start = Natural.start(one, folded(row, true));
+                long start = names.start(row);
                 return turned ? ~start : start;
             case TIME:
                 return time < 0 ? Long.MAX_VALUE : turned ? time : -time;
@@ -396,22 +404,5 @@ public final class Search implements Closeable {
             default:
                 throw new AssertionError(answered.by());
         }
-    }
-
-    private int compare(int a, int b) {
-        int c = Natural.compare(one, folded(a, true), other, folded(b, false));
-        if (c == 0) c = table.name(a).compareTo(table.name(b));
-        if (c == 0) c = Integer.compare(a, b);
-        return answered.by() == Query.By.NAME && answered.turned() ? -c : c;
-    }
-
-    private int folded(int row, boolean first) {
-        char[] into = first ? one : other;
-        if (into.length < table.longest()) {
-            into = new char[table.longest() + 256];
-            if (first) one = into;
-            else other = into;
-        }
-        return table.folded(row, into);
     }
 }

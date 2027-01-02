@@ -52,7 +52,7 @@ abstract class Walker<T> extends Crew<T> {
     }
 
     @Override
-    protected final Collection<T> work(T folder, Held held, Stop stop) throws IOException {
+    protected Collection<T> work(T folder, Held held, Stop stop) throws IOException {
         Spot s = spot(folder);
         return found(folder, read(held.get(s.source), s.path, parts(), stop));
     }

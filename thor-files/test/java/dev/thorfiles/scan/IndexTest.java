@@ -172,10 +172,16 @@ public final class IndexTest {
                 List<String> folders = p.folders("/");
                 String a = folders.get(random.nextInt(folders.size())), b = folders.get(random.nextInt(folders.size()));
                 String name = "n" + random.nextInt(50), to = FilePath.join(b, name);
-                switch (random.nextInt(6)) {
+                switch (random.nextInt(7)) {
                     case 0:
                     case 1:
                         p.file(FilePath.join(a, name + ".txt"), random.nextInt(1000));
+                        Events.changed(p.id(), a);
+                        break;
+                    case 6:
+                        // In the top folder, it would hide all others.
+                        if (a.equals("/")) break;
+                        p.key(a, random.nextBoolean() ? "vault.key" : "Vault-Copy.KEY");
                         Events.changed(p.id(), a);
                         break;
                     case 2:
@@ -207,6 +213,52 @@ public final class IndexTest {
             x.close();
             await("all is given back", () -> p.busy.get() == 0);
         }
+    }
+
+    /** Nothing of what is in such a folder is kept, wherever it goes and whatever comes into it. */
+    @Test
+    public void aVaultIsOneThing() throws Exception {
+        Place p = new Place("index");
+        p.file("/a/Safe/vault.key", 5).file("/a/Safe/d/e/1", 100).file("/a/b/2", 20).file("/c/3", 3);
+        Index x = new Index(Collections.singletonList(p.spot("/")), true, null, () -> { });
+        x.start();
+        await("it ends", () -> !x.runs());
+        right(x, p);
+        Check.same("105 in 2", whole(x, p, "/a/Safe"));
+        p.move("/a", "/c/a");
+        x.moved(p.id(), "/a", p.id(), "/c/a");
+        await("it is at the new place", () -> x.table.find(p.id(), "/c/a/Safe") != FileTable.NONE);
+        Check.same("105 in 2", whole(x, p, "/c/a/Safe"));
+        await("somebody looks once more", () -> p.looks.containsKey("/c/a") && !x.runs());
+        p.hangs.add("/Safe 2/d");
+        p.move("/c/a/Safe", "/Safe 2");
+        x.moved(p.id(), "/c/a/Safe", p.id(), "/Safe 2");
+        await("somebody counts again", () -> p.looks.containsKey("/Safe 2/d"));
+        Check.same("105 in 2", whole(x, p, "/Safe 2"));
+        p.hangs.clear();
+
+        // Something comes into it, and something else gets out.
+        await("it ends", () -> !x.runs());
+        p.move("/c/a/b", "/Safe 2/b");
+        x.moved(p.id(), "/c/a/b", p.id(), "/Safe 2/b");
+        await("it is gone", () -> x.table.find(p.id(), "/c/a/b") == FileTable.NONE);
+        right(x, p);
+        Check.that(!p.looks.containsKey("/Safe 2/b"), "nobody looks into it");
+        Events.changed(p.id(), "/Safe 2");
+        await("it is larger", () -> whole(x, p, "/Safe 2").equals("125 in 3"));
+        p.move("/Safe 2/d", "/d");
+        x.moved(p.id(), "/Safe 2/d", p.id(), "/d");
+        Events.changed(p.id(), "/Safe 2");
+        Events.changed(p.id(), "/");
+        right(x, p);
+        await("it is smaller", () -> whole(x, p, "/Safe 2").equals("25 in 2"));
+        x.close();
+        await("all is given back", () -> p.busy.get() == 0);
+    }
+
+    private static String whole(Index x, Place p, String folder) {
+        int row = x.table.find(p.id(), folder);
+        return x.wholes.bytes(row) + " in " + x.wholes.files(row);
     }
 
     @Test
@@ -278,7 +330,7 @@ public final class IndexTest {
                 Events.changed(source, folder);
             }
         });
-        Index x = new Index(Collections.singletonList(new Spot(s, "/")), false, ops, changes::incrementAndGet);
+        Index x = new Index(Collections.singletonList(new Spot(s, "/")), true, ops, changes::incrementAndGet);
         x.start();
         await("it ends", () -> !x.runs());
         Check.same(500, count(x));

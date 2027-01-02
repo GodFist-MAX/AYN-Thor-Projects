@@ -281,8 +281,9 @@ public final class FolderSizesTest {
         await("the number is there at once", () -> get(p, "/folder 3/other name").equals("1500 in 15"));
         right(p, "/");
         Check.same(looks, p.looks.get("/folder 1/folder 2/folder 3"));
-        // Once more after its new watch has begun, and that is all.
-        Check.that(p.looks.getOrDefault("/folder 3/other name/folder 3", 0) <= 1, "it isn't counted again: " + p.looks);
+        // Once more after its new watch has begun. Here the news come before the folder, so it can also have looked too early.
+        int again = p.looks.getOrDefault("/folder 3/other name/folder 3", 0);
+        Check.that(again <= 2, "it isn't counted again: " + again);
         await("watched at the new place", () -> p.watched().contains("/folder 3/other name/folder 3") && !p.watched().contains("/folder 1/folder 2"));
         p.file("/folder 3/other name/folder 3/x", 99);
         right(p, "/");
