@@ -1,29 +1,33 @@
 package dev.thorfiles.app;
 
-import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
-import android.view.Display;
 
-/** The app's front door, and the pane on the top screen. */
-public final class MainActivity extends Activity {
-    private FirstList list;
+/** The app's front door. On the top display it brings {@link SecondActivity} along. */
+public final class MainActivity extends DeckActivity {
+    private boolean launched;
 
     @Override
     protected void onCreate(Bundle state) {
+        launched = true;
         super.onCreate(state);
-        list = new FirstList(this, "/");
-        setContentView(list);
+        if (state == null) Openings.arrived(getIntent());
     }
 
     @Override
-    protected void onResume() {
-        super.onResume();
-        list.load();
-        Display bottom = Screens.bottom(this);
-        if (bottom != null && Screens.isTop(getDisplay())) {
-            startActivity(new Intent(this, BottomActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION),
-                    Screens.on(bottom));
-        }
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        // The icon was tapped again. Both displays are wanted then, also if another app has taken one of them.
+        if (Intent.ACTION_MAIN.equals(i.getAction())) Screens.bringSecond(this);
+        Openings.arrived(i);
+        Openings.waiting();
+    }
+
+    @Override
+    boolean coming() {
+        boolean now = launched;
+        launched = false;
+        return now && Screens.bringSecond(this);
     }
 }

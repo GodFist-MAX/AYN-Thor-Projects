@@ -105,6 +105,8 @@ public final class SourceContract {
         try (FileSink out = s.write(at + "/half.bin", 100, false, Stop.NEVER)) {
             out.write(small);
             Check.same(null, s.stat(at + "/half.bin", Stop.NEVER), "nothing shows before commit");
+            String part = out.part();
+            Check.that(part == null || FileSink.isPart(FilePath.name(part)) && folder.equals(FilePath.parent(part)), "the unfinished file: " + part);
         }
         Check.same(null, s.stat(at + "/half.bin", Stop.NEVER), "nothing shows without commit");
         try (FileSink out = s.write(at + "/half.bin", 100, false, Stop.NEVER)) {
@@ -124,45 +126,57 @@ public final class SourceContract {
             out.commit();
         }
         Check.same(small, read(s, at + "/unknown size.bin"));
-        s.delete(at + "/unknown size.bin");
+        s.delete(at + "/unknown size.bin", Stop.NEVER);
 
-        s.makeFolder(at + "/Über uns");
+        s.makeFolder(at + "/Über uns", Stop.NEVER);
         Check.that(s.stat(at + "/Über uns", Stop.NEVER).folder, "a new folder");
-        Check.fails(SourceException.Kind.EXISTS, () -> s.makeFolder(at + "/Über uns"));
+        Check.fails(SourceException.Kind.EXISTS, () -> s.makeFolder(at + "/Über uns", Stop.NEVER));
         write(s, at + "/Über uns/日本.txt", small, false);
         Check.same(small, read(s, at + "/Über uns/日本.txt"));
-        Check.fails(SourceException.Kind.EXISTS, () -> s.delete(at + "/Über uns"));
+        Check.fails(SourceException.Kind.EXISTS, () -> s.delete(at + "/Über uns", Stop.NEVER));
         Check.same(small, read(s, at + "/Über uns/日本.txt"), "a folder that isn't empty stays");
         Check.fails(SourceException.Kind.NOT_FOUND, () -> write(s, at + "/no folder/x.txt", small, false));
-        Check.fails(SourceException.Kind.NOT_FOUND, () -> s.delete(at + "/nothing here"));
+        Check.fails(SourceException.Kind.NOT_FOUND, () -> s.delete(at + "/nothing here", Stop.NEVER));
 
         if (s.can().contains(Can.MOVE)) {
-            Check.fails(SourceException.Kind.EXISTS, () -> s.move(at + "/small.bin", at + "/big one.bin"));
-            Check.fails(SourceException.Kind.EXISTS, () -> s.move(at + "/small.bin", at + "/Über uns"));
-            s.move(at + "/small.bin", at + "/Über uns/moved.bin");
+            Check.fails(SourceException.Kind.EXISTS, () -> s.move(at + "/small.bin", at + "/big one.bin", Stop.NEVER));
+            Check.fails(SourceException.Kind.EXISTS, () -> s.move(at + "/small.bin", at + "/Über uns", Stop.NEVER));
+            s.move(at + "/small.bin", at + "/Über uns/moved.bin", Stop.NEVER);
             Check.same(null, s.stat(at + "/small.bin", Stop.NEVER));
             Check.same(big, read(s, at + "/Über uns/moved.bin"));
-            s.move(at + "/Über uns/moved.bin", at + "/Über uns/MOVED.bin");
+            s.move(at + "/Über uns/moved.bin", at + "/Über uns/MOVED.bin", Stop.NEVER);
             Check.that(list(s, at + "/Über uns").containsKey("MOVED.bin"), "only the case of a name changed");
-            s.move(at + "/Über uns", at + "/Renamed");
+            s.move(at + "/Über uns", at + "/Renamed", Stop.NEVER);
             Check.same(small, read(s, at + "/Renamed/日本.txt"), "a folder moves with what is in it");
-            Check.fails(SourceException.Kind.NOT_FOUND, () -> s.move(at + "/nothing here", at + "/x"));
-            s.move(at + "/Renamed/MOVED.bin", at + "/small.bin");
-            s.move(at + "/Renamed", at + "/Über uns");
+            Check.fails(SourceException.Kind.NOT_FOUND, () -> s.move(at + "/nothing here", at + "/x", Stop.NEVER));
+            s.move(at + "/Renamed/MOVED.bin", at + "/small.bin", Stop.NEVER);
+            s.move(at + "/Renamed", at + "/Über uns", Stop.NEVER);
         }
         if (s.can().contains(Can.SET_TIME)) {
             long t = 1_500_000_000_000L;
-            s.setTime(at + "/small.bin", t);
+            s.setTime(at + "/small.bin", t, Stop.NEVER);
             long got = s.stat(at + "/small.bin", Stop.NEVER).modified;
             Check.that(Math.abs(got - t) <= 2000, "the time of a file: " + got);
         }
+        if (s.can().contains(Can.TRASH)) {
+            write(s, at + "/thrown away.txt", small, false);
+            String note = s.trash(at + "/thrown away.txt", Stop.NEVER);
+            Check.same(null, s.stat(at + "/thrown away.txt", Stop.NEVER), "a file in the trash");
+            if (note != null) {
+                s.restore(note, Stop.NEVER);
+                Check.same(small, read(s, at + "/thrown away.txt"), "a file from the trash");
+                s.delete(at + "/thrown away.txt", Stop.NEVER);
+            }
+        } else {
+            Check.fails(SourceException.Kind.UNSUPPORTED, () -> s.trash(at + "/small.bin", Stop.NEVER));
+        }
         if (s.can().contains(Can.SPACE)) {
-            Space room = s.space(folder);
+            Space room = s.space(folder, Stop.NEVER);
             Check.that(room == null || room.total > 0 && room.free <= room.total, "the room makes sense");
         }
-        s.delete(at + "/Über uns/日本.txt");
-        s.delete(at + "/Über uns");
-        for (String path : files.keySet()) s.delete(path);
+        s.delete(at + "/Über uns/日本.txt", Stop.NEVER);
+        s.delete(at + "/Über uns", Stop.NEVER);
+        for (String path : files.keySet()) s.delete(path, Stop.NEVER);
         Check.same(0, list(s, folder).size(), "what is left");
     }
 }

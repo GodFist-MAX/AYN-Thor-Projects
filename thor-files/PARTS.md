@@ -23,6 +23,205 @@ A test is a method with `@Test` in a class whose name ends with `Test`. Each one
 
 `SourceContract` checks what every `FileSource` has to keep to: `writing(source, folder)` and `reading(source, files)`. Call them from a test of your own source.
 
+## Joining in
+
+A part has one class that says what it adds: `dev.thorfiles.<package>.<Name>Part`, named in the list `PARTS` in `app/Registry.java`. It is found by that name, so a build without the part still works. `dev/java/dev/thorfiles/gallery/` is a complete small part with one of everything. `DEV=1 ./build.sh` puts it into the app, as the tool "Gallery".
+
+```java
+public final class ArchivePart implements Part {
+    @Override
+    public void register(Registry r) {
+        r.sources("zip", ZipSource::new);
+        r.folderFile(new Archives());
+        r.action(Action.onItems("archive.pack", "Pack", Icons.PACK).group(Action.Group.MAKE).run(Packing::ask));
+        r.settings(new ArchiveSettings());
+    }
+}
+```
+
+`register` runs when the process starts, also when only a service or a receiver of yours runs, without any activity. It opens nothing and asks nothing. Everything below works from then on.
+
+| Call on `Registry` | Adds |
+|---|---|
+| `action(Action)` | An entry in the menus and the tool bar, with a button and a key if it has one |
+| `places(PlaceGroup)` | A group in the list of places, such as servers, with its own "Add…" |
+| `sources(prefix, maker)` | The sources whose ids start with `prefix:` or `prefix-` |
+| `opener(Opener)` | A way to open files, for a tap and for "Open as…" |
+| `folderFile(FolderFile)` | Files that open like a folder |
+| `thumbs(ThumbMaker)` | Small pictures of files. The core keeps them |
+| `tool(Tool)` | A screen that belongs to no file, listed below the places |
+| `settings(SettingsPage)` | A page in the settings |
+| `solver(prefix, Solver)` | The question that helps when a source is `LOCKED` or wants `SIGN_IN` |
+| `dress(prefix, Dress)` | Other icons and second lines for the source's own folders |
+| `life(Life)` | News when the app shows, doesn't show any more, and when the displays go dark |
+| `jobs(Jobs)`, `sizes(Sizes)` | The queue for everything that changes files, and the sizes of folders |
+| `gate(Gate)` | The lock of the whole app |
+| `remover(Remover)` | The last step of a move into a private place |
+| `helper(Helper)` | A way into folders that Android keeps closed |
+
+Ids (`"archive.pack"`, `"view.image"`) never change, because settings and tool bars keep them. Nothing outside a part uses its classes. What others need from it goes through the registry, through `Deck`, or through `Events`.
+
+## Threads
+
+- Views, screens, overlays, `Deck` and the registry belong to the main thread. Where a comment says "from any thread", it means it.
+- `Work.run(stop -> …, result -> …, error -> …)` does something in the background and comes back to the main thread. It returns a switch that stops it. `Say::failed` is a good third argument: it shows the sentence of a `SourceException` and nothing for `StoppedException`.
+- `Deck.ask(source, () -> source.list(…), stop)` in the background makes a call to a source and, if the source is locked or signed out, asks the user and makes it again.
+
+## Storage
+
+Everything that holds files is a `FileSource`. Its comments say exactly what each call does. In short:
+
+- `Sources.hold(id)` finds a source by its id, also after a restart, and keeps it open until you call `Sources.release(source)`. Everything that reads or writes holds its source, and works with the one that `hold` returns. `Sources.get(id)` is only for a short look, such as at its name: the inside of an archive is closed when its last holder lets go.
+- `Sources.maker("smb", id -> …)` says which ids a part makes. Making a source opens no connection. A source inside another one, such as an archive in an archive, holds the outer one in its maker and releases it in its `close()`.
+- A `Spot` is a source and a path in it. `save()` and `Spot.parse()` turn it into text and back, `hold()` and `release()` do the same as for its source.
+- `Volumes.all()` are the device's own volumes, each a source of its own, so a file never moves between volumes inside one source. `Volumes.spot(file)` finds the source and path of a real file, `source.file(path)` the real file of a path.
+- A source that shows the inside of a file says so with `inside()`.
+- `commit()` returns when the file is on the storage for good: written, its size checked, renamed, and the folder's list written too. Until then it has a name for which `FileSink.isPart(name)` is true. After a crash, such files can be deleted.
+- A `SourceException` has a kind and one short sentence for the user. `StoppedException` means that the user stopped the work, so it is shown to nobody.
+
+## Panes
+
+`Deck.front()` is the pane in use and `Deck.other()` the one across. A `Pane` says where it is, what is in it and what is marked, and can `go` somewhere. `Deck.show(folder)` and `Deck.showItem(file)` close all screens and go there.
+
+An `Action` gets a `Pick`: the source, the folder, the chosen items, and with `other` the folder of the pane across. `when` decides whether it shows, from what is in the pick alone, because it is asked all the time.
+
+Whatever changes files goes through `Registry.get().jobs()`. It asks about conflicts, shows its progress, can undo, and tells the panes. Only what a file means to your part alone, such as saving a text, is written directly. Call `Events.changed(source id, folder)` after that.
+
+## Screens
+
+A `Screen` covers the panes. `Deck.open(screen)` shows it, an `Opener` or a `Tool` makes it.
+
+- `attach(top, bottom)` builds the views. `bottom` is null in one-screen mode, and `top` can then be either display. It runs again when a display comes or goes, and when the colors or the text size change. So the screen's state lives in its fields, not in its views.
+- `both()` returning false leaves the other display as it is.
+- `press(Press)` gets the buttons of both displays first. `hints()` says what they do, for the line at the bottom.
+- `back()` is asked before it closes. Return false to ask about unsaved work, and call `close()` after the answer.
+- `save()` gives a short text with which it comes back after Android has ended the app.
+- `spot()` is the file it shows. When that source is locked, the screen closes by itself.
+- `fullScreen`, `keepOn`, `again` and `changed` are for the screen to call.
+
+An `Opening` has the file, its source (held for as long as the screen is open) and `around`, the files of the folder in the order of the pane.
+
+Other things that `Deck` shows: `openFile`, `editFile`, `openAs`, `openElsewhere`, `share`, `menu(pick)` with the same menu that a pane has, `chooseFolder`, `saveAs`, `settings(page)`, `openTool(id)`, `permission`, `start(intent, done)`.
+
+A `Sign` is the line that stays visible while something runs. It stands at the edge where the two displays meet.
+
+## Kit
+
+Everything that shows is built with a `Kit`, and looks right in every skin, text size and on both displays because of that:
+
+```java
+Kit k = Kit.of(top);              // k.pane(true) for the color of the lower pane
+Kit.fill(top, k.scroll(k.pad(k.column(
+        k.head("Server"),
+        k.field("Address", address).mono().onChange(s -> address = s),
+        k.gap(10),
+        k.toggle("Connect by itself", null, auto, b -> auto = b),
+        k.flow(k.mainButton(Icons.CHECK, "Connect", this::connect), k.button("Cancel", this::close))), 14, 10)));
+```
+
+| For | Use |
+|---|---|
+| Text | `text(Type, s)`, `head(s)`. `Type` has `TITLE`, `BODY`, `NOTE`, `MONO` and some more |
+| Buttons | `button`, `mainButton` (one per screen), `dangerButton`, `iconButton`, `toolButton` |
+| Lines | `row`, `link`, `toggle`, `choice`, `slide`, `clock`, `days`, `amount` |
+| Typing | `field`, `password`. With `error("…")` a field says what is wrong |
+| Choosing | `chips(several, changed)` |
+| Progress | `bar(part)`, or `bar(-1)` while nobody knows |
+| Order | `column`, `line`, `flow`, `card`, `scroll`, `pad`, `gap`, `grow`, `growDown`, `rule`, `fold` |
+| Nothing there | `empty(icon, title, text, button)`: what is going on, and what to do next |
+| Long lists and grids | `Lines` with an `Adapter`, and `Row` or `Tile` as its views. 100,000 rows are fine |
+| Words | `Texts.size`, `count`, `when`, `length`, `about` |
+| Icons | `Icons`. Add what is missing there, drawn in a 24 by 24 field with a line of 1.8 |
+
+Above a screen, for a short time:
+
+- `new Ask("Delete 3 files?").text("…").danger("Delete", …).cancel("Keep them").show()` asks. The focus starts on the safe answer. `view(k -> …)` puts anything into it, `mainIf` keeps it open while something is wrong, and `answer(stop)` waits for the answer on a background thread.
+- `new Menu("photo.jpg").add(icon, "Rename", …).danger(…).show()` is a menu.
+- `Say.it("3 files in the trash", "Undo", …)` is a short message. `Say.failed(e)` says why something didn't work.
+
+An overlay goes over to the other display when its own goes dark, and waits while the app doesn't show. `make` can therefore run again: what the user has typed or chosen belongs into fields.
+
+A settings page gets a `Form`, whose lines store their values by themselves: `f.toggle(prefs, "checks", true, "Check copies", "Reads each file again", null)`.
+
+### Colors
+
+Never use a color of your own without asking whether it can be read.
+
+- `k.look` has surfaces (`ground`, `bar`, `card`, `field`, `menu`, `inset`, `press`, `markA`, `markB`) and inks (`text`, `dim`, `a`, `b`, `good`, `warn`, `bad`, `chart(i)`, `kind(k)`). Every ink can be read on every surface, with a contrast of at least 4.5, in every skin and with every wallpaper.
+- On a filled button or badge, `look.on(fill)` is the ink. For a soft fill of some color, `look.tint(c)` with `look.onTint(c)`.
+- On pictures and video, put `look.plate` behind the text and use `look.onPlate`.
+- For any other background, `Colors.readable(wanted, background, 4.5)` finds the closest color that can be read. `look.ink(wanted)` does it for all surfaces.
+- What can't be used now stays readable as well: `dim`, not transparent.
+- Pane A, on top, is `a`. Pane B is `b`.
+
+`build()` and `attach()` run again when the colors change, so nothing has to listen for it.
+
+### Focus
+
+The ring is the app's own. Every view that can be clicked gets it, and the D-pad moves it to the nearest one. A view that does more with the buttons, such as a canvas or a timeline, implements `PadView`. `Screen.first` says where the focus starts. Without that, it is the first list, or else the first button.
+
+## Buttons
+
+L2 is a second layer: hold it, or tap it once for the next button. The line at the bottom shows what the buttons do, and the second layer while L2 is held.
+
+| Button | In the panes | With L2 |
+|---|---|---|
+| D-pad, left stick | Move. At the edge, over to the other display | Up and down: start and end of the list. Left and right: back and forward |
+| A | Open | Copy to the other pane |
+| B | Take the marks away, then up one folder | Undo |
+| X | Mark | Move to the other pane |
+| Y | Menu | Delete, into the trash |
+| L1, R1 | Tab before, next tab | Close the tab, new tab |
+| R2 | The other pane | Swap the panes |
+| Start | Places, tools and settings | Settings |
+| Select | Search here | One display, or both |
+| L3 | Path and tool bar | Free |
+| R3 | Quick look on the other display | Sorting and view |
+| Right stick | Scroll | |
+
+On a screen of a part:
+
+- A and the directions belong to the views, B goes back, R2 goes to the other display, L2 + Select changes the number of displays. That stays so everywhere.
+- L1 and R1 go to the file before and the next one.
+- Y opens the menu of what is shown. X does what is done most often there, such as play and pause.
+- Everything else is free. Say what you use in `hints()`.
+
+| Key | Does |
+|---|---|
+| Arrows, Enter, Escape, Space, Menu, Tab | D-pad, A, B, X, Y, R2 |
+| F2, F5, F6, F7, Delete | Rename, copy, move, new folder, delete |
+| Ctrl + C, X, V, Z, F | Copy, cut, paste, undo, search |
+| Ctrl + A, T, W, L, R | Mark all, new tab, close tab, type a path, read again |
+
+An action gets its button with `button(Press.second(Press.Key.A))` and its key with `key(KeyEvent.KEYCODE_F5, false)`.
+
+## Stores
+
+- `Prefs.of("archive")` keeps a part's settings: switches, numbers, texts. Never anything secret.
+- `Secrets` keeps passwords, tokens and keys, encrypted with a key that stays in Android's Keystore, and never in a backup. Values have up to 64 KB, and a name starts with the part's own: `"sftp-3f2a/password"`. Names aren't encrypted. Passwords come from `Password.chars()` as `char[]` and get wiped after use.
+- `Secrets.writeDraft(name)` and `readDraft(name)` keep longer texts the same way, such as a text that isn't saved yet.
+- `NewFile` writes one of the app's own files so that the old one stays until the new one is complete. Use it for lists and logs in `Deck.context().getFilesDir()`.
+
+Passwords, tokens, keys, and names from private sources never get into logs, error messages or notifications.
+
+## Private sources
+
+A source with `Can.PRIVATE`, such as a vault, leaves no traces outside:
+
+- Nothing of it is stored in the clear: no thumbnail, draft, copy or search result, and no name in recent files, history, undo, the queue or a notification. `Secrets` is fine.
+- Its trash lies inside it (`Can.TRASH`).
+- Before another app gets one of its files, the app asks.
+- A move into it ends with `Registry.get().remover()` for the original, if there is one, and then `Events.forget(source id, path)`. Whoever keeps something about files listens to that and deletes it.
+- When it is locked, `Events.locked(source id)` comes: rows, pictures, open files and the clipboard with anything of it go away at once.
+- Long work holds `source.busy()`, so that the source doesn't lock itself in the middle of it.
+
+## Files from and for other apps
+
+- An `<activity-alias>` in the part's own manifest file, with `android:targetActivity=".app.MainActivity"`, makes the app show up for a type of file. The core takes the file and opens it with what fits best, as soon as the app isn't locked.
+- Such a file is a source with the id `content:` and its addresses, separated by spaces. Its top folder lists the files.
+- `Deck.openElsewhere` and `Deck.share` give another app one file to read, with an address that nobody can guess and for as long as Android's permission lasts. Nothing else of the app is open to others.
+- Nothing that comes from outside is ever run.
+
 ## Libraries
 
 One line each in `libs/<part>.txt`:
@@ -52,14 +251,3 @@ name | version | https address of the .jar or .aar | SHA-256 | license | use
     </application>
 </manifest>
 ```
-
-## Storage
-
-Everything that holds files is a `FileSource`. Its comments say exactly what each call does. In short:
-
-- `Sources.get(id)` finds a source by its id, also after a restart. `Sources.maker("smb", id -> …)` says which ids a part makes. Making a source opens no connection.
-- A `Spot` is a source and a path in it. `save()` and `Spot.parse()` turn it into text and back.
-- `Volumes.all()` are the device's own volumes, each a source of its own, so a file never moves between volumes inside one source. `Volumes.spot(file)` finds the source and path of a real file, `source.file(path)` the real file of a path.
-- A source that shows the inside of a file says so with `inside()`. It is closed when nobody holds it: call `Sources.hold(source)` while you work with one for longer, then `Sources.release(source)`.
-- `commit()` returns when the file is on the storage for good: written, its size checked, renamed, and the folder's list written too. Until then it has a name for which `FileSink.isPart(name)` is true. After a crash, such files can be deleted.
-- A `SourceException` has a kind and one short sentence for the user. `StoppedException` means that the user stopped the work, so it is shown to nobody.

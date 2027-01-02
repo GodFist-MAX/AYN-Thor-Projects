@@ -2,6 +2,7 @@
 # Builds build/thor-files.apk without Gradle: aapt2 -> javac -> R8 -> zipalign -> apksigner.
 # Tools: a JDK 17 or newer (JAVA_HOME_17, default CrossBar's), android.jar for API 35 (ANDROID_JAR) and
 # Android build-tools 37 with aapt2, R8, zipalign and apksigner (BUILD_TOOLS).
+# DEV=1 ./build.sh also puts dev/java in: a tool that shows every element of the kit.
 # The app's visible name is the string app_name in app/res/values/strings.xml, and nowhere else.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -52,6 +53,7 @@ done < libs/out/aars.txt
   -A "$OUT/assets" @"$OUT/res.txt" --auto-add-overlay
 
 find app/java "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
+if [ -n "${DEV:-}" ]; then find dev/java -name '*.java' >> "$OUT/sources.txt"; fi
 CP="$AJAR:$(cat libs/out/compile.classpath)"
 javac --release 17 -encoding UTF-8 -nowarn -Xlint:-options -classpath "$CP" -d "$OUT/classes" @"$OUT/sources.txt"
 ( cd "$OUT/classes" && zip -q -X -r "$OUT/classes.jar" . )

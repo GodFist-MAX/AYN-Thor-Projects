@@ -20,13 +20,13 @@ public class DeviceSourceTest {
     @Test
     public void keepsTheContract() throws IOException {
         SourceContract.writing(s, "/");
-        s.makeFolder("/Download");
+        s.makeFolder("/Download", Stop.NEVER);
         SourceContract.writing(s, "/Download");
     }
 
     @Test
     public void linksAreNotFolders() throws IOException {
-        s.makeFolder("/real");
+        s.makeFolder("/real", Stop.NEVER);
         SourceContract.write(s, "/real/a.txt", new byte[] {1, 2}, false);
         try {
             Files.createSymbolicLink(new File(root, "link").toPath(), new File(root, "real").toPath());
@@ -41,8 +41,8 @@ public class DeviceSourceTest {
         Check.same(null, s.follow("/broken", Stop.NEVER));
         Check.same(null, s.follow("/out", Stop.NEVER));
         Check.same(4, SourceContract.list(s, "/").size());
-        s.move("/link", "/moved link");
-        s.delete("/moved link");
+        s.move("/link", "/moved link", Stop.NEVER);
+        s.delete("/moved link", Stop.NEVER);
         Check.same(new byte[] {1, 2}, SourceContract.read(s, "/real/a.txt"), "what the link led to");
     }
 
@@ -58,7 +58,7 @@ public class DeviceSourceTest {
         Check.fails(SourceException.Kind.OFFLINE, () -> sd.list("/", i -> { }, Stop.NEVER));
         Check.fails(SourceException.Kind.OFFLINE, () -> sd.open("/a.txt", Stop.NEVER));
         Check.fails(SourceException.Kind.OFFLINE, () -> sd.write("/a.txt", 1, false, Stop.NEVER));
-        Check.fails(SourceException.Kind.OFFLINE, () -> sd.space("/"));
+        Check.fails(SourceException.Kind.OFFLINE, () -> sd.space("/", Stop.NEVER));
     }
 
     @Test
@@ -72,18 +72,18 @@ public class DeviceSourceTest {
 
     @Test
     public void namesThatDoNotFit() throws IOException {
-        Check.fails(SourceException.Kind.BAD_NAME, () -> s.makeFolder("/a\nb"));
+        Check.fails(SourceException.Kind.BAD_NAME, () -> s.makeFolder("/a\nb", Stop.NEVER));
         Check.fails(SourceException.Kind.BAD_NAME, () -> s.write("/" + "ü".repeat(128), 1, false, Stop.NEVER));
         for (String n : new String[] {"/12:30.txt", "/what?.txt", "/a\\b"}) {
             try {
                 SourceContract.write(s, n, new byte[] {1}, false);
                 Check.same(new byte[] {1}, SourceContract.read(s, n));
-                s.move(n, n + ".old");
-                s.delete(n + ".old");
+                s.move(n, n + ".old", Stop.NEVER);
+                s.delete(n + ".old", Stop.NEVER);
             } catch (SourceException e) {
                 Check.same(SourceException.Kind.BAD_NAME, e.kind, e.getMessage()); // Android's shared storage.
                 Check.fails(SourceException.Kind.BAD_NAME, () -> s.write(n, 1, false, Stop.NEVER));
-                Check.fails(SourceException.Kind.BAD_NAME, () -> s.makeFolder(n));
+                Check.fails(SourceException.Kind.BAD_NAME, () -> s.makeFolder(n, Stop.NEVER));
             }
         }
         Check.same(new String[0], root.list(), "what is left");
@@ -93,20 +93,20 @@ public class DeviceSourceTest {
     public void onlyTheCaseOfANameChanges() throws IOException {
         byte[] data = SourceContract.bytes(500, 3);
         SourceContract.write(s, "/photo.jpg", data, false);
-        s.move("/photo.jpg", "/Photo.JPG");
+        s.move("/photo.jpg", "/Photo.JPG", Stop.NEVER);
         Check.same(new String[] {"Photo.JPG"}, root.list());
         Check.same(data, SourceContract.read(s, "/Photo.JPG"));
-        s.makeFolder("/album");
-        s.move("/album", "/Album");
-        s.move("/Photo.JPG", "/Album/photo.jpg");
+        s.makeFolder("/album", Stop.NEVER);
+        s.move("/album", "/Album", Stop.NEVER);
+        s.move("/Photo.JPG", "/Album/photo.jpg", Stop.NEVER);
         Check.same(new String[] {"Album"}, root.list());
         Check.same(data, SourceContract.read(s, "/Album/photo.jpg"));
     }
 
     @Test
     public void aFolderDoesNotGoIntoItself() throws IOException {
-        s.makeFolder("/a");
-        Check.fails(SourceException.Kind.UNSUPPORTED, () -> s.move("/a", "/a/b"));
+        s.makeFolder("/a", Stop.NEVER);
+        Check.fails(SourceException.Kind.UNSUPPORTED, () -> s.move("/a", "/a/b", Stop.NEVER));
         Check.same(1, SourceContract.list(s, "/").size());
     }
 
@@ -153,5 +153,17 @@ public class DeviceSourceTest {
         Check.fails(StoppedException.class, out::commit);
         out.close();
         Check.same(1, SourceContract.list(s, "/").size(), "files after the stop");
+    }
+
+    @Test
+    public void aFileComesWithItsTime() throws IOException {
+        DeviceSource s = new DeviceSource("device", "Here", Check.folder(), null);
+        long t = 1_400_000_000_000L;
+        try (FileSink out = s.write("/old photo.jpg", 3, false, Stop.NEVER)) {
+            out.setTime(t);
+            out.write(new byte[] {1, 2, 3});
+            out.commit();
+        }
+        Check.that(Math.abs(s.stat("/old photo.jpg", Stop.NEVER).modified - t) <= 2000, "the time that was set before the first byte");
     }
 }

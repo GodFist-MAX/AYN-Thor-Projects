@@ -32,7 +32,12 @@ public final class Spot {
 
     /** One text that {@link #parse} turns back into the spot, also after a restart. */
     public String save() {
-        return source.id().length() + ":" + source.id() + path;
+        return save(source.id(), path);
+    }
+
+    /** The same for a source that isn't open. */
+    public static String save(String source, String path) {
+        return source.length() + ":" + source + path;
     }
 
     /** The spot that {@link #save} wrote down. Throws NOT_FOUND if nothing makes its source any more. */
@@ -59,5 +64,15 @@ public final class Spot {
     @Override
     public String toString() {
         return source.id() + ":" + path;
+    }
+
+    /** The same spot with its source held, see {@link Sources#hold}. Its {@link #release} gives it back. */
+    public Spot hold() throws IOException {
+        FileSource held = Sources.hold(source);
+        return held == source ? this : new Spot(held, path);
+    }
+
+    public void release() {
+        Sources.release(source);
     }
 }
