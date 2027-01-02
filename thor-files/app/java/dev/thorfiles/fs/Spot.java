@@ -36,6 +36,12 @@ public final class Spot {
         return false;
     }
 
+    /** Whether it lies in the source with this id, also in an archive that lies in it. */
+    public boolean isIn(String source) {
+        for (Spot s = this; s != null; s = s.source.inside()) if (s.source.id().equals(source)) return true;
+        return false;
+    }
+
     /** One text that {@link #parse} turns back into the spot, also after a restart. */
     public String save() {
         return save(source.id(), path);
@@ -54,6 +60,27 @@ public final class Spot {
             return new Spot(Sources.get(saved.substring(i + 1, i + 1 + n)), saved.substring(i + 1 + n));
         } catch (IndexOutOfBoundsException | NumberFormatException e) {
             throw new SourceException(SourceException.Kind.NOT_FOUND, "That place can't be found any more.", e);
+        }
+    }
+
+    /**
+     * What {@link #save} would write now, after a file or folder got another path: see {@link Events.Listener#moved}. That
+     * can be the file itself, something in the folder, or something in an archive that lies there. Otherwise it is the same
+     * text as before.
+     */
+    public static String moved(String saved, String source, String from, String toSource, String to) {
+        if (!saved.contains(from)) return saved;
+        try {
+            int i = saved.indexOf(':');
+            int n = Integer.parseInt(saved.substring(0, i));
+            String id = saved.substring(i + 1, i + 1 + n), path = saved.substring(i + 1 + n);
+            if (id.equals(source)) return FilePath.isIn(from, path) ? save(toSource, to + path.substring(from.length())) : saved;
+            int start = Sources.prefix(id).length() + 1;
+            String file = id.substring(start), now = moved(file, source, from, toSource, to);
+            return now.equals(file) ? saved : save(id.substring(0, start) + now, path);
+        } catch (IndexOutOfBoundsException | NumberFormatException e) {
+            // Its source isn't inside a file.
+            return saved;
         }
     }
 

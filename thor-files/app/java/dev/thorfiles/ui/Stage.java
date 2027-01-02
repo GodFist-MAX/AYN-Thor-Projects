@@ -331,6 +331,10 @@ public final class Stage extends FrameLayout {
         return overlays.isEmpty() ? null : overlays.get(overlays.size() - 1);
     }
 
+    List<Overlay> overlays() {
+        return new ArrayList<>(overlays);
+    }
+
     /** Makes room at the bottom for the app's own keyboard, which comes as the overlay in front. 0 when it is gone. */
     void keyboard(Overlay keys, int height) {
         column.setPadding(0, 0, 0, height);
