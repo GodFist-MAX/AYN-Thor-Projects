@@ -11,6 +11,7 @@ import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
@@ -34,12 +35,29 @@ import java.util.function.Supplier;
  * Every view that can be clicked can have it, and every {@link PadView}.
  */
 public final class Stage extends FrameLayout {
+    /** Which of Android's own bars stay beside the app. A swipe from the edge shows the others for a moment. */
+    public enum Bars {
+        BOTH, TOP, NONE
+    }
+
+    /** Takes all touches of one gesture, such as the one that drags a file around. In the stage's coordinates. */
+    public interface Grip {
+        void move(float x, float y);
+
+        /** The finger is up. The speed is in pixels per second. */
+        void drop(float x, float y, float speedX, float speedY);
+
+        /** It was broken off: with the B button, or because the display went away. */
+        void cancel();
+    }
+
     private static final long GLIDE = 110;
+    private static Bars wanted = Bars.TOP;
 
     /** Whether this is the top display. */
     public final boolean top;
     private final LinearLayout column, head, foot;
-    private final FrameLayout body, cover, layers, messages;
+    private final FrameLayout body, cover, layers, messages, effects;
     private final List<Overlay> overlays = new ArrayList<>();
     private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG), edgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final DecelerateInterpolator ease = new DecelerateInterpolator(1.6f);
@@ -52,6 +70,10 @@ public final class Stage extends FrameLayout {
     private long glideStart;
     private Runnable onFocus;
     private Supplier<View> first;
+    private Grip grip;
+    /** The view that had the gesture before knows that it is over for it. */
+    private boolean handedOver;
+    private VelocityTracker speed;
 
     public Stage(Context c, boolean top) {
         super(c);
@@ -70,6 +92,8 @@ public final class Stage extends FrameLayout {
         layers = layer();
         messages = layer();
         messages.setClickable(false);
+        effects = layer();
+        effects.setClickable(false);
         setFocusable(true);
         setFocusableInTouchMode(true);
         setDescendantFocusability(FOCUS_BEFORE_DESCENDANTS);
@@ -112,6 +136,11 @@ public final class Stage extends FrameLayout {
         return cover;
     }
 
+    /** In front of everything, for what moves over the display for a moment. Nothing in it can be touched. */
+    public ViewGroup effects() {
+        return effects;
+    }
+
     public void covered(boolean on) {
         if (on == (cover.getVisibility() == VISIBLE)) return;
         cover.setVisibility(on ? VISIBLE : GONE);
@@ -143,6 +172,11 @@ public final class Stage extends FrameLayout {
         invalidate();
     }
 
+    /** For all displays. They take it over with the next {@link #look}. */
+    public static void bars(Bars b) {
+        wanted = b;
+    }
+
     /** Over the whole display, without Android's bars, for pictures and video. */
     public void fullScreen(boolean on) {
         fullScreen = on;
@@ -156,8 +190,11 @@ public final class Stage extends FrameLayout {
         int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
         bars.setSystemBarsAppearance(Look.now().night || fullScreen ? 0 : light, light);
         bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-        if (fullScreen) bars.hide(WindowInsets.Type.systemBars());
-        else bars.show(WindowInsets.Type.systemBars());
+        boolean status = !fullScreen && wanted != Bars.NONE, navigation = !fullScreen && wanted == Bars.BOTH;
+        if (status) bars.show(WindowInsets.Type.statusBars());
+        else bars.hide(WindowInsets.Type.statusBars());
+        if (navigation) bars.show(WindowInsets.Type.navigationBars());
+        else bars.hide(WindowInsets.Type.navigationBars());
     }
 
     @Override
@@ -178,6 +215,8 @@ public final class Stage extends FrameLayout {
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        letGo();
+        effects.removeAllViews();
         Stages.out(this);
     }
 
@@ -292,6 +331,18 @@ public final class Stage extends FrameLayout {
         if (ringOn && had && v != null) glide(from);
         invalidate();
         if (onFocus != null) onFocus.run();
+    }
+
+    /** The stage that a view is on, or null. */
+    public static Stage of(View v) {
+        for (Object at = v; at instanceof View; at = ((View) at).getParent()) if (at instanceof Stage) return (Stage) at;
+        return null;
+    }
+
+    /** The same as {@link #ringMoves} for a view that doesn't know its stage. Before can be null. */
+    public static void ringMoved(View v, Rect before) {
+        Stage s = of(v);
+        if (s != null) s.ringMoves(before, v);
     }
 
     /** A {@link PadView} calls this when the ring moves inside of it. */
@@ -426,6 +477,10 @@ public final class Stage extends FrameLayout {
      * view or closes the overlay in front. False if nothing here used it.
      */
     public boolean press(Press p) {
+        if (grip != null) {
+            if (p.is(Press.Key.B)) letGo();
+            return true;
+        }
         boolean hidden = !ringOn;
         ensureFocus();
         showRing(true);
@@ -526,8 +581,58 @@ public final class Stage extends FrameLayout {
         return Stages.pad().motion(e) || super.dispatchGenericMotionEvent(e);
     }
 
+    /** From now on until the finger is up, its touches go there and to no view. */
+    public void grab(Grip g) {
+        letGo();
+        grip = g;
+        handedOver = false;
+    }
+
+    private void letGo() {
+        Grip g = grip;
+        grip = null;
+        if (speed != null) speed.recycle();
+        speed = null;
+        if (g != null) g.cancel();
+    }
+
+    private void toGrip(MotionEvent e) {
+        if (!handedOver) {
+            handedOver = true;
+            speed = VelocityTracker.obtain();
+            MotionEvent end = MotionEvent.obtain(e);
+            end.setAction(MotionEvent.ACTION_CANCEL);
+            super.dispatchTouchEvent(end);
+            end.recycle();
+        }
+        speed.addMovement(e);
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_MOVE:
+                grip.move(e.getX(), e.getY());
+                break;
+            case MotionEvent.ACTION_UP:
+                speed.computeCurrentVelocity(1000);
+                float x = speed.getXVelocity(), y = speed.getYVelocity();
+                Grip g = grip;
+                grip = null;
+                letGo();
+                g.drop(e.getX(), e.getY(), x, y);
+                break;
+            case MotionEvent.ACTION_CANCEL:
+                letGo();
+                break;
+            default:
+                // More fingers change nothing.
+                break;
+        }
+    }
+
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
+        if (grip != null) {
+            toGrip(e);
+            return true;
+        }
         if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
             Stages.use(this);
             showRing(false);

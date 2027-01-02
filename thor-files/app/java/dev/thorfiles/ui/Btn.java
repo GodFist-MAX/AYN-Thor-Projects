@@ -18,7 +18,7 @@ public final class Btn extends Drawn {
     private final Style style;
     private final Words words;
     private Icon icon;
-    private boolean upright, on, tight, showLabel = true;
+    private boolean upright, on, tight, slim, showLabel = true;
     private int ink;
     private String badge;
 
@@ -70,6 +70,13 @@ public final class Btn extends Drawn {
         return this;
     }
 
+    /** With less room at the sides, for a bar where every bit counts. */
+    Btn slim() {
+        slim = true;
+        requestLayout();
+        return this;
+    }
+
     /** Whether what it stands for is on. */
     public Btn on(boolean b) {
         if (on != b) {
@@ -111,7 +118,7 @@ public final class Btn extends Drawn {
     }
 
     private int side() {
-        return tight ? k.dp(4) : showLabel && !upright ? k.dp(16) : k.dp(8);
+        return tight ? k.dp(4) : showLabel && !upright && !slim ? k.dp(16) : k.dp(8);
     }
 
     private int iconSize() {
