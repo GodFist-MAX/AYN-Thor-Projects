@@ -24,7 +24,7 @@ final class RootLink extends Link {
     private volatile long when;
 
     RootLink(ElevatedSource.Question question) {
-        super(ID, "Root", "Device (root)", (ANSWER + 30) * 1000, question);
+        super(ID, "Root", "Device (root)", question);
     }
 
     @Override

@@ -25,7 +25,7 @@ final class ShizukuLink extends Link {
     private volatile boolean heard;
 
     ShizukuLink(ElevatedSource.Question question) {
-        super(ID, "Shizuku", "Device (Shizuku)", 25_000, question);
+        super(ID, "Shizuku", "Device (Shizuku)", question);
         Context c = Deck.context();
         worker = new Shizuku.UserServiceArgs(new ComponentName(c, WorkerBinder.class)).tag("files").processNameSuffix("files").daemon(false).version(build(c));
     }

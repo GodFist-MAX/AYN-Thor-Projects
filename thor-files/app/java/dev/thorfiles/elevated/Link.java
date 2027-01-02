@@ -38,24 +38,25 @@ abstract class Link implements ElevatedSource.Way, ServiceConnection {
     }
 
     static final String PREFS = "elevated";
+    /** How long a worker may take to start, in milliseconds. */
+    private static final long START = 20_000;
 
     /** One try to start the worker. Everybody who needs it meanwhile waits for the same one. */
     private static final class Attempt {
+        /** When to give up. {@link #prepare} has no such end: it waits for the user. */
+        long end = Long.MAX_VALUE;
         SourceException failed;
     }
 
     final String id, name;
     final ElevatedSource source;
-    /** How long a worker may take to start, in milliseconds. */
-    private final long patience;
     private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
     private BinderLine line;
     private Attempt attempt;
 
-    Link(String id, String name, String device, long patience, ElevatedSource.Question question) {
+    Link(String id, String name, String device, ElevatedSource.Question question) {
         this.id = id;
         this.name = name;
-        this.patience = patience;
         source = new ElevatedSource(id, device, name + " doesn't answer any more. Try again.", this, question);
     }
 
@@ -149,7 +150,7 @@ abstract class Link implements ElevatedSource.Way, ServiceConnection {
         };
         stop.onStop(wake);
         try {
-            return line(stop, SystemClock.elapsedRealtime() + patience);
+            return await(stop);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new StoppedException();
@@ -158,7 +159,7 @@ abstract class Link implements ElevatedSource.Way, ServiceConnection {
         }
     }
 
-    private synchronized Line line(Stop stop, long end) throws IOException, InterruptedException {
+    private synchronized Line await(Stop stop) throws IOException, InterruptedException {
         while (true) {
             stop.check();
             if (line != null && line.alive()) return line;
@@ -171,9 +172,9 @@ abstract class Link implements ElevatedSource.Way, ServiceConnection {
             if (s != State.READY && !(s == State.FORBIDDEN && again())) throw problem(s);
             if (attempt == null) start();
             Attempt mine = attempt;
-            wait(Math.max(1, end - SystemClock.elapsedRealtime()));
+            wait(Math.max(1, Math.min(60_000, mine.end - SystemClock.elapsedRealtime())));
             if (mine.failed != null) throw mine.failed;
-            if (line == null && SystemClock.elapsedRealtime() >= end) {
+            if (line == null && SystemClock.elapsedRealtime() >= mine.end) {
                 if (attempt == mine) attempt = null;
                 throw new SourceException(SourceException.Kind.OFFLINE, name + " doesn't answer.");
             }
@@ -185,6 +186,10 @@ abstract class Link implements ElevatedSource.Way, ServiceConnection {
         Work.run(() -> {
             try {
                 prepare();
+                synchronized (this) {
+                    a.end = SystemClock.elapsedRealtime() + START;
+                    notifyAll();
+                }
                 Work.main(() -> {
                     try {
                         bind();

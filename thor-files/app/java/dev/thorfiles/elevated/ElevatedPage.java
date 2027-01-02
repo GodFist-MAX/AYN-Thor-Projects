@@ -83,9 +83,9 @@ final class ElevatedPage implements SettingsPage {
         if (on && (link == root || link.state() == Link.State.FORBIDDEN && link.canAsk())) ask(link);
     }
 
+    /** The answer shows in the status. */
     private void ask(Link link) {
         link.ask(ok -> {
-            if (!ok) Say.it(link.says(link.state()));
         });
     }
 
