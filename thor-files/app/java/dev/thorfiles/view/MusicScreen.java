@@ -107,7 +107,7 @@ final class MusicScreen extends DeskScreen {
 
     @Override
     protected void attach(ViewGroup top, ViewGroup bottom) {
-        Kit k = Kit.of(top), low = bottom == null ? k : k.pane(true);
+        Kit k = Kit.of(top), low = bottom == null ? k : Kit.of(bottom).pane(true);
         shown = null;
         listed = Collections.emptyList();
         there = false;

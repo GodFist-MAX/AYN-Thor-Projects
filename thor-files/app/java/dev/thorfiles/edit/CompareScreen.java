@@ -226,7 +226,7 @@ final class CompareScreen extends DeskScreen {
 
     @Override
     protected void attach(ViewGroup above, ViewGroup below) {
-        Kit k = Kit.of(above), low = below == null ? k : k.pane(true);
+        Kit k = Kit.of(above), low = below == null ? k : Kit.of(below).pane(true);
         body = new FrameLayout(k.context);
         body.setBackgroundColor(k.look.ground);
         view = new CompareView(k, new OfView());

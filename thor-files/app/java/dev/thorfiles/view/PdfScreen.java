@@ -193,7 +193,7 @@ final class PdfScreen extends FileScreen {
 
     @Override
     protected void attach(ViewGroup top, ViewGroup bottom) {
-        Kit k = Kit.of(top), low = bottom == null ? k : k.pane(true);
+        Kit k = Kit.of(top), low = bottom == null ? k : Kit.of(bottom).pane(true);
         stage = new FrameLayout(k.context);
         stage.setBackgroundColor(k.look.ground);
         view = new PdfView(k, this::turned, this::rested);

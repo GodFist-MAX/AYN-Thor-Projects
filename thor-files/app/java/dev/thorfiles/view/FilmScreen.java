@@ -297,7 +297,7 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
 
     @Override
     protected void attach(ViewGroup top, ViewGroup bottom) {
-        Kit k = Kit.of(top), low = bottom == null ? k : k.pane(true);
+        Kit k = Kit.of(top), low = bottom == null ? k : Kit.of(bottom).pane(true);
         view = new FilmView(k, this);
         view.setFit(prefs.is("film.fill", false) ? FilmView.Fit.FILL : FilmView.Fit.ALL);
         view.captions.setScale(prefs.number("film.lines", 100) / 100f);
