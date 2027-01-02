@@ -429,10 +429,14 @@ public final class Lines extends ViewGroup implements PadView {
     }
 
     private void tellRow() {
-        if (stale) return;
-        Stage s = stage();
-        if (s != null) s.ringMoves(null, this);
+        if (!stale) tell(null);
+    }
+
+    /** First whoever knows what the row stands for, and then the stage, which asks for that. Before: where the ring was, or null. */
+    private void tell(Rect before) {
         if (onRow != null) onRow.accept(row);
+        Stage s = stage();
+        if (s != null) s.ringMoves(before, this);
     }
 
     private void restore(Place p) {
@@ -812,7 +816,7 @@ public final class Lines extends ViewGroup implements PadView {
         } else {
             reveal(i, true);
         }
-        if (moves && onRow != null) onRow.accept(i);
+        if (moves) tell(null);
         invalidate();
     }
 
@@ -829,9 +833,7 @@ public final class Lines extends ViewGroup implements PadView {
         byItself = false;
         reveal(to, fast);
         if (before != null) before.offset(0, old - offset);
-        Stage s = stage();
-        if (s != null) s.ringMoves(before, this);
-        if (onRow != null) onRow.accept(to);
+        tell(before);
     }
 
     private void reveal(int i, boolean fast) {
@@ -910,7 +912,7 @@ public final class Lines extends ViewGroup implements PadView {
         row = i;
         rowId = adapter.id(i);
         byItself = false;
-        if (onRow != null) onRow.accept(i);
+        tell(null);
         invalidate();
     }
 

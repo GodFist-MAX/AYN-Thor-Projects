@@ -1,5 +1,7 @@
 package dev.thorfiles.ui;
 
+import android.view.View;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -46,15 +48,34 @@ public final class Stages {
         return new ArrayList<>(ALL);
     }
 
+    /** Brings a stage into use. To go to a view there, use {@link #use(View)}. */
     public static void use(Stage s) {
-        if (front == s || s == null) return;
-        Stage before = front;
+        if (front != s && ALL.contains(s)) bring(s, null);
+    }
+
+    /** Goes to this view, on whichever stage it is. What had the focus there before doesn't count any more. */
+    public static void use(View v) {
+        Stage s = Stage.of(v);
+        if (!ALL.contains(s)) return;
+        if (front == s) s.focus(v);
+        else bring(s, v);
+    }
+
+    /** Everyone hears of it only when the focus and the ring are where they belong. Without a view, the focus stays. */
+    private static void bring(Stage s, View focus) {
+        boolean ring = front != null && front.ring(false);
         front = s;
-        if (before != null && before.ringShows()) {
-            before.showRing(false);
-            s.showRing(true);
-        }
+        if (focus != null) s.quietly(focus);
+        if (ring) s.ring(true);
         if (onUse != null) onUse.run();
+    }
+
+    /** A finger is down on this stage, and the stage tells about it. True if anything is another way than before. */
+    static boolean touch(Stage s) {
+        if (!ALL.contains(s)) return false;
+        boolean ring = front != null && front.ring(false), news = ring || front != s;
+        front = s;
+        return news;
     }
 
     /** The activity of this stage shows from now on. */

@@ -143,6 +143,13 @@ public final class Words {
         return paint.measureText(text, 0, text.length());
     }
 
+    /** The width of its longest word, which a line needs if no word is to be broken. */
+    public float longest() {
+        float w = 0;
+        for (String s : text.toString().split("\\s")) w = Math.max(w, paint.measureText(s));
+        return w;
+    }
+
     /** Draws with its upper left corner there. */
     public void draw(Canvas c, float x, float y, int color) {
         paint.setColor(color);
