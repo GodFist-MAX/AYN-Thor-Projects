@@ -1,0 +1,253 @@
+package dev.thorfiles.ops;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+
+/** What a job's log says: the answers, what is done, and what was begun but not finished. */
+final class History {
+    /** Conflicts that one answer can cover together. */
+    enum Sort {
+        FILES, FOLDERS, MIXED;
+
+        static Sort of(Entry e) {
+            return e.folder != e.thereFolder ? MIXED : e.folder ? FOLDERS : FILES;
+        }
+    }
+
+    /** An entry between its first step and its last. */
+    static final class Open {
+        final int entry;
+        /** Which of the job's sources the item comes from and goes to. */
+        int a, b;
+        /** A copy: of what, at which path so far, whether the original goes afterwards, and whether the copy is complete. */
+        String original, copy;
+        boolean carry, wrote;
+        /** The path that the copy is going to have, if it has a hidden name at first, and its size. */
+        String target;
+        long wanted = -1;
+        long size = -1, modified = -1, before = -1;
+        /** What was at the target before, and where in the trash it goes. */
+        String old, bin;
+        /** A new name for the item itself, or for its finished copy. */
+        String from, to;
+        /** The original is being deleted. */
+        boolean deleting;
+        // Known only until the app ends:
+        /** What the bytes of the original add up to. */
+        byte[] hash;
+        /** When writing began, and whether the place went away meanwhile and may have kept an unfinished file. */
+        long began;
+        boolean lost;
+
+        Open(int entry) {
+            this.entry = entry;
+        }
+
+        void clear() {
+            original = copy = target = old = bin = from = to = null;
+            wrote = deleting = lost = false;
+            hash = null;
+        }
+
+        boolean blank() {
+            return copy == null && old == null && from == null && !deleting;
+        }
+    }
+
+    /** A folder that is being filled. */
+    static final class Folder {
+        final String path;
+        final boolean created;
+
+        Folder(String path, boolean created) {
+            this.path = path;
+            this.created = created;
+        }
+    }
+
+    private final Map<Sort, Choice> rules = new EnumMap<>(Sort.class);
+    private final Map<Integer, Choice> choices = new HashMap<>();
+    private final BitSet done = new BitSet();
+    private final Map<Integer, Folder> folders = new HashMap<>();
+    private final Map<Integer, Open> open = new HashMap<>();
+    private boolean effects, worked, started, ended;
+
+    /** Reads it from the log. What the log has to tell the user goes to the job. */
+    static History of(Job job) throws IOException {
+        History h = new History();
+        job.clearProblems();
+        job.log.read(h::add);
+        told(job, job::problem);
+        return h;
+    }
+
+    /** Everything that the log has for the user to read. */
+    static void told(Job job, Consumer<Problem> out) throws IOException {
+        job.log.read(r -> {
+            if (r.type != Record.Type.TOLD) return;
+            int line = r.text.indexOf('\n');
+            List<String> ids = job.order.sources;
+            out.accept(new Problem(Problem.Why.valueOf(line < 0 ? r.text : r.text.substring(0, line)), ids.get(r.a), r.from,
+                    r.to == null ? null : ids.get(r.b), r.to, line < 0 ? null : r.text.substring(line + 1)));
+        });
+    }
+
+    synchronized void add(Record r) {
+        switch (r.type) {
+            case RULE: rules.put(Sort.values()[r.code >> 8], Choice.values()[r.code & 255]); return;
+            case CHOICE: choices.put(r.entry, Choice.values()[r.code]); return;
+            case STARTED: started = true; return;
+            case ENDED: ended = true; return;
+            case TOLD: return;
+            case WILL_COPY: {
+                Open o = open(r.entry);
+                o.a = r.a;
+                o.b = r.b;
+                o.original = r.from;
+                o.copy = r.to;
+                o.carry = r.code == 1;
+                o.target = r.text;
+                o.wanted = r.size;
+                break;
+            }
+            case WILL_MOVE: {
+                Open o = open(r.entry);
+                if (r.code == Record.OLD) {
+                    o.b = r.b;
+                    o.old = r.from;
+                    o.bin = r.to;
+                } else {
+                    if (r.code == Record.ITEM) o.a = r.a;
+                    o.b = r.b;
+                    o.from = r.from;
+                    o.to = r.to;
+                }
+                break;
+            }
+            case WILL_DELETE: {
+                Open o = open(r.entry);
+                o.deleting = true;
+                if (r.to == null) break;
+                o.a = r.a;
+                o.b = r.b;
+                o.original = r.from;
+                o.copy = r.to;
+                break;
+            }
+            case MADE:
+                folders.put(r.entry, new Folder(r.to, r.code == 1));
+                // What was in the way is in the trash, and the folder is there. Both stay, whatever happens to its contents.
+                open.remove(r.entry);
+                effects |= r.code == 1;
+                break;
+            case WROTE: {
+                Open o = open(r.entry);
+                o.copy = r.to;
+                o.wrote = true;
+                o.size = r.size;
+                o.modified = r.modified;
+                o.before = r.before;
+                effects = true;
+                break;
+            }
+            case MOVED: case GONE: case UNCOPIED: effects = true; break;
+            case REMOVED: effects |= r.code == 1; break;
+            case VOID:
+                open(r.entry).clear();
+                folders.remove(r.entry);
+                break;
+            case CLOSED:
+                folders.remove(r.code);
+                done.set(r.code);
+                break;
+            default: break;
+        }
+        if (r.last) {
+            done.set(r.entry);
+            open.remove(r.entry);
+            worked |= r.type != Record.Type.PASSED && r.type != Record.Type.FAILED;
+        }
+    }
+
+    synchronized Open open(int entry) {
+        return open.computeIfAbsent(entry, Open::new);
+    }
+
+    /** Whether this entry was begun and may have left something half done. */
+    synchronized boolean begun(int entry) {
+        Open o = open.get(entry);
+        return o != null && !o.blank();
+    }
+
+    synchronized List<Open> unfinished() {
+        List<Open> all = new ArrayList<>();
+        for (Open o : open.values()) if (!o.blank()) all.add(o);
+        return all;
+    }
+
+    synchronized boolean done(int entry) {
+        return done.get(entry);
+    }
+
+    synchronized Folder folder(int entry) {
+        return folders.get(entry);
+    }
+
+    /** Whether anything in the log can be taken back. */
+    synchronized boolean effects() {
+        return effects;
+    }
+
+    /** Whether anything was done at all. */
+    synchronized boolean worked() {
+        return worked;
+    }
+
+    /** Whether the log has anything that belongs to the plan of this job. */
+    synchronized boolean started() {
+        return started;
+    }
+
+    /** Whether the user ended the job. */
+    synchronized boolean ended() {
+        return ended;
+    }
+
+    /** The answer for this entry, or null if nobody was asked about it. */
+    synchronized Choice choice(int entry, Entry e) {
+        Choice c = choices.get(entry);
+        return c != null ? c : rules.get(Sort.of(e));
+    }
+
+    synchronized Choice rule(Sort s) {
+        return rules.get(s);
+    }
+
+    static Record rule(Sort s, Choice c) {
+        return new Record(Record.Type.RULE, -1).code(s.ordinal() << 8 | c.ordinal());
+    }
+
+    static Record choice(int entry, Choice c) {
+        return new Record(Record.Type.CHOICE, entry).code(c.ordinal());
+    }
+
+    /**
+     * NEWER and DIFFERENT come down to REPLACE or SKIP. SD cards keep times in steps of two seconds. A time that nobody
+     * knows is never newer, and always different.
+     */
+    static Choice settle(Choice c, long size, long modified, long thereSize, long thereModified) {
+        boolean known = modified >= 0 && thereModified >= 0;
+        boolean sameTime = known && Math.abs(modified - thereModified) <= 2000;
+        switch (c) {
+            case NEWER: return known && modified > thereModified && !sameTime ? Choice.REPLACE : Choice.SKIP;
+            case DIFFERENT: return size != thereSize || !sameTime ? Choice.REPLACE : Choice.SKIP;
+            default: return c;
+        }
+    }
+}

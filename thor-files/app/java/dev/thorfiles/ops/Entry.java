@@ -1,0 +1,120 @@
+package dev.thorfiles.ops;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** One step of a plan, for one file or folder. */
+final class Entry {
+    enum Act {
+        /** Makes "to" unless it is there. What follows up to its END goes into it. Without a "to", the contents are deleted for good. */
+        FOLDER,
+        /** Like FOLDER, for a folder that is there on both sides of a move inside a volume. */
+        MERGE,
+        /** Everything in the folder is done. Sets its time, and deletes "from" if the folder was to be removed and is empty. */
+        END,
+        COPY,
+        /** To another place: copies, checks, and only then deletes the original. */
+        CARRY,
+        /** To another name or folder on the same volume, with everything in it. */
+        MOVE,
+        TRASH,
+        /** To the trash, but only while another copy is there. */
+        DROP,
+        /** For good. */
+        DELETE,
+        /** Takes the copy at "to" back. */
+        UNCOPY,
+        /** Makes the folder "to", without anything in it. */
+        MAKE,
+        /** Makes the empty file "to". */
+        EMPTY,
+        /** Deletes the folder "from" if it is empty. */
+        UNMAKE,
+        /** Sets the time of "to". */
+        TIME
+    }
+
+    /** Another copy of the same content. */
+    static final class Keeper {
+        final int source;
+        final String path;
+        final long size, modified;
+
+        Keeper(int source, String path, long size, long modified) {
+            this.source = source;
+            this.path = path;
+            this.size = size;
+            this.modified = modified;
+        }
+    }
+
+    Act act;
+    /** Which of the job's sources "from" and "to" belong to. */
+    int a, b;
+    String from, to;
+    /**
+     * The size and time of "from". UNCOPY: of the copy, and "before" is the time of its original. CARRY that takes a move
+     * back: "before" is the time that the original had, for places that don't keep times.
+     */
+    long size = -1, modified = -1, before = -1;
+    /** Whether "from" is a folder. */
+    boolean folder;
+    /** FOLDER: delete "from" afterwards. DROP: there is no trash, so it goes for good. */
+    boolean remove;
+    /** The user picked this item itself and not a folder around it. */
+    boolean root;
+    /** What was at "to" when the plan was made. */
+    boolean there, thereFolder;
+    long thereSize = -1, thereModified = -1;
+    List<Keeper> keepers;
+
+    Entry() {
+    }
+
+    Entry(Act act) {
+        this.act = act;
+    }
+
+    Entry from(int source, String path) {
+        a = source;
+        from = path;
+        return this;
+    }
+
+    Entry to(int source, String path) {
+        b = source;
+        to = path;
+        return this;
+    }
+
+    Entry keep(Keeper k) {
+        if (keepers == null) keepers = new ArrayList<>();
+        keepers.add(k);
+        return this;
+    }
+
+    /** Whether what follows, up to an END, belongs to this folder. */
+    boolean opens() {
+        return act == Act.FOLDER || act == Act.MERGE;
+    }
+
+    /** Whether bytes go through the app. */
+    boolean copies() {
+        return act == Act.COPY || act == Act.CARRY;
+    }
+
+    /** Copied onto itself, which asks for a second copy beside it. */
+    boolean same() {
+        return a == b && from != null && from.equals(to);
+    }
+
+    /** Whether somebody has to say what to do with the thing at "to". Folders in a folder that is merged are merged as well. */
+    boolean conflict() {
+        if (!there || same()) return false;
+        switch (act) {
+            case FOLDER: case MERGE: return root || !thereFolder;
+            case COPY: case CARRY: case MOVE: return true;
+            default: return false;
+        }
+    }
+}

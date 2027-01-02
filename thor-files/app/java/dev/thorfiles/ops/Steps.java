@@ -1,0 +1,738 @@
+package dev.thorfiles.ops;
+
+import dev.thorfiles.fs.Can;
+import dev.thorfiles.fs.FileItem;
+import dev.thorfiles.fs.FilePath;
+import dev.thorfiles.fs.FileSink;
+import dev.thorfiles.fs.FileSource;
+import dev.thorfiles.fs.Space;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.SeekableByteChannel;
+import java.security.MessageDigest;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Does one step of a plan. The rules that keep every file safe:
+ *
+ * <ul>
+ * <li>Each step is in the log before it happens, so after a crash {@link Repair} knows where to look.
+ * <li>A file gets its name only when it is complete, and nothing is ever written over: what is in the way goes to the
+ *     trash first. Only where there is no trash, and the user said so, the place itself replaces the old file.
+ * <li>An original is deleted only after its copy was compared with it, and if neither has changed since.
+ * <li>What nobody expected at a target, because it came after the plan was made, is kept. The new file gets a number.
+ * </ul>
+ */
+class Steps extends Repair {
+    private final Map<String, Trash.Bundle> bundles = new HashMap<>();
+    private final Map<Integer, Long> biggest = new HashMap<>();
+    /** Names that were found to be free and are about to be used. */
+    private final Set<String> taken = new HashSet<>();
+    /** What the progress already has of the file that a thread is working on: bytes sent, and bytes compared. */
+    private final ThreadLocal<long[]> counted = ThreadLocal.withInitial(() -> new long[2]);
+
+    Steps(Job job, Access access, Ground ground, History history, Ops ops) {
+        super(job, access, ground, history, ops);
+    }
+
+    void step(int i, Entry e, OpenFolder up) throws IOException {
+        progress.begin(e.from == null ? e.to : e.from, e.copies() ? e.size : 0);
+        switch (e.act) {
+            case COPY: copy(i, e, up, false); break;
+            case CARRY: copy(i, e, up, true); break;
+            case MOVE: move(i, e, up); break;
+            case TRASH: trash(i, e); break;
+            case DROP: drop(i, e); break;
+            case DELETE: delete(i, e, up); break;
+            case UNCOPY: uncopy(i, e); break;
+            case MAKE: make(i, e); break;
+            case EMPTY: empty(i, e); break;
+            case UNMAKE: unmake(i, e); break;
+            case TIME:
+                keepTime(access.get(e.b), e.to, e.modified);
+                pass(i);
+                break;
+            default: throw new IllegalStateException(e.act.name());
+        }
+    }
+
+    // Progress
+
+    /** The item is done, whether it worked or not. */
+    void count(Entry e) {
+        long[] n = counted.get();
+        long size = e.copies() ? Math.max(0, e.size) : 0;
+        progress.done(1, size - n[0], (e.act == Entry.Act.CARRY ? size : 0) - n[1]);
+        n[0] = n[1] = 0;
+    }
+
+    /** The file is done again from its start. */
+    private void uncount() {
+        long[] n = counted.get();
+        progress.take(n[0], n[1]);
+        n[0] = n[1] = 0;
+    }
+
+    private void sent(long n) {
+        progress.add(n);
+        counted.get()[0] += n;
+    }
+
+    private void compared(long n) {
+        progress.check(n);
+        counted.get()[1] += n;
+    }
+
+    // Folders
+
+    /** Makes the folder that the contents of "from" go into. Null if all of it stays away, by choice. */
+    OpenFolder open(int i, Entry e, OpenFolder up) throws IOException {
+        if (e.to == null) return new OpenFolder(up, i, e, null, false);
+        FileSource b = access.get(e.b);
+        History.Folder known = history.folder(i);
+        if (known != null) {
+            if (stat(b, known.path) == null) b.makeFolder(known.path);
+            return new OpenFolder(up, i, e, known.path, known.created);
+        }
+        String name = FilePath.name(e.to), parent = up == null ? FilePath.parent(e.to) : up.path;
+        for (int tries = 1; ; tries++) {
+            String to = FilePath.join(parent, name);
+            FileItem there = null;
+            if (e.same()) {
+                to = free(e.b, to, true);
+            } else if ((there = stat(b, to)) != null) {
+                Choice c = e.there ? history.choice(i, e) : null;
+                if (c == null) c = Choice.MERGE;
+                // A server can have "Saves" and "saves" side by side, which a card takes for one. They stay two.
+                if (c == Choice.MERGE && (!there.folder || up != null && up.names.contains(fold(to)))) c = Choice.KEEP_BOTH;
+                if (c == Choice.SKIP) {
+                    pass(i);
+                    return null;
+                }
+                if (c == Choice.REPLACE && !makeWay(i, e, up, to)) {
+                    note(Problem.Why.SAME_FILE, e, to);
+                    pass(i);
+                    return null;
+                }
+                if (c != Choice.MERGE) {
+                    if (c != Choice.REPLACE) to = free(e.b, to, true);
+                    there = null;
+                }
+            }
+            History.Open way = history.open(i);
+            log(record(Record.Type.MADE, i, up).from(e.a, e.from).to(e.b, to).code(there == null ? 1 : 0));
+            if (there == null) {
+                try {
+                    b.makeFolder(to);
+                } catch (IOException x) {
+                    untake(e.b, to);
+                    putBack(way);
+                    log(new Record(Record.Type.VOID, i));
+                    Problem.Why why = Problem.why(x);
+                    String safe = Names.safe(name);
+                    if (why == Problem.Why.BAD_NAME && !safe.equals(name)) {
+                        name = safe;
+                        note(Problem.Why.NEW_NAME, e, FilePath.join(parent, safe));
+                        continue;
+                    }
+                    if (why == Problem.Why.EXISTS && tries < 5) continue;
+                    throw x;
+                }
+                ops.changed(b, parent);
+            }
+            if (up != null) up.names.add(fold(to));
+            return new OpenFolder(up, i, e, to, there == null);
+        }
+    }
+
+    /** Everything in the folder is done. */
+    void leave(OpenFolder f) throws IOException {
+        Entry e = f.e;
+        FileSource a = access.get(e.a);
+        if (e.remove && stat(a, e.from) != null) {
+            if (e.to != null) sweep(a, e.from);
+            if (Trash.empty(a, e.from, halt)) {
+                log(record(Record.Type.REMOVED, f.end, f.up).from(e.a, e.from).times(-1, e.modified, -1).code(e.to == null ? 0 : 1));
+                a.delete(e.from);
+                ops.changed(a, FilePath.parent(e.from));
+                if (e.to == null) ops.gone(a, e.from);
+                else ops.moved(a, e.from, access.get(e.b), f.path);
+            } else if (!f.kept()) {
+                note(Problem.Why.NOT_EMPTY, e, f.path);
+            }
+            if (e.root) tidy(a, e.from);
+        }
+        if (f.created && e.modified >= 0) keepTime(access.get(e.b), f.path, e.modified);
+        log(new Record(Record.Type.CLOSED, f.end).code(f.entry).last());
+    }
+
+    /** An undo or a restore can go to a folder that was deleted in the meantime. */
+    private void parents(int source, String folder) throws IOException {
+        FileSource s = access.get(source);
+        if (stat(s, folder) == null) Trash.ensure(s, folder, halt);
+    }
+
+    // Where something goes
+
+    /** The path that an item gets, and what has to make way for it. */
+    private static final class Target {
+        final String path;
+        /** Something is there and gets replaced: after it went to the trash, or for good. */
+        boolean replace, forever;
+
+        Target(String path) {
+            this.path = path;
+        }
+
+        boolean swap() {
+            return replace && !forever;
+        }
+    }
+
+    /** Null: this one is left out, by choice. */
+    private Target target(int i, Entry e, OpenFolder up, FileItem from, String name) throws IOException {
+        FileSource b = access.get(e.b);
+        String to = FilePath.join(up == null ? FilePath.parent(e.to) : up.path, name);
+        if (up == null) parents(e.b, FilePath.parent(to));
+        if (e.same()) return new Target(free(e.b, to, from.folder));
+        FileItem there = stat(b, to);
+        if (there == null) return new Target(to);
+        if (e.act == Entry.Act.MOVE && e.from.equalsIgnoreCase(to) && !Ground.hasExactly(b, to, halt)) return new Target(to);
+        boolean known = name.equals(FilePath.name(e.to)) && e.there && there.folder == e.thereFolder && there.size == e.thereSize
+                && there.modified == e.thereModified;
+        Choice c = known ? history.choice(i, e) : null;
+        if (c != null) c = History.settle(c, from.size, from.modified, there.size, there.modified);
+        if (c == Choice.SKIP) return null;
+        if (c == Choice.REPLACE) {
+            Target t = new Target(to);
+            t.replace = true;
+            t.forever = !ground.trash(b, FilePath.parent(to), halt);
+            if (!t.forever || !there.folder) return t;
+        }
+        Target t = new Target(free(e.b, to, from.folder));
+        if (c == null) note(Problem.Why.KEPT_BOTH, e, t.path);
+        return t;
+    }
+
+    /** The first name with a number that nobody has, and that no other thread is about to use. */
+    private String free(int source, String path, boolean folder) throws IOException {
+        FileSource s = access.get(source);
+        for (int n = 1; ; n++) {
+            String p = FilePath.join(FilePath.parent(path), Names.numbered(FilePath.name(path), n, folder));
+            synchronized (taken) {
+                if (!taken.add(source + fold(p))) continue;
+            }
+            if (stat(s, p) == null) return p;
+        }
+    }
+
+    private void untake(int source, String path) {
+        synchronized (taken) {
+            taken.remove(source + fold(path));
+        }
+    }
+
+    private String bin(FileSource s, String path) throws IOException {
+        String volume = s.volume(path);
+        Trash.Bundle b;
+        synchronized (bundles) {
+            b = bundles.computeIfAbsent(s.id() + "\n" + volume, k -> new Trash.Bundle(s, volume, job.id, halt));
+        }
+        return b.place(path);
+    }
+
+    /** Puts what is at the target into the trash. Returns false if that was the very item that is to come, which then is back. */
+    private boolean makeWay(int i, Entry e, OpenFolder up, String old) throws IOException {
+        FileSource b = access.get(e.b);
+        String bin = bin(b, old);
+        log(record(Record.Type.WILL_MOVE, i, up).from(e.b, old).to(e.b, bin).code(Record.OLD));
+        try {
+            b.move(old, bin);
+        } catch (IOException x) {
+            halt.rest();
+            if (stat(b, old) != null) throw x;
+            return true; // It went away by itself.
+        }
+        log(record(Record.Type.MOVED, i, up).from(e.b, old).to(e.b, bin).code(Record.OLD));
+        if (stat(access.get(e.a), e.from) != null) return true;
+        putBack(history.open(i));
+        log(new Record(Record.Type.VOID, i));
+        return false;
+    }
+
+    /** Where nothing can go to a trash: whether replacing would destroy the very file that is to come. */
+    private boolean itself(Entry e, String to) throws IOException {
+        return fold(FilePath.name(e.from)).equals(fold(FilePath.name(to)))
+                && ground.one(access.get(e.a), FilePath.parent(e.from), access.get(e.b), FilePath.parent(to), halt);
+    }
+
+    private void same(int i, Entry e, String to) throws IOException {
+        note(Problem.Why.SAME_FILE, e, to);
+        pass(i);
+    }
+
+    /** A name that this place takes, or null if the name is not what it minds. */
+    private String better(Entry e, String name, String folder, IOException x) throws IOException {
+        String safe = Names.safe(name);
+        if (Problem.why(x) != Problem.Why.BAD_NAME || safe.equals(name) || job.kind == Job.Kind.RENAME) return null;
+        note(Problem.Why.NEW_NAME, e, FilePath.join(folder, safe));
+        return safe;
+    }
+
+    // Copy and move
+
+    private void copy(int i, Entry e, OpenFolder up, boolean carry) throws IOException {
+        String name = FilePath.name(e.to);
+        for (int tries = 1; ; tries++) {
+            if (!history.open(i).wrote) {
+                FileItem from = stat(access.get(e.a), e.from);
+                if (from == null) throw trouble(Problem.Why.NOT_FOUND);
+                if (from.folder) throw trouble(Problem.Why.CHANGED);
+                if (from.link && carry) throw trouble(Problem.Why.LINK);
+                Target t = target(i, e, up, from, name);
+                if (t == null) {
+                    if (carry && up != null) up.keep();
+                    pass(i);
+                    return;
+                }
+                try {
+                    if (!write(i, e, up, from, t, carry, tries)) continue;
+                } catch (IOException x) {
+                    untake(e.b, t.path);
+                    halt.rest();
+                    String better = better(e, name, FilePath.parent(t.path), x);
+                    // EXISTS: somebody else took the name in the meantime. The next look finds it.
+                    if (better == null && (Problem.why(x) != Problem.Why.EXISTS || tries >= 5)) throw x;
+                    settle(history.open(i));
+                    if (history.done(i)) return;
+                    if (better != null) name = better;
+                    continue;
+                }
+            }
+            if (history.done(i) || carried(i, e, up, tries)) return;
+        }
+    }
+
+    private long biggest(int source, String folder) throws IOException {
+        synchronized (biggest) {
+            Long known = biggest.get(source);
+            if (known == null) {
+                FileSource s = access.get(source);
+                Space space = s.can().contains(Can.SPACE) ? s.space(s.volume(folder)) : null;
+                known = space == null ? -1 : space.biggestFile;
+                biggest.put(source, known);
+            }
+            return known;
+        }
+    }
+
+    /**
+     * Writes the copy, complete and under its own name. Returns false if it has to be tried again, because something
+     * changed meanwhile.
+     */
+    private boolean write(int i, Entry e, OpenFolder up, FileItem from, Target t, boolean carry, int tries) throws IOException {
+        FileSource a = access.get(e.a), b = access.get(e.b);
+        String folder = FilePath.parent(t.path);
+        long size = from.link ? -1 : from.size, most = biggest(e.b, folder);
+        if (most >= 0 && size > most) throw trouble(Problem.Why.TOO_BIG);
+        if (t.forever && itself(e, t.path)) {
+            same(i, e, t.path);
+            return true;
+        }
+        // With something in the way, the copy is finished under a hidden name first, and only then the old file moves.
+        // A place that copies by itself may show the file while it grows, so that gets a hidden name as well.
+        boolean inside = a == b && !t.forever && !from.link && a.can().contains(Can.COPY_INSIDE) && Ground.moves(a);
+        String into = t.swap() || inside ? FilePath.join(folder, FileSink.partName()) : t.path;
+        log(record(Record.Type.WILL_COPY, i, up).from(e.a, e.from).to(e.b, into).code(carry ? 1 : 0).times(size, -1, -1)
+                .text(into.equals(t.path) ? null : t.path));
+        uncount();
+        progress.begin(e.from, size);
+        long sent = inside ? inside(a, e.from, into, from.size) : -1;
+        byte[] hash = new byte[0];
+        if (sent < 0) {
+            Sent s = send(history.open(i), from, b, into, size, t.forever, carry, tries);
+            if (s == null) {
+                settle(history.open(i));
+                return history.done(i);
+            }
+            sent = s.bytes;
+            hash = s.hash;
+        }
+        FileItem made = stat(b, into);
+        if (made == null || made.folder || made.size >= 0 && made.size != sent) {
+            if (made != null && !made.folder) b.delete(into);
+            throw trouble(Problem.Why.CHECK_FAILED);
+        }
+        boolean known = e.before >= 0 && from.size == e.size && from.modified == e.modified;
+        keepTime(b, into, known ? e.before : from.modified);
+        if (t.swap() && !makeWay(i, e, up, t.path)) {
+            b.delete(into);
+            same(i, e, t.path);
+            return true;
+        }
+        if (!into.equals(t.path)) {
+            log(record(Record.Type.WILL_MOVE, i, up).from(e.b, into).to(e.b, t.path).code(Record.NEW));
+            b.move(into, t.path);
+        }
+        made = stat(b, t.path);
+        Record r = record(Record.Type.WROTE, i, up).from(e.a, e.from).to(e.b, t.path).times(sent, made == null ? -1 : made.modified, from.modified);
+        history.open(i).hash = hash;
+        log(carry ? r : r.last());
+        ops.changed(b, folder);
+        return true;
+    }
+
+    /** Has the place copy the file by itself. Returns the number of bytes, or -1 if it can't. */
+    private long inside(FileSource s, String from, String into, long size) throws IOException {
+        try (Halt.Call call = halt.call()) {
+            if (!s.copyInside(from, into, call)) return -1;
+        }
+        size = Math.max(0, size);
+        sent(size);
+        return size;
+    }
+
+    private static final class Sent {
+        final long bytes;
+        /** What they add up to. Empty if nobody is going to compare them. */
+        final byte[] hash;
+
+        Sent(long bytes, byte[] hash) {
+            this.bytes = bytes;
+            this.hash = hash;
+        }
+    }
+
+    /** Sends the bytes through the app. Null if the original changed while it was read. */
+    private Sent send(History.Open o, FileItem from, FileSource b, String into, long size, boolean replace, boolean carry, int tries)
+            throws IOException {
+        FileSource a = access.get(o.a);
+        // A file that never stands still, such as a log, is copied as it is at the third try. It is never moved.
+        boolean loose = tries >= 3 && !carry;
+        MessageDigest sum = carry && checks(b) ? sha() : null;
+        byte[] buffer = buffers.get();
+        ByteBuffer to = ByteBuffer.wrap(buffer);
+        long sent = 0;
+        String folder = FilePath.parent(into);
+        o.began = System.currentTimeMillis() - 2000;
+        ops.writing(b, folder, 1);
+        try (Halt.Call call = halt.call();
+             SeekableByteChannel in = a.open(from.path, call);
+             FileSink out = b.write(into, loose ? -1 : size, replace, call)) {
+            while (true) {
+                halt.rest();
+                to.clear();
+                int n = in.read(to);
+                if (n < 0) break;
+                out.write(buffer, 0, n);
+                if (sum != null) sum.update(buffer, 0, n);
+                sent += n;
+                sent(n);
+                if (size >= 0 && sent > size && !loose) break;
+            }
+            FileItem now = stat(a, from.path);
+            if (now != null && (now.size != from.size || now.modified != from.modified) && !loose) {
+                if (tries >= 3) throw trouble(Problem.Why.CHANGED);
+                return null;
+            }
+            if (size >= 0 && sent != size && !loose) throw trouble(Problem.Why.DAMAGED);
+            out.commit();
+        } catch (IOException x) {
+            o.lost = Problem.why(x) == Problem.Why.OFFLINE;
+            throw x;
+        } finally {
+            ops.writing(b, folder, -1);
+        }
+        return new Sent(sent, sum == null ? new byte[0] : sum.digest());
+    }
+
+    private boolean checks(FileSource b) {
+        return ops.options.checkContent || Ground.secret(b);
+    }
+
+    /** The second half of a move to another place. Returns false when the copy has to be made again. */
+    private boolean carried(int i, Entry e, OpenFolder up, int tries) throws IOException {
+        FileSource a = access.get(e.a), b = access.get(e.b);
+        History.Open o = history.open(i);
+        if (!o.deleting) {
+            Problem.Why wrong = unchanged(a, e.from, o) ? null : Problem.Why.CHANGED;
+            if (wrong == null && checks(b) && !matches(a, b, o)) wrong = Problem.Why.CHECK_FAILED;
+            else if (wrong == null && !unchanged(a, e.from, o)) wrong = Problem.Why.CHANGED;
+            if (wrong != null) {
+                if (stat(a, e.from) == null) {
+                    // A bad copy is still better than nothing.
+                    note(wrong, e, o.copy);
+                    log(new Record(Record.Type.FAILED, i).last());
+                    return true;
+                }
+                discard(o);
+                if (tries >= 3) throw trouble(wrong);
+                return false;
+            }
+            log(new Record(Record.Type.WILL_DELETE, i));
+        }
+        FileItem from = stat(a, e.from);
+        if (from != null) {
+            try {
+                remove(a, from, b);
+            } catch (IOException x) {
+                halt.rest();
+                if (Problem.blocks(Problem.why(x))) throw x;
+                if (stat(a, e.from) != null) {
+                    tell(Problem.Why.ORIGINAL_STAYS, e, o.copy, Problem.detail(x));
+                    if (up != null) up.keep();
+                    log(new Record(Record.Type.FAILED, i).last());
+                    return true;
+                }
+            }
+        }
+        log(new Record(Record.Type.GONE, i).last());
+        if (e.root) tidy(a, e.from);
+        ops.changed(a, FilePath.parent(e.from));
+        ops.moved(a, e.from, b, o.copy);
+        return true;
+    }
+
+    /** Whether the copy, read back, has the same bytes as the original. */
+    private boolean matches(FileSource a, FileSource b, History.Open o) throws IOException {
+        // After a restart nobody knows any more what was read. A place that copied by itself never said it.
+        if (o.hash == null || o.hash.length == 0) {
+            if (stat(a, o.original) == null) return true;
+            o.hash = sum(a, o.original, n -> { });
+        }
+        progress.checking(true);
+        return Arrays.equals(o.hash, sum(b, o.copy, this::compared));
+    }
+
+    /** Whether the original is still what was copied, or gone by itself. */
+    private boolean unchanged(FileSource a, String path, History.Open o) throws IOException {
+        FileItem now = stat(a, path);
+        return now == null || (now.size < 0 || now.size == o.size) && now.modified == o.before;
+    }
+
+    private void move(int i, Entry e, OpenFolder up) throws IOException {
+        FileSource s = access.get(e.a);
+        String name = FilePath.name(e.to);
+        for (int tries = 1; ; tries++) {
+            FileItem from = stat(s, e.from);
+            if (from == null) throw trouble(Problem.Why.NOT_FOUND);
+            Target t = target(i, e, up, from, name);
+            if (t == null) {
+                if (up != null) up.keep();
+                pass(i);
+                return;
+            }
+            if (t.forever && itself(e, t.path) || t.swap() && !makeWay(i, e, up, t.path)) {
+                same(i, e, t.path);
+                return;
+            }
+            String aside = t.forever ? aside(i, e, up, t.path) : null;
+            log(record(Record.Type.WILL_MOVE, i, up).from(e.a, e.from).to(e.b, t.path));
+            try {
+                s.move(e.from, t.path);
+            } catch (IOException x) {
+                untake(e.b, t.path);
+                halt.rest();
+                Problem.Why why = Problem.why(x);
+                boolean apart = why == Problem.Why.UNSUPPORTED;
+                if (apart) Ground.apart(s, FilePath.parent(e.from), FilePath.parent(t.path));
+                String better = better(e, name, FilePath.parent(t.path), x);
+                if (better == null && (why != Problem.Why.EXISTS || tries >= 5) && !(apart && !from.folder && !from.link)) throw x;
+                settle(history.open(i));
+                if (history.done(i)) return;
+                if (apart) {
+                    // Two disks that look like one. The file goes the long way: it is copied, compared and then deleted.
+                    copy(i, e, up, true);
+                    return;
+                }
+                if (better != null) name = better;
+                continue;
+            }
+            log(record(Record.Type.MOVED, i, up).from(e.a, e.from).to(e.b, t.path).last());
+            if (aside != null) away(s, aside);
+            if (up == null) tidy(s, e.from);
+            ops.changed(s, FilePath.parent(e.from));
+            ops.changed(s, FilePath.parent(t.path));
+            ops.moved(s, e.from, s, t.path);
+            return;
+        }
+    }
+
+    /**
+     * Where there is no trash, what gets replaced has a hidden name until the new one is there. The log doesn't say that it
+     * was moved, because an undo can't bring it back.
+     */
+    private String aside(int i, Entry e, OpenFolder up, String old) throws IOException {
+        String aside = FilePath.join(FilePath.parent(old), FileSink.partName());
+        log(record(Record.Type.WILL_MOVE, i, up).from(e.b, old).to(e.b, aside).code(Record.OLD));
+        access.get(e.b).move(old, aside);
+        return aside;
+    }
+
+    private void away(FileSource s, String part) throws IOException {
+        try {
+            s.delete(part);
+        } catch (IOException x) {
+            halt.rest(); // The next job in this folder deletes it.
+        }
+    }
+
+    // Delete
+
+    private void trash(int i, Entry e) throws IOException {
+        FileSource s = access.get(e.a);
+        if (stat(s, e.from) == null) {
+            note(Problem.Why.ALREADY_GONE, e, null);
+            pass(i);
+            return;
+        }
+        throwAway(i, e.a, e.from, null);
+        ops.gone(s, e.from);
+    }
+
+    /** To the trash. What is thrown away as a copy comes back at once if its other copies went away together with it. */
+    private void throwAway(int i, int source, String path, Entry copy) throws IOException {
+        FileSource s = access.get(source);
+        String bin = bin(s, path);
+        log(new Record(Record.Type.WILL_MOVE, i).from(source, path).to(source, bin));
+        try {
+            s.move(path, bin);
+        } catch (IOException x) {
+            if (Problem.why(x) == Problem.Why.UNSUPPORTED) Ground.apart(s, FilePath.parent(path), Trash.home(s.volume(path)));
+            throw x;
+        }
+        if (copy != null && !kept(copy)) {
+            s.move(bin, path);
+            throw trouble(Problem.Why.LAST_COPY);
+        }
+        log(new Record(Record.Type.MOVED, i).from(source, path).to(source, bin).last());
+        ops.changed(s, FilePath.parent(path));
+    }
+
+    /** One of several copies of the same content goes, but never the last one. */
+    private void drop(int i, Entry e) throws IOException {
+        FileSource s = access.get(e.a);
+        FileItem item = stat(s, e.from);
+        if (item == null) {
+            note(Problem.Why.ALREADY_GONE, e, null);
+            pass(i);
+            return;
+        }
+        if (item.folder || item.size != e.size || item.modified != e.modified) throw trouble(Problem.Why.CHANGED);
+        if (!kept(e)) throw trouble(Problem.Why.LAST_COPY);
+        if (e.remove) {
+            s.delete(e.from);
+            log(new Record(Record.Type.REMOVED, i).from(e.a, e.from).last());
+            ops.changed(s, FilePath.parent(e.from));
+        } else {
+            throwAway(i, e.a, e.from, e);
+        }
+        ops.gone(s, e.from);
+    }
+
+    /** Whether another copy is there that isn't the same file under a second name. */
+    private boolean kept(Entry e) throws IOException {
+        FileSource s = access.get(e.a);
+        for (Entry.Keeper k : e.keepers) {
+            FileSource t = access.get(k.source);
+            FileItem item = stat(t, k.path);
+            if (item == null || item.folder || item.size != k.size || item.modified != k.modified) continue;
+            if (!fold(FilePath.name(k.path)).equals(fold(FilePath.name(e.from)))) return true;
+            if (!ground.one(s, FilePath.parent(e.from), t, FilePath.parent(k.path), halt)) return true;
+        }
+        return false;
+    }
+
+    private void delete(int i, Entry e, OpenFolder up) throws IOException {
+        FileSource s = access.get(e.a);
+        if (stat(s, e.from) != null) s.delete(e.from);
+        log(record(Record.Type.REMOVED, i, up).from(e.a, e.from).last());
+        if (e.root) tidy(s, e.from);
+        ops.changed(s, FilePath.parent(e.from));
+        ops.gone(s, e.from);
+    }
+
+    // New things, and undo
+
+    private void make(int i, Entry e) throws IOException {
+        FileSource b = access.get(e.b);
+        FileItem there = stat(b, e.to);
+        if (history.folder(i) == null) {
+            if (there != null && (e.root || !there.folder && !there.link)) throw trouble(Problem.Why.EXISTS);
+            log(new Record(Record.Type.MADE, i).to(e.b, e.to).code(there == null ? 1 : 0));
+        }
+        if (there == null) b.makeFolder(e.to);
+        log(new Record(Record.Type.CLOSED, i).code(i).last());
+        ops.changed(b, FilePath.parent(e.to));
+    }
+
+    private void empty(int i, Entry e) throws IOException {
+        FileSource b = access.get(e.b);
+        if (stat(b, e.to) != null) throw trouble(Problem.Why.EXISTS);
+        log(new Record(Record.Type.WILL_COPY, i).to(e.b, e.to).times(0, -1, -1));
+        try (Halt.Call call = halt.call(); FileSink out = b.write(e.to, 0, false, call)) {
+            out.commit();
+        }
+        FileItem made = stat(b, e.to);
+        log(new Record(Record.Type.WROTE, i).to(e.b, e.to).times(0, made == null ? -1 : made.modified, -1).last());
+        ops.changed(b, FilePath.parent(e.to));
+    }
+
+    /**
+     * Takes a copy back. What was changed since stays, and where the original isn't the same any more, the copy goes to
+     * the trash instead.
+     */
+    private void uncopy(int i, Entry e) throws IOException {
+        FileSource b = access.get(e.b);
+        FileItem copy = stat(b, e.to);
+        if (copy == null) {
+            pass(i);
+            return;
+        }
+        boolean same = !copy.folder && copy.size == e.size && sameTime(copy.modified, e.modified);
+        if (same && (e.from == null ? copy.size == 0 : intact(e))) {
+            log(new Record(Record.Type.WILL_DELETE, i).from(e.a, e.from).to(e.b, e.to));
+            b.delete(e.to);
+            log(new Record(Record.Type.UNCOPIED, i).from(e.a, e.from).to(e.b, e.to).last());
+            ops.changed(b, FilePath.parent(e.to));
+        } else if (same && ground.trash(b, FilePath.parent(e.to), halt)) {
+            throwAway(i, e.b, e.to, null);
+        } else {
+            note(Problem.Why.KEPT_CHANGED, e, e.to);
+            pass(i);
+            return;
+        }
+        ops.gone(b, e.to);
+    }
+
+    /** Whether the original of a copy is there and the same. If nobody can tell, such as for a server that is off, it isn't. */
+    private boolean intact(Entry e) throws IOException {
+        try {
+            FileItem original = stat(access.get(e.a), e.from);
+            return original != null && !original.folder && (original.size < 0 || original.size == e.size) && sameTime(original.modified, e.before);
+        } catch (IOException x) {
+            halt.rest();
+            return false;
+        }
+    }
+
+    private void unmake(int i, Entry e) throws IOException {
+        FileSource s = access.get(e.a);
+        FileItem folder = stat(s, e.from);
+        if (folder != null && folder.folder) {
+            sweep(s, e.from);
+            if (Trash.empty(s, e.from, halt)) {
+                log(new Record(Record.Type.REMOVED, i).from(e.a, e.from).times(-1, folder.modified, -1).code(1));
+                s.delete(e.from);
+                ops.changed(s, FilePath.parent(e.from));
+                ops.gone(s, e.from);
+            }
+        }
+        pass(i);
+    }
+}

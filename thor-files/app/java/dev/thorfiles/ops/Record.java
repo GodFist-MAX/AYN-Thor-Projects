@@ -1,0 +1,106 @@
+package dev.thorfiles.ops;
+
+/** One line of a job's log: what is about to happen, or what has happened and how to take it back. */
+final class Record {
+    enum Type {
+        /** An answer: for all conflicts of one sort, or for one entry of the plan. */
+        RULE, CHOICE,
+        /** All questions are answered, and the work begins. */
+        STARTED,
+        /**
+         * About to happen. After a crash, these say where to look. WILL_COPY has code 1 if the original goes afterwards.
+         * WILL_DELETE has the two paths if it is the copy that goes.
+         */
+        WILL_COPY, WILL_MOVE, WILL_DELETE,
+        /** A folder, made or already there (code 1 or 0). */
+        MADE,
+        /** A finished copy at "to". */
+        WROTE,
+        /** Renamed inside one source. */
+        MOVED,
+        /** The original of a checked copy is deleted: together with WROTE, a move between two places. */
+        GONE,
+        /** A copy was taken back, its original is still there. */
+        UNCOPIED,
+        /** An empty folder, or something for good (code 1 or 0). */
+        REMOVED,
+        /** What this entry did before was taken back again. */
+        VOID,
+        /** Left alone: by choice, or because nothing was to do. */
+        PASSED,
+        FAILED,
+        /** Something for the user to read at the end. */
+        TOLD,
+        /** A folder and everything in it is done. The code is its entry. */
+        CLOSED,
+        /** The user ended the job. */
+        ENDED
+    }
+
+    /** What WILL_MOVE and MOVED are about: the item itself, what was at its target before, or a finished copy that gets its name. */
+    static final int ITEM = 0, OLD = 1, NEW = 2;
+
+    Type type;
+    /** The entry of the plan, and whether it is done with this record. */
+    int entry;
+    boolean last;
+    /** The entry of the folder that it lies in, or -1. Only a hint that keeps the log small. */
+    int in = -1;
+    /** Which of the job's sources "from" and "to" belong to. */
+    int a, b;
+    String from, to, text;
+    long size = -1, modified = -1, before = -1;
+    int code;
+
+    Record() {
+    }
+
+    Record(Type type, int entry) {
+        this.type = type;
+        this.entry = entry;
+    }
+
+    Record in(int folder) {
+        in = folder;
+        return this;
+    }
+
+    Record from(int source, String path) {
+        a = source;
+        from = path;
+        return this;
+    }
+
+    Record to(int source, String path) {
+        b = source;
+        to = path;
+        return this;
+    }
+
+    Record last() {
+        last = true;
+        return this;
+    }
+
+    Record code(int code) {
+        this.code = code;
+        return this;
+    }
+
+    Record text(String text) {
+        this.text = text;
+        return this;
+    }
+
+    Record times(long size, long modified, long before) {
+        this.size = size;
+        this.modified = modified;
+        this.before = before;
+        return this;
+    }
+
+    @Override
+    public String toString() {
+        return type + " " + entry + (last ? "." : "") + " (" + code + ") " + a + ":" + from + " -> " + b + ":" + to + " " + size + "/" + modified + "/" + before;
+    }
+}

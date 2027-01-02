@@ -1,0 +1,201 @@
+package dev.thorfiles.ops;
+
+import dev.thorfiles.Check;
+import dev.thorfiles.fs.FilePath;
+import dev.thorfiles.fs.FileSink;
+import dev.thorfiles.fs.Sources;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
+
+/** Two places, the app's own folder, the engine, and somebody who answers its questions. */
+final class World {
+    private static final AtomicInteger IDS = new AtomicInteger();
+    private static final List<Throwable> UNCAUGHT = Collections.synchronizedList(new ArrayList<>());
+
+    static {
+        Thread.setDefaultUncaughtExceptionHandler((t, x) -> {
+            if (!(x instanceof Script.Crash)) UNCAUGHT.add(x);
+        });
+    }
+
+    final Script script = new Script();
+    final MemorySource a, b;
+    final List<Question> asked = Collections.synchronizedList(new ArrayList<>());
+    Function<Question, Choice> user = q -> Choice.STOP;
+    /** Whether an answer holds for all the others. */
+    boolean all;
+    File home = Check.folder();
+    private File saved;
+    Ops ops;
+
+    World() {
+        int n = IDS.incrementAndGet();
+        a = new MemorySource("a" + n + "-", script);
+        b = new MemorySource("b" + n + "-", script);
+        Sources.put(a);
+        Sources.put(b);
+        begin();
+    }
+
+    void close() {
+        Sources.drop(a.id());
+        Sources.drop(b.id());
+        if (!UNCAUGHT.isEmpty()) throw new AssertionError("a thread died", UNCAUGHT.remove(0));
+    }
+
+    private void begin() {
+        ops = new Ops(home);
+        ops.started = System.currentTimeMillis();
+        ops.options.firstWait = 1;
+        ops.listen(new Ops.Listener() {
+            @Override
+            public void job(Job job) {
+                Question q = job.question();
+                if (q == null || asked.contains(q)) return;
+                asked.add(q);
+                job.answer(q, user.apply(q), all);
+            }
+        });
+        ops.start();
+    }
+
+    /** The app ends at this point. */
+    void crashAt(int point) {
+        script.crash(point, () -> {
+            saved = Check.folder();
+            copy(home, saved);
+        });
+    }
+
+    private static void copy(File from, File to) {
+        File[] all = from.listFiles();
+        if (all == null) return;
+        for (File f : all) {
+            File t = new File(to, f.getName());
+            try {
+                if (f.isDirectory()) {
+                    if (!t.mkdir()) throw new IOException("can't make " + t);
+                    copy(f, t);
+                } else {
+                    Files.copy(f.toPath(), t.toPath());
+                }
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+    }
+
+    /** Starts the app again with what was on disk when it ended, and lets it clean up. */
+    void restart() throws InterruptedException {
+        reopen();
+        rest();
+    }
+
+    void reopen() throws InterruptedException {
+        Thread.sleep(2); // Files from before are older than the start.
+        if (script.dead()) home = saved;
+        script.revive();
+        begin();
+    }
+
+    /** Waits until no thread works any more, or the app has ended. */
+    void rest() throws InterruptedException {
+        long end = System.nanoTime() + 20_000_000_000L;
+        while (!script.dead()) {
+            synchronized (ops) {
+                if (ops.loaded && ops.jobs().stream().noneMatch(j -> j.alive)) return;
+                ops.wait(1);
+            }
+            if (System.nanoTime() > end) throw new AssertionError("still at work: " + ops.jobs());
+        }
+    }
+
+    Job finish(Job job) throws InterruptedException {
+        rest();
+        return job;
+    }
+
+    private static String text(byte[] data) {
+        return data.length < 40 ? new String(data) : data.length + " bytes " + Arrays.hashCode(data);
+    }
+
+    /** What a job says about itself, and its log, for when something is wrong. */
+    static String story(Job job) {
+        StringBuilder b = new StringBuilder("\n" + job);
+        for (Problem p : job.problems()) b.append("\n  ").append(p.why).append(' ').append(p.path).append(" -> ").append(p.to).append(": ").append(p.detail);
+        try {
+            job.log.read(r -> b.append("\n    ").append(r));
+        } catch (IOException e) {
+            b.append("\n    ").append(e);
+        }
+        return b.append('\n').toString();
+    }
+
+    private static boolean trash(String path) {
+        return path.startsWith("/.thorfiles") || path.contains("/.thorfiles/");
+    }
+
+    /** Everything that the user sees: paths with content and time. Folders without their time. What is new has the time "now". */
+    Map<String, String> tree() {
+        Map<String, String> all = new TreeMap<>();
+        for (MemorySource s : Arrays.asList(a, b)) {
+            String name = s == a ? "a" : "b";
+            s.each((path, data, time) -> {
+                if (!trash(path)) all.put(name + path, data == null ? "folder" : text(data) + " @" + (time > 1L << 40 ? "now" : time));
+            });
+        }
+        return all;
+    }
+
+    /** What is in the trash, without where. */
+    List<String> bin() {
+        List<String> all = new ArrayList<>();
+        for (MemorySource s : Arrays.asList(a, b)) {
+            s.each((path, data, time) -> {
+                if (trash(path) && data != null && !path.endsWith(".from")) all.add(text(data));
+            });
+        }
+        Collections.sort(all);
+        return all;
+    }
+
+    TreeSet<String> contents() {
+        TreeSet<String> all = new TreeSet<>(bin());
+        for (MemorySource s : Arrays.asList(a, b)) {
+            s.each((path, data, time) -> {
+                if (!trash(path) && data != null) all.add(text(data));
+            });
+        }
+        return all;
+    }
+
+    /** Files that nobody finished. */
+    List<String> parts() {
+        List<String> all = new ArrayList<>();
+        for (MemorySource s : Arrays.asList(a, b)) s.each((path, data, time) -> {
+            if (FileSink.isPart(FilePath.name(path))) all.add(s.id() + path);
+        });
+        return all;
+    }
+
+    /** The trash holds nothing, not even its own folders and notes. */
+    boolean binIsClean() {
+        boolean[] clean = {true};
+        for (MemorySource s : Arrays.asList(a, b)) s.each((path, data, time) -> {
+            if (path.contains("/.thorfiles/trash/")) clean[0] = false;
+        });
+        return clean[0];
+    }
+}
