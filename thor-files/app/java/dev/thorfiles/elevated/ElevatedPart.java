@@ -47,6 +47,11 @@ public final class ElevatedPart implements Part {
         r.settings(new ElevatedPage(shizuku, root));
     }
 
+    /** The path under which apps see what one of these two sources has at a path. Null for other sources, and if apps can't see it. */
+    public static String shown(FileSource s, String path) {
+        return s instanceof ElevatedSource ? Free.shown(path) : null;
+    }
+
     private static final class Folder {
         final String path, name, note;
         final Icon icon;

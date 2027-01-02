@@ -7,6 +7,7 @@ import dev.thorfiles.app.Part;
 import dev.thorfiles.app.Registry;
 import dev.thorfiles.app.Secrets;
 import dev.thorfiles.app.Volumes;
+import dev.thorfiles.fs.Events;
 import dev.thorfiles.fs.Stop;
 import dev.thorfiles.ui.Work;
 
@@ -38,6 +39,7 @@ public final class VaultPart implements Part {
         r.life(vaults);
         r.settings(new VaultSettings(vaults, away));
         r.settings(new LockSettings(lock));
+        Events.listen(new MediaList());
         if (VaultSettings.screenshots()) Deck.allowScreenshots(true);
         Work.run(() -> {
             vaults.look();
