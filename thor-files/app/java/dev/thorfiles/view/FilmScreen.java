@@ -9,6 +9,7 @@ import android.widget.LinearLayout;
 
 import dev.thorfiles.app.Opening;
 import dev.thorfiles.app.Prefs;
+import dev.thorfiles.app.Thumbs;
 import dev.thorfiles.fs.Can;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
