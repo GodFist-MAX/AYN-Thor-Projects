@@ -68,7 +68,7 @@ public final class Served implements AutoCloseable {
         sharing.stop();
     }
 
-    /** Folder, rights, and "tls" for encryption. */
+    /** Folder, rights, and "tls" for encryption, "net" for all devices of the network, or both as "tls,net". */
     public static void main(String[] args) throws Exception {
         String system = args.length > 2 ? args[2] : "";
         Served s = new Served(new File(args[0]), Rights.valueOf(args[1]), p -> {
@@ -77,8 +77,8 @@ public final class Served implements AutoCloseable {
             p.folder = "/" + new File(args[0]).getName();
             p.minutes = 600;
             try {
-                if (system.equals("tls")) p.certificate = OwnCertificate.make("FileDeck");
-                if (system.equals("net")) p.network = () -> Local.of(Collections.list(NetworkInterface.getNetworkInterfaces()));
+                if (system.contains("tls")) p.certificate = OwnCertificate.make("FileDeck");
+                if (system.contains("net")) p.network = () -> Local.of(Collections.list(NetworkInterface.getNetworkInterfaces()));
             } catch (IOException e) {
                 throw new IllegalStateException(e);
             }

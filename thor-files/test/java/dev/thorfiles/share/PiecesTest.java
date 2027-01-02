@@ -55,7 +55,8 @@ public final class PiecesTest {
         Local m = new Local(InetAddress.getByName("172.16.5.4"), 20);
         that(m.near(InetAddress.getByName("172.16.15.255")) && !m.near(InetAddress.getByName("172.16.16.0")), "20 bits");
         that(!new Local(InetAddress.getByName("10.0.0.1"), 0).near(InetAddress.getByName("10.0.0.2")), "0 bits would be everybody");
-        same("[2001:db8:0:0:0:0:0:1]", new Local(InetAddress.getByName("2001:db8::1"), 64).host());
+        String six = new Local(InetAddress.getByName("2001:db8::1"), 64).host();
+        that(six.equals("[2001:db8:0:0:0:0:0:1]") || six.equals("[2001:db8::1]"), six); // Android writes the short form.
     }
 
     @Test
