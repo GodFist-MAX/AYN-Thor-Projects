@@ -97,7 +97,7 @@ final class PdfScreen extends FileScreen {
                 f.size = i == null ? -1 : i.size;
                 f.pdf = new Pdf(f.held, f.size, password, stop);
                 f.place = Keep.places().get(s, f.size);
-                if (f.pdf.count() == 0) throw new IOException("This PDF file has no pages.");
+                if (f.pdf.count() == 0) throw new SourceException(SourceException.Kind.DAMAGED, "This PDF file has no pages.");
                 f.sizes = Arrays.copyOf(f.pdf.sizes(0, Math.min(CHUNK, f.pdf.count())), 2 * f.pdf.count());
                 f.given = true;
                 Work.main(() -> there(f, mine));
@@ -249,6 +249,11 @@ final class PdfScreen extends FileScreen {
         fit.label(fit() == PdfView.Fit.WIDTH ? "Whole page" : "Page width").enabled(there);
         slide.range(1, Math.max(2, count), 1).enabled(count > 1);
         note.setText(files().size() > 1 ? "File " + (at() + 1) + " of " + files().size() : "");
+        if (!there) {
+            slide.set(1);
+            before.enabled(false);
+            after.enabled(false);
+        }
         turned(view.page());
     }
 

@@ -42,16 +42,43 @@ final class Pdf implements Closeable {
     private final long size;
     private final char[] password;
     private final Context context = Deck.context();
-    private Link link;
+    private volatile Link link;
     private int count;
     private volatile boolean closed;
 
     /** The way to one process. */
-    private static final class Link implements ServiceConnection {
+    private final class Link implements ServiceConnection {
         private final CountDownLatch there = new CountDownLatch(1);
         private volatile IBinder binder;
-        /** The process ended by itself. */
-        volatile boolean dead;
+        private boolean bound, over;
+
+        /** False if Android doesn't start it, or if it was ended before. */
+        synchronized boolean bind() {
+            if (over) return false;
+            bound = true;
+            return context.bindIsolatedService(new Intent(context, PdfService.class), Context.BIND_AUTO_CREATE, "pdf" + NUMBER.incrementAndGet(), Runnable::run, this);
+        }
+
+        /** Ends the process, also in the middle of a page. */
+        void end() {
+            synchronized (this) {
+                if (over) return;
+                over = true;
+                if (!bound) return;
+            }
+            IBinder b = binder;
+            if (b != null) {
+                Parcel in = Parcel.obtain();
+                try {
+                    b.transact(PdfService.END, in, null, Binder.FLAG_ONEWAY);
+                } catch (RemoteException e) {
+                    // It is gone already.
+                } finally {
+                    in.recycle();
+                }
+            }
+            context.unbindService(this);
+        }
 
         @Override
         public void onServiceConnected(ComponentName name, IBinder b) {
@@ -61,12 +88,10 @@ final class Pdf implements Closeable {
 
         @Override
         public void onServiceDisconnected(ComponentName name) {
-            dead = true;
         }
 
         @Override
         public void onBindingDied(ComponentName name) {
-            dead = true;
             there.countDown();
         }
 
@@ -81,32 +106,41 @@ final class Pdf implements Closeable {
         this.spot = spot;
         this.size = size;
         this.password = password;
+        Runnable end = this::close;
+        stop.onStop(end);
         try {
             connect(stop);
         } catch (IOException | RuntimeException e) {
             close();
             throw e;
+        } finally {
+            stop.forget(end);
         }
     }
 
     private void connect(Stop stop) throws IOException {
         Link l = new Link();
         link = l;
-        boolean bound = context.bindIsolatedService(new Intent(context, PdfService.class), Context.BIND_AUTO_CREATE, "pdf" + NUMBER.incrementAndGet(), Runnable::run, l);
+        boolean fine = false;
         try {
-            while (bound && !l.there.await(200, TimeUnit.MILLISECONDS)) stop.check();
+            boolean comes = l.bind();
+            while (comes && !l.there.await(200, TimeUnit.MILLISECONDS)) stop.check();
+            if (closed) throw new StoppedException();
+            if (l.binder == null) throw new SourceException(SourceException.Kind.UNSUPPORTED, "Android didn't start the process that draws PDF files.");
+            try (ParcelFileDescriptor file = file()) {
+                call(PdfService.OPEN, in -> {
+                    in.writeCharArray(password);
+                    file.writeToParcel(in, 0);
+                }, out -> {
+                    count = out.readInt();
+                    return null;
+                });
+            }
+            fine = true;
         } catch (InterruptedException e) {
             throw new StoppedException();
-        }
-        if (l.binder == null) throw new SourceException(SourceException.Kind.UNSUPPORTED, "Android didn't start the process that draws PDF files.");
-        try (ParcelFileDescriptor file = file()) {
-            call(PdfService.OPEN, in -> {
-                in.writeCharArray(password);
-                file.writeToParcel(in, 0);
-            }, out -> {
-                count = out.readInt();
-                return null;
-            });
+        } finally {
+            if (!fine) l.end();
         }
     }
 
@@ -140,7 +174,7 @@ final class Pdf implements Closeable {
     /** The same again in a new process if a page took the old one with it. The page itself then stays empty. */
     private void revive() throws IOException {
         if (closed || link.binder != null && link.binder.isBinderAlive()) return;
-        context.unbindService(link);
+        link.end();
         connect(Stop.NEVER);
     }
 
@@ -221,18 +255,6 @@ final class Pdf implements Closeable {
         closed = true;
         if (password != null) Arrays.fill(password, '\0');
         Link l = link;
-        if (l == null) return;
-        IBinder b = l.binder;
-        if (b != null) {
-            Parcel in = Parcel.obtain();
-            try {
-                b.transact(PdfService.END, in, null, Binder.FLAG_ONEWAY);
-            } catch (RemoteException e) {
-                // It is gone already.
-            } finally {
-                in.recycle();
-            }
-        }
-        context.unbindService(l);
+        if (l != null) l.end();
     }
 }

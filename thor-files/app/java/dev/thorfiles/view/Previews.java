@@ -13,6 +13,9 @@ import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.FileSource;
 import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.Stop;
+import dev.thorfiles.fs.StopSwitch;
+import dev.thorfiles.fs.StoppedException;
+import dev.thorfiles.ui.Work;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -27,8 +30,8 @@ final class Previews {
     private static final int HEAD = 1 << 17, MOST_PICTURE = 40 << 20;
     private static final String[] OFFICE = {"docProps/thumbnail.jpeg", "docProps/thumbnail.jpg", "docProps/thumbnail.png", "Thumbnails/thumbnail.png"};
     private static final int DARK = 24;
-    /** Each PDF file gets a process of its own. One after the other is enough. */
-    private static final Object PDF = new Object();
+    /** How long the first page of a PDF file may take, in milliseconds. The other small pictures wait for it. */
+    private static final int MOST_TIME = 3000;
 
     private interface Make {
         Bitmap from(Spot file, FileItem item, int size, Stop stop) throws IOException;
@@ -128,16 +131,24 @@ final class Previews {
     }
 
     private static Bitmap pdf(Spot file, FileItem item, int size, Stop stop) throws IOException {
-        synchronized (PDF) {
+        StopSwitch over = new StopSwitch();
+        Runnable end = over::stop;
+        stop.onStop(end);
+        Work.later(MOST_TIME, end);
+        try (Pdf p = new Pdf(file, item.size, null, over)) {
+            over.onStop(p::close);
+            if (p.count() == 0) return null;
+            float[] s = p.sizes(0, 1);
+            if (s[0] <= 0 || s[1] <= 0) return null;
+            float by = size / Math.max(s[0], s[1]);
+            int w = Math.max(1, Math.round(s[0] * by)), h = Math.max(1, Math.round(s[1] * by));
+            return p.draw(0, w, h, 0, 0, w, h);
+        } catch (StoppedException e) {
             stop.check();
-            try (Pdf p = new Pdf(file, item.size, null, stop)) {
-                if (p.count() == 0) return null;
-                float[] s = p.sizes(0, 1);
-                if (s[0] <= 0 || s[1] <= 0) return null;
-                float by = size / Math.max(s[0], s[1]);
-                int w = Math.max(1, Math.round(s[0] * by)), h = Math.max(1, Math.round(s[1] * by));
-                return p.draw(0, w, h, 0, 0, w, h);
-            }
+            return null;
+        } finally {
+            Work.never(end);
+            stop.forget(end);
         }
     }
 
