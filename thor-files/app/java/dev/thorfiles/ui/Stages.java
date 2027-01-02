@@ -1,7 +1,12 @@
 package dev.thorfiles.ui;
 
+import android.view.View;
+
+import dev.thorfiles.fs.Spot;
+
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 /** The stages that show, and the one that is in use: the last one that was touched or got a button. */
 public final class Stages {
@@ -10,6 +15,7 @@ public final class Stages {
     private static final List<Overlay> WAITING = new ArrayList<>();
     private static Stage front, focused;
     private static Runnable onUse;
+    private static Supplier<Spot> where = () -> null;
     private static boolean locked;
 
     private Stages() {
@@ -29,6 +35,22 @@ public final class Stages {
         onUse = r;
     }
 
+    /** Says in which folder or file the user is. Null if that is in no source. */
+    public static void where(Supplier<Spot> s) {
+        where = s;
+    }
+
+    static Spot where() {
+        return where.get();
+    }
+
+    /** Closes the menus and boxes that were opened in this source or in an archive that lies in it. It is locked now. */
+    public static void closeIn(String source) {
+        List<Overlay> all = new ArrayList<>(WAITING);
+        for (Stage s : ALL) all.addAll(s.overlays());
+        for (Overlay o : all) if (o.where != null && o.where.isIn(source)) o.close();
+    }
+
     /** The stage that is in use, or null while the app shows nothing. */
     public static Stage front() {
         return front;
@@ -46,15 +68,34 @@ public final class Stages {
         return new ArrayList<>(ALL);
     }
 
+    /** Brings a stage into use. To go to a view there, use {@link #use(View)}. */
     public static void use(Stage s) {
-        if (front == s || s == null) return;
-        Stage before = front;
+        if (front != s && ALL.contains(s)) bring(s, null);
+    }
+
+    /** Goes to this view, on whichever stage it is. What had the focus there before doesn't count any more. */
+    public static void use(View v) {
+        Stage s = Stage.of(v);
+        if (!ALL.contains(s)) return;
+        if (front == s) s.focus(v);
+        else bring(s, v);
+    }
+
+    /** Everyone hears of it only when the focus and the ring are where they belong. Without a view, the focus stays. */
+    private static void bring(Stage s, View focus) {
+        boolean ring = front != null && front.ring(false);
         front = s;
-        if (before != null && before.ringShows()) {
-            before.showRing(false);
-            s.showRing(true);
-        }
+        if (focus != null) s.quietly(focus);
+        if (ring) s.ring(true);
         if (onUse != null) onUse.run();
+    }
+
+    /** A finger is down on this stage, and the stage tells about it. True if anything is another way than before. */
+    static boolean touch(Stage s) {
+        if (!ALL.contains(s)) return false;
+        boolean ring = front != null && front.ring(false), news = ring || front != s;
+        front = s;
+        return news;
     }
 
     /** The activity of this stage shows from now on. */

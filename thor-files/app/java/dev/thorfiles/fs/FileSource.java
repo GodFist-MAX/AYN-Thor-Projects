@@ -16,7 +16,11 @@ import java.util.function.Consumer;
  * sentence for the user, without passwords. A call that {@link Stop} ended throws a {@link StoppedException}.
  */
 public interface FileSource extends Closeable {
-    /** The same after a restart, such as "device" or "smb-3f2a". The letters and digits at the start say who makes it again, see {@link Sources}. */
+    /**
+     * The same after a restart, such as "device" or "smb-3f2a". The letters and digits at the start say who makes it
+     * again, see {@link Sources}. A source that shows the inside of a file has the file in its id, as {@link Spot#save}
+     * writes it: "archive:6:device/a.zip". So {@link Spot#moved} finds it again when the file goes elsewhere.
+     */
     String id();
 
     /** What the path bar calls the top folder, such as "Internal storage" or "photos.zip". */
@@ -96,6 +100,24 @@ public interface FileSource extends Closeable {
     /** For a source that shows the inside of a file, such as an archive: that file. Null for a source of its own. */
     default Spot inside() {
         return null;
+    }
+
+    /**
+     * The folder on the device in which this source keeps its files, such as the one with the encrypted files of a vault.
+     * Null if there is none. {@link Sources#keptIn} finds the sources that a folder is about.
+     */
+    default File keptIn() {
+        return null;
+    }
+
+    /**
+     * Locks the source, and nobody can unlock it until what this returns is closed. It is for work on the folder
+     * {@link #keptIn} itself: changes that are made in an open vault while its folder is on the way would be lost. Waits as
+     * long as anybody holds {@link #busy}, so never call it while holding that. If {@link Stop} ends the waiting, nothing
+     * has changed. A source that is locked already stays so. One without a lock does nothing.
+     */
+    default Closeable lock(Stop stop) throws IOException {
+        return () -> { };
     }
 
     /**

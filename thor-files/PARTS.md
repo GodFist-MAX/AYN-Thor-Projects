@@ -79,13 +79,39 @@ Everything that holds files is a `FileSource`. Its comments say exactly what eac
 - A `Spot` is a source and a path in it. `save()` and `Spot.parse()` turn it into text and back, `hold()` and `release()` do the same as for its source.
 - `Volumes.all()` are the device's own volumes, each a source of its own, so a file never moves between volumes inside one source. `Volumes.spot(file)` finds the source and path of a real file, `source.file(path)` the real file of a path.
 - A card or a drive that is pulled out is gone from `Volumes.all()`, and the screens with a file of it close.
-- A source that shows the inside of a file says so with `inside()`.
+- A source that shows the inside of a file says so with `inside()`, and has the file in its id: `"archive:" + file.save()`. `spot.isIn(source id)` is true for everything in a source, also in an archive that lies there.
 - `commit()` returns when the file is on the storage for good: written, its size checked, renamed, and the folder's list written too. Until then it has a name for which `FileSink.isPart(name)` is true. After a crash, such files can be deleted.
 - A `SourceException` has a kind and one short sentence for the user. `StoppedException` means that the user stopped the work, so it is shown to nobody.
+- An archive hands on what the source around it throws. When the vault around it is locked, that is the vault's `LOCKED`, and the app then asks for the vault's password and not for the archive's.
+
+### Files that get another path
+
+`Events.moved(source, from, toSource, to)` comes after a file or folder was renamed or moved in the app. `Spot.moved(saved, …)` with the same four gives the new text for a `save()` from before, also for a file in the folder and for what is in an archive there. So whoever remembers a place keeps it:
+
+```java
+@Override
+public void moved(String source, String from, String toSource, String to) {
+    last = Spot.moved(last, source, from, toSource, to);
+}
+```
+
+A place that lies in a private source now must not be written down any more.
+
+### A source with its own folder on the device
+
+A vault keeps its encrypted files in a folder that the user can see, rename and move like any other. `keptIn()` names that folder, and `Sources.keptIn(folder)` finds the open sources that have theirs in a folder or anywhere below it. What is changed in an open vault while its folder is on the way would be lost. So the queue does this, with each source that it finds:
+
+1. Before the folder, or one above it, is renamed, moved, put into the trash or brought back, it calls `lock(stop)`. That waits for work that holds `busy()`, and then nobody can unlock the source again.
+2. It does its work, and tells `Events.moved`.
+3. It closes what `lock` returned. The source stays locked until the user unlocks it, now from its new place.
+
+It never copies or moves such a folder into the source that keeps its files there.
 
 ## Panes
 
 `Deck.front()` is the pane in use and `Deck.other()` the one across. A `Pane` says where it is, what is in it and what is marked, and can `go` somewhere. `Deck.show(folder)` and `Deck.showItem(file)` close all screens and go there.
+
+The pane in use is the one that was touched last or that has the ring. Everything around the panes, such as the tool bar, menus and boxes, acts on it and never changes it, whichever display they are on. An action therefore works with its `Pick` and not with the display that was touched. While a screen lies over the pane in use, the tools are for the other one.
 
 A pane never asks for a password by itself. After a start, and after a lock, it says "Locked" with a button, and the question comes when the user presses it or goes there.
 
@@ -101,14 +127,14 @@ Whatever changes files goes through `Registry.get().jobs()`. It asks about confl
 
 - For a folder that Android keeps closed, the pane asks the `Helper`. With a source from `forPath` it goes on there, and without one it shows `advice`.
 
-The tool bar holds the actions that the user picked, by their ids. `brief("Move")` is the word under the icon.
+The tool bar holds the actions that the user picked, by their ids. `brief("Move")` is the word under the icon. The button at its left end says for which pane the tools are, and the icons have the color of that pane.
 
 ## Screens
 
 A `Screen` covers the panes. `Deck.open(screen)` shows it, an `Opener` or a `Tool` makes it.
 
 - `attach(top, bottom)` builds the views. `bottom` is null in one-screen mode, and `top` can then be either display. It runs again when a display comes or goes, and when the colors or the text size change. So the screen's state lives in its fields, not in its views.
-- `both()` returning false leaves the other display as it is.
+- `both()` returning false leaves the other display as it is. `seen(first, second)` tells a screen which of its own two parts such a screen covers.
 - `press(Press)` gets the buttons of both displays first. `hints()` says what they do, for the line at the bottom.
 - `back()` is asked before it closes. Return false to ask about unsaved work, and call `close()` after the answer.
 - `save()` gives a short text with which it comes back after Android has ended the app.
@@ -189,7 +215,8 @@ The ring is the app's own. Every view that can be clicked gets it, and the D-pad
 - When something scrolls, the focus goes along to what can be seen. Nothing is pressed out of sight.
 - After a touch the ring is gone, and the first direction or A only brings it back.
 - Never take Android's own focus away with `clearFocus()`. Without it a window gets no buttons any more. `Field` knows how to end typing.
-- `stage.messagesAbove(bar)` keeps short messages off a bar at the bottom of your screen.
+- `Stages.use(view)` brings the user to a view, also on the other display.
+- `stage.messagesAbove(bar)` keeps short messages off a bar at the bottom of your screen. While a box or a menu is open, a new message stands at the top, and an older one lies behind it.
 
 ## Buttons
 
@@ -243,8 +270,10 @@ A source with `Can.PRIVATE`, such as a vault, leaves no traces outside:
 - Its trash lies inside it (`Can.TRASH`).
 - Before another app gets one of its files, the app asks.
 - A move into it ends with `Registry.get().remover()` for the original, if there is one, and then `Events.forget(source id, path)`. Whoever keeps something about files listens to that and deletes it.
-- When it is locked, `Events.locked(source id)` comes: rows, pictures, open files and the clipboard with anything of it go away at once.
-- Long work holds `source.busy()`, so that the source doesn't lock itself in the middle of it.
+- When it is locked, `Events.locked(source id)` comes: rows, pictures, open files and the clipboard with anything of it go away at once. The app closes the screens with `spot()` in it, and the menus and boxes that were opened there.
+- Long work holds `source.busy()`, so that the source doesn't lock itself in the middle of it. Who wants to move its folder waits for that too.
+
+The lock of the whole app is a `Gate`. While `isOn()` is true, Android's list of recent apps shows no picture of the app. Call `Deck.gate()` after the user has turned it on or off.
 
 ## Files from and for other apps
 

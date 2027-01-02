@@ -16,6 +16,14 @@ public final class Events {
         }
 
         /**
+         * A file or a folder has another path now, and so has everything in it: it was renamed or moved in the app. When a
+         * folder went to another volume, its files come before it, one by one. {@link Spot#moved} says what becomes of a
+         * path that somebody has written down.
+         */
+        default void moved(String source, String from, String toSource, String to) {
+        }
+
+        /**
          * The file or folder went to a private place. Whoever has kept something about it or about what is in it deletes
          * that: thumbnails, recent files, places in videos, drafts, sizes, searches, undo.
          */
@@ -39,6 +47,10 @@ public final class Events {
 
     public static void locked(String source) {
         for (Listener l : ALL) l.locked(source);
+    }
+
+    public static void moved(String source, String from, String toSource, String to) {
+        for (Listener l : ALL) l.moved(source, from, toSource, to);
     }
 
     public static void forget(String source, String path) {

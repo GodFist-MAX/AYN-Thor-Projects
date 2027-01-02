@@ -36,6 +36,10 @@ final class Tab {
             this.spot = spot;
             this.place = place;
         }
+
+        boolean isIn(String source) {
+            return spot != null && spot.isIn(source);
+        }
     }
 
     /** The pane that it is in. Swapping the panes changes it. */
@@ -271,13 +275,19 @@ final class Tab {
         return true;
     }
 
-    /** The source is locked now: everything that is known of it goes. Whoever has locked it doesn't want to be asked for the password at once. */
-    void forget() {
-        back.clear();
-        forward.clear();
+    /**
+     * The source is locked now, and everything that is known of it goes. A tab in it stays at its top folder. Whoever has
+     * locked it doesn't want to be asked for the password at once.
+     */
+    void lock(String source) {
+        back.removeIf(v -> v.isIn(source));
+        forward.removeIf(v -> v.isIn(source));
+        if (spot == null || !spot.isIn(source)) return;
+        Spot in = spot;
+        while (!in.source.id().equals(source)) in = in.source.inside();
         place = null;
         wanted = null;
-        show(new Spot(spot.source, "/"), false);
+        show(new Spot(in.source, "/"), false);
     }
 
     // What is in it.

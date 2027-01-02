@@ -70,6 +70,10 @@ public final class Stage extends FrameLayout {
     private final float density;
     private View focus;
     private boolean ringOn, fullScreen, wasInSight;
+    /** The message was there before the overlay in front opened, so it lies behind that. */
+    private boolean messageBehind;
+    /** The focus moves as a part of something that is told once it is over. */
+    private boolean quiet;
     private long glideStart;
     private final ViewTreeObserver.OnPreDrawListener follow = this::follow;
     private Runnable onFocus;
@@ -104,6 +108,7 @@ public final class Stage extends FrameLayout {
         setDescendantFocusability(FOCUS_BEFORE_DESCENDANTS);
         setDefaultFocusHighlightEnabled(false);
         setMotionEventSplittingEnabled(false);
+        setChildrenDrawingOrderEnabled(true);
         ringPaint.setStyle(Paint.Style.STROKE);
         edgePaint.setStyle(Paint.Style.STROKE);
         look();
@@ -230,6 +235,7 @@ public final class Stage extends FrameLayout {
     }
 
     private void tell() {
+        if (quiet) return;
         wasInSight = inSight();
         if (onFocus != null) onFocus.run();
     }
@@ -258,7 +264,7 @@ public final class Stage extends FrameLayout {
     /** The focus goes along with what can be seen after everything has moved. */
     private void along() {
         Rect at = new Rect(), r = new Rect();
-        if (!usable(focus) || !ringRect(focus, at)) return;
+        if (!stays(focus) || !ringRect(focus, at)) return;
         View in = hider(focus, at, false), best = null;
         if (in == null) return;
         int least = Integer.MAX_VALUE;
@@ -304,9 +310,11 @@ public final class Stage extends FrameLayout {
     // Overlays and messages.
 
     void add(Overlay o) {
+        messageBehind = true;
         overlays.add(o);
         o.put(this, focus);
-        setFocus(o.start(), null);
+        View v = o.start();
+        setFocus(v != null && v.isEnabled() ? v : null, null);
     }
 
     void remove(Overlay o, View before) {
@@ -321,6 +329,10 @@ public final class Stage extends FrameLayout {
     /** The overlay in front, or null. */
     public Overlay front() {
         return overlays.isEmpty() ? null : overlays.get(overlays.size() - 1);
+    }
+
+    List<Overlay> overlays() {
+        return new ArrayList<>(overlays);
     }
 
     /** Makes room at the bottom for the app's own keyboard, which comes as the overlay in front. 0 when it is gone. */
@@ -354,11 +366,22 @@ public final class Stage extends FrameLayout {
         low = bar;
     }
 
-    /** Shows one short message at the bottom, in place of the one before. Null takes it away. */
+    @Override
+    protected int getChildDrawingOrder(int count, int i) {
+        int a = indexOfChild(layers), b = indexOfChild(messages);
+        return !messageBehind || i != a && i != b ? i : a + b - i;
+    }
+
+    /**
+     * Shows one short message, in place of the one before. Null takes it away. It stands at the bottom, or at the top while
+     * an overlay is open, because its buttons are at the bottom.
+     */
     void message(View v) {
         messages.removeAllViews();
         if (v == null) return;
-        LayoutParams p = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        messageBehind = false;
+        boolean high = front() != null;
+        LayoutParams p = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, (high ? Gravity.TOP : Gravity.BOTTOM) | Gravity.CENTER_HORIZONTAL);
         int bottom = dp(72);
         if (low != null && low.isShown()) {
             rect.set(0, 0, low.getWidth(), low.getHeight());
@@ -367,7 +390,7 @@ public final class Stage extends FrameLayout {
         }
         p.setMargins(dp(16), dp(16), dp(16), bottom);
         messages.addView(v, p);
-        v.setTranslationY(dp(16));
+        v.setTranslationY(dp(high ? -16 : 16));
         v.setAlpha(0);
         v.animate().translationY(0).alpha(1).setDuration(140).start();
     }
@@ -396,6 +419,14 @@ public final class Stage extends FrameLayout {
     /** Gives a view the focus. The ring shows once the user presses a button. */
     public void focus(View v) {
         setFocus(v, null);
+    }
+
+    /** The same without telling. */
+    void quietly(View v) {
+        boolean before = quiet;
+        quiet = true;
+        setFocus(v, null);
+        quiet = before;
     }
 
     /** Where in there the focus is, for {@link #focusAt}. Null if it is somewhere else. */
@@ -429,23 +460,32 @@ public final class Stage extends FrameLayout {
 
     /** The ring around what has the focus shows while the user works with the buttons. */
     public void showRing(boolean on) {
-        if (ringOn == on) return;
+        if (ring(on)) tell();
+    }
+
+    /** The same without telling. True if it is another way now. */
+    boolean ring(boolean on) {
+        if (ringOn == on) return false;
         ringOn = on;
         if (on) along();
         if (on && focus instanceof PadView && usable(focus)) ((PadView) focus).ringShows();
         glideStart = 0;
         invalidate();
-        tell();
+        return true;
     }
 
     private void setFocus(View v, Press.Key way) {
+        setFocus(v, way, true);
+    }
+
+    private void setFocus(View v, Press.Key way, boolean show) {
         View old = focus;
         if (old != v && old instanceof PadView) ((PadView) old).leave();
         boolean had = old != null && old.isAttachedToWindow() && ringRect(old, from);
         focus = v;
         if (v != null) {
             if (v instanceof PadView && (v != old || way != null)) ((PadView) v).enter(way, had ? inside(from, v) : null);
-            reveal(v);
+            if (show) reveal(v);
         }
         if (ringOn && had && v != null) glide(from);
         invalidate();
@@ -494,9 +534,16 @@ public final class Stage extends FrameLayout {
         v.requestRectangleOnScreen(rect, false);
     }
 
-    /** Whether anything with the focus can still be seen. Views come and go without telling. */
     private boolean usable(View v) {
-        if (v == null || !v.isShown() || !v.isEnabled() || !v.isAttachedToWindow()) return false;
+        return stays(v) && v.isEnabled();
+    }
+
+    /**
+     * Whether what has the focus can still be seen. Views come and go without telling. A button that can't be used any more
+     * keeps it, such as one in a tool bar after it has done its work, or the focus would jump to another part of the display.
+     */
+    private boolean stays(View v) {
+        if (v == null || !v.isShown() || !v.isAttachedToWindow()) return false;
         for (ViewParent p = v.getParent(); p != null; p = p.getParent()) {
             if (p == root() || p == messages && front() == null) return true;
         }
@@ -510,7 +557,7 @@ public final class Stage extends FrameLayout {
 
     /** Puts the focus on the first thing there is if it got lost. */
     public void ensureFocus() {
-        if (usable(focus)) return;
+        if (stays(focus)) return;
         Overlay o = front();
         View v = o != null ? o.start() : first == null || cover.getVisibility() == VISIBLE ? null : first.get();
         if (!usable(v)) {
@@ -521,7 +568,8 @@ public final class Stage extends FrameLayout {
                 if (now) break;
             }
         }
-        if (v != null || focus != null) setFocus(v, null);
+        // Nobody sees the focus while there is no ring, so nothing may scroll for it.
+        if (v != null || focus != null) setFocus(v, null, ringOn);
     }
 
     /** Whether nothing on it can have the focus. */
@@ -699,6 +747,7 @@ public final class Stage extends FrameLayout {
     }
 
     private static void click(View v) {
+        if (!v.isEnabled()) return;
         v.setPressed(true);
         v.postDelayed(() -> v.setPressed(false), 90);
         v.performClick();
@@ -801,13 +850,18 @@ public final class Stage extends FrameLayout {
             toGrip(e);
             return true;
         }
-        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            Stages.use(this);
-            showRing(false);
-            View at = at((int) e.getX(), (int) e.getY());
-            if (at != null && at != focus) setFocus(at, null);
+        if (e.getActionMasked() != MotionEvent.ACTION_DOWN) return super.dispatchTouchEvent(e);
+        // The focus that this display had before says nothing about what was touched. So everyone hears of the touch only
+        // when the focus is there and the views know of it too.
+        boolean news = Stages.touch(this);
+        View at = at((int) e.getX(), (int) e.getY());
+        if (at != null && at != focus) {
+            quietly(at);
+            news = true;
         }
-        return super.dispatchTouchEvent(e);
+        boolean used = super.dispatchTouchEvent(e);
+        if (news) tell();
+        return used;
     }
 
     private View at(int x, int y) {
@@ -824,7 +878,7 @@ public final class Stage extends FrameLayout {
     @Override
     protected void dispatchDraw(Canvas c) {
         super.dispatchDraw(c);
-        if (!ringOn || !usable(focus) || !ringRect(focus, rect)) return;
+        if (!ringOn || !stays(focus) || !ringRect(focus, rect)) return;
         drawnAt.set(rect);
         // A list keeps the focus while its rows are on the way, but there is nothing to show it on.
         if (focus instanceof PadView && !((PadView) focus).takesFocus()) return;
