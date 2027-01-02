@@ -5,8 +5,15 @@ import static dev.thorfiles.Check.that;
 
 import dev.thorfiles.Check;
 import dev.thorfiles.Test;
+import dev.thorfiles.fs.DeviceSource;
+import dev.thorfiles.fs.EmptySource;
+import dev.thorfiles.fs.Events;
+import dev.thorfiles.fs.FileSource;
+import dev.thorfiles.fs.Sources;
+import dev.thorfiles.fs.Stop;
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayInputStream;
+import java.io.Closeable;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -15,6 +22,7 @@ import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
 import java.util.zip.ZipEntry;
@@ -81,6 +89,47 @@ public final class PiecesTest {
         same(name, p.file);
         same("x", p.text(5));
         that(m.next() == null, "the end");
+    }
+
+    /** A vault that is open in the app while a guest moves its folder would lose what is changed in it. */
+    @Test
+    public void openVaults() throws Exception {
+        File top = Check.folder();
+        that(new File(top, "a/vault/x").mkdirs() && new File(top, "b").mkdir(), "the folders");
+        List<String> news = Collections.synchronizedList(new ArrayList<>());
+        FileSource vault = Sources.put(new EmptySource("sharetest-vault", null) {
+            @Override
+            public File keptIn() {
+                return new File(top, "a/vault");
+            }
+
+            @Override
+            public Closeable lock(Stop stop) {
+                news.add("locked, folder " + (keptIn().isDirectory() ? "here" : "gone"));
+                return () -> news.add("unlocked, folder " + (keptIn().isDirectory() ? "here" : "gone"));
+            }
+        });
+        Closeable ears = Events.listen(new Events.Listener() {
+            @Override
+            public void moved(String source, String from, String toSource, String to) {
+                if (source.equals("sharetest")) news.add(from + " is " + to);
+            }
+        });
+        try {
+            InetAddress guest = InetAddress.getByName("10.0.0.1");
+            SharedFolder f = new SharedFolder(new DeviceSource("sharetest", "Test", top, null), "/", Rights.ALL, false);
+            f.move("/b", "/c", guest, Stop.NEVER);
+            same(List.of("/b is /c"), news);
+            f.move("/a", "/c/a", guest, Stop.NEVER);
+            same(List.of("/b is /c", "locked, folder here", "unlocked, folder gone", "/a is /c/a"), news);
+            f.move("/c/a", "/a", guest, Stop.NEVER);
+            news.clear();
+            f.delete("/a", guest, Stop.NEVER);
+            same(List.of("locked, folder here", "unlocked, folder gone"), news);
+        } finally {
+            ears.close();
+            Sources.drop(vault.id());
+        }
     }
 
     @Test

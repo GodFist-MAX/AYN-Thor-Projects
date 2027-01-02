@@ -7,10 +7,13 @@ import dev.thorfiles.fs.FileSink;
 import dev.thorfiles.fs.FileSource;
 import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.SourceException.Kind;
+import dev.thorfiles.fs.Sources;
 import dev.thorfiles.fs.Space;
 import dev.thorfiles.fs.Stop;
 import dev.thorfiles.net.Names;
+import dev.thorfiles.net.Wire;
 import java.io.Closeable;
+import java.io.File;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.nio.channels.SeekableByteChannel;
@@ -323,11 +326,12 @@ final class SharedFolder {
         String full = FilePath.join(folder(parent(to), who, stop).path, name);
         if (item.path.equals(full)) return;
         if (FilePath.isIn(item.path, full)) throw new SourceException(Kind.UNSUPPORTED, "A folder can't go into itself.");
-        source.move(item.path, full, stop);
+        whileLocked(item, stop, () -> source.move(item.path, full, stop));
         synchronized (taken) {
             InetAddress by = added.remove(item.path);
             if (by != null) added.put(full, by);
         }
+        Events.moved(source.id(), item.path, source.id(), full);
         changed(FilePath.parent(item.path));
         changed(FilePath.parent(full));
     }
@@ -337,7 +341,7 @@ final class SharedFolder {
         FileItem item = mayChange(path, who, stop);
         if (item.folder) needChange(); // Others can have put something into it.
         try {
-            remove(item, stop);
+            whileLocked(item, stop, () -> remove(item, stop));
         } finally {
             changed(FilePath.parent(item.path));
         }
@@ -355,6 +359,22 @@ final class SharedFolder {
             added.remove(item.path);
         }
         changed(FilePath.parent(item.path));
+    }
+
+    private interface Work {
+        void run() throws IOException;
+    }
+
+    /** What keeps its files in this folder, such as a vault that is open in the app, is locked until the work is done. */
+    private void whileLocked(FileItem item, Stop stop, Work work) throws IOException {
+        File folder = item.folder ? source.file(item.path) : null;
+        List<Closeable> locks = new ArrayList<>();
+        try {
+            if (folder != null) for (FileSource s : Sources.keptIn(folder)) locks.add(s.lock(stop));
+            work.run();
+        } finally {
+            for (Closeable c : locks) Wire.quiet(c);
+        }
     }
 
     /** Also takes what the guest doesn't see. A link goes, but what it leads to stays. */
