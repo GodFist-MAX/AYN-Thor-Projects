@@ -359,12 +359,12 @@ public final class ArchiveSource implements FileSource {
     }
 
     @Override
-    public void makeFolder(String path) throws IOException {
+    public void makeFolder(String path, Stop stop) throws IOException {
         throw fixed();
     }
 
     @Override
-    public void move(String from, String to) throws IOException {
+    public void move(String from, String to, Stop stop) throws IOException {
         throw fixed();
     }
 
@@ -374,12 +374,12 @@ public final class ArchiveSource implements FileSource {
     }
 
     @Override
-    public void delete(String path) throws IOException {
+    public void delete(String path, Stop stop) throws IOException {
         throw fixed();
     }
 
     @Override
-    public void setTime(String path, long modified) throws IOException {
+    public void setTime(String path, long modified, Stop stop) throws IOException {
         throw fixed();
     }
 
@@ -388,7 +388,7 @@ public final class ArchiveSource implements FileSource {
     }
 
     @Override
-    public Space space(String path) {
+    public Space space(String path, Stop stop) {
         return null;
     }
 

@@ -269,10 +269,10 @@ public final class ArchiveSourceTest {
     public void cantBeChanged() throws Exception {
         ArchiveSource s = open(source("a.zip", zip()));
         Check.fails(Kind.UNSUPPORTED, () -> s.write("/x", 1, false, Stop.NEVER));
-        Check.fails(Kind.UNSUPPORTED, () -> s.makeFolder("/x"));
-        Check.fails(Kind.UNSUPPORTED, () -> s.move("/folder", "/x"));
-        Check.fails(Kind.UNSUPPORTED, () -> s.delete("/folder/1.bin"));
-        Check.fails(Kind.UNSUPPORTED, () -> s.setTime("/folder", 1));
+        Check.fails(Kind.UNSUPPORTED, () -> s.makeFolder("/x", Stop.NEVER));
+        Check.fails(Kind.UNSUPPORTED, () -> s.move("/folder", "/x", Stop.NEVER));
+        Check.fails(Kind.UNSUPPORTED, () -> s.delete("/folder/1.bin", Stop.NEVER));
+        Check.fails(Kind.UNSUPPORTED, () -> s.setTime("/folder", 1, Stop.NEVER));
         Check.same(FILES, SourceContract.list(s, "/folder").size());
     }
 
