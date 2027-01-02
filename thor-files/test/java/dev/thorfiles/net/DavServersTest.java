@@ -91,9 +91,9 @@ public final class DavServersTest {
             long now = s.stat("/time.txt", Stop.NEVER).modified;
             that(Math.abs(now - System.currentTimeMillis()) < 60_000, "the time of a new file: " + now);
             that(s.can().contains(Can.SET_TIME), "it takes times");
-            s.setTime("/time.txt", 1_400_000_000_000L);
+            s.setTime("/time.txt", 1_400_000_000_000L, Stop.NEVER);
             same(1_400_000_000_000L, s.stat("/time.txt", Stop.NEVER).modified, "the time");
-            s.delete("/time.txt");
+            s.delete("/time.txt", Stop.NEVER);
         }
     }
 

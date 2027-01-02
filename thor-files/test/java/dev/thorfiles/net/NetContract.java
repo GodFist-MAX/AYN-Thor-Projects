@@ -4,6 +4,7 @@ import static dev.thorfiles.Check.fails;
 import static dev.thorfiles.Check.same;
 import static dev.thorfiles.Check.that;
 
+import dev.thorfiles.fs.Can;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FileSink;
 import dev.thorfiles.fs.FileSource;
@@ -40,12 +41,19 @@ final class NetContract {
         boolean hides;
         /** It leaves links out of its lists. */
         boolean noLinks;
+        /** An upload survives a break. */
+        boolean goesOn;
 
         static Limits names(String badInFiles, String badInFolders) {
             Limits l = new Limits();
             l.badInFiles = badInFiles;
             l.badInFolders = badInFolders;
             return l;
+        }
+
+        Limits goesOn() {
+            goesOn = true;
+            return this;
         }
     }
 
@@ -76,9 +84,10 @@ final class NetContract {
         NetContract c = new NetContract(maker, proxy, root, limits);
         boolean good = false;
         try {
-            c.s.makeFolder(c.top);
+            c.s.makeFolder(c.top, Stop.NEVER);
             SourceContract.writing(c.s, c.top);
             c.names();
+            c.times();
             c.anywhere();
             c.together();
             c.stopping();
@@ -117,13 +126,13 @@ final class NetContract {
         for (FileItem i : SourceContract.list(s, folder).values()) {
             try {
                 if (i.folder) clear(s, i.path);
-                else s.delete(i.path);
+                else s.delete(i.path, Stop.NEVER);
             } catch (SourceException e) {
                 // A write that was stopped removes its part in the background.
                 if (e.kind != Kind.NOT_FOUND || !FileSink.isPart(i.name)) throw e;
             }
         }
-        s.delete(folder);
+        s.delete(folder, Stop.NEVER);
     }
 
     private static boolean has(String name, String signs) {
@@ -134,7 +143,7 @@ final class NetContract {
         List<String> all = new ArrayList<>(Arrays.asList(NAMES));
         all.addAll(Arrays.asList(UNIX_NAMES));
         String folder = top + "/names";
-        s.makeFolder(folder);
+        s.makeFolder(folder, Stop.NEVER);
         for (String n : new ArrayList<>(all)) {
             byte[] data = n.getBytes(StandardCharsets.UTF_8);
             if (has(n, limits.badInFiles)) {
@@ -156,15 +165,15 @@ final class NetContract {
         for (String n : all) {
             String sub = folder + "/" + n + "_folder";
             if (has(n, limits.badInFolders)) {
-                fails(Kind.BAD_NAME, () -> s.makeFolder(sub));
+                fails(Kind.BAD_NAME, () -> s.makeFolder(sub, Stop.NEVER));
                 continue;
             }
-            s.makeFolder(sub);
+            s.makeFolder(sub, Stop.NEVER);
             write(s, sub + "/" + n, new byte[] {1}, false);
             that(SourceContract.list(s, sub).containsKey(n) || limits.hides && n.startsWith("."), "in a folder with a name like " + n);
-            s.move(sub + "/" + n, sub + "/" + n + "2");
-            s.delete(sub + "/" + n + "2");
-            s.delete(sub);
+            s.move(sub + "/" + n, sub + "/" + n + "2", Stop.NEVER);
+            s.delete(sub + "/" + n + "2", Stop.NEVER);
+            s.delete(sub, Stop.NEVER);
         }
     }
 
@@ -196,7 +205,7 @@ final class NetContract {
                     write(s, p, data, false);
                     that(Arrays.equals(data, SourceContract.read(s, p)), p);
                     SourceContract.list(s, top);
-                    s.delete(p);
+                    s.delete(p, Stop.NEVER);
                 } catch (Throwable e) {
                     bad.set(e);
                 }
@@ -206,6 +215,21 @@ final class NetContract {
         }
         for (Thread t : threads) t.join();
         if (bad.get() != null) throw new AssertionError(bad.get());
+    }
+
+    private void times() throws IOException {
+        long t = 1_234_567_890_000L;
+        for (boolean replace : new boolean[] {false, true}) {
+            try (FileSink out = s.write(top + "/time.txt", 3, replace, Stop.NEVER)) {
+                out.setTime(t);
+                out.write(new byte[] {1, 2, 3});
+                out.commit();
+            }
+            long got = s.stat(top + "/time.txt", Stop.NEVER).modified;
+            that(!s.can().contains(Can.SET_TIME) || Math.abs(got - t) <= 2000, "the time that came with the file: " + got);
+            t -= 86_400_000;
+        }
+        s.delete(top + "/time.txt", Stop.NEVER);
     }
 
     private void stopping() throws IOException {
@@ -254,11 +278,24 @@ final class NetContract {
         try (FileSource far = maker.make(proxy)) {
             same(null, far.stat(p, Stop.NEVER), "before");
             proxy.cutUp.set(1_500_000);
-            fails(Kind.OFFLINE, () -> write(far, p, data, false));
-            same(null, s.stat(p, Stop.NEVER), "the cut file");
-            proxy.cutUp.set(Long.MAX_VALUE);
-            write(far, p, data, false);
-            that(Arrays.equals(data, SourceContract.read(s, p)), "the second try");
+            if (limits.goesOn) {
+                write(far, p, data, false);
+                that(proxy.cutUp.get() > 1L << 50, "the connection was cut");
+                that(Arrays.equals(data, SourceContract.read(s, p)), "the upload goes on after a break");
+                proxy.refuse = true;
+                proxy.cutUp.set(1_500_000);
+                fails(Kind.OFFLINE, () -> write(far, top + "/cut2.bin", data, false));
+                proxy.refuse = false;
+                same(null, s.stat(top + "/cut2.bin", Stop.NEVER), "the cut file");
+                write(far, top + "/cut2.bin", data, false);
+                that(Arrays.equals(data, SourceContract.read(s, top + "/cut2.bin")), "the second try");
+            } else {
+                fails(Kind.OFFLINE, () -> write(far, p, data, false));
+                same(null, s.stat(p, Stop.NEVER), "the cut file");
+                proxy.cutUp.set(Long.MAX_VALUE);
+                write(far, p, data, false);
+                that(Arrays.equals(data, SourceContract.read(s, p)), "the second try");
+            }
             for (int i = 0; SourceContract.list(s, top).keySet().stream().anyMatch(FileSink::isPart); i++) {
                 that(i < 50, "left over: " + SourceContract.list(s, top).keySet());
                 Thread.sleep(100);
@@ -274,7 +311,7 @@ final class NetContract {
             fails(Kind.OFFLINE, () -> read(c, 3_000_000, 1_000_000));
             fails(Kind.OFFLINE, () -> far.stat(top, Stop.NEVER));
             fails(Kind.OFFLINE, () -> far.list(top, i -> { }, Stop.NEVER));
-            fails(Kind.OFFLINE, () -> far.move(top + "/a", top + "/b"));
+            fails(Kind.OFFLINE, () -> far.move(top + "/a", top + "/b", Stop.NEVER));
             proxy.refuse = false;
             that(far.stat(top, Stop.NEVER) != null, "back again");
             same(10, read(c, 3_000_000, 10).length, "the open file goes on");
@@ -322,7 +359,7 @@ final class NetContract {
             }
             System.out.printf("      read %d MB/s%n", (1L << 30) * 1000 / (System.nanoTime() - start));
         }
-        s.delete(p);
+        s.delete(p, Stop.NEVER);
     }
 
     /** What the container's start script puts there. */

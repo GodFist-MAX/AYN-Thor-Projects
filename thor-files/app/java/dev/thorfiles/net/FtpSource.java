@@ -429,6 +429,7 @@ public final class FtpSource extends NetSource implements Pool.Maker<FtpLink> {
         private final Wire.Hold hold;
         private final Wire.Guard guard;
         private long count;
+        private long time = -1;
         private boolean ended;
 
         Sink(FtpLink link, OutputStream out, String path, String part, long size, boolean replace, Stop stop) {
@@ -475,6 +476,16 @@ public final class FtpSource extends NetSource implements Pool.Maker<FtpLink> {
         }
 
         @Override
+        public void setTime(long modified) {
+            time = modified;
+        }
+
+        @Override
+        public String part() {
+            return part;
+        }
+
+        @Override
         public void commit() throws IOException {
             if (ended) throw new IOException("Closed");
             ended = true;
@@ -484,6 +495,10 @@ public final class FtpSource extends NetSource implements Pool.Maker<FtpLink> {
                 if (!r.good()) throw FtpLink.refused(r, path);
                 long there = size(link, part);
                 if (count < size || there >= 0 && there != count) throw cut(path);
+                if (time >= 0) sendTime(link, part, time);
+                // From here on, a stop could leave the old file without its name.
+                hold.close();
+                stop.check();
                 place(link, part, path, replace);
                 placed = true;
             } catch (IOException e) {
@@ -510,19 +525,23 @@ public final class FtpSource extends NetSource implements Pool.Maker<FtpLink> {
 
         private void discard() {
             if (!link.ready()) link.abort();
-            if (link.ready()) {
-                try {
-                    link.ask("DELE", part);
-                    return;
-                } catch (IOException e) {
-                    // Then on another connection.
-                }
-            }
-            sweep(() -> {
-                FtpLink.Reply r = with(Stop.NEVER, true, other -> other.ask("DELE", part));
-                return r.good() ? Left.GONE : r.code / 100 == 5 ? Left.NOTHING_THERE : Left.STILL_THERE;
-            }, false);
+            remove(link, part);
         }
+    }
+
+    private void remove(FtpLink link, String file) {
+        if (link.ready()) {
+            try {
+                link.ask("DELE", file);
+                return;
+            } catch (IOException e) {
+                // Then on another connection.
+            }
+        }
+        sweep(() -> {
+            FtpLink.Reply r = with(Stop.NEVER, true, other -> other.ask("DELE", file));
+            return r.good() ? Left.GONE : r.code / 100 == 5 ? Left.NOTHING_THERE : Left.STILL_THERE;
+        }, false);
     }
 
     private static long size(FtpLink link, String path) throws IOException {
@@ -537,16 +556,29 @@ public final class FtpSource extends NetSource implements Pool.Maker<FtpLink> {
         FtpLink.Reply r = rename(link, part, path);
         if (r.good()) return;
         if (old == null) throw FtpLink.refused(r, path);
-        // This server doesn't rename over a file, so the old one steps aside first.
-        String aside = FilePath.join(FilePath.parent(path), FileSink.partName());
-        FtpLink.Reply away = rename(link, path, aside);
-        if (!away.good()) throw FtpLink.refused(away, path);
-        r = rename(link, part, path);
-        if (!r.good()) {
-            rename(link, aside, path);
-            throw FtpLink.refused(r, path);
-        }
-        link.ask("DELE", aside);
+        // This server doesn't rename over a file.
+        swap(part, path, true, new Mover() {
+            @Override
+            public boolean there(String p) throws IOException {
+                return on(link, l -> stat(l, p)) != null;
+            }
+
+            @Override
+            public void move(String from, String to) throws IOException {
+                FtpLink.Reply r = on(link, l -> rename(l, from, to));
+                if (!r.good()) throw FtpLink.refused(r, to);
+            }
+
+            @Override
+            public void remove(String p) throws IOException {
+                on(link, l -> l.ask("DELE", p));
+            }
+        });
+    }
+
+    /** Uses this connection as long as it works, and another one after that. */
+    private <T> T on(FtpLink link, Job<T> job) throws IOException {
+        return link.ready() ? job.on(link) : with(Stop.NEVER, true, job);
     }
 
     private static FtpLink.Reply rename(FtpLink link, String from, String to) throws IOException {
@@ -555,9 +587,9 @@ public final class FtpSource extends NetSource implements Pool.Maker<FtpLink> {
     }
 
     @Override
-    public void makeFolder(String path) throws IOException {
+    public void makeFolder(String path, Stop stop) throws IOException {
         String p = clean(path);
-        with(Stop.NEVER, false, link -> {
+        with(stop, false, link -> {
             FtpLink.Reply r = link.ask("MKD", p);
             if (r.good()) return null;
             if (stat(link, p) != null) throw exists(p);
@@ -567,11 +599,11 @@ public final class FtpSource extends NetSource implements Pool.Maker<FtpLink> {
     }
 
     @Override
-    public void move(String from, String to) throws IOException {
+    public void move(String from, String to, Stop stop) throws IOException {
         String f = clean(from), t = clean(to);
         if (f.equals(t)) return;
-        if (taken(f, t)) throw exists(t);
-        with(Stop.NEVER, false, link -> {
+        if (taken(f, t, stop)) throw exists(t);
+        with(stop, false, link -> {
             link.folder = null;
             FtpLink.Reply r = rename(link, f, t);
             if (r.good()) return null;
@@ -582,9 +614,9 @@ public final class FtpSource extends NetSource implements Pool.Maker<FtpLink> {
     }
 
     @Override
-    public void delete(String path) throws IOException {
+    public void delete(String path, Stop stop) throws IOException {
         String p = clean(path);
-        boolean folder = with(Stop.NEVER, false, link -> {
+        boolean folder = with(stop, false, link -> {
             FtpLink.Reply r = link.ask("DELE", p);
             if (r.good()) return false;
             FileItem item = stat(link, p);
@@ -594,8 +626,8 @@ public final class FtpSource extends NetSource implements Pool.Maker<FtpLink> {
         });
         if (!folder) return;
         // Some servers delete a folder with everything in it.
-        if (!empty(p)) throw notEmpty(p);
-        with(Stop.NEVER, false, link -> {
+        if (!empty(p, stop)) throw notEmpty(p);
+        with(stop, false, link -> {
             if (!folder(link, "/")) link.folder = null;
             FtpLink.Reply r = link.ask("RMD", p);
             if (!r.good()) throw FtpLink.refused(r, p);
@@ -604,14 +636,17 @@ public final class FtpSource extends NetSource implements Pool.Maker<FtpLink> {
     }
 
     @Override
-    public void setTime(String path, long modified) throws IOException {
+    public void setTime(String path, long modified, Stop stop) throws IOException {
         String p = clean(path);
-        with(Stop.NEVER, true, link -> {
-            FtpLink.Reply r = link.ask(link.has("MFMT") ? "MFMT" : "MDTM", FtpList.stamp(modified) + " " + p);
-            if (r.good()) return null;
+        with(stop, true, link -> {
+            if (sendTime(link, p, modified)) return null;
             if (stat(link, p) == null) throw missing(p);
             throw new SourceException(Kind.UNSUPPORTED, "This server keeps its own times.");
         });
+    }
+
+    private static boolean sendTime(FtpLink link, String path, long modified) throws IOException {
+        return link.ask(link.has("MFMT") ? "MFMT" : "MDTM", FtpList.stamp(modified) + " " + path).good();
     }
 
     @Override

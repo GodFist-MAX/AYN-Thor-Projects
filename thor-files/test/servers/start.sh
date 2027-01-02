@@ -112,24 +112,58 @@ echo "tester:$HASH:1500:1500::/data/./::::::::::::" > /etc/pure-ftpd/passwd
 /opt/pureftpd/usr/sbin/pure-ftpd -S 2141 -l puredb:/etc/pure-ftpd/pureftpd.pdb -p 30120:30139 -E -A -c 50 -C 50 \
   -Y 1 -2 /etc/certs/server.pem &
 
-# --- SSH on 2222 (password and key)
+# --- SSH on 2222 (password and key), 2223 (only as an answer to a question, other key, changes its keys all the time)
+#     and 2224 (only with a key, and its own one is RSA). The tests fetch their keys from /data2/keys.
 ssh-keygen -A >/dev/null
-mkdir -p /etc/sshkeys
-touch /etc/sshkeys/tester
-[ -f /keys/authorized_keys ] && cp /keys/authorized_keys /etc/sshkeys/tester
-chmod 644 /etc/sshkeys/tester
-cat > /etc/ssh/sshd_test <<CONF
-Port 2222
-PasswordAuthentication yes
-KbdInteractiveAuthentication no
-PubkeyAuthentication yes
+mkdir -p /data2/keys
+cd /data2/keys
+if [ ! -f authorized_keys ]; then
+  ssh-keygen -q -t ed25519 -N '' -C '' -f ed25519
+  ssh-keygen -q -t ed25519 -N 'green tea' -C '' -f ed25519-password
+  ssh-keygen -q -t rsa -b 3072 -m PEM -N '' -C '' -f rsa-pem
+  ssh-keygen -q -t rsa -b 2048 -N 'green tea' -C '' -f rsa-password
+  ssh-keygen -q -t ecdsa -b 256 -N '' -C '' -f ecdsa
+  ssh-keygen -q -t ed25519 -N '' -C '' -f stranger
+  echo 'green tea' > /tmp/word
+  puttygen ed25519 -O private -o putty.ppk --new-passphrase /tmp/word
+  cat ed25519.pub ed25519-password.pub rsa-pem.pub rsa-password.pub ecdsa.pub > authorized_keys
+  ssh-keygen -q -t ed25519 -N '' -f /etc/ssh/other_key
+fi
+chown -R tester:tester /data2/keys
+ssh_conf() {
+  cat > "/etc/ssh/sshd_test_$1" <<CONF
+Port $1
 UsePAM yes
-AuthorizedKeysFile /etc/sshkeys/%u
+AuthorizedKeysFile /data2/keys/authorized_keys
 StrictModes no
 MaxStartups 100
-Subsystem sftp internal-sftp
+PidFile /run/sshd-$1.pid
+$2
 CONF
-/usr/sbin/sshd -f /etc/ssh/sshd_test
+  /usr/sbin/sshd -f "/etc/ssh/sshd_test_$1"
+}
+ssh_conf 2222 "PasswordAuthentication yes
+KbdInteractiveAuthentication no
+Subsystem sftp internal-sftp"
+ssh_conf 2223 "PasswordAuthentication no
+KbdInteractiveAuthentication yes
+PubkeyAuthentication no
+HostKey /etc/ssh/other_key
+RekeyLimit 3M
+Subsystem sftp /usr/lib/openssh/sftp-server"
+ssh_conf 2224 "PasswordAuthentication no
+KbdInteractiveAuthentication no
+HostKey /etc/ssh/ssh_host_rsa_key
+Subsystem sftp internal-sftp"
+
+# --- SFTP without OpenSSH: ProFTPD on 2134, rclone on 2225
+cp /etc/ssh/ssh_host_ed25519_key /etc/ssh/ssh_host_rsa_key /etc/certs/ && chmod 600 /etc/certs/ssh_host_*
+proftpd_conf 2134 30140 30141 "LoadModule mod_sftp.c
+SFTPEngine on
+SFTPHostKey /etc/certs/ssh_host_rsa_key
+SFTPHostKey /etc/certs/ssh_host_ed25519_key
+SFTPAuthMethods password"
+su tester -c "HOME=/tmp rclone serve sftp /data --addr :2225 --user tester --pass '$PASS' --log-file /tmp/rclone-sftp.log" &
 
 # --- SMB on 4445 (encryption possible) and 4446 (encryption required)
 smb_conf() {

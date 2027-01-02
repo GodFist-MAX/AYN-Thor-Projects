@@ -365,6 +365,7 @@ public final class DavSource extends NetSource {
         private final long size;
         private final boolean replace;
         private final Stop stop;
+        private long time = -1;
         private boolean ended;
         private boolean lost;
 
@@ -395,6 +396,16 @@ public final class DavSource extends NetSource {
         }
 
         @Override
+        public void setTime(long modified) {
+            time = modified;
+        }
+
+        @Override
+        public String part() {
+            return part;
+        }
+
+        @Override
         public void commit() throws IOException {
             if (ended) throw new IOException("Closed");
             ended = true;
@@ -404,9 +415,12 @@ public final class DavSource extends NetSource {
                 try (Http.Answer a = up.finish()) {
                     if (a.status / 100 != 2) throw why(a, path);
                 }
-                if (times == null) times = tryTime(part);
+                Boolean takes = times;
+                if (time >= 0 && !Boolean.FALSE.equals(takes)) sendTime(part, time, stop);
+                else if (takes == null) times = tryTime(part, stop);
                 FileItem there = stat(part, stop);
                 if (there == null || there.size >= 0 && there.size != up.count()) throw cut(path);
+                if (time >= 0 && takes == null) times = Math.abs(there.modified - time) <= 2000;
                 place(part, path, false, replace, stop);
                 placed = true;
             } catch (IOException e) {
@@ -441,11 +455,11 @@ public final class DavSource extends NetSource {
     }
 
     @Override
-    public void makeFolder(String path) throws IOException {
+    public void makeFolder(String path, Stop stop) throws IOException {
         String p = clean(path);
         // Some servers say yes to a folder that is there already.
-        if (stat(p, Stop.NEVER) != null) throw exists(p);
-        try (Http.Answer a = http.ask(new Http.Request("MKCOL", address(p, true, Stop.NEVER)), Stop.NEVER)) {
+        if (stat(p, stop) != null) throw exists(p);
+        try (Http.Answer a = http.ask(new Http.Request("MKCOL", address(p, true, stop)), stop)) {
             if (a.status / 100 == 2) return;
             if (a.status == 405) throw exists(p);
             throw why(a, p);
@@ -453,18 +467,19 @@ public final class DavSource extends NetSource {
     }
 
     @Override
-    public void move(String from, String to) throws IOException {
+    public void move(String from, String to, Stop stop) throws IOException {
         String f = clean(from), t = clean(to);
         if (f.equals(t)) return;
-        FileItem item = stat(f, Stop.NEVER);
+        FileItem item = stat(f, stop);
         if (item == null) throw missing(f);
-        if (taken(f, t)) throw exists(t);
-        if (stat(FilePath.parent(t), Stop.NEVER) == null) throw missing(FilePath.parent(t));
+        if (taken(f, t, stop)) throw exists(t);
+        if (stat(FilePath.parent(t), stop) == null) throw missing(FilePath.parent(t));
         try {
-            place(f, t, item.folder, false, Stop.NEVER);
+            place(f, t, item.folder, false, stop);
         } catch (SourceException e) {
             if (e.kind != Kind.EXISTS || !f.equalsIgnoreCase(t)) throw e;
-            // Only the case differs, and this server finds the file itself at its new name. So it goes through a third.
+            // Only the case differs, and this server finds the file itself at its new name. So it goes through a third,
+            // and a stop can't leave it there.
             String between = t + " (new name)";
             place(f, between, item.folder, false, Stop.NEVER);
             try {
@@ -505,50 +520,53 @@ public final class DavSource extends NetSource {
     }
 
     @Override
-    public void delete(String path) throws IOException {
+    public void delete(String path, Stop stop) throws IOException {
         String p = clean(path);
-        FileItem item = stat(p, Stop.NEVER);
+        FileItem item = stat(p, stop);
         if (item == null) throw missing(p);
         // The server would delete a folder with everything in it.
-        if (item.folder && !empty(p)) throw notEmpty(p);
-        order(new Http.Request("DELETE", address(p, item.folder, Stop.NEVER)), p, Stop.NEVER);
+        if (item.folder && !empty(p, stop)) throw notEmpty(p);
+        order(new Http.Request("DELETE", address(p, item.folder, stop)), p, stop);
     }
 
     // --- Times and space
 
     /** Nextcloud, ownCloud and rclone take a file's time in this way. WebDAV itself has none. */
-    private boolean sendTime(String path, long modified) throws IOException {
-        Http.Request r = new Http.Request("PROPPATCH", address(path, false, Stop.NEVER)).body("application/xml; charset=utf-8",
+    private boolean sendTime(String path, long modified, Stop stop) throws IOException {
+        Http.Request r = new Http.Request("PROPPATCH", address(path, false, stop)).body("application/xml; charset=utf-8",
             "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<propertyupdate xmlns=\"DAV:\"><set><prop><lastmodified>"
             + Math.floorDiv(modified, 1000L) + "</lastmodified></prop></set></propertyupdate>");
-        try (Http.Answer a = http.ask(r, Stop.NEVER)) {
+        try (Http.Answer a = http.ask(r, stop)) {
             if (a.status == 404) throw missing(path);
-            if (a.status / 100 != 2) return false;
+            return a.status / 100 == 2;
         }
-        // Many servers only store the value, without any effect on the file.
-        FileItem now = stat(path, Stop.NEVER);
+    }
+
+    /** Many servers only store the value, without any effect on the file. */
+    private boolean timeIs(String path, long modified, Stop stop) throws IOException {
+        FileItem now = stat(path, stop);
         return now != null && Math.abs(now.modified - modified) <= 2000;
     }
 
-    private boolean tryTime(String path) throws IOException {
-        long now = System.currentTimeMillis();
-        if (!sendTime(path, now - 7_777_000)) return false;
-        sendTime(path, now);
+    private boolean tryTime(String path, Stop stop) throws IOException {
+        long now = System.currentTimeMillis(), before = now - 7_777_000;
+        if (!sendTime(path, before, stop) || !timeIs(path, before, stop)) return false;
+        sendTime(path, now, stop);
         return true;
     }
 
     @Override
-    public void setTime(String path, long modified) throws IOException {
+    public void setTime(String path, long modified, Stop stop) throws IOException {
         String p = clean(path);
-        if (Boolean.FALSE.equals(times) || !sendTime(p, modified)) {
+        if (Boolean.FALSE.equals(times) || !sendTime(p, modified, stop) || times == null && !timeIs(p, modified, stop)) {
             throw new SourceException(Kind.UNSUPPORTED, "This server keeps its own times.");
         }
         times = true;
     }
 
     @Override
-    public Space space(String path) throws IOException {
-        DavAnswer.Entry e = entry(clean(path), ASK_SPACE, Stop.NEVER);
+    public Space space(String path, Stop stop) throws IOException {
+        DavAnswer.Entry e = entry(clean(path), ASK_SPACE, stop);
         return e == null || e.free < 0 || e.used < 0 || e.free + e.used == 0 ? null : new Space(e.free + e.used, e.free);
     }
 

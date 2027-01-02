@@ -54,7 +54,7 @@ abstract class NetSource implements FileSource {
     }
 
     @Override
-    public Space space(String path) throws IOException {
+    public Space space(String path, Stop stop) throws IOException {
         return null;
     }
 
@@ -76,20 +76,70 @@ abstract class NetSource implements FileSource {
     }
 
     /** Whether something else is at the place where {@code from} should go. */
-    boolean taken(String from, String to) throws IOException {
-        if (stat(to, Stop.NEVER) == null) return false;
+    boolean taken(String from, String to, Stop stop) throws IOException {
+        if (stat(to, stop) == null) return false;
         if (!from.equalsIgnoreCase(to)) return true;
         // Only the case differs. Where the server doesn't tell these names apart, the file found is the one to rename.
         boolean[] found = {false};
         String name = FilePath.name(to);
-        list(FilePath.parent(to), item -> found[0] |= item.name.equals(name), Stop.NEVER);
+        list(FilePath.parent(to), item -> found[0] |= item.name.equals(name), stop);
         return found[0];
     }
 
-    boolean empty(String folder) throws IOException {
+    boolean empty(String folder, Stop stop) throws IOException {
         boolean[] some = {false};
-        list(folder, item -> some[0] = true, Stop.NEVER);
+        list(folder, item -> some[0] = true, stop);
         return !some[0];
+    }
+
+    /** What {@link #swap} needs from a server. */
+    interface Mover {
+        boolean there(String path) throws IOException;
+
+        /** Fails if something is at the new place. */
+        void move(String from, String to) throws IOException;
+
+        void remove(String path) throws IOException;
+    }
+
+    /**
+     * Gives a finished file its real name, on a server that doesn't rename over a file. An old file with that name steps
+     * aside first, under a name that shows, and comes back if the new one can't take its place.
+     */
+    void swap(String part, String path, boolean replace, Mover m) throws IOException {
+        if (!m.there(path)) {
+            try {
+                m.move(part, path);
+            } catch (IOException e) {
+                if (m.there(path)) throw exists(path);
+                throw e;
+            }
+            return;
+        }
+        if (!replace) throw exists(path);
+        String aside = path + " (old)";
+        for (int i = 2; m.there(aside); i++) aside = path + " (old " + i + ")";
+        String old = aside;
+        m.move(path, old);
+        boolean placed = false;
+        try {
+            m.move(part, path);
+            placed = true;
+        } finally {
+            if (!placed) {
+                sweep(() -> {
+                    if (!m.there(old)) return Left.GONE;
+                    if (m.there(path)) return Left.STILL_THERE;
+                    m.move(old, path);
+                    return Left.GONE;
+                }, true);
+            }
+        }
+        sweep(() -> {
+            if (!m.there(old)) return Left.GONE;
+            m.remove(old);
+            return Left.GONE;
+        }, true);
     }
 
     /**

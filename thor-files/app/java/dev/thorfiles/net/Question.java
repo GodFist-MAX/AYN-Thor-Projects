@@ -16,7 +16,9 @@ public final class Question extends SourceException {
         /** The SSH server shows another key than the one that the user checked. */
         CHANGED_KEY,
         /** Android doesn't trust the certificate. */
-        CERTIFICATE
+        CERTIFICATE,
+        /** Something about this server has to be changed first, such as a missing user name or a key that it refuses. */
+        SETTINGS
     }
 
     public final Ask ask;
@@ -74,6 +76,10 @@ public final class Question extends SourceException {
             fingerprint, why, answer, before);
     }
 
+    public static Question settings(Server server, String why) {
+        return new Question(Ask.SETTINGS, server, why, "", "", "", "");
+    }
+
     /** Puts the user's yes into the saved server. */
     public void accept(Server server) {
         switch (ask) {
@@ -82,7 +88,8 @@ public final class Question extends SourceException {
             case CHANGED_KEY: server.hostKey = answer; break;
             case CERTIFICATE: server.certificate = answer; break;
             case PASSWORD:
-            case KEY_PASSWORD: break;
+            case KEY_PASSWORD:
+            case SETTINGS: break;
             default: throw new AssertionError(ask);
         }
     }
