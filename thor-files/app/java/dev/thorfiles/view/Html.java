@@ -30,6 +30,8 @@ final class Html {
     private static final int MOST_DEEP = 400, MOST_TABLES = 4;
     private static final Set<String> BLOCKS = set("p div section article header footer main aside nav address figure figcaption center details summary fieldset legend form dl dt dd h1 h2 h3 h4 h5 h6 ul ol menu dir li blockquote "
             + "pre table caption body html hgroup search optgroup");
+    /** They end with everything in them. */
+    private static final Set<String> ROWS = set("tbody thead tfoot tr td th");
     private static final Set<String> SKIPPED = set("script style head template noembed noframes iframe object applet canvas select datalist textarea button audio video math-annotation annotation annotation-xml");
 
     private static Set<String> set(String words) {
@@ -39,7 +41,7 @@ final class Html {
     /** What an open tag changes, so that its end brings it back. */
     private static final class Frame {
         final String name;
-        int style, color, link, level, indent, quotes;
+        int style, color, link, level, indent, hang, quotes;
         /** The looks that the tag itself turned on. */
         int added;
         Doc.Kind kind;
@@ -180,6 +182,7 @@ final class Html {
         f.link = out.link;
         f.level = out.level;
         f.indent = out.indent;
+        f.hang = out.hang;
         f.quotes = out.quotes;
         f.kind = out.kind;
         f.align = out.align;
@@ -281,6 +284,7 @@ final class Html {
                 break;
             case "li":
                 item();
+                out.hang = 1;
                 break;
             case "a":
                 String href = t.get("href"), name = t.get("name");
@@ -311,6 +315,7 @@ final class Html {
         out.kind = Doc.Kind.TEXT;
         out.align = Doc.Align.START;
         out.indent = 0;
+        out.hang = 0;
         out.quotes = 0;
     }
 
@@ -419,7 +424,7 @@ final class Html {
         for (int i = open.size() - 1; i >= 0; i--) {
             Frame f = open.get(i);
             if (f.name.equals(n)) {
-                if (inside && !f.block) takeOut(i);
+                if (inside && !f.block && !ROWS.contains(n)) takeOut(i);
                 else while (open.size() > i) pop();
                 return;
             }
@@ -465,6 +470,7 @@ final class Html {
         out.link = f.link;
         out.level = f.level;
         out.indent = f.indent;
+        out.hang = f.hang;
         out.quotes = f.quotes;
         out.kind = f.kind;
         out.align = f.align;

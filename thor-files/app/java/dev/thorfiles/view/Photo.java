@@ -125,10 +125,26 @@ final class Photo {
     static Bitmap small(byte[] bytes, int size) {
         if (bytes == null || bytes.length == 0) return null;
         try {
-            return ((BitmapDrawable) new Photo(null).decode(ImageDecoder.createSource(ByteBuffer.wrap(bytes)), size, size, Long.MAX_VALUE, ImageDecoder.ALLOCATOR_SOFTWARE, false)).getBitmap();
+            return new Photo(null).inside(bytes, size, ImageDecoder.ALLOCATOR_SOFTWARE);
         } catch (IOException | RuntimeException | OutOfMemoryError e) {
             return null;
         }
+    }
+
+    interface Sized<T> {
+        /** width, height: of the picture itself. */
+        T of(Bitmap b, int width, int height);
+    }
+
+    /** The same for a picture that is drawn large, and with the size that it really has. */
+    static <T> T small(byte[] bytes, int size, Sized<T> out) throws IOException {
+        Photo p = new Photo(null);
+        Bitmap b = p.inside(bytes, size, ImageDecoder.ALLOCATOR_DEFAULT);
+        return out.of(b, p.width, p.height);
+    }
+
+    private Bitmap inside(byte[] bytes, int size, int where) throws IOException {
+        return ((BitmapDrawable) decode(ImageDecoder.createSource(ByteBuffer.wrap(bytes)), size, size, Long.MAX_VALUE, where, false)).getBitmap();
     }
 
     private boolean isDrawing() throws IOException {

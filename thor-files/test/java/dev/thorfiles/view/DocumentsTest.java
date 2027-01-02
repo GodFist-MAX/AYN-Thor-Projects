@@ -50,7 +50,10 @@ public final class DocumentsTest {
         String cell = "<w:tc><w:tcPr>%s</w:tcPr>" + p("%s") + "</w:tc>";
         docx("table 3\n| 0w2: a | 2h2: b \n| 0: c | 1: d \n", "<w:tbl><w:tr>" + String.format(cell, "<w:gridSpan w:val=\"2\"/>", "a") + String.format(cell, "<w:vMerge w:val=\"restart\"/>", "b") + "</w:tr><w:tr>"
                 + String.format(cell, "", "c") + String.format(cell, "", "d") + String.format(cell, "<w:vMerge/>", "") + "</w:tr></w:tbl>");
-        docx("table 1 heads 1\n| 0: x \n| 0: table 1 / | 0: in \nend\n", "<w:tbl><w:tr><w:trPr><w:tblHeader/></w:trPr><w:tc>" + p("x") + "</w:tc></w:tr><w:tr><w:tc><w:tbl><w:tr><w:tc>" + p("in") + "</w:tc></w:tr></w:tbl><w:p/></w:tc></w:tr></w:tbl>" + p("end"));
+        String two = String.format(cell, "", "in") + String.format(cell, "", "side");
+        docx("table 2 heads 1\n| 0: x | 1: y \n| 0: table 2 / | 0: in | 1: side | 1: z \nend\n", "<w:tbl><w:tr><w:trPr><w:tblHeader/></w:trPr>" + String.format(cell, "", "x") + String.format(cell, "", "y")
+                + "</w:tr><w:tr><w:tc><w:tbl><w:tr>" + two + "</w:tr></w:tbl><w:p/></w:tc>" + String.format(cell, "", "z") + "</w:tr></w:tbl>" + p("end"));
+        docx("in a frame\nend\n", "<w:tbl><w:tr>" + String.format(cell, "", "in a frame") + "</w:tr></w:tbl>" + p("end"));
     }
 
     @Test

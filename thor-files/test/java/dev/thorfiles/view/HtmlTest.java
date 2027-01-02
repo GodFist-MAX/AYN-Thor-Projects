@@ -52,7 +52,8 @@ public final class HtmlTest {
         check("<ul><li>a<li>b<ol start=3><li>c</li><li>d</ol><li>e</ul>f", "\u2022 a\n\u2022 b\n  3. c\n  4. d\n\u2022 e\nf\n");
         check("<blockquote><p>a</p><blockquote>b</blockquote></blockquote>c", "> a\n> > b\nc\n");
         check("<dl><dt>a<dd>b<dt>c</dl>", "{b:a}\n  b\n{b:c}\n");
-        check("<ul><li><p>a</p><p>b</p></li></ul>", "\u2022 a\nb\n");
+        check("<ul><li><p>a</p><p>b</p></li></ul>", "\u2022 a\n  b\n");
+        check("<ul><li>a<pre>b</pre><ul><li><p>c<p>d</ul></ul>e", "\u2022 a\n  `b`\n  \u25E6 c\n    d\ne\n");
     }
 
     @Test
@@ -66,8 +67,9 @@ public final class HtmlTest {
     public void tables() throws IOException {
         check("<table><tr><th>a<th>b<tr><td>1<td>2</table>x", "table 2 heads 1\n| 0: {b:a} | 1: {b:b} \n| 0: 1 | 1: 2 \nx\n");
         check("<table><tr><td colspan=2>a</td><td rowspan=2>b</td></tr><tr><td>c</td><td>d</td></tr></table>", "table 3\n| 0w2: a | 2h2: b \n| 0: c | 1: d \n");
-        check("<table><tr><td>a<table><tr><td>b</table>c</td></tr></table>", "table 1\n| 0: a / table 1 / | 0: b  / c \n");
-        check("<table><tr><td><p>a<p>b</table>", "table 1\n| 0: a / b \n");
+        check("<table><tr><td>a<table><tr><td>b<td>c</table>d</td><td>e</td></tr></table>", "table 2\n| 0: a / table 2 / | 0: b | 1: c  / d | 1: e \n");
+        check("<table><tr><td><p>a<p>b<td>c</table>", "table 2\n| 0: a / b | 1: c \n");
+        check("<table><tr><td>a<tr><td><table><tr><td>b</table>c</table>", "a\nb\nc\n");
         check("<table></table>a", "a\n");
     }
 
@@ -127,6 +129,11 @@ public final class HtmlTest {
             Doc d = read(b.toString());
             for (Doc.Block k : d.blocks) spans(k, b.toString());
         }
+    }
+
+    @Test
+    public void cellsEndWithEverythingInThem() throws IOException {
+        check("<table><tr><td>a<div>b</td><td>c</td></tr><tr><td><p>d</tr><tr><th>e<th>f</table>g", "table 2\n| 0: a / b | 1: c \n| 0: d \n| 0: {b:e} | 1: {b:f} \ng\n");
     }
 
     static void spans(Doc.Block k, String from) {

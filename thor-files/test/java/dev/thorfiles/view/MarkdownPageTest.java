@@ -25,8 +25,8 @@ public final class MarkdownPageTest {
     @Test
     public void lists() throws IOException {
         check("- a\n- b\n  - c\n    d\n- [x] e\n\n1) x\n2) y", "\u2022 a\n\u2022 b\n  \u25E6 c d\n\u2022 \u2611 e\n1. x\n2. y\n");
-        check("- a\n\n  b\n\n- c\n\nd", "\u2022 a\nb\n\u2022 c\nd\n");
-        check("3. a\n   ```\n   x\n   ```\n4. b", "3. a\n`{c:x}`\n4. b\n");
+        check("- a\n\n  b\n\n- c\n\nd", "\u2022 a\n  b\n\u2022 c\nd\n");
+        check("3. a\n   ```\n   x\n   ```\n4. b", "3. a\n  `{c:x}`\n4. b\n");
         check("* a\n\n    * b\n", "\u2022 a\n  \u25E6 b\n");
         check("In 1999.\n2. no list", "In 1999. 2. no list\n");
         check("- a\n***\n- b", "\u2022 a\n---\n\u2022 b\n");
