@@ -34,7 +34,10 @@ public interface Jobs {
         }
     }
 
-    /** Copies files and folders into a folder of any source, in the order of the list. */
+    /**
+     * Copies files and folders into a folder of any source, in the order of the list, and what is in a folder in the order
+     * in which its source lists it. A target folder that isn't there yet is made, and undo takes it away again.
+     */
     void copy(FileSource from, List<String> paths, FileSource to, String folder);
 
     void move(FileSource from, List<String> paths, FileSource to, String folder);
@@ -45,7 +48,10 @@ public interface Jobs {
     /** Asks for the new name. */
     void rename(FileSource source, String path);
 
-    /** What {@link #quietly} does with one file: it goes from there to exactly this path. */
+    /**
+     * What {@link #quietly} does with one file: it goes from there to exactly this path. Without a "to", it goes into the
+     * trash, and where there is none, it stays as it is.
+     */
     final class Step {
         public final Spot from, to;
         /** The file as it was when somebody decided this. If its size or time is different now, it stays as it is. */
@@ -61,9 +67,9 @@ public interface Jobs {
     /** What became of a {@link Step}. */
     final class Done {
         public final Step step;
-        /** Where the file is now, which can have another name. Null if nothing happened with it. */
+        /** Where the file is now, which can have another name. Null if nothing happened with it, and for one in the trash. */
         public final Spot at;
-        /** Why nothing happened, in one sentence for the user. Null if it worked. */
+        /** Why nothing happened, or what is left to say, in one sentence for the user. Null if it worked. */
         public final String why;
 
         public Done(Step step, Spot at, String why) {
@@ -78,6 +84,13 @@ public interface Jobs {
      * exists. Nothing is ever replaced. If something has the name already, the file stays where it is, or with keepBoth it
      * gets another name. Missing folders are made. It doesn't count as the user's last step, so undo leaves it alone: the
      * caller keeps the results and can send the files back with the steps the other way round.
+     *
+     * <p>A step without a "to" puts its file into the trash, also without a question, and only if the file is still as in
+     * the step. Nothing is deleted for good: where there is no trash, the file stays, and {@link Done#why} says so.
+     *
+     * <p>A job from {@link #start} can call this from its own work, as often as it likes. It then doesn't wait for a turn,
+     * because the job has one already, and it pauses and stops with that job. What it reports to p counts from 0 in each
+     * call. While the app doesn't show, Android allows no foreground service, and this goes on without one.
      */
     List<Done> quietly(List<Step> steps, boolean move, boolean keepBoth, Progress p, Stop stop) throws StoppedException;
 
