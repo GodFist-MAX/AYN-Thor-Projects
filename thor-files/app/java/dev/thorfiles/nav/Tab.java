@@ -4,8 +4,11 @@ import dev.thorfiles.app.Pick;
 import dev.thorfiles.fs.Can;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
+import dev.thorfiles.fs.Kind;
+import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.Spot;
 import dev.thorfiles.ui.Lines;
+import dev.thorfiles.ui.Say;
 import dev.thorfiles.ui.Work;
 
 import java.util.ArrayDeque;
@@ -18,6 +21,11 @@ import java.util.Set;
 
 /** One tab of a pane: where it is, where it was, and what is marked. */
 final class Tab {
+    interface Owner {
+        /** What it shows is different. */
+        void changed(Tab t);
+    }
+
     private static final int MOST_VISITS = 50;
 
     private static final class Visit {
@@ -30,21 +38,62 @@ final class Tab {
         }
     }
 
-    private final Runnable changed;
+    /** The pane that it is in. Swapping the panes changes it. */
+    Owner owner;
     private final Deque<Visit> back = new ArrayDeque<>(), forward = new ArrayDeque<>();
     final Set<String> marked = new HashSet<>();
     /** Null while it shows the places. */
     private Spot spot;
-    /** From before a restart, as {@link Spot#save} wrote it. It is opened once the tab is in front. */
-    private String saved;
+    /** A folder that is opened once the tab is in front, as {@link Spot#save} wrote it, and its name. */
+    private String saved, savedName;
     private Listing listing;
+    private ViewMode mode = ViewMode.NORMAL;
+    /** Whether most of the files are pictures. Null until the first of them are there, and then it stays, or the list would jump. */
+    private Boolean pictures;
+    /** The one that was marked last, where a range of marks starts. Null for none. */
+    String anchor;
     /** Where the list should be once its rows are there. */
     Lines.Place place;
     /** The path that should have the focus once it is there. */
     String wanted;
+    /** A folder that was deleted while it was open. */
+    private Spot gone;
 
-    Tab(Runnable changed) {
-        this.changed = changed;
+    Tab(Owner owner) {
+        this.owner = owner;
+    }
+
+    private void changed() {
+        owner.changed(this);
+    }
+
+    /** News from the folder. */
+    private void heard() {
+        if (SourceException.kind(listing.problem()) == SourceException.Kind.NOT_FOUND && spot != gone) leave(spot);
+        changed();
+    }
+
+    /** Somebody has deleted the folder. The nearest one above that is still there takes its place. */
+    private void leave(Spot from) {
+        gone = from;
+        Work.run(stop -> {
+            for (Spot s = from.up(); s != null; s = s.up()) {
+                Spot held = s.hold();
+                try {
+                    FileItem i = held.source.stat(held.path, stop);
+                    if (i != null && i.folder) return s;
+                } finally {
+                    held.release();
+                }
+            }
+            return null;
+        }, up -> {
+            if (up == null || spot != from) return;
+            Say.it("“" + from.name() + "” isn't there any more.");
+            place = null;
+            wanted = null;
+            show(up);
+        }, e -> { });
     }
 
     Spot spot() {
@@ -55,20 +104,52 @@ final class Tab {
         return listing;
     }
 
-    void restore(String s) {
-        saved = s;
+    void restore(String folder, String name) {
+        saved = folder;
+        savedName = name;
     }
 
-    /** What to write down for the next start. */
+    /** What to write down for the next start, "" for the places. */
     String save() {
         if (saved != null) return saved;
         if (spot == null) return "";
         // The vault's folders have names of their own. Its first level says nothing.
-        return spot.source.can().contains(Can.PRIVATE) ? new Spot(spot.source, "/").save() : spot.save();
+        if (spot.source.can().contains(Can.PRIVATE)) return new Spot(spot.source, "/").save();
+        // An archive in the vault has the vault's names in its own.
+        return spot.isPrivate() ? "" : spot.save();
     }
 
     String title() {
-        return spot == null ? saved == null || saved.isEmpty() ? "Places" : FilePath.name(saved) : spot.name();
+        if (spot != null) return spot.name();
+        return saved == null || saved.isEmpty() ? "Places" : savedName;
+    }
+
+    // How it looks.
+
+    ViewMode mode() {
+        return mode;
+    }
+
+    /** Looks up again how this folder is to be shown. True if it is different. */
+    boolean lookAgain() {
+        ViewMode now = spot == null ? ViewMode.NORMAL : Views.of(spot);
+        if (now.equals(mode)) return false;
+        mode = now;
+        if (listing != null) listing.view(mode.order, mode.filter());
+        return true;
+    }
+
+    boolean grid() {
+        return mode.form == ViewMode.Form.GRID || mode.form == ViewMode.Form.AUTO && pictures != null && pictures;
+    }
+
+    private static boolean mostlyPictures(List<FileItem> items) {
+        int pictures = 0;
+        for (FileItem i : items) {
+            Kind k = Kind.of(i);
+            if (k == Kind.IMAGE || k == Kind.VIDEO) pictures++;
+        }
+        return pictures >= 3 && pictures * 10 >= items.size() * 7;
     }
 
     /** The tab is in front: it reads its folder. */
@@ -100,7 +181,7 @@ final class Tab {
     void go(Spot to, String item) {
         if (to.equals(spot)) {
             wanted = item;
-            changed.run();
+            changed();
             return;
         }
         back.push(now());
@@ -116,11 +197,14 @@ final class Tab {
         Listing old = listing;
         spot = to;
         marked.clear();
-        listing = to == null ? null : new Listing(to, Views.order(to), Views.filter(to), changed);
+        anchor = null;
+        pictures = null;
+        mode = to == null ? ViewMode.NORMAL : Views.of(to);
+        listing = to == null ? null : new Listing(to, mode.order, mode.filter(), this::heard);
         if (listing != null) listing.open();
         // Only now, so that an archive that both are in doesn't get closed in between.
         if (old != null) old.close();
-        changed.run();
+        changed();
     }
 
     /** False at the very top. */
@@ -149,6 +233,14 @@ final class Tab {
         place = null;
         wanted = null;
         show(null);
+    }
+
+    boolean canGoBack() {
+        return !back.isEmpty();
+    }
+
+    boolean canGoForward() {
+        return !forward.isEmpty();
     }
 
     boolean back() {
@@ -193,10 +285,42 @@ final class Tab {
 
     void mark(FileItem i) {
         if (!marked.remove(i.path)) marked.add(i.path);
+        anchor = i.path;
     }
 
-    /** Marks that no longer stand for anything would count files that nobody sees. */
+    void mark(FileItem i, boolean on) {
+        if (on) marked.add(i.path);
+        else marked.remove(i.path);
+        anchor = i.path;
+    }
+
+    /** Marks everything from the last marked one to this one. */
+    void markUpTo(FileItem i) {
+        List<FileItem> all = items();
+        int from = -1, to = all.indexOf(i);
+        for (int n = 0; n < all.size(); n++) if (all.get(n).path.equals(anchor)) from = n;
+        if (from < 0 || to < 0) {
+            mark(i, true);
+            return;
+        }
+        for (int n = Math.min(from, to); n <= Math.max(from, to); n++) marked.add(all.get(n).path);
+        anchor = i.path;
+    }
+
+    void markAll() {
+        for (FileItem i : items()) marked.add(i.path);
+    }
+
+    void markOthers() {
+        Set<String> others = new HashSet<>();
+        for (FileItem i : items()) if (!marked.contains(i.path)) others.add(i.path);
+        marked.clear();
+        marked.addAll(others);
+    }
+
+    /** What follows from news in the folder. Marks that no longer stand for anything would count files that nobody sees. */
     void tidy() {
+        if (pictures == null && !items().isEmpty()) pictures = mostlyPictures(items());
         if (marked.isEmpty() || listing == null || !listing.loaded()) return;
         Set<String> there = new HashSet<>();
         for (FileItem i : items()) there.add(i.path);

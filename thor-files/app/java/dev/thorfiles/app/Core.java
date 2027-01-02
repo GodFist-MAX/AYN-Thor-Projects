@@ -4,7 +4,10 @@ import android.os.Environment;
 import android.os.StatFs;
 
 import dev.thorfiles.fs.DeviceSource;
-import dev.thorfiles.fs.FileItem;
+import dev.thorfiles.nav.Favorites;
+import dev.thorfiles.nav.PaneActions;
+import dev.thorfiles.nav.PanesPage;
+import dev.thorfiles.nav.ToolsPage;
 import dev.thorfiles.ui.Icon;
 import dev.thorfiles.ui.Icons;
 import dev.thorfiles.ui.Texts;
@@ -19,20 +22,12 @@ final class Core {
     }
 
     static void register(Registry r) {
+        r.places(new Favorites());
         r.places(new Device());
         r.settings(new Style());
-        r.action(Action.onItems("core.open-as", "Open as…", Icons.OPEN_WITH).group(Action.Group.OPEN).brief("Open as").when(p -> p.one() != null && !p.one().folder)
-                .run(p -> Deck.openAs(p.spot(p.one()), p.one(), files(p))));
-        r.action(Action.onItems("core.new-tab", "Open in a new tab", Icons.PLUS).group(Action.Group.OPEN)
-                .when(p -> p.pane != null && p.one() != null && p.one().folder).brief("New tab").run(p -> p.pane.newTab(p.spot(p.one()))));
-        r.action(Action.onItems("core.share", "Share", Icons.SHARE).group(Action.Group.SHARE).when(p -> files(p).size() == p.items.size())
-                .run(p -> Deck.share(p.source, p.items)));
-    }
-
-    private static List<FileItem> files(Pick p) {
-        List<FileItem> all = new ArrayList<>();
-        for (FileItem i : p.items) if (!i.folder) all.add(i);
-        return all;
+        r.settings(new PanesPage());
+        r.settings(new ToolsPage());
+        PaneActions.register(r);
     }
 
     /** The built-in storage, its best known folders, and the SD card. */

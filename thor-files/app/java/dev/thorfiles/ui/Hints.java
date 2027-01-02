@@ -44,6 +44,7 @@ public final class Hints extends Drawn {
 
     private final TextPaint words, sign;
     private List<Hint> hints = new ArrayList<>();
+    private boolean atEnd;
 
     public Hints(Kit k) {
         super(k, 0);
@@ -58,14 +59,33 @@ public final class Hints extends Drawn {
         invalidate();
     }
 
+    /** Stands at the right end of its room, for a place beside a tool bar. */
+    public Hints atEnd() {
+        atEnd = true;
+        return this;
+    }
+
     @Override
     protected void onMeasure(int w, int h) {
         setMeasuredDimension(resolveSize(k.dp(200), w), resolveSize((int) Math.max(k.dp(26), words.getTextSize() * 1.7f), h));
     }
 
+    private float width(Hint h) {
+        return signWidth(h.button) + k.dp(6) + words.measureText(h.text);
+    }
+
     @Override
     protected void onDraw(Canvas c) {
-        float x = k.dp(12), mid = getHeight() / 2f, end = getWidth() - k.dp(8);
+        float x = k.dp(12), mid = getHeight() / 2f, end = getWidth() - k.dp(atEnd ? 12 : 8);
+        if (atEnd) {
+            float all = 0;
+            for (Hint h : hints) {
+                float more = all + (all == 0 ? 0 : k.dp(16)) + width(h);
+                if (x + more > end) break;
+                all = more;
+            }
+            x = end - all;
+        }
         float textY = mid - (words.ascent() + words.descent()) / 2;
         for (Hint h : hints) {
             float sw = signWidth(h.button), tw = words.measureText(h.text);

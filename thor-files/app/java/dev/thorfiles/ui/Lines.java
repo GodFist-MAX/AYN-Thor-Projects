@@ -6,6 +6,7 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.text.TextPaint;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
@@ -67,6 +68,24 @@ public final class Lines extends ViewGroup implements PadView {
         /** A tap on the icon of a {@link Row}. Without anything else, the same as a tap on the row. */
         public void icon(int i) {
             click(i);
+        }
+
+        /** A long press on the icon of a {@link Row}, or on the mark of a {@link Tile}. */
+        public void holdIcon(int i) {
+            hold(i);
+        }
+
+        /** The finger moves on after a long press. True if the row goes with it, see {@link Stage#grab}. */
+        public boolean pull(int i) {
+            return false;
+        }
+
+        /** The finger is up after a long press, where it was. */
+        public void letGo(int i) {
+        }
+
+        /** A long press below the last row. */
+        public void holdEmpty() {
         }
 
         /** A press on the controller while this row has the focus, before the list sees it. */
@@ -145,8 +164,12 @@ public final class Lines extends ViewGroup implements PadView {
     private Runnable onScroll;
 
     private VelocityTracker velocity;
-    private float lastY, downY;
+    private float lastY, downX, downY;
     private boolean dragging, onHandle, handleShown;
+    /** The row that got a long press with this finger, or -1, and whether the gesture is over for the list. */
+    private int held = -1;
+    private boolean spent;
+    private final Runnable holdEmpty = this::holdEmpty;
     private float handleAlpha;
 
     public Lines(Kit kit, Adapter adapter) {
@@ -241,6 +264,13 @@ public final class Lines extends ViewGroup implements PadView {
             if (slot(v).index == i) return v;
         }
         return null;
+    }
+
+    /** The row at this place of the view, or -1. */
+    public int rowAt(float x, float y) {
+        settle();
+        for (View v : shown) if (x >= v.getLeft() && x < v.getRight() && y >= v.getTop() && y < v.getBottom()) return slot(v).index;
+        return -1;
     }
 
     public int firstShown() {
@@ -451,7 +481,9 @@ public final class Lines extends ViewGroup implements PadView {
             Slot s = new Slot(kind);
             v.setOnClickListener(x -> adapter.click(s.index));
             v.setOnLongClickListener(x -> {
-                adapter.hold(s.index);
+                held = s.index;
+                if (x instanceof Row && ((Row) x).downOnIcon() || x instanceof Tile && ((Tile) x).downOnMark()) adapter.holdIcon(s.index);
+                else adapter.hold(s.index);
                 return true;
             });
             if (v instanceof Row) ((Row) v).onIcon(() -> adapter.icon(s.index));
@@ -584,13 +616,24 @@ public final class Lines extends ViewGroup implements PadView {
     public boolean onInterceptTouchEvent(MotionEvent e) {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                downX = e.getX();
                 lastY = downY = e.getY();
+                held = -1;
+                spent = false;
                 dragging = !scroller.isFinished();
                 scroller.forceFinished(true);
                 onHandle = atHandle(e.getX(), e.getY());
                 track(e, true);
                 return dragging || onHandle;
             case MotionEvent.ACTION_MOVE:
+                if (held >= 0 && Math.hypot(e.getX() - downX, e.getY() - downY) > slop) {
+                    int i = held;
+                    held = -1;
+                    spent = true;
+                    adapter.pull(i);
+                }
+                // After a long press the list stays where it is.
+                if (held >= 0 || spent) return false;
                 track(e, false);
                 if (!dragging && Math.abs(e.getY() - downY) > slop) {
                     dragging = true;
@@ -599,7 +642,12 @@ public final class Lines extends ViewGroup implements PadView {
                 }
                 return dragging;
             case MotionEvent.ACTION_UP:
+                if (held >= 0) adapter.letGo(held);
+                held = -1;
+                dragging = false;
+                return false;
             case MotionEvent.ACTION_CANCEL:
+                held = -1;
                 dragging = false;
                 return false;
             default:
@@ -621,6 +669,8 @@ public final class Lines extends ViewGroup implements PadView {
                 if (onHandle) {
                     handle(true);
                     pull(y);
+                } else if (!dragging) {
+                    postDelayed(holdEmpty, ViewConfiguration.getLongPressTimeout());
                 }
                 return true;
             case MotionEvent.ACTION_MOVE:
@@ -630,6 +680,7 @@ public final class Lines extends ViewGroup implements PadView {
                     return true;
                 }
                 if (!dragging && Math.abs(y - downY) > slop) {
+                    removeCallbacks(holdEmpty);
                     dragging = true;
                     lastY = y;
                     getParent().requestDisallowInterceptTouchEvent(true);
@@ -663,7 +714,13 @@ public final class Lines extends ViewGroup implements PadView {
         }
     }
 
+    private void holdEmpty() {
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        adapter.holdEmpty();
+    }
+
     private void end() {
+        removeCallbacks(holdEmpty);
         dragging = false;
         overTop.onRelease();
         overBottom.onRelease();
@@ -733,6 +790,14 @@ public final class Lines extends ViewGroup implements PadView {
         return row;
     }
 
+    /** Whether the focus can't go any further up or down. */
+    public boolean atEnd(Press.Key way) {
+        settle();
+        if (row < 0 || stale) return true;
+        int to = upright(way == Press.Key.UP);
+        return to < 0 || to >= count || to == row;
+    }
+
     /** Puts the focus on a row and shows it. */
     public void row(int i) {
         settle();
@@ -752,10 +817,7 @@ public final class Lines extends ViewGroup implements PadView {
     }
 
     private Stage stage() {
-        for (View v = this; v != null; v = v.getParent() instanceof View ? (View) v.getParent() : null) {
-            if (v instanceof Stage) return (Stage) v;
-        }
-        return null;
+        return Stage.of(this);
     }
 
     private void go(int to, boolean fast) {

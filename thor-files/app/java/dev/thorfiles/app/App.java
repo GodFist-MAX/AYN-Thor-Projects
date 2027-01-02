@@ -19,6 +19,7 @@ public final class App extends Application {
         Prefs.start(this);
         Secrets.start(this);
         Volumes.start(this);
+        Thumbs.start();
         Core.register(Registry.get());
         Registry.load();
         Style.start(this);
