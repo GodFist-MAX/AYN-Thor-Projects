@@ -60,12 +60,9 @@ public final class TroubleTest {
 
     @Test(seconds = 300)
     public void fullDisk() throws Exception {
-        for (Cases.Case c : Cases.copying()) {
-            for (int room : new int[] {0, 1, 2, 3, 4, 5, 8, 9, 20, 40, 100, 262_143, 262_144, 300_000, 524_288, 599_999, 600_000, 600_001, 600_002,
-                    600_003, 600_005, 600_006, 600_007, 600_010, 600_011, 600_012, 600_020, 600_040, 600_100, 900_000}) {
-                for (int way = 0; way < 4; way++) full(c, room, way);
-            }
-        }
+        int[] rooms = {0, 1, 2, 3, 4, 5, 8, 9, 20, 40, 100, 262_143, 262_144, 300_000, 524_288, 599_999, 600_000, 600_001, 600_002,
+                    600_003, 600_005, 600_006, 600_007, 600_010, 600_011, 600_012, 600_020, 600_040, 600_100, 900_000};
+        for (Cases.Case c : Cases.copying()) Lab.each(rooms.length * 4, i -> full(c, rooms[i / 4], i % 4));
     }
 
     // A card that is pulled, a server that doesn't answer any more
@@ -112,12 +109,11 @@ public final class TroubleTest {
     }
 
     private static void away(Cases.Case c) throws Exception {
-        for (int point = 1; point <= c.points; point++) {
-            for (int way = 0; way < 5; way++) {
-                away(c, true, point, way);
-                if (c.name.contains("another") || c.name.equals("copy") || c.name.equals("copy over old files")) away(c, false, point, way);
-            }
-        }
+        boolean both = c.name.contains("another") || c.name.equals("copy") || c.name.equals("copy over old files");
+        Lab.each(c.points * 5, i -> {
+            away(c, true, i / 5 + 1, i % 5);
+            if (both) away(c, false, i / 5 + 1, i % 5);
+        });
     }
 
     @Test(seconds = 300)
@@ -176,34 +172,34 @@ public final class TroubleTest {
     @Test(seconds = 300)
     public void lockedPlace() throws Exception {
         for (Cases.Case c : Cases.all()) {
-            for (int point = 1; point <= c.points; point += 2) {
-                for (int way = 0; way < 2; way++) {
-                    int at = point, how = way;
-                    String when = when(c, "a lock", point, way);
-                    World w = c.world();
-                    Function<Question, Choice> user = w.user;
-                    w.user = q -> {
-                        if (q.kind != Question.Kind.UNLOCK) return user.apply(q);
-                        Check.same(w.a.id(), q.source, when);
-                        Check.same(SourceException.Kind.LOCKED, SourceException.kind(q.cause));
-                        w.a.closed = null;
-                        return how == 0 ? Choice.RETRY : Choice.STOP;
-                    };
-                    w.script.at(at, () -> w.a.closed = SourceException.Kind.LOCKED);
-                    Job job = w.finish(c.start(w));
-                    w.a.closed = null;
-                    w.ops.poke();
-                    w.rest();
-                    c.whole(w, when);
-                    if (way == 0) {
-                        Check.same(Job.State.DONE, job.state(), when);
-                        c.as(c.after, w, when);
-                    }
-                    if (c.canUndo) c.takeBack(w, when + " and undo");
-                    w.close();
-                }
-            }
+            // Every other point, each in two ways.
+            Lab.each((c.points + 1) / 2 * 2, i -> locked(c, i / 2 * 2 + 1, i % 2));
         }
+    }
+
+    private static void locked(Cases.Case c, int point, int way) throws Exception {
+        String when = when(c, "a lock", point, way);
+        World w = c.world();
+        Function<Question, Choice> user = w.user;
+        w.user = q -> {
+            if (q.kind != Question.Kind.UNLOCK) return user.apply(q);
+            Check.same(w.a.id(), q.source, when);
+            Check.same(SourceException.Kind.LOCKED, SourceException.kind(q.cause));
+            w.a.closed = null;
+            return way == 0 ? Choice.RETRY : Choice.STOP;
+        };
+        w.script.at(point, () -> w.a.closed = SourceException.Kind.LOCKED);
+        Job job = w.finish(c.start(w));
+        w.a.closed = null;
+        w.ops.poke();
+        w.rest();
+        c.whole(w, when);
+        if (way == 0) {
+            Check.same(Job.State.DONE, job.state(), when);
+            c.as(c.after, w, when);
+        }
+        if (c.canUndo) c.takeBack(w, when + " and undo");
+        w.close();
     }
 
     // What the user does
@@ -211,19 +207,20 @@ public final class TroubleTest {
     @Test(seconds = 300)
     public void stopped() throws Exception {
         for (Cases.Case c : Cases.all()) {
-            for (int point = 1; point <= c.points; point++) {
-                String when = when(c, "a stop", point, 0);
+            Lab.each(c.points, i -> {
+                String when = when(c, "a stop", i + 1, 0);
                 World w = c.world();
-                w.script.at(point, () -> w.ops.jobs().get(0).stop());
+                w.script.at(i + 1, () -> w.ops.jobs().get(0).stop());
                 Job job = w.finish(c.start(w));
                 Check.that(job.state() == Job.State.STOPPED || job.state() == Job.State.DONE, when + ": " + job);
                 c.whole(w, when);
                 if (c.canUndo) c.takeBack(w, when + " and undo");
                 w.close();
-            }
+            });
         }
     }
 
+    /** One after the other, because it looks at how soon the work rests. */
     @Test(seconds = 300)
     public void paused() throws Exception {
         for (Cases.Case c : Cases.all()) {

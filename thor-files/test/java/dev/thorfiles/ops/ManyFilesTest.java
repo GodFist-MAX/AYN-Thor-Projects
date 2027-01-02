@@ -13,11 +13,14 @@ import java.util.Collections;
 import java.util.List;
 import java.util.stream.Stream;
 
-/** A tree with very many files, and what it costs. JAVA_TOOL_OPTIONS=-Dtest.many=100000 makes it a hundred thousand. */
+/**
+ * A tree with many files, and what it costs. For a hundred thousand: JAVA_TOOL_OPTIONS=-Dtest.many=100000 on a computer, or
+ * "adb shell setprop debug.test.many 100000" inside Android.
+ */
 public final class ManyFilesTest {
-    private static final int FILES = Integer.getInteger("test.many", 10_000), PER_FOLDER = 250;
+    private static final int PER_FOLDER = 250;
 
-    private final File home = Check.folder(), one = Check.folder(), two = Check.folder();
+    private final File home = Lab.own(), one = Check.folder(), two = Check.folder();
     private long most;
 
     private static long used() {
@@ -45,10 +48,12 @@ public final class ManyFilesTest {
         most = 0;
     }
 
-    @Test(seconds = 900)
+    @Test(seconds = 3600)
     public void manyFiles() throws Exception {
+        // Android's shared storage takes ten times as long for each file.
+        int files = Lab.number("test.many", Lab.ANDROID ? 1_000 : 10_000);
         byte[] some = new byte[300];
-        for (int i = 0; i < FILES; i++) {
+        for (int i = 0; i < files; i++) {
             Path folder = new File(one, "in/" + i / PER_FOLDER % 20 + "/" + i / PER_FOLDER).toPath();
             if (i % PER_FOLDER == 0) Files.createDirectories(folder);
             Files.write(folder.resolve("file number " + i + ".dat"), some);
@@ -62,14 +67,14 @@ public final class ManyFilesTest {
 
         Job copy = ops.copy("one", in, "two", "/");
         done("copy", copy);
-        Check.same((long) FILES, count(two));
+        Check.same((long) files, count(two));
         System.out.println("  its log has " + new File(home, "jobs/" + copy.id + "/log").length() / 1024 + " KB");
         done("undo", ops.undo(copy));
         Check.same(0L, count(two));
         Job move = ops.move("one", in, "two", "/");
         done("move", move);
         Check.same(0L, count(one));
-        Check.same((long) FILES, count(two));
+        Check.same((long) files, count(two));
         Job trash = ops.trash("two", in);
         done("trash", trash);
         done("undo", ops.undo(trash));
@@ -79,10 +84,11 @@ public final class ManyFilesTest {
         while (!again.loaded) Thread.sleep(1);
         System.out.println("  start: " + (System.nanoTime() - began) / 1_000_000 + " ms");
         done("undo", again.undo(again.job(move.id)));
-        Check.same((long) FILES, count(one));
+        Check.same((long) files, count(one));
         done("delete", again.delete("one", in, true));
         Check.same(0L, count(one));
         Sources.drop("one");
         Sources.drop("two");
+        Lab.drop(home);
     }
 }

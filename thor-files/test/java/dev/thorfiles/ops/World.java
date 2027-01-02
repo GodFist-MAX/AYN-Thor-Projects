@@ -40,7 +40,8 @@ final class World {
     boolean all;
     /** With one thread, everything happens in the same order each time. */
     private final int threads;
-    File home = Check.folder();
+    private final List<File> own = new ArrayList<>();
+    File home = own();
     private File saved;
     Ops ops;
 
@@ -61,7 +62,14 @@ final class World {
     void close() {
         Sources.drop(a.id());
         Sources.drop(b.id());
+        for (File f : own) Lab.drop(f);
         if (!UNCAUGHT.isEmpty()) throw new AssertionError("a thread died", UNCAUGHT.remove(0));
+    }
+
+    private File own() {
+        File f = Lab.own();
+        own.add(f);
+        return f;
     }
 
     private void begin() {
@@ -92,7 +100,7 @@ final class World {
     }
 
     private void save() {
-        saved = Check.folder();
+        saved = own();
         copy(home, saved);
     }
 

@@ -81,8 +81,7 @@ public final class KillTest {
 
     private Process start(String what) throws IOException {
         List<String> command;
-        boolean android = "Dalvik".equals(System.getProperty("java.vm.name"));
-        if (android) command = Arrays.asList("app_process", "/", KillTest.class.getName(), home.getPath(), src.getPath(), dst.getPath(), what);
+        if (Lab.ANDROID) command = Arrays.asList("app_process", "/", KillTest.class.getName(), home.getPath(), src.getPath(), dst.getPath(), what);
         else command = Arrays.asList(new File(System.getProperty("java.home"), "bin/java").getPath(), "-Xshare:auto", "-cp",
                 System.getProperty("java.class.path"), KillTest.class.getName(), home.getPath(), src.getPath(), dst.getPath(), what);
         return new ProcessBuilder(command).redirectErrorStream(true).start();

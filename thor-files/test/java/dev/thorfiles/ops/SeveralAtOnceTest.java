@@ -11,29 +11,29 @@ public final class SeveralAtOnceTest {
 
     private static void everywhere(String what, Trouble trouble) throws Exception {
         for (Cases.Case c : Cases.copying()) {
-            for (int point = 1; point <= c.points + 2; point++) {
-                for (int way = 0; way < 2; way++) {
-                    String when = c.name + ", " + what + " at point " + point + " of " + c.points + ", way " + way;
-                    World w = c.world(4);
-                    trouble.at(w, point);
-                    Job job = c.start(w);
-                    w.rest();
-                    w.a.offline = w.b.offline = false;
-                    w.ops.poke();
-                    w.restart();
-                    c.whole(w, when);
-                    job = w.ops.job(job.id);
-                    if (way == 0 && job != null && job.canGoOn()) {
-                        w.ops.goOn(job);
-                        w.rest();
-                        Check.same(Job.State.DONE, job.state(), when + " and going on" + World.story(w));
-                        c.as(c.after, w, when + " and going on");
-                    }
-                    c.takeBack(w, when + " and undo");
-                    w.close();
-                }
-            }
+            Lab.each((c.points + 2) * 2, i -> at(c, what, trouble, i / 2 + 1, i % 2));
         }
+    }
+
+    private static void at(Cases.Case c, String what, Trouble trouble, int point, int way) throws Exception {
+        String when = c.name + ", " + what + " at point " + point + " of " + c.points + ", way " + way;
+        World w = c.world(4);
+        trouble.at(w, point);
+        Job job = c.start(w);
+        w.rest();
+        w.a.offline = w.b.offline = false;
+        w.ops.poke();
+        w.restart();
+        c.whole(w, when);
+        job = w.ops.job(job.id);
+        if (way == 0 && job != null && job.canGoOn()) {
+            w.ops.goOn(job);
+            w.rest();
+            Check.same(Job.State.DONE, job.state(), when + " and going on" + World.story(w));
+            c.as(c.after, w, when + " and going on");
+        }
+        c.takeBack(w, when + " and undo");
+        w.close();
     }
 
     @Test(seconds = 300)
