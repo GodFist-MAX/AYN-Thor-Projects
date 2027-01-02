@@ -39,9 +39,10 @@ public final class GalleryPart implements Part {
         return Prefs.of("gallery");
     }
 
-    private static boolean withOperations() {
+    /** What a real part brings along is better than what this one has. */
+    private static boolean has(String part) {
         try {
-            Class.forName("dev.thorfiles.ops.OpsPart");
+            Class.forName("dev.thorfiles." + part);
             return true;
         } catch (ClassNotFoundException e) {
             return false;
@@ -57,9 +58,9 @@ public final class GalleryPart implements Part {
         r.opener(new Bytes());
         r.places(new Samples());
         r.settings(new Page());
-        r.gate(new Door());
+        if (!has("vault.VaultPart")) r.gate(new Door());
         r.thumbs(new Pictures());
-        if (!withOperations()) r.jobs(new TryJobs());
+        if (!has("ops.OpsPart")) r.jobs(new TryJobs());
         Remote.start(Deck.context());
     }
 

@@ -2,6 +2,7 @@ package dev.thorfiles.app;
 
 import dev.thorfiles.fs.FileSource;
 import dev.thorfiles.fs.SourceException;
+import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.Stop;
 import dev.thorfiles.fs.StoppedException;
 import dev.thorfiles.ui.Say;
@@ -22,11 +23,17 @@ final class Asking {
     }
 
     static boolean canSolve(FileSource source, Throwable why) {
-        SourceException.Kind kind = SourceException.kind(why);
-        return (kind == SourceException.Kind.LOCKED || kind == SourceException.Kind.SIGN_IN) && Registry.get().solver(source.id()) != null;
+        if (!Obstacle.is(why)) return false;
+        for (Spot s = new Spot(source, "/"); s != null; s = s.source.inside()) if (Registry.get().solver(s.source.id()) != null) return true;
+        return false;
     }
 
     static void solve(FileSource source, SourceException why, Consumer<Boolean> done) {
+        if (source.inside() == null) ask(source, why, done);
+        else Work.run(stop -> Obstacle.find(source, why, stop), o -> ask(o.source, o.why, done), e -> done.accept(false));
+    }
+
+    private static void ask(FileSource source, SourceException why, Consumer<Boolean> done) {
         Solver solver = Registry.get().solver(source.id());
         if (solver == null) {
             Say.failed(why);
@@ -49,11 +56,12 @@ final class Asking {
 
     static boolean solve(FileSource source, SourceException why, Stop stop) throws StoppedException {
         if (Work.isMain()) throw new IllegalStateException("the main thread can't wait for an answer");
+        Obstacle in = Obstacle.find(source, why, stop);
         CountDownLatch answered = new CountDownLatch(1);
         boolean[] yes = {false};
         Runnable end = answered::countDown;
         stop.onStop(end);
-        Work.main(() -> solve(source, why, ok -> {
+        Work.main(() -> ask(in.source, in.why, ok -> {
             yes[0] = ok;
             answered.countDown();
         }));

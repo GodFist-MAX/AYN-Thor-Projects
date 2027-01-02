@@ -119,6 +119,13 @@ public final class Action {
         return button;
     }
 
+    /** How its key is written, such as "Ctrl + C", or null. */
+    public String keyText() {
+        if (key == 0) return null;
+        String name = key == KeyEvent.KEYCODE_FORWARD_DEL ? "Delete" : KeyEvent.keyCodeToString(key).replace("KEYCODE_", "");
+        return (ctrl ? "Ctrl + " : "") + name;
+    }
+
     public boolean isDanger() {
         return danger;
     }

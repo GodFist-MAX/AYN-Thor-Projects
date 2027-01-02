@@ -6,6 +6,7 @@ import dev.thorfiles.fs.Can;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.SourceContract;
 import dev.thorfiles.fs.Sources;
+import dev.thorfiles.fs.Stop;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -78,6 +79,23 @@ public final class OddPlacesTest {
             if (!fresh.equals(now) && !fresh.equals(copy) && (!move || ++lost > 1)) throw new AssertionError(when + ": the change got lost" + World.story(w));
             w.close();
         }
+    }
+
+    @Test
+    public void whatWasReadIsRightAlsoWhenClosingFails() throws Exception {
+        w.a.badCloses = w.b.badCloses = true;
+        w.a.file("/in/f", BIG, 1000).file("/in/g", "g", 2000);
+        w.b.folder("/out").folder("/moved");
+        Job copy = done(w.ops.copy(a, list("/in"), b, "/out"));
+        Check.same(Collections.emptyList(), copy.problems());
+        Map<String, String> before = w.tree();
+        Job move = done(w.ops.move(a, list("/in"), b, "/moved"));
+        Check.same(Collections.emptyList(), move.problems());
+        Check.that(!w.a.has("/in") && w.b.has("/moved/in/f") && w.b.has("/out/in/g"), World.story(w));
+        undo(move, before);
+        done(w.ops.trash(b, list("/out/in")));
+        Check.same("/out/in", Trash.list(w.b, "/", Stop.NEVER).get(0).was);
+        w.close();
     }
 
     /** Nobody can see a change that comes after the last look at the original and before its deletion. That is a single point. */

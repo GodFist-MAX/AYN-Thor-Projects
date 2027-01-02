@@ -11,44 +11,44 @@ import java.util.Random;
  */
 public final class CrashTest {
     private static void everywhere(Cases.Case c) throws Exception {
-        for (int point = 1; point <= c.points; point++) {
-            for (int end = 0; end < 3; end++) {
-                String when = c.name + ", a crash at point " + point + " of " + c.points;
-                World w = c.world();
-                w.crashAt(point);
-                c.start(w);
-                w.rest();
-                Check.that(w.script.dead(), "the crash came");
-                w.restart();
-                c.whole(w, when);
-                if (w.ops.jobs().isEmpty()) {
-                    c.as(c.before, w, when + ", nothing had begun");
-                    w.close();
-                    continue;
-                }
-                Job job = w.ops.jobs().get(0);
-                if (end == 0 && job.canGoOn()) {
-                    w.ops.goOn(job);
-                    w.rest();
-                    Check.same(Job.State.DONE, job.state(), when + " and going on");
-                    c.as(c.after, w, when + " and going on");
-                    c.whole(w, when + " and going on");
-                }
-                if (end == 1 && job.state() == Job.State.INTERRUPTED) {
-                    w.ops.leaveIt(job);
-                    w.rest();
-                    Check.same(Job.State.STOPPED, job.state(), when + " and leaving it");
-                    c.whole(w, when + " and leaving it");
-                }
-                if (c.canUndo) c.takeBack(w, when + " and undo, " + end);
-                w.close();
-            }
+        Lab.each(c.points * 3, i -> at(c, i / 3 + 1, i % 3));
+    }
+
+    private static void at(Cases.Case c, int point, int end) throws Exception {
+        String when = c.name + ", a crash at point " + point + " of " + c.points;
+        World w = c.world();
+        w.crashAt(point);
+        c.start(w);
+        w.rest();
+        Check.that(w.script.dead(), "the crash came");
+        w.restart();
+        c.whole(w, when);
+        if (w.ops.jobs().isEmpty()) {
+            c.as(c.before, w, when + ", nothing had begun");
+            w.close();
+            return;
         }
+        Job job = w.ops.jobs().get(0);
+        if (end == 0 && job.canGoOn()) {
+            w.ops.goOn(job);
+            w.rest();
+            Check.same(Job.State.DONE, job.state(), when + " and going on");
+            c.as(c.after, w, when + " and going on");
+            c.whole(w, when + " and going on");
+        }
+        if (end == 1 && job.state() == Job.State.INTERRUPTED) {
+            w.ops.leaveIt(job);
+            w.rest();
+            Check.same(Job.State.STOPPED, job.state(), when + " and leaving it");
+            c.whole(w, when + " and leaving it");
+        }
+        if (c.canUndo) c.takeBack(w, when + " and undo, " + end);
+        w.close();
     }
 
     /** The app ends again and again, also while it cleans up and while it undoes. */
     private static void again(Cases.Case c, int rounds) throws Exception {
-        for (int seed = 0; seed < rounds; seed++) {
+        Lab.each(rounds, seed -> {
             Random random = new Random(seed);
             World w = c.world();
             w.crashAt(1 + random.nextInt(c.points));
@@ -86,7 +86,7 @@ public final class CrashTest {
             }
             c.takeBack(w, story.toString());
             w.close();
-        }
+        });
     }
 
     @Test(seconds = 300)

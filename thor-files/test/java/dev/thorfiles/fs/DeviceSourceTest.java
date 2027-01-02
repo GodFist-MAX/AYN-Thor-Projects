@@ -9,6 +9,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -97,10 +98,23 @@ public class DeviceSourceTest {
         Check.same(new String[] {"Photo.JPG"}, root.list());
         Check.same(data, SourceContract.read(s, "/Photo.JPG"));
         s.makeFolder("/album", Stop.NEVER);
+        s.move("/Photo.JPG", "/album/photo.jpg", Stop.NEVER);
+        s.makeFolder("/Album~", Stop.NEVER); // The name that the way there would take.
         s.move("/album", "/Album", Stop.NEVER);
-        s.move("/Photo.JPG", "/Album/photo.jpg", Stop.NEVER);
-        Check.same(new String[] {"Album"}, root.list());
+        String[] there = root.list();
+        Arrays.sort(there);
+        Check.same(new String[] {"Album", "Album~"}, there);
         Check.same(data, SourceContract.read(s, "/Album/photo.jpg"));
+    }
+
+    /** Only FAT32 has such a limit, so this needs a card, see {@code TEST_AT} in {@code test.sh}. */
+    @Test
+    public void whatIsTooBigForTheFileSystemIsToldBeforeTheWork() throws IOException {
+        Space space = s.space("/", Stop.NEVER);
+        if (space.biggestFile < 0 || space.free <= space.biggestFile) return;
+        Check.fails(SourceException.Kind.TOO_BIG, () -> s.write("/disc.iso", space.biggestFile + 1, false, Stop.NEVER));
+        s.write("/disc.iso", space.biggestFile, false, Stop.NEVER).close();
+        Check.same(new String[0], root.list(), "what is left");
     }
 
     @Test
@@ -165,5 +179,37 @@ public class DeviceSourceTest {
             out.commit();
         }
         Check.that(Math.abs(s.stat("/old photo.jpg", Stop.NEVER).modified - t) <= 2000, "the time that was set before the first byte");
+    }
+
+    /** On Android's shared storage, only root sees whether the disk has the same dates as the source. */
+    @Test
+    public void filesKeepTheirTimes() throws IOException {
+        long first = 1_400_000_000_000L, second = 1_300_000_000_000L;
+        write("/a.txt", first, false);
+        write("/there.txt", second, false);
+        s.move("/a.txt", "/b.txt", Stop.NEVER);
+        from(first, "/b.txt", "moved");
+        s.move("/b.txt", "/B.TXT", Stop.NEVER);
+        from(first, "/B.TXT", "only its letters changed");
+        write("/there.txt", first, true);
+        from(first, "/there.txt", "replaced by a newer one");
+        write("/there.txt", second, true);
+        from(second, "/there.txt", "replaced by an older one");
+        write("/there.txt", -1, true);
+        from(System.currentTimeMillis(), "/there.txt", "saved without a time");
+        from(first, "/B.TXT", "the other one");
+    }
+
+    private void write(String path, long time, boolean replace) throws IOException {
+        try (FileSink out = s.write(path, 1, replace, Stop.NEVER)) {
+            out.write(1);
+            if (time >= 0) out.setTime(time);
+            out.commit();
+        }
+    }
+
+    private void from(long time, String path, String what) throws IOException {
+        long got = s.stat(path, Stop.NEVER).modified;
+        Check.that(Math.abs(got - time) <= 2000, what + ": " + got + " and not " + time);
     }
 }

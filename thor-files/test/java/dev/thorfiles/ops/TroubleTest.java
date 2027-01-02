@@ -4,6 +4,7 @@ import dev.thorfiles.Check;
 import dev.thorfiles.Test;
 import dev.thorfiles.fs.SourceException;
 
+import java.io.IOException;
 import java.util.function.Function;
 
 /**
@@ -60,12 +61,9 @@ public final class TroubleTest {
 
     @Test(seconds = 300)
     public void fullDisk() throws Exception {
-        for (Cases.Case c : Cases.copying()) {
-            for (int room : new int[] {0, 1, 2, 3, 4, 5, 8, 9, 20, 40, 100, 262_143, 262_144, 300_000, 524_288, 599_999, 600_000, 600_001, 600_002,
-                    600_003, 600_005, 600_006, 600_007, 600_010, 600_011, 600_012, 600_020, 600_040, 600_100, 900_000}) {
-                for (int way = 0; way < 4; way++) full(c, room, way);
-            }
-        }
+        int[] rooms = {0, 1, 2, 3, 4, 5, 8, 9, 20, 40, 100, 262_143, 262_144, 300_000, 524_288, 599_999, 600_000, 600_001, 600_002,
+                    600_003, 600_005, 600_006, 600_007, 600_010, 600_011, 600_012, 600_020, 600_040, 600_100, 900_000};
+        for (Cases.Case c : Cases.copying()) Lab.each(rooms.length * 4, i -> full(c, rooms[i / 4], i % 4));
     }
 
     // A card that is pulled, a server that doesn't answer any more
@@ -112,12 +110,11 @@ public final class TroubleTest {
     }
 
     private static void away(Cases.Case c) throws Exception {
-        for (int point = 1; point <= c.points; point++) {
-            for (int way = 0; way < 5; way++) {
-                away(c, true, point, way);
-                if (c.name.contains("another") || c.name.equals("copy") || c.name.equals("copy over old files")) away(c, false, point, way);
-            }
-        }
+        boolean both = c.name.contains("another") || c.name.equals("copy") || c.name.equals("copy over old files");
+        Lab.each(c.points * 5, i -> {
+            away(c, true, i / 5 + 1, i % 5);
+            if (both) away(c, false, i / 5 + 1, i % 5);
+        });
     }
 
     @Test(seconds = 300)
@@ -171,39 +168,129 @@ public final class TroubleTest {
         away(Cases.newFile());
     }
 
+    // A card that fails in odd ways for a moment, before Android knows that somebody has pulled it
+
+    /** What the device makes of it: a fault, no idea, and after the first error Linux lets a card only be read. */
+    private static final IOException[] ODD = {
+            new SourceException(SourceException.Kind.DAMAGED, "a fault"), new IOException("something else"),
+            new SourceException(SourceException.Kind.DENIED, "it can only be read", new IOException("/storage/x: Read-only file system"))};
+
+    private static void failing(Cases.Case c, boolean first, int point, int way) throws Exception {
+        String when = when(c, (first ? "the first" : "the second") + " place fails and goes away", point, way);
+        World w = c.world();
+        MemorySource s = first ? w.a : w.b;
+        w.ops.options.watch = 20_000;
+        w.script.at(point, () -> s.fault = ODD[way]);
+        w.script.at(point + 1 + 5 * way, () -> s.offline = s.fault != null);
+        Job job = c.start(w);
+        w.until(() -> job.state() == Job.State.OFFLINE || !job.alive);
+        s.fault = null;
+        s.offline = false;
+        w.ops.poke();
+        w.rest();
+        c.whole(w, when);
+        Check.same(Job.State.DONE, job.state(), when + World.story(w));
+        Check.same(0, job.failed(), when + World.story(w));
+        c.as(c.after, w, when);
+        if (c.canUndo) c.takeBack(w, when + " and undo");
+        w.close();
+    }
+
+    @Test(seconds = 300)
+    public void failingCard() throws Exception {
+        for (Cases.Case c : Cases.all()) {
+            boolean both = c.name.contains("another") || c.name.equals("copy") || c.name.equals("copy over old files");
+            Lab.each(c.points * ODD.length, i -> {
+                failing(c, true, i / ODD.length + 1, i % ODD.length);
+                if (both) failing(c, false, i / ODD.length + 1, i % ODD.length);
+            });
+        }
+    }
+
+    /** It only goes away after the job has given up. What is left half done is cleaned up as soon as the card is back. */
+    private static void failingLonger(Cases.Case c, boolean first, int point) throws Exception {
+        String when = when(c, (first ? "the first" : "the second") + " place fails until the job is over", point, 0);
+        World w = c.world();
+        MemorySource s = first ? w.a : w.b;
+        w.script.at(point, () -> s.fault = ODD[0]);
+        Job job = w.finish(c.start(w));
+        s.offline = true;
+        w.ops.poke();
+        w.rest();
+        s.fault = null;
+        s.offline = false;
+        w.ops.poke();
+        w.rest();
+        c.whole(w, when);
+        Check.that(job.state().ended(), when + World.story(w));
+        if (c.canUndo) c.takeBack(w, when + " and undo");
+        w.close();
+    }
+
+    @Test(seconds = 300)
+    public void brokenCard() throws Exception {
+        for (Cases.Case c : Cases.all()) {
+            boolean both = c.name.contains("another") || c.name.equals("copy") || c.name.equals("copy over old files");
+            Lab.each(c.points, i -> {
+                failingLonger(c, true, i + 1);
+                if (both) failingLonger(c, false, i + 1);
+            });
+        }
+    }
+
+    /** A card with a few bad files is watched once, not for each of them. */
+    @Test
+    public void badFilesDontTakeLong() throws Exception {
+        World w = new World();
+        w.ops.options.watch = 200;
+        w.a.bad = SourceException.Kind.DAMAGED;
+        for (int i = 0; i < 12; i++) {
+            w.a.file("/in/" + i, "content " + i, 1000);
+            if (i % 2 == 0) w.a.unreadable.add("/in/" + i);
+        }
+        w.b.folder("/out");
+        long start = System.nanoTime();
+        Job job = w.finish(w.ops.copy(w.a.id(), Cases.list("/in"), w.b.id(), "/out"));
+        long ms = (System.nanoTime() - start) / 1_000_000;
+        Check.same(Job.State.DONE, job.state(), World.story(w));
+        Check.same(6, job.failed(), World.story(w));
+        Check.that(ms >= 200 && ms < 900, "six bad files took " + ms + " ms");
+        w.close();
+    }
+
     // A place that is locked in the middle of the work
 
     @Test(seconds = 300)
     public void lockedPlace() throws Exception {
         for (Cases.Case c : Cases.all()) {
-            for (int point = 1; point <= c.points; point += 2) {
-                for (int way = 0; way < 2; way++) {
-                    int at = point, how = way;
-                    String when = when(c, "a lock", point, way);
-                    World w = c.world();
-                    Function<Question, Choice> user = w.user;
-                    w.user = q -> {
-                        if (q.kind != Question.Kind.UNLOCK) return user.apply(q);
-                        Check.same(w.a.id(), q.source, when);
-                        Check.same(SourceException.Kind.LOCKED, SourceException.kind(q.cause));
-                        w.a.closed = null;
-                        return how == 0 ? Choice.RETRY : Choice.STOP;
-                    };
-                    w.script.at(at, () -> w.a.closed = SourceException.Kind.LOCKED);
-                    Job job = w.finish(c.start(w));
-                    w.a.closed = null;
-                    w.ops.poke();
-                    w.rest();
-                    c.whole(w, when);
-                    if (way == 0) {
-                        Check.same(Job.State.DONE, job.state(), when);
-                        c.as(c.after, w, when);
-                    }
-                    if (c.canUndo) c.takeBack(w, when + " and undo");
-                    w.close();
-                }
-            }
+            // Every other point, each in two ways.
+            Lab.each((c.points + 1) / 2 * 2, i -> locked(c, i / 2 * 2 + 1, i % 2));
         }
+    }
+
+    private static void locked(Cases.Case c, int point, int way) throws Exception {
+        String when = when(c, "a lock", point, way);
+        World w = c.world();
+        Function<Question, Choice> user = w.user;
+        w.user = q -> {
+            if (q.kind != Question.Kind.UNLOCK) return user.apply(q);
+            Check.same(w.a.id(), q.source, when);
+            Check.same(SourceException.Kind.LOCKED, SourceException.kind(q.cause));
+            w.a.closed = null;
+            return way == 0 ? Choice.RETRY : Choice.STOP;
+        };
+        w.script.at(point, () -> w.a.closed = SourceException.Kind.LOCKED);
+        Job job = w.finish(c.start(w));
+        w.a.closed = null;
+        w.ops.poke();
+        w.rest();
+        c.whole(w, when);
+        if (way == 0) {
+            Check.same(Job.State.DONE, job.state(), when);
+            c.as(c.after, w, when);
+        }
+        if (c.canUndo) c.takeBack(w, when + " and undo");
+        w.close();
     }
 
     // What the user does
@@ -211,19 +298,20 @@ public final class TroubleTest {
     @Test(seconds = 300)
     public void stopped() throws Exception {
         for (Cases.Case c : Cases.all()) {
-            for (int point = 1; point <= c.points; point++) {
-                String when = when(c, "a stop", point, 0);
+            Lab.each(c.points, i -> {
+                String when = when(c, "a stop", i + 1, 0);
                 World w = c.world();
-                w.script.at(point, () -> w.ops.jobs().get(0).stop());
+                w.script.at(i + 1, () -> w.ops.jobs().get(0).stop());
                 Job job = w.finish(c.start(w));
                 Check.that(job.state() == Job.State.STOPPED || job.state() == Job.State.DONE, when + ": " + job);
                 c.whole(w, when);
                 if (c.canUndo) c.takeBack(w, when + " and undo");
                 w.close();
-            }
+            });
         }
     }
 
+    /** One after the other, because it looks at how soon the work rests. */
     @Test(seconds = 300)
     public void paused() throws Exception {
         for (Cases.Case c : Cases.all()) {

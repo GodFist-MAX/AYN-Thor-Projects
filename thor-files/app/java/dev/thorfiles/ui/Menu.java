@@ -158,7 +158,8 @@ public final class Menu extends Overlay {
             View v = lines.get(i).apply(k);
             inner.addView(v, v.getLayoutParams() != null ? v.getLayoutParams()
                     : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            if (first == null && v.isClickable() && v.isEnabled() || i == checked) first = v;
+            if (i == checked) first = v;
+            else if (first == null) first = Stage.firstIn(v);
         }
         inner.setPadding(0, 0, 0, k.dp(10));
         l.addView(k.growDown(k.scroll(inner)));

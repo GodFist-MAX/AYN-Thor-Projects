@@ -10,6 +10,7 @@ import dev.thorfiles.fs.Sources;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -80,8 +81,7 @@ public final class KillTest {
 
     private Process start(String what) throws IOException {
         List<String> command;
-        boolean android = "Dalvik".equals(System.getProperty("java.vm.name"));
-        if (android) command = Arrays.asList("app_process", "/", KillTest.class.getName(), home.getPath(), src.getPath(), dst.getPath(), what);
+        if (Lab.ANDROID) command = Arrays.asList("app_process", "/", KillTest.class.getName(), home.getPath(), src.getPath(), dst.getPath(), what);
         else command = Arrays.asList(new File(System.getProperty("java.home"), "bin/java").getPath(), "-Xshare:auto", "-cp",
                 System.getProperty("java.class.path"), KillTest.class.getName(), home.getPath(), src.getPath(), dst.getPath(), what);
         return new ProcessBuilder(command).redirectErrorStream(true).start();
@@ -123,6 +123,20 @@ public final class KillTest {
         return all;
     }
 
+    /** Android's shared storage now and then fails to close a file that was only read. Its bytes are right all the same. */
+    private static byte[] read(Path p) throws IOException {
+        InputStream in = Files.newInputStream(p);
+        try {
+            return in.readAllBytes();
+        } finally {
+            try {
+                in.close();
+            } catch (IOException e) {
+                // See above.
+            }
+        }
+    }
+
     /** At any moment: each file is there, and what has its name is complete. */
     private void whole(Map<String, byte[]> files, String when) throws IOException {
         Map<String, Path> a = tree(src), b = tree(dst);
@@ -131,12 +145,21 @@ public final class KillTest {
             Check.that(one != null || two != null, when + ": " + f.getKey() + " is lost");
             for (Path p : new Path[] {one, two}) {
                 if (p == null) continue;
-                byte[] now = Files.readAllBytes(p);
+                byte[] now = read(p);
                 // When a file gets its name, an empty one keeps the place for a moment. The other one is whole then.
                 if (now.length == 0 && one != null && two != null) continue;
                 Check.that(Arrays.equals(f.getValue(), now), when + ": " + p + " is broken");
             }
         }
+    }
+
+    /** Exactly these files are there, and no others. */
+    private static void same(Map<String, byte[]> files, Map<String, Path> now, String in, String when) throws IOException {
+        Map<String, Path> more = new TreeMap<>(now);
+        StringBuilder story = new StringBuilder();
+        for (String f : files.keySet()) if (more.remove(in + f) == null) story.append("\n  missing: ").append(f);
+        for (Path p : more.values()) story.append("\n  not expected: ").append(p).append(", ").append(Files.size(p)).append(" bytes");
+        Check.that(story.length() == 0, when + story);
     }
 
     @Test(seconds = 300)
@@ -154,17 +177,17 @@ public final class KillTest {
         Files.createDirectory(dst.toPath().resolve("out"));
         long copy = through("copy", 0, files);
         long back = through("undo", 0, files);
-        Check.same(files.size(), tree(src).size());
+        same(files, tree(src), "", "copied");
         Check.same(Collections.emptyMap(), tree(dst));
         for (int round = 0; round < 3; round++) {
             through("move", copy * 2, files);
             Check.same(Collections.emptyMap(), tree(src), "round " + round);
-            Check.same(files.size(), tree(dst).size(), "round " + round);
+            same(files, tree(dst), "out/", "round " + round);
             whole(files, "moved");
             through("undo", copy * 2, files);
             Map<String, Path> after = tree(dst);
             Check.that(after.keySet().stream().noneMatch(p -> FileSink.isPart(new File(p).getName())), "unfinished files: " + after.keySet());
-            Check.same(files.size(), tree(src).size(), "round " + round);
+            same(files, tree(src), "", "round " + round);
             Check.same(Collections.emptyMap(), after, "round " + round);
             whole(files, "moved back");
         }

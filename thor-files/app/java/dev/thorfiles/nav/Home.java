@@ -6,6 +6,7 @@ import android.graphics.Rect;
 import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -23,6 +24,7 @@ import dev.thorfiles.app.Registry;
 import dev.thorfiles.app.Screen;
 import dev.thorfiles.app.Tool;
 import dev.thorfiles.app.Volumes;
+import dev.thorfiles.fs.DeviceSource;
 import dev.thorfiles.fs.Events;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
@@ -69,6 +71,8 @@ public final class Home extends Screen implements Tree.Taps {
     private ViewGroup hintsPlace;
     /** With one pane at a time, the two buttons that switch between them. */
     private Btn[] switches;
+    /** Whether the displays of the two panes show them, and not another screen that lies over them. */
+    private boolean firstSeen = true, secondSeen = true;
     /** What lies around each pane. Null where a quick look finds no room. */
     private final FrameLayout[] lookPlace = new FrameLayout[2];
     private boolean started;
@@ -85,6 +89,7 @@ public final class Home extends Screen implements Tree.Taps {
         load(first);
         load(second);
         for (PlaceGroup g : groups()) g.listen(this::placesChanged);
+        Volumes.onChange(this::volumesChanged);
         Events.listen(new Events.Listener() {
             @Override
             public void locked(String source) {
@@ -103,13 +108,13 @@ public final class Home extends Screen implements Tree.Taps {
         String s = prefs().text(TABS + p.first, null);
         try {
             JSONArray all = s == null || !PanesPage.goesOn() ? new JSONArray() : new JSONArray(s);
-            for (int i = 0; i + 1 < all.length(); i += 2) p.add().restore(all.getString(i), all.getString(i + 1));
+            for (int i = 0; i + 1 < all.length(); i += 2) p.add().restore(all.getString(i), all.getString(i + 1), false);
         } catch (JSONException e) {
             // Then it starts like the first time.
         }
         if (p.tabs.isEmpty()) {
             p.add();
-            if (p.first && s == null) p.tab().restore(new Spot(Volumes.all().get(0), "/").save(), Volumes.all().get(0).name());
+            if (p.first && s == null) p.tab().restore(new Spot(Volumes.all().get(0), "/").save(), Volumes.all().get(0).name(), false);
         }
         p.front((int) Math.max(0, Math.min(p.tabs.size() - 1, prefs().number(AT + p.first, 0))));
     }
@@ -141,25 +146,31 @@ public final class Home extends Screen implements Tree.Taps {
     @Override
     protected void attach(ViewGroup top, ViewGroup bottom) {
         start();
+        firstSeen = secondSeen = true;
         Kit k = Kit.of(top);
         PaneView a = new PaneView(k, first), b = new PaneView(k, second);
-        tools = new ToolBar(k, this);
         int width = width(top);
+        tools = new ToolBar(k, this, bottom != null || width >= BOTH);
         if (bottom != null) {
             lookPlace[0] = frame(k, width >= TREE && PanesPage.tree() ? withTree(k, a) : a);
             lookPlace[1] = frame(k, b);
             Kit.fill(top, lookPlace[0]);
             LinearLayout l = k.column();
             l.addView(k.growDown(lookPlace[1]));
+            l.addView(tools.edge());
             l.addView(tools);
             Kit.fill(bottom, l);
         } else {
             LinearLayout l = k.column();
             if (width < BOTH) l.addView(switches(k));
             l.addView(k.growDown(width < BOTH ? oneOf(k, a, b) : beside(k, a, b)));
+            l.addView(tools.edge());
             l.addView(width < HINTS ? tools : toolsAndHints(k));
             Kit.fill(top, l);
         }
+        Stage.of(tools).messagesAbove(tools);
+        // The display of the pane in use, unless the user is busy with a screen above the panes.
+        if (isFront()) Stages.use(Stage.of(front.view()));
         show();
     }
 
@@ -189,7 +200,13 @@ public final class Home extends Screen implements Tree.Taps {
     private View withTree(Kit k, PaneView a) {
         tree = new Tree(k.pane(false), first, this);
         tree.list().setBackgroundColor(k.look.bar);
-        LinearLayout l = new LinearLayout(k.context);
+        LinearLayout l = new LinearLayout(k.context) {
+            @Override
+            public boolean dispatchTouchEvent(MotionEvent e) {
+                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) use(first);
+                return super.dispatchTouchEvent(e);
+            }
+        };
         l.addView(tree.list(), new LinearLayout.LayoutParams(k.dp(244), ViewGroup.LayoutParams.MATCH_PARENT));
         l.addView(upright(k));
         l.addView(a, part(1));
@@ -249,6 +266,8 @@ public final class Home extends Screen implements Tree.Taps {
         }
         if (tree != null) tree.close();
         tree = null;
+        Stage at = tools == null ? null : Stage.of(tools);
+        if (at != null) at.messagesAbove(null);
         tools = null;
         hintsPlace = null;
         switches = null;
@@ -292,6 +311,26 @@ public final class Home extends Screen implements Tree.Taps {
         return opposite(front);
     }
 
+    /**
+     * The pane that the tools are for. That is the one in use, unless another screen lies over it. Nobody can see then what
+     * is marked there.
+     */
+    PaneModel forTools() {
+        PaneModel p = pane();
+        return !seen(p) && seen(opposite(p)) ? opposite(p) : p;
+    }
+
+    private boolean seen(PaneModel p) {
+        return p.first || !Deck.onBoth() ? firstSeen : secondSeen;
+    }
+
+    @Override
+    protected void seen(boolean first, boolean second) {
+        firstSeen = first;
+        secondSeen = second;
+        show();
+    }
+
     PaneModel opposite(PaneModel p) {
         return p == first ? second : first;
     }
@@ -332,15 +371,35 @@ public final class Home extends Screen implements Tree.Taps {
     }
 
     private void placesChanged() {
-        for (PaneModel p : panes()) if (p.view() != null) p.view().fillPlaces();
+        for (PaneModel p : panes()) {
+            p.tab().tryClosed();
+            if (p.view() != null) p.view().fillPlaces();
+        }
         if (tree != null) tree.fill();
     }
 
-    private void lock(String source) {
+    /** What was open on a card or a drive says that it is gone now, or shows its files again. */
+    private void volumesChanged() {
         for (PaneModel p : panes()) {
             for (Tab t : p.tabs) {
-                if (t.spot() != null && t.spot().source.id().equals(source)) t.forget();
+                if (t.listing() != null && t.spot().source instanceof DeviceSource && !t.spot().source.id().equals(Volumes.INTERNAL)) t.listing().soon();
             }
+        }
+    }
+
+    /** Also the names of the other tabs can come from a private place. */
+    @Override
+    protected boolean isPrivate() {
+        for (PaneModel p : panes()) {
+            for (Tab t : p.tabs) if (t.spot() != null && t.spot().isPrivate()) return true;
+        }
+        return false;
+    }
+
+    private void lock(String source) {
+        if (look != null && look.shows(source)) endLook();
+        for (PaneModel p : panes()) {
+            for (Tab t : p.tabs) t.lock(source);
         }
     }
 
@@ -356,12 +415,8 @@ public final class Home extends Screen implements Tree.Taps {
 
     /** The tree of this pane: beside it if it stands there, or else over it. */
     void side(PaneModel p) {
-        if (tree != null && p == first) {
-            Stages.use(Stage.of(tree.list()));
-            Stage.of(tree.list()).focus(tree.list());
-        } else {
-            new Side(p).show();
-        }
+        if (tree != null && p == first) Stages.use(tree.list());
+        else new Side(p).show();
     }
 
     /** The button above the files puts the tree away and brings it back. */
@@ -387,6 +442,9 @@ public final class Home extends Screen implements Tree.Taps {
 
     @Override
     protected View first(boolean second) {
+        // While the user works in the upper pane, the ring on the other display starts in the tool bar. In the list, it
+        // would take the lower pane into use.
+        if (second && forTools() == first && tools != null) return tools.first();
         PaneModel p = !Deck.onBoth() ? front : second ? this.second : first;
         return p.view() == null ? null : p.view().target();
     }
@@ -395,7 +453,20 @@ public final class Home extends Screen implements Tree.Taps {
     protected void focusMoved() {
         Stage s = Stages.front();
         View f = s == null ? null : s.focus();
-        PaneModel now = within(f, first.view()) || tree != null && f == tree.list() ? first : within(f, second.view()) ? second : front;
+        // Behind another screen, a message with a button may have taken the place of the list that had the focus.
+        for (PaneModel p : panes()) {
+            if (p.view() != null && f != null && p.view().isCovered(f)) {
+                s.focus(p.view().target());
+                return;
+            }
+        }
+        PaneModel in = paneOf(f), now = InUse.after(forTools(), in, ringShows());
+        if (in != null && in != now) {
+            // A touch beside the panes has brought this display into use.
+            focusList(now);
+            return;
+        }
+        if (in != null && ringShows() && f == in.view().target()) in.pointed = true;
         if (now != front) {
             front = now;
             show();
@@ -403,6 +474,18 @@ public final class Home extends Screen implements Tree.Taps {
             tools.update();
         }
         if (look != null && look.from == front) follow();
+    }
+
+    /** The pane around this view, or null. The tree belongs to the one that it stands beside. */
+    private PaneModel paneOf(View v) {
+        return v == null ? null : within(v, first.view()) || tree != null && v == tree.list() ? first : within(v, second.view()) ? second : null;
+    }
+
+    /** Another row of this pane has the focus, or gets it once the user comes back to the files. */
+    void rowMoved(PaneModel p) {
+        if (p != front) return;
+        if (tools != null) tools.update();
+        if (look != null && look.from == p) follow();
     }
 
     private static boolean within(View v, View in) {
@@ -417,25 +500,46 @@ public final class Home extends Screen implements Tree.Taps {
 
     void focusList(PaneModel p) {
         if (p.view() == null) return;
-        if (look != null && look.from != p) endLook();
-        if (switches != null && p != front) {
-            // What can't be seen can't have the focus.
-            front = p;
-            show();
+        if (!seen(p)) {
+            // Another screen lies over it, and that is what the user gets to there.
+            Stages.use(Stage.of(p.view()));
+            return;
         }
-        focus(p.view().target());
+        inUse(p);
+        Stages.use(p.view().target());
     }
 
-    /** The user touches something in this pane. */
+    void otherPane() {
+        focusList(opposite(forTools()));
+    }
+
+    /** Whoever has made or found an item with a button in one of the bars goes on with it in the files. */
+    void toItem(PaneModel p) {
+        View f = p == front && p.view() != null && Stages.front() != null ? Stages.front().focus() : null;
+        if (f != null && f != p.view().target() && (within(f, tools) || within(f, p.view()))) focusList(p);
+    }
+
+    private void inUse(PaneModel p) {
+        if (look != null && look.from != p) endLook();
+        if (p == front) return;
+        front = p;
+        show();
+    }
+
+    /** The user touches something in this pane, or in the tree beside it. */
     void use(PaneModel p) {
-        if (p != front) focusList(p);
+        leaving = 0;
+        if (p == front) return;
+        // Where the touch hits nothing, the files get the focus.
+        if (paneOf(Stage.of(p.view()).focus()) == p) inUse(p);
+        else focusList(p);
     }
 
-    private static void focus(View v) {
-        Stage s = Stage.of(v);
-        if (s == null) return;
-        Stages.use(s);
-        s.focus(v);
+    /** The user touches the files of this pane. */
+    void touched(PaneModel p) {
+        if (!p.pointed) return;
+        p.pointed = false;
+        if (tools != null) tools.update();
     }
 
     // The controller.
@@ -449,8 +553,9 @@ public final class Home extends Screen implements Tree.Taps {
     protected boolean press(Press p) {
         PaneView v = front.view();
         if (v == null) return false;
+        if (!p.is(Press.Key.B)) leaving = 0;
         boolean inList = inList();
-        if (p.is(Press.Key.X) && inList) {
+        if (p.is(Press.Key.X) && inList && (front.spot() == null || front.pointed)) {
             if (front.spot() != null) v.markCurrent(p.again);
             return true;
         }
@@ -470,7 +575,8 @@ public final class Home extends Screen implements Tree.Taps {
             case UP:
             case DOWN:
                 // Straight from list to list, past the bars between them. Start and L3 lead to those.
-                if (!inList || !Deck.onBoth() || k != (front.first ? Press.Key.DOWN : Press.Key.UP) || !v.list().atEnd(k)) return false;
+                Lines at = inList ? v.list() : tree != null && Stages.front().focus() == tree.list() ? tree.list() : null;
+                if (at == null || !ringShows() || !Deck.onBoth() || k != (front.first ? Press.Key.DOWN : Press.Key.UP) || !at.atEnd(k)) return false;
                 focusList(opposite(front));
                 return true;
             case B:
@@ -482,7 +588,7 @@ public final class Home extends Screen implements Tree.Taps {
                 else if (!front.up()) leave();
                 return true;
             case Y:
-                if (!inList) return false;
+                if (!inList || front.spot() != null && !front.pointed && front.marked().isEmpty()) return false;
                 if (front.spot() == null) v.placeMenu();
                 else menuHere();
                 return true;
@@ -494,8 +600,8 @@ public final class Home extends Screen implements Tree.Taps {
                 focusList(opposite(front));
                 return true;
             case L3:
-                if (inList) focus(v.path());
-                else if (within(Stages.front().focus(), v)) focus(tools.first());
+                if (inList) Stages.use(v.path());
+                else if (within(Stages.front().focus(), v)) Stages.use(tools.first());
                 else focusList(front);
                 return true;
             case START:
@@ -538,7 +644,7 @@ public final class Home extends Screen implements Tree.Taps {
             return;
         }
         leaving = now;
-        Say.it("Once more to leave FileDeck");
+        Say.it("Once more to leave " + Deck.name());
     }
 
     void swap() {
@@ -711,6 +817,10 @@ public final class Home extends Screen implements Tree.Taps {
                 case KeyEvent.KEYCODE_W:
                     front.close(front.at());
                     return true;
+                case KeyEvent.KEYCODE_L:
+                    // The action for it needs a folder, and the places are none.
+                    GoTo.show(front);
+                    return true;
                 default:
                     return false;
             }
@@ -726,13 +836,14 @@ public final class Home extends Screen implements Tree.Taps {
         typed = (now - typedAt < TYPING ? typed : "") + new String(Character.toChars(c));
         typedAt = now;
         front.view().find(typed);
+        Stages.front().showRing(true);
         return true;
     }
 
     @Override
     protected List<Hints.Hint> hints(boolean second) {
         List<Hints.Hint> all = new ArrayList<>();
-        Pick pick = front.pick(), folder = front.pickFolder();
+        Pick pick = front.pick(front.current), folder = front.pickFolder();
         for (Action a : Registry.get().actions()) {
             Pick what = a.items ? pick : folder;
             if (a.button() == null || a.button().second != second || what == null || !a.fits(what)) continue;
@@ -749,7 +860,10 @@ public final class Home extends Screen implements Tree.Taps {
         else if (!inList()) own.addAll(Hints.of("B", "To the files"));
         else if (front.spot() == null) own.addAll(Hints.of("B", "Leave", "R2", "Other pane"));
         else own.addAll(Hints.of("B", front.marked().isEmpty() ? "Up" : "Unmark"));
-        if (front.spot() != null && inList()) own.addAll(Hints.of("X", "Mark", "Y", "Menu", "R2", "Other pane"));
+        if (front.spot() != null && inList()) {
+            if (pick != null && !pick.items.isEmpty()) own.addAll(Hints.of("X", "Mark"));
+            own.addAll(Hints.of("Y", "Menu", "R2", "Other pane"));
+        }
         own.addAll(Hints.of("L2", "More"));
         own.addAll(all);
         return own;
@@ -761,12 +875,12 @@ public final class Home extends Screen implements Tree.Taps {
     Map<String, Command> commands() {
         Map<String, Command> all = new LinkedHashMap<>();
         List<Command> own = new ArrayList<>();
-        own.add(new Command("core.places", "Places and folders", () -> "Places", Icons.TREE, () -> true, () -> side(front)));
-        own.add(new Command("core.up", "One folder up", () -> "Up", Icons.UP, () -> front.spot() != null, () -> front.up()));
-        own.add(new Command("core.back", "Back to the last folder", () -> "Back", Icons.BACK, () -> front.tab().canGoBack(), () -> front.back()));
-        own.add(new Command("core.forward", "Forward again", () -> "Forward", Icons.FORWARD, () -> front.tab().canGoForward(), () -> front.forward()));
+        own.add(new Command("core.places", "Places and folders", () -> "Places", Icons.TREE, () -> true, () -> side(forTools())));
+        own.add(new Command("core.up", "One folder up", () -> "Up", Icons.UP, () -> forTools().spot() != null, () -> forTools().up()));
+        own.add(new Command("core.back", "Back to the last folder", () -> "Back", Icons.BACK, () -> forTools().tab().canGoBack(), () -> forTools().back()));
+        own.add(new Command("core.forward", "Forward again", () -> "Forward", Icons.FORWARD, () -> forTools().tab().canGoForward(), () -> forTools().forward()));
         own.add(new Command("core.swap", "Swap the panes", () -> "Swap", Icons.SWAP, () -> true, this::swap));
-        own.add(new Command("core.tab", "New tab", () -> "New tab", Icons.PLUS, () -> true, () -> front.newTab(null, true)));
+        own.add(new Command("core.tab", "New tab", () -> "New tab", Icons.PLUS, () -> true, () -> forTools().newTab(null, true)));
         own.add(new Command("core.screens", "One screen or both", () -> Deck.onBoth() ? "One screen" : "Both", Deck.onBoth() ? Icons.DECK_ONE : Icons.DECK, () -> true,
                 () -> Deck.screens(!Deck.onBoth())));
         own.add(new Command("core.settings", "Settings", () -> "Settings", Icons.SETTINGS, () -> true, () -> Deck.settings(null)));

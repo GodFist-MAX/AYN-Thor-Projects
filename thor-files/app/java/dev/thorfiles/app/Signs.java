@@ -80,11 +80,11 @@ final class Signs {
         List<Stage> stages = Show.stages();
         for (Stage s : stages) {
             // The lower edge of the top display and the upper edge of the bottom one meet at the hinge.
-            ViewGroup at = stages.size() > 1 && !s.top ? s.head() : s.foot();
-            Strip there = null;
-            for (int i = 0; i < at.getChildCount(); i++) {
-                if (at.getChildAt(i) instanceof Strip) there = (Strip) at.getChildAt(i);
-            }
+            boolean above = stages.size() > 1 && !s.top;
+            ViewGroup at = above ? s.head() : s.foot(), away = above ? s.foot() : s.head();
+            // The edge changes when a display comes or goes.
+            away.removeView(in(away));
+            Strip there = in(at);
             Kit k = Kit.of(s);
             if (there != null && there.signs.equals(ALL) && there.getTag() == k.look) {
                 there.set(k);
@@ -96,5 +96,10 @@ final class Signs {
             strip.setTag(k.look);
             at.addView(strip, 0);
         }
+    }
+
+    private static Strip in(ViewGroup edge) {
+        for (int i = 0; i < edge.getChildCount(); i++) if (edge.getChildAt(i) instanceof Strip) return (Strip) edge.getChildAt(i);
+        return null;
     }
 }

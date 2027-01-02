@@ -58,8 +58,12 @@ final class MemorySource implements FileSource {
     volatile boolean offline;
     /** Why it throws instead of working, such as LOCKED. */
     volatile SourceException.Kind closed;
+    /** What a broken card throws. */
+    volatile IOException fault;
     /** Paths that can't be deleted, moved or read. */
     final Set<String> stuck = new HashSet<>(), unreadable = new HashSet<>();
+    /** Why those can't be read. */
+    SourceException.Kind bad = SourceException.Kind.DENIED;
     /** Names of files that get other bytes than they were given, as on a broken card. */
     final Set<String> broken = new HashSet<>();
     /** Folders below the root that are disks of their own. */
@@ -71,6 +75,8 @@ final class MemorySource implements FileSource {
      * before the first byte, and whether the place compares it itself.
      */
     boolean tellsPart = true, timesFirst, compares;
+    /** Closing a file that was only read fails, as it can in Android's shared storage. */
+    boolean badCloses;
     /** Whether its own trash says how to bring something back. */
     boolean tellsNotes = true;
     /** How many jobs keep it from locking itself, and how often a file was opened to read it. */
@@ -216,6 +222,7 @@ final class MemorySource implements FileSource {
         script.pass();
         if (offline) throw bad(SourceException.Kind.OFFLINE, id);
         if (closed != null) throw bad(closed, id);
+        if (fault != null) throw fault;
     }
 
     /** A call that is stopped doesn't say whether it still did its work. */
@@ -265,7 +272,7 @@ final class MemorySource implements FileSource {
             Node n = find(folder);
             if (n == null) throw bad(SourceException.Kind.NOT_FOUND, folder);
             if (n.kids == null) throw bad(SourceException.Kind.UNSUPPORTED, folder);
-            if (unreadable.contains(folder)) throw bad(SourceException.Kind.DENIED, folder);
+            if (unreadable.contains(folder)) throw bad(bad, folder);
             for (Node k : n.kids.values()) all.add(item(folder.equals("/") ? "/" + k.name : folder + "/" + k.name, k));
         }
         for (FileItem i : all) {
@@ -283,7 +290,7 @@ final class MemorySource implements FileSource {
             if (n != null && n.link != null) n = find(n.link);
             if (n == null) throw bad(SourceException.Kind.NOT_FOUND, path);
             if (n.kids != null) throw bad(SourceException.Kind.UNSUPPORTED, path);
-            if (unreadable.contains(path)) throw bad(SourceException.Kind.DENIED, path);
+            if (unreadable.contains(path)) throw bad(bad, path);
             opened.incrementAndGet();
             return new Channel(n, stop);
         }
@@ -344,8 +351,9 @@ final class MemorySource implements FileSource {
         }
 
         @Override
-        public void close() {
+        public void close() throws IOException {
             open = false;
+            if (badCloses) throw new IOException("I/O error");
         }
     }
 

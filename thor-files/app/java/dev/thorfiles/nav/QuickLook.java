@@ -63,6 +63,8 @@ final class QuickLook extends LinearLayout implements PadView {
     private final Runnable showReading;
     private Spot spot;
     private FileItem item;
+    /** The source behind the file, if the names of what is in there are shown. */
+    private volatile Spot inside;
     private StopSwitch work;
     /** What the right stick scrolls, or null. */
     private View scrolls;
@@ -110,6 +112,7 @@ final class QuickLook extends LinearLayout implements PadView {
         end();
         spot = at;
         item = i;
+        inside = null;
         Dress dress = Registry.get().dress(at.source);
         Icon own = dress == null ? null : dress.icon(i);
         Icon icon = own != null ? own : Icons.of(Kind.of(i));
@@ -121,6 +124,12 @@ final class QuickLook extends LinearLayout implements PadView {
         if (small != null) picture().setImageBitmap(small);
         postDelayed(load, far ? FAR : NEAR);
         postDelayed(showReading, (far ? FAR : NEAR) + 350);
+    }
+
+    /** Whether anything from this source can be seen in it, such as the names in a vault behind its key file. */
+    boolean shows(String source) {
+        Spot in = inside;
+        return spot != null && spot.isIn(source) || in != null && in.isIn(source);
     }
 
     private String facts() {
@@ -174,6 +183,7 @@ final class QuickLook extends LinearLayout implements PadView {
         if (folder != null && folder.opensSo(i)) {
             work = Work.run(stop -> {
                 Spot in = Spot.parse(Spot.save(folder.source(at), "/")).hold();
+                inside = in;
                 try {
                     return names(in, stop);
                 } finally {

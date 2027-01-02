@@ -13,11 +13,15 @@ final class Script {
     }
 
     private final Map<Integer, Runnable> events = new HashMap<>();
-    /** In which life of the app a thread began. It doesn't live on in the next one. */
-    private final ThreadLocal<Integer> born = new ThreadLocal<>();
+    /** In which life of the app a thread began, or the one that started it. It doesn't live on in the next one. */
+    private final ThreadLocal<Integer> born = new InheritableThreadLocal<>();
     private int points, crashAt = -1, life;
     private boolean dead;
     private Runnable onCrash = () -> { };
+
+    Script() {
+        born.set(life);
+    }
 
     /** Ends the app at this point. What is on disk at that moment is all that is left of it. */
     synchronized void crash(int at, Runnable then) {
@@ -47,7 +51,7 @@ final class Script {
     /** The app starts again, and the points are counted from there. */
     synchronized void revive() {
         life++;
-        born.remove();
+        born.set(life);
         dead = false;
         crashAt = -1;
         points = 0;

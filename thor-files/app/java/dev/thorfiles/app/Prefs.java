@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 /**
@@ -15,6 +16,7 @@ import java.util.function.Consumer;
  * nothing about files from a private source belongs here. From any thread.
  */
 public final class Prefs {
+    private static final Set<SharedPreferences> USED = ConcurrentHashMap.newKeySet();
     private static Context app;
 
     private final SharedPreferences store;
@@ -28,7 +30,9 @@ public final class Prefs {
     }
 
     public static Prefs of(String part) {
-        return new Prefs(app.getSharedPreferences(part, Context.MODE_PRIVATE));
+        SharedPreferences s = app.getSharedPreferences(part, Context.MODE_PRIVATE);
+        USED.add(s);
+        return new Prefs(s);
     }
 
     public boolean is(String key, boolean normal) {
@@ -85,6 +89,11 @@ public final class Prefs {
 
     public void clear() {
         store.edit().clear().apply();
+    }
+
+    /** Waits until everything is on the disk. */
+    static void settle() {
+        for (SharedPreferences s : USED) s.edit().commit();
     }
 
     /** Hears on the main thread the key of each value that changes. */

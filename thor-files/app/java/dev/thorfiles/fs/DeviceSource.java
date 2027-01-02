@@ -38,6 +38,8 @@ public final class DeviceSource implements FileSource {
         Closeable watch(File folder, Runnable changed) throws IOException;
     }
 
+    /** What a file on a card with FAT32 can hold at most. */
+    private static final long MOST_ON_FAT = 0xFFFFFFFFL;
     /** Characters that Windows' file systems, and with them Android's shared storage, don't have in names. */
     private static final String ODD = "\"*:<>?\\|\u007f";
 
@@ -45,7 +47,6 @@ public final class DeviceSource implements FileSource {
     private final Path root;
     private final Watcher watcher;
     private final Set<Can> can;
-    private final long biggestFile;
 
     public DeviceSource(String id, String name, File root, Watcher watcher) {
         this.id = id;
@@ -55,23 +56,22 @@ public final class DeviceSource implements FileSource {
         EnumSet<Can> c = EnumSet.of(Can.WRITE, Can.MOVE, Can.SET_TIME, Can.SPACE);
         if (watcher != null) c.add(Can.WATCH);
         can = Collections.unmodifiableSet(c);
-        biggestFile = biggestFile("/mnt/media_rw/" + root.getName());
     }
 
     /**
-     * A card with FAT32 holds no file of 4 GB or more. Android shows cards through a layer of its own that doesn't say
-     * so, but the card itself is in the list of what is mounted.
+     * Android shows cards through a layer of its own that doesn't say what file system they have, but the card itself is
+     * in the list of what is mounted.
      */
-    private static long biggestFile(String card) {
+    private boolean isFat() {
         try {
             for (String line : Files.readAllLines(Paths.get("/proc/self/mounts"), StandardCharsets.ISO_8859_1)) {
                 String[] f = line.split(" ");
-                if (f.length > 2 && f[1].equals(card)) return f[2].equals("vfat") || f[2].equals("msdos") ? 0xFFFFFFFFL : -1;
+                if (f.length > 2 && f[1].equals("/mnt/media_rw/" + root.getFileName())) return f[2].equals("vfat") || f[2].equals("msdos");
             }
         } catch (IOException ignored) {
             // Not known, then.
         }
-        return -1;
+        return false;
     }
 
     @Override
@@ -177,7 +177,7 @@ public final class DeviceSource implements FileSource {
                 online();
                 throw new SourceException(SourceException.Kind.NO_SPACE, "There isn't enough room on " + name + " for " + quoted(path) + ".");
             }
-            if (biggestFile > 0 && size > biggestFile) {
+            if (size > MOST_ON_FAT && isFat()) {
                 throw new SourceException(SourceException.Kind.TOO_BIG, name + " can't hold files of 4 GB or more, and " + quoted(path) + " is that big.");
             }
             if (there == null) tryName(target, path);
@@ -269,11 +269,16 @@ public final class DeviceSource implements FileSource {
                     throw new SourceException(SourceException.Kind.DAMAGED,
                             quoted(path) + " didn't arrive whole: " + written + " of " + size + " bytes.");
                 }
+                if (time >= 0) Files.setLastModifiedTime(part, FileTime.fromMillis(time));
                 out.force(true);
                 out.close();
-                if (time >= 0) Files.setLastModifiedTime(part, FileTime.fromMillis(time));
-                if (replace) Files.move(part, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                else moveToFree(part, target, false);
+                if (replace) {
+                    FileTime now = time >= 0 ? FileTime.fromMillis(time) : Files.getLastModifiedTime(part);
+                    renameOver(part, target);
+                    setTimeIfPossible(target, now);
+                } else {
+                    moveToFree(part, target, false);
+                }
                 done = true;
                 settle(target.getParent());
             } catch (FileAlreadyExistsException e) {
@@ -298,10 +303,12 @@ public final class DeviceSource implements FileSource {
      * is there, and the rename then goes over that: between a check and a plain rename, another app could put a file there.
      */
     private static void moveToFree(Path from, Path to, boolean folder) throws IOException {
+        FileTime time = Files.getLastModifiedTime(from, LinkOption.NOFOLLOW_LINKS);
         if (folder) Files.createDirectory(to);
         else Files.createFile(to);
         try {
-            Files.move(from, to, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            if (!folder) setTimeIfPossible(to, time);
+            renameOver(from, to);
             // Two names of one file make a rename that reports success and does nothing.
             if (attributes(from) != null) throw new FileSystemException(from.toString(), to.toString(), "the rename did nothing");
         } catch (IOException | RuntimeException e) {
@@ -314,11 +321,72 @@ public final class DeviceSource implements FileSource {
         }
     }
 
-    /** After a change of only the case, Android's storage layer doesn't find the new name until the folder is read again. */
-    private static void readAgain(Path folder) throws IOException {
-        try (DirectoryStream<Path> all = Files.newDirectoryStream(folder)) {
-            for (Path ignored : all) Thread.yield();
+    /**
+     * Puts a file in the place of another one, and it keeps its date. Also for parts that keep files on shared storage by
+     * themselves. Linux writes the date of the file that is gone to the disk once more, at once or a little later, and
+     * Android's storage service looks that file up by its name, where the new one is by then. So the new one would get the
+     * old date, and nobody would see it before the next start of the device. A file that is open for writing is found
+     * without its name, so the old one has to be, until it is gone.
+     *
+     * <p>In case a device does that in another way, {@link DeviceSource} gives both files the same date as well.
+     */
+    public static void renameOver(Path from, Path to) throws IOException {
+        FileChannel old = null;
+        try {
+            if (Files.isRegularFile(to, LinkOption.NOFOLLOW_LINKS)) old = FileChannel.open(to, StandardOpenOption.WRITE);
+        } catch (IOException ignored) {
+            // Shared storage has no files that are only for reading, so this is another place, and it goes without.
         }
+        try {
+            Files.move(from, to, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            try {
+                if (old != null) old.close();
+            } catch (IOException ignored) {
+                // Nothing was written to it.
+            }
+        }
+    }
+
+    private static void setTimeIfPossible(Path p, FileTime time) {
+        try {
+            Files.setLastModifiedTime(p, time);
+        } catch (IOException ignored) {
+            // The date isn't worth losing the file for.
+        }
+    }
+
+    /**
+     * From a.txt to A.txt. Storage that doesn't tell them apart finds the file itself under the new name, so that name
+     * can't be taken first. FAT32 and exFAT report success and keep the old letters. There it takes two steps, over a
+     * name that the user can see in case the second one never comes.
+     */
+    private static void changeLetters(Path from, Path to, boolean folder) throws IOException {
+        Files.move(from, to, StandardCopyOption.ATOMIC_MOVE);
+        if (isListed(to)) return;
+        Path between = to.resolveSibling(to.getFileName() + "~");
+        while (attributes(between) != null) between = between.resolveSibling(between.getFileName() + "~");
+        moveToFree(from, between, folder);
+        try {
+            moveToFree(between, to, folder);
+        } catch (IOException | RuntimeException e) {
+            moveToFree(between, from, folder);
+            throw e;
+        }
+    }
+
+    /**
+     * Whether the folder has the name with exactly these letters. Android's storage layer also needs somebody to read
+     * the folder before it finds a name of which only the letters' case is new.
+     */
+    private static boolean isListed(Path p) throws IOException {
+        boolean found = false;
+        try (DirectoryStream<Path> all = Files.newDirectoryStream(p.getParent())) {
+            for (Path one : all) found |= one.getFileName().equals(p.getFileName());
+        } catch (DirectoryIteratorException e) {
+            throw e.getCause();
+        }
+        return found;
     }
 
     /** Writes the folder's list of names to the disk. Without it, a rename can be undone by a dead battery. */
@@ -360,10 +428,8 @@ public final class DeviceSource implements FileSource {
             boolean taken = attributes(b) != null;
             boolean sameFile = taken && Files.isSameFile(a, b);
             if (taken && !sameFile) throw exists(to);
-            // Storage that doesn't tell a from A finds the file itself under the new name, so that can't be taken first.
-            if (sameFile || from.equalsIgnoreCase(to)) Files.move(a, b, StandardCopyOption.ATOMIC_MOVE);
+            if (sameFile || from.equalsIgnoreCase(to)) changeLetters(a, b, what.isDirectory());
             else moveToFree(a, b, what.isDirectory());
-            if (attributes(b) == null) readAgain(b.getParent());
             settle(b.getParent());
             if (!a.getParent().equals(b.getParent())) settle(a.getParent());
         } catch (FileAlreadyExistsException e) {
@@ -408,7 +474,7 @@ public final class DeviceSource implements FileSource {
         online();
         File f = root.toFile();
         long total = f.getTotalSpace();
-        return total <= 0 ? null : new Space(total, f.getUsableSpace(), biggestFile);
+        return total <= 0 ? null : new Space(total, f.getUsableSpace(), isFat() ? MOST_ON_FAT : -1);
     }
 
     @Override
@@ -487,10 +553,11 @@ public final class DeviceSource implements FileSource {
         if (says(e, "read-only")) {
             return new SourceException(SourceException.Kind.DENIED, name + " can only be read.", e);
         }
-        if (says(e, "not connected") || says(e, "no such device")) {
+        if (says(e, "not connected") || says(e, "connection abort") || says(e, "no such device")) {
             return new SourceException(SourceException.Kind.OFFLINE, name + " isn't connected any more.", e);
         }
-        if (says(e, "input/output error") || says(e, "structure needs cleaning")) {
+        // The first one is what Android says, the second one Linux.
+        if (says(e, "i/o error") || says(e, "input/output error") || says(e, "structure needs cleaning")) {
             return new SourceException(SourceException.Kind.DAMAGED, name + " has a fault at " + quoted(path) + ".", e);
         }
         if (e instanceof AccessDeniedException || says(e, "permitted") || says(e, "denied")) {

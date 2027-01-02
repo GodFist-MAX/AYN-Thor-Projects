@@ -483,6 +483,47 @@ public final class QueueTest {
     }
 
     @Test
+    public void theNumbersGoOnAfterARestart() throws Exception {
+        for (int i = 0; i < 20; i++) w.a.file("/in/" + i, new byte[10_000], 1000);
+        w.b.folder("/out");
+        Gate gate = new Gate(150);
+        w.ops.copy(a, list("/in"), b, "/out");
+        gate.reached.await();
+        w.kill();
+        gate.open.countDown();
+        w.restart();
+        Job job = w.ops.jobs().get(0);
+        Check.same(Job.State.INTERRUPTED, job.state());
+        w.ops.goOn(job);
+        Progress.Now p = done(job).progress();
+        Check.same(21, p.allItems);
+        Check.same(21, p.items);
+        Check.same(200_000L, p.allBytes);
+        Check.same(200_000L, p.bytes);
+        w.close();
+    }
+
+    @Test
+    public void expireDeletesWithoutAWord() throws Exception {
+        w.a.file("/in/old", "old", 1000).file("/in/new", "new", 2000);
+        done(w.ops.trash(a, list("/in/old")));
+        done(w.ops.trash(a, list("/in/new")));
+        List<Trash.Item> all = Trash.list(w.a, "/", Stop.NEVER);
+        Check.same(2, all.size());
+        all.removeIf(i -> !i.item.name.equals("old"));
+        Job job = done(w.ops.expire(all));
+        Check.that(job.quiet() && w.ops.undoable().kind == Job.Kind.TRASH, "nobody hears of it");
+        Check.same("[new]", Trash.list(w.a, "/", Stop.NEVER).stream().map(i -> i.item.name).collect(Collectors.toList()).toString());
+        // What came into its place in the meantime isn't old.
+        List<Trash.Item> rest = Trash.list(w.a, "/", Stop.NEVER);
+        w.a.file(rest.get(0).item.path, "newer", 3000);
+        w.ops.expire(rest);
+        w.rest();
+        Check.same(1, Trash.list(w.a, "/", Stop.NEVER).size());
+        w.close();
+    }
+
+    @Test
     public void theNumbersAreRightAtTheEnd() throws Exception {
         for (int i = 0; i < 20; i++) w.a.file("/in/" + i % 3 + "/" + i, new byte[i * 1000], 1000);
         w.b.folder("/out");

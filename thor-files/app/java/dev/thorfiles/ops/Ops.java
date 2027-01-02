@@ -22,6 +22,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
@@ -87,6 +88,8 @@ public final class Ops {
     private final List<Job> jobs = new ArrayList<>();
     private final List<Job> lanes = new ArrayList<>(), waiting = new ArrayList<>();
     private final Map<String, Integer> writing = new HashMap<>();
+    /** Names at their targets that jobs are about to use, so that no two files get the same one. */
+    final Map<String, Job> names = new ConcurrentHashMap<>();
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
     private final News news = new News((source, folder) -> tell(l -> l.changed(source, folder)));
     private volatile Remover remover = (from, item, stop) -> from.delete(item.path, stop);
@@ -142,6 +145,16 @@ public final class Ops {
     public Job delete(String source, List<String> paths, boolean confirmed) {
         Order o = order(Job.Kind.DELETE, Way.all(source, paths));
         o.confirmed = confirmed;
+        return add(o);
+    }
+
+    /** Deletes for good, and without a word, what was in the trash for as long as the user wants to keep it. */
+    public Job expire(List<Trash.Item> items) {
+        List<Way> all = new ArrayList<>();
+        for (Trash.Item i : items) all.add(Way.of(i.source, i.item.path).like(i.item));
+        Order o = order(Job.Kind.DELETE, all);
+        o.fixed = Choice.SKIP;
+        o.confirmed = true;
         return add(o);
     }
 
@@ -315,7 +328,7 @@ public final class Ops {
             old.retriedBy(-1);
         }
         Order o = new Order(old.kind);
-        o.confirmed = old.order.confirmed;
+        o.confirmed = old.order.confirmed && !old.quiet(); // Nobody has confirmed what a rule does.
         o.again = old.id;
         if (old.kind == Job.Kind.UNDO) {
             o.sources.addAll(old.order.sources);
@@ -378,7 +391,7 @@ public final class Ops {
         Order o = new Order(old.kind);
         o.sources.addAll(old.order.sources);
         o.items.addAll(old.order.items);
-        o.confirmed = old.order.confirmed;
+        o.confirmed = old.order.confirmed && !old.quiet(); // Nobody has confirmed what a rule does.
         o.again = old.id;
         return add(o);
     }
@@ -853,7 +866,7 @@ public final class Ops {
 
     private Job.State files(Job job) {
         keep(job);
-        try (Access access = new Access(job.order.sources)) {
+        try (Access access = new Access(job.order.sources, options)) {
             job.access(access);
             History history;
             try {
@@ -862,7 +875,7 @@ public final class Ops {
                 job.problem(Problem.Why.OTHER, 0, null, 0, null, null);
                 return Job.State.FAILED;
             }
-            Ground ground = new Ground(job, history);
+            Ground ground = new Ground(job, access, history);
             Runner runner = new Runner(job, access, ground, history, this);
             boolean again = history.started();
             Job.State end;
@@ -885,7 +898,6 @@ public final class Ops {
             if (!smooth) tidyUp(job, runner, history, end != Job.State.INTERRUPTED);
             runner.vanished();
             effects(job, history, access);
-            job.worked = history.worked();
             return end;
         } catch (IOException e) {
             throw new IllegalStateException(e); // Neither the log nor closing throws.
@@ -897,6 +909,7 @@ public final class Ops {
     /** Everything up to the first file that is touched: the plan, the questions, and the place in the queue. */
     private void prepare(Job job, Access access, Ground ground, History history, Runner runner) throws IOException {
         job.halt.rest();
+        if (job.plan.ready()) job.plan.count(job.progress);
         while (!job.plan.ready()) {
             job.state(Job.State.COUNTING);
             try {
@@ -983,14 +996,13 @@ public final class Ops {
                 if (state.active()) return;
                 if (!job.alive) takeTurn(job);
             }
-            try (Access access = new Access(job.order.sources)) {
+            try (Access access = new Access(job.order.sources, options)) {
                 History history = History.of(job);
-                Runner runner = new Runner(job, access, new Ground(job, history), history, this);
+                Runner runner = new Runner(job, access, new Ground(job, access, history), history, this);
                 boolean over = end || job.quiet() || state.ended() || history.ended();
                 tidyUp(job, runner, history, over);
                 runner.vanished();
                 effects(job, history, access);
-                job.worked = history.worked();
                 // Without its plan, the rest can't be done any more. What was done can still be undone.
                 if (!state.ended() && (over || history.started() && !job.plan.ready())) state = Job.State.STOPPED;
                 if (state.ended()) {
@@ -1004,7 +1016,7 @@ public final class Ops {
         leave(job, state);
     }
 
-    /** What went into a private place for good isn't taken out by an undo. Only its own screen does that. */
+    /** What the job has done. What went into a private place for good isn't taken out by an undo. Only its own screen does that. */
     private static void effects(Job job, History history, Access access) {
         boolean undo = history.effects();
         if (undo && job.kind == Job.Kind.MOVE) {
@@ -1015,12 +1027,15 @@ public final class Ops {
             }
         }
         job.effects(undo);
+        job.worked = history.worked();
+        job.binned = history.binned();
+        job.erased = history.erased();
     }
 
     private Job.State work(Job job) {
         job.lane = job.worked = true;
         WITHIN.set(job);
-        try (Halt.Call stop = job.halt.call(); Access access = new Access(job.order.sources)) {
+        try (Halt.Call stop = job.halt.call(); Access access = new Access(job.order.sources, options)) {
             for (int i = 0; i < access.count(); i++) access.get(i);
             job.access(access);
             keep(job);

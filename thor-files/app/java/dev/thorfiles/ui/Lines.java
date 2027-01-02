@@ -168,6 +168,7 @@ public final class Lines extends ViewGroup implements PadView {
     private boolean dragging, onHandle, handleShown;
     /** The row that got a long press with this finger, or -1, and whether the gesture is over for the list. */
     private int held = -1;
+    private Object heldId;
     private boolean spent;
     private final Runnable holdEmpty = this::holdEmpty;
     private float handleAlpha;
@@ -405,7 +406,7 @@ public final class Lines extends ViewGroup implements PadView {
         int rowBefore = row;
         Object idBefore = rowId;
         arrange();
-        for (View v : shown) spare(v);
+        List<View> before = new ArrayList<>(shown);
         shown.clear();
         Place to = wanted;
         wanted = null;
@@ -421,18 +422,23 @@ public final class Lines extends ViewGroup implements PadView {
         if (row >= 0 && !adapter.takesFocus(row)) row = next(row, 1) < count ? next(row, 1) : next(row, -1);
         rowId = row < 0 ? null : adapter.id(row);
         offset = Math.max(0, Math.min(offset, most()));
+        keep(before);
+        fill();
         if (showRow && row >= 0) reveal(row, true);
         showRow = false;
-        fill();
         if (row != rowBefore || !Objects.equals(rowId, idBefore)) post(this::tellRow);
         invalidate();
     }
 
     private void tellRow() {
-        if (stale) return;
-        Stage s = stage();
-        if (s != null) s.ringMoves(null, this);
+        if (!stale) tell(null);
+    }
+
+    /** First whoever knows what the row stands for, and then the stage, which asks for that. Before: where the ring was, or null. */
+    private void tell(Rect before) {
         if (onRow != null) onRow.accept(row);
+        Stage s = stage();
+        if (s != null) s.ringMoves(before, this);
     }
 
     private void restore(Place p) {
@@ -443,8 +449,22 @@ public final class Lines extends ViewGroup implements PadView {
         if (focus >= 0) row = focus;
         if (p.first == null) offset = 0;
         else if (first < 0 && focus >= 0) offset = tops[focus] - getHeight() / 3;
-        if (focus >= 0 && p.seen && !byItself) showRow = true;
+        Stage s = stage();
+        if (focus >= 0 && p.seen && !byItself && s != null && s.ringShows()) showRow = true;
         if (count == 0 && (p.first != null || p.row != null)) wanted = p;
+    }
+
+    /** A view goes on with its row if that still shows, because a finger may be on it. */
+    private void keep(List<View> before) {
+        for (int i = count == 0 ? 0 : at(offset); i < count && tops[i] < offset + getHeight(); i++) {
+            for (View v : before) {
+                if (slot(v).kind != adapter.kind(i) || !Objects.equals(slot(v).id, adapter.id(i))) continue;
+                before.remove(v);
+                show(v, i);
+                break;
+            }
+        }
+        for (View v : before) spare(v);
     }
 
     private void fill() {
@@ -458,13 +478,15 @@ public final class Lines extends ViewGroup implements PadView {
         }
         if (count == 0) return;
         for (int i = at(top); i < count && tops[i] < bottom; i++) {
-            if (shownAt(i) == null) show(i);
+            if (shownAt(i) == null) show(take(adapter.kind(i)), i);
         }
     }
 
     private void spare(View v) {
         v.setVisibility(INVISIBLE);
         v.setPressed(false);
+        // A tap that is under way was meant for the row that it showed until now.
+        v.cancelPendingInputEvents();
         pool(slot(v).kind).push(v);
     }
 
@@ -473,22 +495,45 @@ public final class Lines extends ViewGroup implements PadView {
         return spare.get(kind);
     }
 
-    private void show(int i) {
-        int kind = adapter.kind(i);
+    private View take(int kind) {
         View v = pool(kind).poll();
-        if (v == null) {
-            v = adapter.make(k, kind);
-            Slot s = new Slot(kind);
-            v.setOnClickListener(x -> adapter.click(s.index));
-            v.setOnLongClickListener(x -> {
-                held = s.index;
-                if (x instanceof Row && ((Row) x).downOnIcon() || x instanceof Tile && ((Tile) x).downOnMark()) adapter.holdIcon(s.index);
-                else adapter.hold(s.index);
-                return true;
+        if (v != null) return v;
+        v = adapter.make(k, kind);
+        Slot s = new Slot(kind);
+        v.setOnClickListener(x -> touched(s, adapter::click));
+        v.setOnLongClickListener(x -> {
+            boolean icon = x instanceof Drawn && ((Drawn) x).downOnPart();
+            touched(s, i -> {
+                held = i;
+                heldId = rowId;
+                if (icon) adapter.holdIcon(i);
+                else adapter.hold(i);
             });
-            if (v instanceof Row) ((Row) v).onIcon(() -> adapter.icon(s.index));
-            addViewInLayout(v, -1, s, true);
+            return true;
+        });
+        if (v instanceof Row) ((Row) v).onIcon(() -> touched(s, adapter::icon));
+        addViewInLayout(v, -1, s, true);
+        return v;
+    }
+
+    /** From the row that a finger has touched, the user goes on with the buttons later. */
+    private void touched(Slot s, IntConsumer what) {
+        Object id = s.id;
+        // The adapter may have other rows already than those that show.
+        boolean other = stale;
+        settle();
+        int i = stale ? -1 : other ? find(id, s.index) : s.index;
+        if (i < 0) return;
+        if (i != row) {
+            row = i;
+            rowId = id;
+            byItself = false;
+            tell(null);
         }
+        what.accept(i);
+    }
+
+    private void show(View v, int i) {
         slot(v).index = i;
         slot(v).id = adapter.id(i);
         adapter.bind(v, i);
@@ -627,10 +672,8 @@ public final class Lines extends ViewGroup implements PadView {
                 return dragging || onHandle;
             case MotionEvent.ACTION_MOVE:
                 if (held >= 0 && Math.hypot(e.getX() - downX, e.getY() - downY) > slop) {
-                    int i = held;
-                    held = -1;
                     spent = true;
-                    adapter.pull(i);
+                    endHold(adapter::pull);
                 }
                 // After a long press the list stays where it is.
                 if (held >= 0 || spent) return false;
@@ -642,8 +685,7 @@ public final class Lines extends ViewGroup implements PadView {
                 }
                 return dragging;
             case MotionEvent.ACTION_UP:
-                if (held >= 0) adapter.letGo(held);
-                held = -1;
+                if (held >= 0) endHold(adapter::letGo);
                 dragging = false;
                 return false;
             case MotionEvent.ACTION_CANCEL:
@@ -653,6 +695,14 @@ public final class Lines extends ViewGroup implements PadView {
             default:
                 return dragging;
         }
+    }
+
+    /** Other rows may have come in while the finger was down. */
+    private void endHold(IntConsumer then) {
+        settle();
+        int i = stale ? -1 : find(heldId, held);
+        held = -1;
+        if (i >= 0) then.accept(i);
     }
 
     private void track(MotionEvent e, boolean start) {
@@ -794,7 +844,7 @@ public final class Lines extends ViewGroup implements PadView {
     public boolean atEnd(Press.Key way) {
         settle();
         if (row < 0 || stale) return true;
-        int to = upright(way == Press.Key.UP);
+        int to = upright(row, way == Press.Key.UP);
         return to < 0 || to >= count || to == row;
     }
 
@@ -812,7 +862,7 @@ public final class Lines extends ViewGroup implements PadView {
         } else {
             reveal(i, true);
         }
-        if (moves && onRow != null) onRow.accept(i);
+        if (moves) tell(null);
         invalidate();
     }
 
@@ -829,9 +879,7 @@ public final class Lines extends ViewGroup implements PadView {
         byItself = false;
         reveal(to, fast);
         if (before != null) before.offset(0, old - offset);
-        Stage s = stage();
-        if (s != null) s.ringMoves(before, this);
-        if (onRow != null) onRow.accept(to);
+        tell(before);
     }
 
     private void reveal(int i, boolean fast) {
@@ -865,10 +913,7 @@ public final class Lines extends ViewGroup implements PadView {
     public void enter(Press.Key way, Rect from) {
         settle();
         if (stale || count == 0) return;
-        if (row >= 0 && (way == null || tops[row] + height(row) > offset && tops[row] < offset + getHeight())) {
-            reveal(row, true);
-            return;
-        }
+        if (row >= 0 && (way == null || tops[row] + height(row) > offset && tops[row] < offset + getHeight())) return;
         boolean up = way == Press.Key.UP;
         int i = up ? lastShown() : firstShown();
         while (i >= 0 && i < count && !adapter.takesFocus(i)) i += up ? -1 : 1;
@@ -876,7 +921,6 @@ public final class Lines extends ViewGroup implements PadView {
             row = i;
             rowId = adapter.id(i);
             byItself = way == null;
-            reveal(i, true);
             if (onRow != null) onRow.accept(i);
         }
     }
@@ -889,7 +933,34 @@ public final class Lines extends ViewGroup implements PadView {
 
     @Override
     public boolean scroll(float dx, float dy) {
-        return dy != 0 && move(Math.round(dy)) != 0;
+        if (dy == 0 || move(Math.round(dy)) == 0) return false;
+        along();
+        return true;
+    }
+
+    @Override
+    public void ringShows() {
+        settle();
+        along();
+        if (row >= 0 && !stale) reveal(row, true);
+    }
+
+    /** The focus goes along with what can be seen, so that no button does something with a row out of sight. */
+    private void along() {
+        if (row < 0 || stale || Math.min(tops[row] + height(row), offset + getHeight()) - Math.max(tops[row], offset) > height(row) / 2) return;
+        boolean up = tops[row] > offset;
+        int i = row;
+        do i = upright(i, up); while (i >= 0 && i < count && !whole(i));
+        if (i < 0 || i >= count) return;
+        row = i;
+        rowId = adapter.id(i);
+        byItself = false;
+        tell(null);
+        invalidate();
+    }
+
+    private boolean whole(int i) {
+        return tops[i] >= offset && tops[i] + height(i) <= offset + getHeight();
     }
 
     @Override
@@ -904,7 +975,7 @@ public final class Lines extends ViewGroup implements PadView {
         if (p.key == Press.Key.UP || p.key == Press.Key.DOWN) {
             boolean up = p.key == Press.Key.UP;
             if (p.second) to = up ? next(-1, 1) : next(n, -1);
-            else to = upright(up);
+            else to = upright(row, up);
         } else if (p.is(Press.Key.LEFT) && columns > 1 && column[row] > 0) {
             to = row - 1;
         } else if (p.is(Press.Key.RIGHT) && columns > 1 && row + 1 < n && column[row + 1] > column[row]) {
@@ -932,9 +1003,9 @@ public final class Lines extends ViewGroup implements PadView {
     }
 
     /** The row above or below, in the same column of a grid as far as the line has one. */
-    private int upright(boolean up) {
-        int n = count, i = row, c = column[row];
-        if (columns == 1) return next(row, up ? -1 : 1);
+    private int upright(int from, boolean up) {
+        int n = count, i = from, c = column[from];
+        if (columns == 1) return next(from, up ? -1 : 1);
         if (up) {
             while (i > 0 && column[i] > 0) i--;
             i--;

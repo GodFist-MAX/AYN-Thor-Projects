@@ -61,6 +61,7 @@ public final class Icons {
     // Places.
     public static final Icon STORAGE = new Icon("M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M3 13.5h18", "M17 15.7a1.1 1.1 0 1 0 .01 0z M13.5 15.7a1.1 1.1 0 1 0 .01 0z");
     public static final Icon CARD = new Icon("M7.5 3H14l5 5v11a2 2 0 0 1-2 2H7.5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M9 6.5v3 M12 6.5v3 M15 8.5v1");
+    public static final Icon EJECT = new Icon("M6 14.5l6-7.5 6 7.5z M6 18.5h12");
     public static final Icon USB = new Icon("M12 20.5V5 M12 17l-5-2.8v-2.9 M12 14l5-2.8V9 M12 19.2a1.6 1.6 0 1 0 .01 0", "M12 2.5L9.3 6.8h5.4z M5.4 8.3h3.2v3.2H5.4z M17 6a1.7 1.7 0 1 0 .01 0z");
     public static final Icon HOME = new Icon("M3.5 11.5L12 4l8.5 7.5 M5.5 9.8V19a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9.8 M9.8 20v-5.5h4.4V20");
     public static final Icon SERVER = new Icon("M5 4h14a1.5 1.5 0 0 1 1.5 1.5v4A1.5 1.5 0 0 1 19 11H5a1.5 1.5 0 0 1-1.5-1.5v-4A1.5 1.5 0 0 1 5 4z M5 13h14a1.5 1.5 0 0 1 1.5 1.5v4A1.5 1.5 0 0 1 19 20H5a1.5 1.5 0 0 1-1.5-1.5v-4A1.5 1.5 0 0 1 5 13z M12.5 7.5h4.5 M12.5 16.5h4.5",
@@ -80,6 +81,8 @@ public final class Icons {
     public static final Icon DECK = new Icon("M6 3h12a1.5 1.5 0 0 1 1.5 1.5v5A1.5 1.5 0 0 1 18 11H6a1.5 1.5 0 0 1-1.5-1.5v-5A1.5 1.5 0 0 1 6 3z M7.5 13h9a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 19.5v-5A1.5 1.5 0 0 1 7.5 13z");
     public static final Icon DECK_TOP = new Icon("M7.5 13h9a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 19.5v-5A1.5 1.5 0 0 1 7.5 13z", "M6 2.1h12a2.4 2.4 0 0 1 2.4 2.4v5A2.4 2.4 0 0 1 18 11.9H6a2.4 2.4 0 0 1-2.4-2.4v-5A2.4 2.4 0 0 1 6 2.1z");
     public static final Icon DECK_BOTTOM = new Icon("M6 3h12a1.5 1.5 0 0 1 1.5 1.5v5A1.5 1.5 0 0 1 18 11H6a1.5 1.5 0 0 1-1.5-1.5v-5A1.5 1.5 0 0 1 6 3z", "M7.5 12.1h9a2.4 2.4 0 0 1 2.4 2.4v5a2.4 2.4 0 0 1-2.4 2.4h-9a2.4 2.4 0 0 1-2.4-2.4v-5a2.4 2.4 0 0 1 2.4-2.4z");
+    public static final Icon PANE_LEFT = new Icon("M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z", "M5 4.1h7.9v15.8H5A2.9 2.9 0 0 1 2.1 17V7A2.9 2.9 0 0 1 5 4.1z");
+    public static final Icon PANE_RIGHT = new Icon("M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z", "M11.1 4.1H19A2.9 2.9 0 0 1 21.9 7v10a2.9 2.9 0 0 1-2.9 2.9h-7.9z");
     public static final Icon DECK_ONE = new Icon("M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M12 5v14");
 
     // What one does with files.

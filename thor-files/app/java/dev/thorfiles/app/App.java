@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 
 import dev.thorfiles.fs.Events;
+import dev.thorfiles.ui.Stages;
 import dev.thorfiles.ui.Theme;
 import dev.thorfiles.ui.Work;
 
@@ -15,6 +16,8 @@ public final class App extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        // Android makes one of these for every process. Those that some parts have for a single service need nothing of this.
+        if (!getPackageName().equals(getProcessName())) return;
         Deck.start(this);
         Prefs.start(this);
         Secrets.start(this);
@@ -22,8 +25,10 @@ public final class App extends Application {
         Thumbs.start();
         Core.register(Registry.get());
         Registry.load();
+        Core.last(Registry.get());
         Style.start(this);
         Theme.onChange(Show::look);
+        Stages.where(Show::where);
         Buttons.start();
         Events.listen(new Events.Listener() {
             @Override

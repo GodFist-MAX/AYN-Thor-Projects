@@ -17,6 +17,8 @@ final class PaneModel implements Pane, Tab.Owner {
     private int at;
     private PaneView view;
     FileItem current;
+    /** Whether the user can know which file that is. After a touch in the list nobody does until the ring shows again. */
+    boolean pointed;
     /** Files were sent to the folder that it shows, and the first of them should be seen when they arrive. */
     boolean expects;
 
@@ -54,7 +56,7 @@ final class PaneModel implements Pane, Tab.Owner {
     void newTab(Spot folder, boolean toFront) {
         Tab t = new Tab(this);
         tabs.add(at + 1, t);
-        if (folder != null) t.restore(folder.save(), folder.name());
+        if (folder != null) t.restore(folder.save(), folder.name(), true);
         if (toFront) front(at + 1);
         else changed(tab());
     }
@@ -165,8 +167,8 @@ final class PaneModel implements Pane, Tab.Owner {
     void goUpTo(Spot folder) {
         String from = null;
         for (Spot s = spot(), up; s != null && from == null; s = up) {
-            up = s.up();
-            if (folder.equals(up)) from = (FilePath.parent(s.path) == null ? s.source.inside() : s).path;
+            up = Closed.up(s);
+            if (folder.equals(up)) from = Closed.pathIn(up, FilePath.parent(s.path) == null ? s.source.inside() : s);
         }
         go(folder, from);
     }
@@ -179,7 +181,7 @@ final class PaneModel implements Pane, Tab.Owner {
 
     /** What an action would be about now, or null while the places show. */
     Pick pick() {
-        return pick(current);
+        return pick(pointed ? current : null);
     }
 
     Pick pick(FileItem item) {
@@ -228,6 +230,7 @@ final class PaneModel implements Pane, Tab.Owner {
         expects = false;
         current = null;
         tab().go(folder, item);
+        if (item != null) home.toItem(this);
     }
 
     @Override

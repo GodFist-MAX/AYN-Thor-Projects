@@ -79,6 +79,33 @@ public final class LogTest {
         Check.same(wanted(records().size()), read(new Log(file), false), "after a restart");
     }
 
+    /** Both are read in blocks, and so many records lie across the edges of those. */
+    @Test
+    public void longerThanManyBlocks() throws Exception {
+        File file = new File(folder, "long");
+        Log log = new Log(file);
+        List<String> wanted = new ArrayList<>();
+        for (int i = 0; i < 300; i++) {
+            for (Record r : records()) log.add(r);
+            wanted.addAll(wanted(records().size()));
+        }
+        Check.same(wanted, read(log, false));
+        Check.same(reversed(wanted), read(log, true));
+        log.close();
+        Check.that(file.length() > 1 << 20, "several blocks: " + file.length());
+        Check.same(wanted, read(new Log(file), false), "opened again");
+        Plan plan = new Plan(new File(folder, "long plan"));
+        try (Plan.Writer w = plan.new Writer()) {
+            for (int i = 0; i < 2000; i++) for (Entry e : entries()) w.add(e);
+            w.finish();
+        }
+        Check.that(new File(folder, "long plan").length() > 1 << 18, "several blocks");
+        try (Plan.Reader r = plan.new Reader()) {
+            for (int i = 0; i < 2000; i++) for (Entry e : entries()) Check.same(show(e), show(r.next()));
+            Check.that(r.next() == null, "the end");
+        }
+    }
+
     @Test
     public void canEndAnywhere() throws Exception {
         File whole = new File(folder, "log");

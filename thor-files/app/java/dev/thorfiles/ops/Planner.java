@@ -98,9 +98,10 @@ final class Planner {
             step.plan(i);
         } catch (IOException | RuntimeException e) {
             halt.rest();
-            Problem.Why why = Problem.why(e);
-            if (Problem.blocks(why)) throw (IOException) e;
-            job.problem(why, i.a, i.from == null ? i.to : i.from, i.b, i.to == null ? null : i.target(), Problem.detail(e));
+            IOException x = access.judge(e, halt);
+            Problem.Why why = Problem.why(x);
+            if (Problem.blocks(why)) throw x;
+            job.problem(why, i.a, i.from == null ? i.to : i.from, i.b, i.to == null ? null : i.target(), Problem.detail(x));
         }
     }
 
@@ -155,8 +156,9 @@ final class Planner {
     }
 
     /** For work that was prepared earlier: leaves alone what has changed since. */
-    private static void unchanged(Order.Item i, FileItem item) throws IOException {
-        if (i.size >= 0 && item.size != i.size || i.modified >= 0 && item.modified != i.modified) throw trouble(Problem.Why.CHANGED);
+    private void unchanged(Order.Item i, FileItem item) throws IOException {
+        boolean timed = i.modified < 0 || Desk.asListed(access.get(i.a), item.modified, i.modified);
+        if (i.size >= 0 && item.size != i.size || !timed) throw trouble(Problem.Why.CHANGED);
     }
 
     // Copy and move
@@ -171,7 +173,7 @@ final class Planner {
         String to = i.into ? FilePath.join(i.to, item.name) : i.to, parent = FilePath.parent(to);
         if (parent == null || move && FilePath.parent(i.from) == null) throw trouble(Problem.Why.UNSUPPORTED);
         boolean here = i.a == i.b;
-        if (here && move && i.from.equals(to)) return;
+        if (here && i.from.equals(to) && (move || job.order.fixed == Choice.SKIP)) return;
         if (here && item.folder && FilePath.isIn(i.from, to) && !to.equals(i.from)) throw trouble(Problem.Why.INTO_ITSELF);
         if (!Ground.writable(b) || move && !Ground.writable(a)) throw trouble(Problem.Why.DENIED);
         if (move && item.folder && Trash.around(i.from, a.volume(i.from))) throw trouble(Problem.Why.HOLDS_TRASH);
@@ -295,8 +297,9 @@ final class Planner {
         try {
             if (depth == DEEPEST) throw trouble(Problem.Why.TOO_DEEP);
             kids = kids(s, item.path);
-        } catch (IOException | RuntimeException x) {
+        } catch (IOException | RuntimeException y) {
             halt.rest();
+            IOException x = access.judge(y, halt);
             Problem.Why why = Problem.why(x);
             if (root || Problem.blocks(why)) throw x;
             job.problem(why, a, item.path, b, to, Problem.detail(x));
@@ -360,7 +363,7 @@ final class Planner {
         boolean keeps = Ground.keeps(s), trash = keeps || job.kind == Job.Kind.TRASH && !Trash.holds(i.from);
         if (trash && !keeps && item.folder && Trash.around(i.from, volume)) throw trouble(Problem.Why.HOLDS_TRASH);
         trash = trash && ground.trash(s, parent, halt);
-        if (!trash && job.quiet()) throw trouble(Problem.Why.NO_TRASH);
+        if (!trash && job.quiet() && job.kind == Job.Kind.TRASH) throw trouble(Problem.Why.NO_TRASH);
         if (trash || i.keepers != null) {
             Entry e = with(new Entry(i.keepers == null ? Entry.Act.TRASH : Entry.Act.DROP).from(i.a, i.from), item, null, true);
             if (i.keepers != null) {
@@ -410,25 +413,33 @@ final class Planner {
      */
     private void renames() throws IOException {
         Map<String, Order.Item> byOld = new HashMap<>();
-        for (Order.Item i : job.order.items) byOld.put(fold(i.a, i.from), i);
+        Set<String> given = new HashSet<>();
+        for (Order.Item i : job.order.items) {
+            // Where "a" and "A" are two files, each of them counts for its own name.
+            byOld.put(i.a + i.from, i);
+            byOld.putIfAbsent(fold(i.a, i.from), i);
+            given.add(fold(i.b, i.to));
+        }
         Set<Order.Item> planned = new HashSet<>(), open = new HashSet<>();
         for (Order.Item first : job.order.items) {
             List<Order.Item> chain = new ArrayList<>();
             Order.Item i = first;
             while (i != null && !planned.contains(i) && open.add(i)) {
                 chain.add(i);
-                i = byOld.get(fold(i.b, i.to));
+                i = owner(byOld, i);
             }
             open.clear();
             if (chain.isEmpty()) continue;
-            now = first;
-            FileItem item = i == first && chain.size() > 1 ? look(first.a, first.from) : null;
-            String aside = item == null ? null : free(access.get(first.a), first.from);
-            if (aside != null) add(with(new Entry(Entry.Act.MOVE).from(first.a, first.from).to(first.a, aside), item, null, false));
+            // Where the chain comes back to, if it does. Mostly that is its beginning.
+            int back = chain.indexOf(i);
+            now = back < 0 ? first : i;
+            FileItem item = back < 0 || back == chain.size() - 1 ? null : look(i.a, i.from);
+            String aside = item == null ? null : free(i.a, i.from, given);
+            if (aside != null) add(with(new Entry(Entry.Act.MOVE).from(i.a, i.from).to(i.a, aside), item, null, false));
             for (int n = chain.size() - 1; n >= 0; n--) {
                 Order.Item c = chain.get(n);
                 planned.add(c);
-                String from = aside != null && n == 0 ? aside : c.from;
+                String from = aside != null && n == back ? aside : c.from;
                 each(c, x -> rename(x, from, byOld));
             }
         }
@@ -438,10 +449,17 @@ final class Planner {
         return source + path.toLowerCase(Locale.ROOT);
     }
 
-    private String free(FileSource s, String path) throws IOException {
+    /** The item that has the new name of this one at the moment, or null. */
+    private static Order.Item owner(Map<String, Order.Item> byOld, Order.Item i) {
+        Order.Item exactly = byOld.get(i.b + i.to);
+        return exactly != null ? exactly : byOld.get(fold(i.b, i.to));
+    }
+
+    /** A name that nobody has and that this job gives to nobody. */
+    private String free(int source, String path, Set<String> given) throws IOException {
         for (int n = 1; ; n++) {
             String p = FilePath.join(FilePath.parent(path), Names.numbered(FilePath.name(path), n, false));
-            if (Reach.stat(s, p, halt) == null) return p;
+            if (!given.contains(fold(source, p)) && Reach.stat(access.get(source), p, halt) == null) return p;
         }
     }
 
@@ -455,7 +473,7 @@ final class Planner {
         if (item.folder && FilePath.isIn(i.from, i.to)) throw trouble(Problem.Why.INTO_ITSELF);
         parents(i.b, FilePath.parent(i.to));
         // A name that is given away in this job is not a conflict.
-        FileItem there = byOld.containsKey(fold(i.b, i.to)) ? null : look(i.b, i.to);
+        FileItem there = owner(byOld, i) != null ? null : look(i.b, i.to);
         FileItem now = from.equals(i.from) ? item : new FileItem(from, item.folder, item.link, item.size, item.modified);
         if (Ground.moves(s)) inside(i.a, now, i.to, there, true);
         else away(i.a, item, i.b, i.to, there, true);

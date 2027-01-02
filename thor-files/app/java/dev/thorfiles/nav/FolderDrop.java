@@ -43,7 +43,7 @@ final class FolderDrop extends Overlay {
 
     FolderDrop in(Spot folder) {
         boolean hidden = Views.of(folder).hidden;
-        listing = new Listing(folder, Order.NORMAL, i -> i.folder && (hidden || !i.hidden()), this::read);
+        listing = new Listing(folder, false, Order.NORMAL, i -> i.folder && (hidden || !i.hidden()), this::read);
         listing.open();
         return this;
     }

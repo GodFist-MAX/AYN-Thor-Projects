@@ -14,7 +14,9 @@ import dev.thorfiles.ui.Stage;
 import dev.thorfiles.ui.Stages;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Who gets a press, in this order: an overlay in front, alone; the screen on the display in use; what has the focus and
@@ -25,7 +27,8 @@ final class Buttons implements Pad.Target {
     private static Hints line;
 
     static void start() {
-        hintsOn = Style.hintsOn();
+        hintsOn = ButtonsPage.hintsOn();
+        ButtonsPage.start();
         Stages.listen(new Buttons());
         Stages.onUse(Buttons::moved);
     }
@@ -70,12 +73,21 @@ final class Buttons implements Pad.Target {
         Stage s = Stages.front();
         if (s == null) return;
         Screen c = current();
-        if (c == null) {
+        if (c == null || s.isHeld()) {
             s.press(p);
             return;
         }
-        if (c.press(p) || s.press(p)) return;
-        if (p.again) return;
+        if (c.press(p)) {
+            if (Stages.front() != null) Stages.front().showRing(true);
+            return;
+        }
+        Stage o = Stages.of(!s.top);
+        if (o != null && Show.on(o) == c && s.isEmpty() && !o.isEmpty()) {
+            // The screen has its buttons on the other display.
+            Stages.use(o);
+            s = o;
+        }
+        if (s.press(p) || p.again) return;
         if (p.is(Press.Key.R2) || !p.second && across(s, p.key)) {
             other(s);
         } else if (p.is(Press.Key.B)) {
@@ -92,9 +104,9 @@ final class Buttons implements Pad.Target {
 
     private static void other(Stage s) {
         Stage o = Stages.of(!s.top);
-        if (o == null) return;
+        // Where nothing can be pressed, the focus would be lost.
+        if (o == null || o.isEmpty()) return;
         Stages.use(o);
-        o.ensureFocus();
     }
 
     @Override
@@ -135,7 +147,7 @@ final class Buttons implements Pad.Target {
     private static List<Hints.Hint> now() {
         List<Hints.Hint> all = new ArrayList<>();
         Stage s = Stages.front();
-        if (s == null) return all;
+        if (s == null || s.front() != null && s.front().ownHints()) return all;
         Screen c = current();
         if (!second && s.hint() != null) all.add(new Hints.Hint("A", s.hint()));
         if (c == null) {
@@ -147,6 +159,9 @@ final class Buttons implements Pad.Target {
         for (Hints.Hint h : own) back |= h.button.equals("B");
         if (!back) all.add(new Hints.Hint("B", "Back"));
         all.addAll(own);
+        // What several buttons do alike stands there once.
+        Set<String> there = new HashSet<>();
+        all.removeIf(h -> !there.add(h.text));
         return all;
     }
 }

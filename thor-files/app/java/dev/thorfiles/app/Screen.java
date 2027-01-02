@@ -5,7 +5,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 
-import dev.thorfiles.fs.Can;
 import dev.thorfiles.fs.Spot;
 import dev.thorfiles.ui.Hints;
 import dev.thorfiles.ui.Press;
@@ -105,7 +104,7 @@ public abstract class Screen {
     /** Whether what it shows is to stay out of screenshots and of the list of recent apps. */
     protected boolean isPrivate() {
         Spot s = spot();
-        return s != null && s.source.can().contains(Can.PRIVATE);
+        return s != null && s.isPrivate();
     }
 
     /**
@@ -120,6 +119,13 @@ public abstract class Screen {
     protected void covered(boolean now) {
     }
 
+    /**
+     * Which of its two containers can be seen from now on. The others lie under a screen that uses only one display. Without
+     * a second container, it is false for that.
+     */
+    protected void seen(boolean first, boolean second) {
+    }
+
     /** It is gone for good, and its views are too. Stop what still runs, and keep nothing from a source that was locked. */
     protected void closed() {
     }
@@ -132,6 +138,11 @@ public abstract class Screen {
 
     public final boolean isOpen() {
         return entry != null;
+    }
+
+    /** Whether no other screen lies above this one. */
+    protected final boolean isFront() {
+        return entry != null && Show.isFront(entry);
     }
 
     /** Builds the views again. */

@@ -31,24 +31,28 @@ final class Show {
         String maker;
         /** What is held while the screen is open. */
         FileSource held;
-        private Stage where;
+        /** The display that was in use when it opened. That is where it lies if it uses only one, and where the user comes back to. */
+        private final boolean top;
         private FrameLayout first, second;
         private View focusFirst, focusSecond;
         private boolean full, keepOn, covered, attached;
+        /** What the screen knows about which of its containers can be seen: 1 for the first, 2 for the second. -1 for nothing yet. */
+        private int seen;
+        private int[] wayFirst, waySecond;
 
-        Entry(Screen screen, Stage where) {
+        Entry(Screen screen, boolean top) {
             this.screen = screen;
-            this.where = where;
+            this.top = top;
         }
 
         private void put() {
             take();
             if (stages.isEmpty()) return;
             boolean both = stages.size() > 1 && screen.both();
-            Stage a = both || !stages.contains(where) ? stages.get(0) : where;
-            first = container(a);
+            first = container(both || stages.get(0).top == top || stages.size() < 2 ? stages.get(0) : stages.get(1));
             second = both ? container(stages.get(1)) : null;
             attached = true;
+            seen = -1;
             screen.attach(first, second);
         }
 
@@ -79,11 +83,38 @@ final class Show {
 
         void again() {
             if (!attached) return;
+            keepFocus();
             screen.detach();
             first.removeAllViews();
             if (second != null) second.removeAllViews();
+            seen = -1;
             screen.attach(first, second);
+            giveFocus();
             refresh();
+        }
+
+        /** The same views come again in a moment, and the focus has to be where it was. */
+        void keepFocus() {
+            wayFirst = way(first);
+            waySecond = way(second);
+        }
+
+        private static int[] way(FrameLayout f) {
+            Stage s = f == null ? null : Stage.of(f);
+            return s == null ? null : s.focusIn(f);
+        }
+
+        void giveFocus() {
+            // The panes know by themselves where the user is.
+            if (this == STACK.get(0)) return;
+            if (first != null) Stage.of(first).focusAt(first, wayFirst);
+            if (second != null) Stage.of(second).focusAt(second, waySecond);
+        }
+
+        /** What had the focus on this display when it opened. Null if that is gone, or if something else lies over it. */
+        private View before(Stage s) {
+            View v = !stages.contains(s) ? null : s == stages.get(0) ? focusFirst : focusSecond;
+            return v != null && v.isAttachedToWindow() && s.front() == null ? v : null;
         }
 
         void full(boolean on) {
@@ -105,7 +136,7 @@ final class Show {
     private static final Runnable LATER = Show::arrange;
     /** The displays that the screens are on now, the top one first. */
     private static List<Stage> stages = new ArrayList<>();
-    private static boolean gateUp, screenshots;
+    private static boolean gateUp, gateOn, screenshots;
 
     private Show() {
     }
@@ -184,8 +215,10 @@ final class Show {
 
     /** All views are built again, for other colors or another text size. */
     static void look() {
+        for (Entry e : STACK) e.keepFocus();
         for (DeckActivity a : THERE) a.stage().look();
         arrange(stages);
+        for (Entry e : STACK) e.giveFocus();
         if (gateUp) {
             dropGate();
             gate();
@@ -199,8 +232,7 @@ final class Show {
     // The screens.
 
     static Entry open(Screen s, String maker, FileSource held) {
-        Stage where = Stages.front();
-        Entry e = new Entry(s, where);
+        Entry e = new Entry(s, Stages.front() == null || Stages.front().top);
         e.maker = maker;
         e.held = held;
         for (Stage st : stages) {
@@ -229,15 +261,20 @@ final class Show {
     static void close(Screen s) {
         Entry e = s.entry;
         if (e == null) return;
+        Stage back = isFront(e) ? Stages.of(e.top) : null;
         s.entry = null;
         STACK.remove(e);
         e.take();
         s.closed();
         if (e.held != null) Sources.release(e.held);
         refresh();
+        // Back to where the user was. The display in use comes first, because the focus of the other one says nothing then.
+        View there = back == null ? null : e.before(back);
+        if (there != null) Stages.use(there);
+        else Stages.use(back);
         for (Stage st : stages) {
-            View before = st == stages.get(0) ? e.focusFirst : e.focusSecond;
-            if (before != null && before.isAttachedToWindow() && st.front() == null) st.focus(before);
+            View v = st == back ? null : e.before(st);
+            if (v != null) st.focus(v);
         }
     }
 
@@ -248,6 +285,10 @@ final class Show {
 
     static List<Entry> stack() {
         return new ArrayList<>(STACK);
+    }
+
+    static boolean isFront(Entry e) {
+        return !STACK.isEmpty() && STACK.get(STACK.size() - 1) == e;
     }
 
     /** The screen that can be seen on this display, or null. */
@@ -267,31 +308,39 @@ final class Show {
         return null;
     }
 
-    /** Nothing of this source stays, and nothing of what is inside one of its files. */
-    static void locked(String source) {
-        for (Entry e : stack()) {
-            Spot s = e.screen.spot();
-            if (s != null && lies(s, source)) close(e.screen);
-        }
+    /** The folder or file that the user is at, or null. */
+    static Spot where() {
+        Screen s = Stages.front() == null ? null : on(Stages.front());
+        if (s == null) return null;
+        return s == Deck.home() ? Deck.front().spot() : s.spot();
     }
 
-    static boolean lies(Spot s, String source) {
-        for (Spot at = s; at != null; at = at.source.inside()) {
-            if (at.source.id().equals(source)) return true;
+    /** Nothing of this source stays, and nothing of what is inside one of its files. */
+    static void locked(String source) {
+        Stages.closeIn(source);
+        for (Entry e : stack()) {
+            Spot s = e.screen.spot();
+            if (s != null && s.isIn(source)) close(e.screen);
         }
-        return false;
     }
 
     /** Looks again at who can be seen, and what that means for the displays. */
     static void refresh() {
         boolean secret = gateUp, awake = false;
         for (Entry e : STACK) {
-            boolean seen = false;
+            boolean first = false, second = false;
             for (Stage s : stages) {
                 if (!e.on(s)) continue;
-                boolean mine = on(s) == e.screen;
-                (e.first.getParent() == s.body() ? e.first : e.second).setVisibility(mine ? View.VISIBLE : View.INVISIBLE);
-                seen |= mine;
+                boolean mine = on(s) == e.screen, one = e.first.getParent() == s.body();
+                (one ? e.first : e.second).setVisibility(mine ? View.VISIBLE : View.INVISIBLE);
+                if (one) first = mine;
+                else second = mine;
+            }
+            boolean seen = first || second;
+            int now = (first ? 1 : 0) | (second ? 2 : 0);
+            if (e.attached && e.seen != now) {
+                e.seen = now;
+                e.screen.seen(first, second);
             }
             if (e.covered == seen && !stages.isEmpty()) {
                 e.covered = !seen;
@@ -317,9 +366,8 @@ final class Show {
         Window w = a.getWindow();
         int want = (secret ? WindowManager.LayoutParams.FLAG_SECURE : 0) | (awake ? WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON : 0);
         int mask = WindowManager.LayoutParams.FLAG_SECURE | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
-        if ((w.getAttributes().flags & mask) == want) return;
-        w.setFlags(want, mask);
-        a.setRecentsScreenshotEnabled(!secret);
+        if ((w.getAttributes().flags & mask) != want) w.setFlags(want, mask);
+        a.inRecents(!secret && !gateOn);
     }
 
     /** The user wants to be able to take pictures also of private things. */
@@ -337,16 +385,20 @@ final class Show {
     /** Asks the gate whether it is closed, and puts it up or takes it away. */
     static void gate() {
         Gate g = Registry.get().gate;
-        boolean up = g != null && g.closed();
-        if (up == gateUp && (!up || covers())) return;
+        boolean up = g != null && g.closed(), on = g != null && g.isOn(), turned = on != gateOn;
+        gateOn = on;
+        if (up == gateUp && (!up || covers())) {
+            if (turned) refresh();
+            return;
+        }
         if (gateUp) dropGate();
         gateUp = up;
         Stages.locked(up);
         if (up) {
-            List<Stage> on = displays();
-            if (!on.isEmpty()) {
-                for (Stage s : on) s.covered(true);
-                g.attach(on.get(0).cover(), on.size() > 1 ? on.get(1).cover() : null);
+            List<Stage> all = displays();
+            if (!all.isEmpty()) {
+                for (Stage s : all) s.covered(true);
+                g.attach(all.get(0).cover(), all.size() > 1 ? all.get(1).cover() : null);
             }
         }
         refresh();

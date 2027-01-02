@@ -17,7 +17,7 @@ abstract class DeckActivity extends Activity {
     private static final String SCREENS = "screens";
 
     private Stage stage;
-    private boolean alone;
+    private boolean alone, inRecents = true;
 
     Stage stage() {
         return stage;
@@ -34,6 +34,7 @@ abstract class DeckActivity extends Activity {
         Show.open(Deck.home(), null, null);
         ArrayList<String> saved = state == null ? null : state.getStringArrayList(SCREENS);
         if (saved != null) Openings.restore(saved);
+        else if (Welcome.due()) Show.open(new Welcome(), null, null);
     }
 
     private void make() {
@@ -82,10 +83,23 @@ abstract class DeckActivity extends Activity {
         if (isFinishing() && !alone) Screens.leave();
     }
 
+    /** Whether Android's list of recent apps may show what is on this display. */
+    void inRecents(boolean on) {
+        if (on == inRecents) return;
+        inRecents = on;
+        setRecentsScreenshotEnabled(on);
+    }
+
     /** Ends only this one. The app stays on the other display. */
     void endAlone() {
         alone = true;
         finish();
+    }
+
+    /** The stage uses Back like the B button. Only when no view had the focus does it come here, and it must not end the app. */
+    @Override
+    public void onBackPressed() {
+        stage.requestFocus();
     }
 
     @Override

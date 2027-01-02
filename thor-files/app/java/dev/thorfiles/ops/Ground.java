@@ -25,13 +25,15 @@ final class Ground {
     private static final Set<String> SILENT = ConcurrentHashMap.newKeySet();
 
     private final Job job;
+    private final Access access;
     private final History history;
     private final Map<String, Boolean> tried = new HashMap<>();
     /** Places of which the user knows that only their own app can bring something back. */
     private final Set<String> told = ConcurrentHashMap.newKeySet();
 
-    Ground(Job job, History history) {
+    Ground(Job job, Access access, History history) {
         this.job = job;
+        this.access = access;
         this.history = history;
     }
 
@@ -136,8 +138,9 @@ final class Ground {
         try {
             Trash.ensure(s, home, halt);
             return movable(s, folder, home, halt);
-        } catch (IOException e) {
+        } catch (IOException x) {
             halt.rest();
+            IOException e = access.judge(x, halt);
             Problem.Why why = Problem.why(e);
             // On a full volume there is no room for a trash either, and deleting for good is what the user may need.
             if (Problem.blocks(why) && why != Problem.Why.NO_SPACE) throw e;

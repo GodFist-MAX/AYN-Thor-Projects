@@ -40,7 +40,9 @@ final class World {
     boolean all;
     /** With one thread, everything happens in the same order each time. */
     private final int threads;
-    File home = Check.folder();
+    private long compared = 64 << 20;
+    private final List<File> own = new ArrayList<>();
+    File home = own();
     private File saved;
     Ops ops;
 
@@ -61,13 +63,22 @@ final class World {
     void close() {
         Sources.drop(a.id());
         Sources.drop(b.id());
+        for (File f : own) Lab.drop(f);
         if (!UNCAUGHT.isEmpty()) throw new AssertionError("a thread died", UNCAUGHT.remove(0));
+    }
+
+    private File own() {
+        File f = Lab.own();
+        own.add(f);
+        return f;
     }
 
     private void begin() {
         ops = new Ops(home);
         ops.started = System.currentTimeMillis();
         ops.options.firstWait = 1;
+        ops.options.watch = 1;
+        ops.options.compared = compared;
         ops.options.threads = threads;
         ops.listen(new Ops.Listener() {
             @Override
@@ -81,6 +92,11 @@ final class World {
         ops.start();
     }
 
+    /** Up to which size an undo compares a copy before it deletes it, also after the next start. */
+    void compared(long size) {
+        ops.options.compared = compared = size;
+    }
+
     /** The app ends at this point. */
     void crashAt(int point) {
         script.crash(point, this::save);
@@ -92,7 +108,7 @@ final class World {
     }
 
     private void save() {
-        saved = Check.folder();
+        saved = own();
         copy(home, saved);
     }
 

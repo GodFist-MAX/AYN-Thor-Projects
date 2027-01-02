@@ -41,7 +41,8 @@ final class Tree extends Lines.Adapter {
         void left();
     }
 
-    private static final int HEAD = 0, LINE = 1, NOTED = 2;
+    /** From LINE on, the kinds are the shapes of {@link TreeRow}. */
+    private static final int HEAD = 0, LINE = 1;
     private static final int MOST_WATCHED = 40;
 
     private static final class Node {
@@ -76,6 +77,8 @@ final class Tree extends Lines.Adapter {
     private final Taps taps;
     private final List<Node> roots = new ArrayList<>(), shown = new ArrayList<>();
     private final Lines list;
+    /** Only measures. */
+    private final TreeRow ruler;
     private final Closeable heard;
     private int watched;
     private Node here;
@@ -91,6 +94,7 @@ final class Tree extends Lines.Adapter {
         this.pane = pane;
         this.taps = taps;
         list = new Lines(k, this);
+        ruler = new TreeRow(k);
         fill();
         heard = Events.listen(new Events.Listener() {
             @Override
@@ -207,7 +211,7 @@ final class Tree extends Lines.Adapter {
 
     private void lock(String source) {
         for (Node n : roots) {
-            if (n.spot == null || !n.spot.source.id().equals(source)) continue;
+            if (n.spot == null || !n.spot.isIn(source)) continue;
             forget(n);
             n.open = false;
         }
@@ -277,14 +281,15 @@ final class Tree extends Lines.Adapter {
         boolean hidden = Views.usual().hidden;
         List<Node> now = new ArrayList<>();
         for (FileItem f : folders) {
-            String saved = Spot.save(n.spot.source.id(), f.path);
+            Spot spot = Closed.reach(new Spot(n.spot.source, f.path));
+            String saved = spot.save();
             Node old = before.remove(saved);
             // The pane may be in a hidden folder.
             if (f.hidden() && !hidden && old == null && !way.contains(saved)) continue;
             if (old == null) {
                 old = new Node(n, n.id + "/" + f.name, f.name, Icons.FOLDER);
                 old.saved = saved;
-                old.spot = new Spot(n.spot.source, f.path);
+                old.spot = spot;
             }
             now.add(old);
         }
@@ -315,7 +320,7 @@ final class Tree extends Lines.Adapter {
         if (now == null ? followed == null : now.equals(followed)) return;
         followed = now;
         List<String> up = new ArrayList<>();
-        for (Spot s = now; s != null; s = s.up()) up.add(s.save());
+        for (Spot s = now; s != null; s = Closed.up(s)) up.add(s.save());
         way.clear();
         if (up.isEmpty()) {
             here(null);
@@ -403,7 +408,7 @@ final class Tree extends Lines.Adapter {
     @Override
     public int kind(int i) {
         Node n = shown.get(i);
-        return n.head ? HEAD : n.place != null && n.place.note() != null ? NOTED : LINE;
+        return n.head ? HEAD : LINE + ruler.shape(n.depth, n.name, n.place == null ? null : n.place.note(), list.getWidth());
     }
 
     @Override
@@ -418,7 +423,7 @@ final class Tree extends Lines.Adapter {
 
     @Override
     public int height(int kind, int width) {
-        return kind == HEAD ? k.dp(34) : TreeRow.height(k, kind == NOTED);
+        return kind == HEAD ? k.dp(34) : TreeRow.height(k, kind - LINE);
     }
 
     @Override

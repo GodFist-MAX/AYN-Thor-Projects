@@ -6,6 +6,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 
+import dev.thorfiles.fs.Spot;
+
 /**
  * Something above the screen that is in use: a question, a menu, the keyboard for the controller. It is no window of
  * its own, so it can go over to the other display or wait until the app shows again.
@@ -17,6 +19,8 @@ public abstract class Overlay {
     private Stage stage;
     private Holder holder;
     private View before, content;
+    /** Where the user was when it opened, or null. Once that place is locked, it closes: there can be names from it in here. */
+    Spot where;
 
     /** Builds the views. */
     protected abstract View make(Kit k);
@@ -58,6 +62,11 @@ public abstract class Overlay {
         return false;
     }
 
+    /** Whether it says itself what the buttons do, so that the line at the bottom has nothing to add. */
+    public boolean ownHints() {
+        return false;
+    }
+
     /** It is gone for good. */
     protected void closed() {
     }
@@ -69,7 +78,10 @@ public abstract class Overlay {
 
     /** Shows it on the display that is in use, or as soon as the app shows again. From any thread. */
     public final void show() {
-        Work.main(() -> Stages.show(this));
+        Work.main(() -> {
+            where = Stages.where();
+            Stages.show(this);
+        });
     }
 
     public final void close() {
@@ -78,6 +90,8 @@ public abstract class Overlay {
             Stage s = stage;
             if (s != null) {
                 Holder h = holder;
+                // What was typed here is done, and no keyboard stays for it.
+                if (h.hasFocus()) Field.stopTyping();
                 stage = null;
                 s.remove(this, before);
                 h.dead = true;
