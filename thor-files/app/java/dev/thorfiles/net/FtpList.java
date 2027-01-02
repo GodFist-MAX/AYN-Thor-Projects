@@ -33,6 +33,8 @@ final class FtpList {
     private static final Pattern DOS = Pattern.compile(
         "(\\d{2})-(\\d{2})-(\\d{2}|\\d{4})\\s+(\\d{1,2}):(\\d{2})(?:\\s*([AaPp][Mm]))?\\s+(<[A-Za-z]+>|[\\d,.]+)\\s(.+)");
 
+    private static final Pattern IDLE = Pattern.compile("\\s*|\\S+ \\d+");
+
     private FtpList() {}
 
     /** One line of MLSD or MLST, such as "type=file;size=12;modify=20260102030405; a name". Null if it is no entry. */
@@ -69,6 +71,14 @@ final class FtpList {
         }
         if (e.folder) e.size = -1;
         return e;
+    }
+
+    /** Whether a line that is no entry isn't about a file at all: an empty one, "total 24", or the folder itself in MLSD. */
+    static boolean idle(String line) {
+        for (String fact : line.substring(0, Math.max(0, line.indexOf(' '))).split(";")) {
+            if (fact.equalsIgnoreCase("type=cdir") || fact.equalsIgnoreCase("type=pdir")) return true;
+        }
+        return IDLE.matcher(line).matches();
     }
 
     /** One line of LIST, as Unix or Windows servers write it. Null if it is no entry. */

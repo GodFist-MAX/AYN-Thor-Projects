@@ -154,7 +154,7 @@ public final class FtpSource extends NetSource implements Pool.Maker<FtpLink> {
         FileItem[] found = {null};
         list(link, FilePath.parent(path), item -> {
             if (item.path.equals(path)) found[0] = item;
-        });
+        }, () -> { });
         return found[0];
     }
 
@@ -191,6 +191,11 @@ public final class FtpSource extends NetSource implements Pool.Maker<FtpLink> {
 
     @Override
     public void list(String folder, Consumer<FileItem> out, Stop stop) throws IOException {
+        list(folder, out, () -> { }, stop);
+    }
+
+    @Override
+    void list(String folder, Consumer<FileItem> out, Runnable odd, Stop stop) throws IOException {
         String f = clean(folder);
         boolean[] some = {false};
         try {
@@ -198,34 +203,40 @@ public final class FtpSource extends NetSource implements Pool.Maker<FtpLink> {
                 list(link, f, item -> {
                     some[0] = true;
                     out.accept(item);
-                });
+                }, odd);
                 return null;
             });
         } catch (IOException e) {
             if (some[0] || !Wire.lost(e)) throw e;
             with(stop, false, link -> {
-                list(link, f, out);
+                list(link, f, out, odd);
                 return null;
             });
         }
     }
 
-    private void list(FtpLink link, String folder, Consumer<FileItem> out) throws IOException {
+    private void list(FtpLink link, String folder, Consumer<FileItem> out, Runnable odd) throws IOException {
         synchronized (links) {
             links.keySet().removeIf(path -> FilePath.parent(path).equals(folder));
         }
         if (!link.has("MLST")) {
-            lines(link, folder, out);
+            lines(link, folder, out, odd);
             return;
         }
         read(link, link.transfer(0, "MLSD", folder), folder, line -> {
             FtpList.Entry e = FtpList.facts(line);
             if (e != null && FilePath.isName(e.name)) out.accept(item(FilePath.join(folder, e.name), e));
+            else if (!(e == null ? FtpList.idle(line) : isDots(e.name))) odd.run();
         });
     }
 
+    /** The folder itself and the one above it. */
+    private static boolean isDots(String name) {
+        return name.equals(".") || name.equals("..");
+    }
+
     /** LIST without a path, because some servers take a path with * or [ as a pattern. */
-    private void lines(FtpLink link, String folder, Consumer<FileItem> out) throws IOException {
+    private void lines(FtpLink link, String folder, Consumer<FileItem> out, Runnable odd) throws IOException {
         if (!folder(link, folder)) {
             if (stat(link, folder) == null) throw missing(folder);
             throw new SourceException(Kind.DENIED, "The folder " + quoted(folder) + " can't be opened.");
@@ -234,12 +245,16 @@ public final class FtpSource extends NetSource implements Pool.Maker<FtpLink> {
         boolean hold = zone == null;
         long now = System.currentTimeMillis();
         int[] count = {0};
+        boolean[] strange = {false};
         LineTaker take = line -> {
             FtpList.Entry e = FtpList.line(line, now);
-            if (e == null) return;
+            if (e == null) {
+                strange[0] |= !FtpList.idle(line);
+                return;
+            }
             count[0]++;
-            if (!FilePath.isName(e.name)) return;
-            if (hold) held.add(e);
+            if (!FilePath.isName(e.name)) strange[0] |= !isDots(e.name);
+            else if (hold) held.add(e);
             else out.accept(item(FilePath.join(folder, e.name), e));
         };
         boolean wide = !Boolean.FALSE.equals(all);
@@ -248,13 +263,16 @@ public final class FtpSource extends NetSource implements Pool.Maker<FtpLink> {
         } catch (SourceException e) {
             if (!wide || !link.ready()) throw e;
             count[0] = 0;
+            strange[0] = false;
         }
         if (wide && count[0] > 0) all = true;
         if (wide && count[0] == 0 && all == null) {
             // Nothing came, not even "." and "..": the server may have looked for a file called "-a".
+            strange[0] = false;
             read(link, link.transfer(0, "LIST", null), folder, take);
             if (count[0] > 0) all = false;
         }
+        if (strange[0]) odd.run();
         if (hold) {
             calibrate(link, folder, held);
             for (FtpList.Entry e : held) out.accept(item(FilePath.join(folder, e.name), e));
@@ -314,7 +332,7 @@ public final class FtpSource extends NetSource implements Pool.Maker<FtpLink> {
         // Only the old kind of list says where a link leads.
         if (to == null || to.isEmpty()) {
             with(stop, true, l -> {
-                lines(l, FilePath.parent(link), item -> { });
+                lines(l, FilePath.parent(link), item -> { }, () -> { });
                 return null;
             });
             to = links.get(link);
@@ -624,13 +642,15 @@ public final class FtpSource extends NetSource implements Pool.Maker<FtpLink> {
             if (!item.folder) throw FtpLink.refused(r, p);
             return true;
         });
-        if (!folder) return;
         // Some servers delete a folder with everything in it.
-        if (!empty(p, stop)) throw notEmpty(p);
+        if (folder) deleteEmpty(p, this::removeFolder, stop);
+    }
+
+    private void removeFolder(String path, Stop stop) throws IOException {
         with(stop, false, link -> {
             if (!folder(link, "/")) link.folder = null;
-            FtpLink.Reply r = link.ask("RMD", p);
-            if (!r.good()) throw FtpLink.refused(r, p);
+            FtpLink.Reply r = link.ask("RMD", path);
+            if (!r.good()) throw FtpLink.refused(r, path);
             return null;
         });
     }

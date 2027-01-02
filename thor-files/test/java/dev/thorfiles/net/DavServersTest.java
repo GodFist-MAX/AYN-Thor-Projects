@@ -120,7 +120,29 @@ public final class DavServersTest {
                 same(false, s.copyInside(top + "/in", top + "/out", Stop.NEVER), "a folder");
                 same(Set.of("in", FilePath.name(from)), SourceContract.list(s, top).keySet());
                 same(Set.of(FilePath.name(to)), SourceContract.list(s, top + "/in").keySet());
-                NetContract.clear(s, top);
+                NetContract.Limits limits = new NetContract.Limits();
+                limits.hides = server.port == 8082;
+                NetContract.clear(s, top, limits);
+            }
+        }
+    }
+
+    /** Somebody moves a folder away, and only its visible files come along. {@link HiddenTest} has the same without a real server. */
+    @Test
+    public void hiddenFilesKeepTheirFolder() throws Exception {
+        for (Server server : new Server[] {server(8081, Server.Safety.NONE, "/dav"), server(8082, Server.Safety.NONE, "/"), server(8083, Server.Safety.NONE, "/")}) {
+            if (!Servers.there(server.port)) continue;
+            String top = "/hidden " + System.nanoTime(), save = top + "/.save.dat";
+            byte[] data = SourceContract.bytes(1000, 12);
+            try (DavSource s = source(server)) {
+                s.makeFolder(top, Stop.NEVER);
+                NetContract.write(s, top + "/rom.bin", data, false);
+                NetContract.write(s, save, data, false);
+                for (FileItem i : SourceContract.list(s, top).values()) if (!i.path.equals(save)) s.delete(i.path, Stop.NEVER);
+                fails(server.port == 8082 ? Kind.UNSUPPORTED : Kind.EXISTS, () -> s.delete(top, Stop.NEVER));
+                same(data, SourceContract.read(s, save), "port " + server.port);
+                s.removeFolder(top, Stop.NEVER);
+                same(null, s.stat(save, Stop.NEVER), "A server that deletes everything in a folder, port " + server.port);
             }
         }
     }

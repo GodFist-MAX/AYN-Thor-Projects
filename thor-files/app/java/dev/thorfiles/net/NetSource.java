@@ -3,6 +3,7 @@ package dev.thorfiles.net;
 import dev.thorfiles.fs.Can;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
+import dev.thorfiles.fs.FileSink;
 import dev.thorfiles.fs.FileSource;
 import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.SourceException.Kind;
@@ -14,6 +15,7 @@ import java.util.Collections;
 import java.util.EnumSet;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 /** What all servers have in common. Making one of these opens no connection; the first call does. */
 abstract class NetSource implements FileSource {
@@ -27,6 +29,8 @@ abstract class NetSource implements FileSource {
     final Server server;
     final Logins logins;
     private volatile boolean closed;
+    /** Whether a folder that looks empty can be deleted without losing anything. Null: not tried yet. */
+    private volatile Boolean safe;
 
     NetSource(Server server, Logins logins) {
         this.server = server.copy();
@@ -85,18 +89,96 @@ abstract class NetSource implements FileSource {
     /** Whether something else is at the place where {@code from} should go. */
     boolean taken(String from, String to, Stop stop) throws IOException {
         if (stat(to, stop) == null) return false;
-        if (!from.equalsIgnoreCase(to)) return true;
-        // Only the case differs. Where the server doesn't tell these names apart, the file found is the one to rename.
+        // Where only the case differs and the server doesn't tell these names apart, the file found is the one to rename.
+        return !from.equalsIgnoreCase(to) || lists(to, stop);
+    }
+
+    /** Whether this path is in the list of its folder. */
+    private boolean lists(String path, Stop stop) throws IOException {
         boolean[] found = {false};
-        String name = FilePath.name(to);
-        list(FilePath.parent(to), item -> found[0] |= item.name.equals(name), stop);
+        list(FilePath.parent(path), item -> found[0] |= item.path.equals(path), stop);
         return found[0];
     }
 
-    boolean empty(String folder, Stop stop) throws IOException {
-        boolean[] some = {false};
-        list(folder, item -> some[0] = true, stop);
-        return !some[0];
+    // --- Deleting folders
+
+    /** @param odd called for everything in the folder that has no name for this app, such as one with a slash in it */
+    void list(String folder, Consumer<FileItem> out, Runnable odd, Stop stop) throws IOException {
+        list(folder, out, stop);
+    }
+
+    void needEmpty(String folder, Stop stop) throws IOException {
+        boolean[] some = {false, false};
+        list(folder, item -> some[0] = true, () -> some[1] = true, stop);
+        if (some[0]) throw notEmpty(folder);
+        if (some[1]) {
+            throw new SourceException(Kind.EXISTS, "Something in " + quoted(folder) + " has a name that can't be shown here, so the folder stays.");
+        }
+    }
+
+    /** Deletes a folder, and everything in it if that is the server's way. */
+    interface Remover {
+        void remove(String folder, Stop stop) throws IOException;
+    }
+
+    /**
+     * Deletes a folder only if nothing is in it, on a server that may delete everything in it as well. A list alone
+     * doesn't tell that: nginx leaves out every name with a dot at its start, and would delete those files too.
+     */
+    void deleteEmpty(String folder, Remover remover, Stop stop) throws IOException {
+        needEmpty(folder, stop);
+        if (!Boolean.TRUE.equals(safe)) {
+            if (safe == null) safe = tryOut(folder, remover, stop);
+            if (!safe) {
+                throw new SourceException(Kind.UNSUPPORTED,
+                    "This server doesn't show hidden files. There may be some in " + quoted(folder) + ", so the folder stays.");
+            }
+            needEmpty(folder, stop);
+        }
+        remover.remove(folder, stop);
+    }
+
+    /**
+     * Finds out with hidden folders of its own whether this server would delete things that nobody has seen: whether it
+     * leaves them out of its lists, and then doesn't mind that a folder has some.
+     */
+    private boolean tryOut(String folder, Remover remover, Stop stop) throws IOException {
+        String outer = FilePath.join(folder, FileSink.partName()), inner = FilePath.join(outer, FileSink.partName());
+        boolean tidy = false;
+        try {
+            makeFolder(outer, stop);
+            boolean good = lists(outer, stop);
+            if (!good) {
+                makeFolder(inner, stop);
+                good = refuses(outer, remover, stop);
+                if (good) remover.remove(inner, stop);
+            }
+            // If it can't go without the other one either, that wasn't the reason, and nobody knows more than before.
+            if (good) remover.remove(outer, stop);
+            tidy = true;
+            return good;
+        } catch (SourceException e) {
+            if (e.kind == Kind.OFFLINE || e.kind == Kind.SIGN_IN || e.kind == Kind.NO_SPACE) throw e;
+            throw new SourceException(e.kind, "There may be hidden files in " + quoted(folder) + ". The app couldn't find out, so the folder stays.", e);
+        } finally {
+            if (!tidy) {
+                sweep(() -> {
+                    refuses(inner, remover, Stop.NEVER);
+                    refuses(outer, remover, Stop.NEVER);
+                    return stat(outer, Stop.NEVER) == null ? Left.GONE : Left.STILL_THERE;
+                }, true);
+            }
+        }
+    }
+
+    private static boolean refuses(String folder, Remover remover, Stop stop) throws IOException {
+        try {
+            remover.remove(folder, stop);
+            return false;
+        } catch (SourceException e) {
+            if (e.kind == Kind.OFFLINE || e.kind == Kind.SIGN_IN) throw e;
+            return true;
+        }
     }
 
     /** What {@link #swap} needs from a server. */

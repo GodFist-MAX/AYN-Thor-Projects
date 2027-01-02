@@ -16,6 +16,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -58,6 +59,10 @@ public final class DavSource extends NetSource {
         StringBuilder out = new StringBuilder();
         for (String part : path.split("/")) if (!part.isEmpty()) out.append('/').append(Names.escape(Names.unescape(part)));
         return out.toString();
+    }
+
+    private static boolean isIn(List<String> folder, List<String> names) {
+        return names.size() > folder.size() && names.subList(0, folder.size()).equals(folder);
     }
 
     private static List<String> names(String path) {
@@ -141,6 +146,8 @@ public final class DavSource extends NetSource {
             case 501: return new SourceException(Kind.UNSUPPORTED, base == null
                 ? "This address has no WebDAV folder." : "The server can't do this with " + file + ".");
             case 409: return missing(FilePath.parent(path) == null ? path : FilePath.parent(path));
+            case 207: return new SourceException(Kind.DENIED,
+                "The server couldn't do this with everything in " + file + ". Something may be in there that it doesn't show, such as a link.");
             case 412: return exists(path);
             case 413: return new SourceException(Kind.TOO_BIG, "The server takes no file as big as " + file + ".");
             case 400:
@@ -192,10 +199,15 @@ public final class DavSource extends NetSource {
 
     @Override
     public void list(String folder, Consumer<FileItem> out, Stop stop) throws IOException {
+        list(folder, out, () -> { }, stop);
+    }
+
+    @Override
+    void list(String folder, Consumer<FileItem> out, Runnable odd, Stop stop) throws IOException {
         String f = clean(folder);
         for (int i = 1;; i++) {
             try {
-                listOnce(f, out, stop);
+                listOnce(f, out, odd, stop);
                 return;
             } catch (DavAnswer.BrokenOff e) {
                 if (i == 6) throw e;
@@ -204,30 +216,31 @@ public final class DavSource extends NetSource {
         }
     }
 
-    private void listOnce(String f, Consumer<FileItem> out, Stop stop) throws IOException {
+    private void listOnce(String f, Consumer<FileItem> out, Runnable odd, Stop stop) throws IOException {
         try (Http.Answer a = http.ask(propfind(address(f, true, stop), ASK, 1), stop)) {
             if (a.status != 207) throw refused(a, f);
             List<String> own = names(address(f, true, stop));
             try (Wire.Hold hold = new Wire.Hold(stop, a::cut)) {
-                DavAnswer.read(a.body, new DavAnswer.Taker() {
-                    private List<String> top;
-
-                    @Override
-                    public void take(DavAnswer.Entry e) throws IOException {
-                        Matcher m = ADDRESS.matcher(e.href);
-                        if (!m.matches()) return;
-                        List<String> names = names(m.group(2) == null ? "" : m.group(2));
-                        // The folder itself comes first. Behind another server it can have another address there.
-                        if (top == null) top = names.size() > own.size() && names.subList(0, own.size()).equals(own) ? own : names;
-                        if (names.equals(top)) {
-                            if (!e.folder && e.status == 0) throw new SourceException(Kind.UNSUPPORTED, quoted(f) + " is no folder.");
-                            return;
-                        }
-                        if (names.size() != top.size() + 1 || !names.subList(0, top.size()).equals(top)) return;
-                        String name = names.get(top.size());
-                        if (FilePath.isName(name)) out.accept(item(FilePath.join(f, name), e));
+                AtomicReference<List<String>> top = new AtomicReference<>();
+                DavAnswer.read(a.body, e -> {
+                    Matcher m = ADDRESS.matcher(e.href);
+                    if (!m.matches()) {
+                        odd.run();
+                        return;
                     }
+                    List<String> names = names(m.group(2) == null ? "" : m.group(2));
+                    // The folder itself comes first. Behind another server it can have another address there.
+                    if (top.get() == null) top.set(isIn(own, names) ? own : names);
+                    if (names.equals(top.get())) {
+                        if (!e.folder && e.status == 0) throw new SourceException(Kind.UNSUPPORTED, quoted(f) + " is no folder.");
+                        return;
+                    }
+                    String name = isIn(top.get(), names) && names.size() == top.get().size() + 1 ? names.get(names.size() - 1) : "";
+                    if (FilePath.isName(name)) out.accept(item(FilePath.join(f, name), e));
+                    else odd.run();
                 });
+                // Every server names at least the folder itself. One that doesn't hasn't said that it is empty.
+                if (top.get() == null) throw new SourceException(Kind.UNSUPPORTED, "The server's list of files isn't complete.");
             }
         } catch (IOException e) {
             throw explain(e, stop);
@@ -524,9 +537,13 @@ public final class DavSource extends NetSource {
         String p = clean(path);
         FileItem item = stat(p, stop);
         if (item == null) throw missing(p);
-        // The server would delete a folder with everything in it.
-        if (item.folder && !empty(p, stop)) throw notEmpty(p);
-        order(new Http.Request("DELETE", address(p, item.folder, stop)), p, stop);
+        if (item.folder) deleteEmpty(p, this::removeFolder, stop);
+        else order(new Http.Request("DELETE", address(p, false, stop)), p, stop);
+    }
+
+    /** With everything in it. */
+    void removeFolder(String path, Stop stop) throws IOException {
+        order(new Http.Request("DELETE", address(path, true, stop)), path, stop);
     }
 
     // --- Times and space

@@ -500,7 +500,7 @@ public final class SftpSource extends NetSource implements Pool.Maker<SftpLink> 
             return false;
         });
         if (!folder) return;
-        if (!empty(p, stop)) throw notEmpty(p);
+        needEmpty(p, stop);
         with(stop, false, p, link -> {
             link.run(link.ask(packet(SftpLink.RMDIR), p), stop);
             return null;

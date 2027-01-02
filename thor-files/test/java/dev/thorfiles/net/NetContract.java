@@ -37,7 +37,7 @@ final class NetContract {
         /** Signs that it doesn't allow in names. */
         String badInFiles = "";
         String badInFolders = "";
-        /** It leaves names that start with a dot out of its lists. */
+        /** It leaves names that start with a dot out of its lists. So the app leaves the folders there. */
         boolean hides;
         /** It leaves links out of its lists. */
         boolean noLinks;
@@ -85,7 +85,7 @@ final class NetContract {
         boolean good = false;
         try {
             c.s.makeFolder(c.top, Stop.NEVER);
-            SourceContract.writing(c.s, c.top);
+            c.contract();
             c.names();
             c.times();
             c.anywhere();
@@ -100,11 +100,22 @@ final class NetContract {
             good = true;
         } finally {
             try {
-                clear(c.s, c.top);
+                clear(c.s, c.top, limits);
             } catch (IOException e) {
                 if (good) throw e;
             }
             c.s.close();
+        }
+    }
+
+    private void contract() throws IOException {
+        try {
+            SourceContract.writing(s, top);
+        } catch (SourceException e) {
+            // That is near the end, when the contract deletes its only folder.
+            if (!limits.hides || e.kind != Kind.UNSUPPORTED || !e.getMessage().contains("hidden")) throw e;
+            clear(s, top, limits);
+            s.makeFolder(top, Stop.NEVER);
         }
     }
 
@@ -122,31 +133,40 @@ final class NetContract {
         }
     }
 
-    static void clear(FileSource s, String folder) throws IOException {
+    static void clear(FileSource s, String folder, Limits limits) throws IOException {
         // A server can still be busy with an upload that was stopped.
         for (int tries = 0; tries < 5; tries++) {
             try {
-                clearOnce(s, folder);
+                clearOnce(s, folder, limits);
                 return;
             } catch (SourceException e) {
                 if (!e.getMessage().contains("empty")) throw e;
                 Wire.pause(500, Stop.NEVER);
             }
         }
-        clearOnce(s, folder);
+        clearOnce(s, folder, limits);
     }
 
-    private static void clearOnce(FileSource s, String folder) throws IOException {
+    private static void clearOnce(FileSource s, String folder, Limits limits) throws IOException {
         for (FileItem i : SourceContract.list(s, folder).values()) {
             try {
-                if (i.folder) clear(s, i.path);
+                if (i.folder) clear(s, i.path, limits);
                 else s.delete(i.path, Stop.NEVER);
             } catch (SourceException e) {
                 // A write that was stopped removes its part in the background.
                 if (e.kind != Kind.NOT_FOUND || !FileSink.isPart(i.name)) throw e;
             }
         }
-        s.delete(folder, Stop.NEVER);
+        deleteFolder(s, folder, limits);
+    }
+
+    private static void deleteFolder(FileSource s, String folder, Limits limits) throws IOException {
+        if (!limits.hides) {
+            s.delete(folder, Stop.NEVER);
+            return;
+        }
+        fails(Kind.UNSUPPORTED, () -> s.delete(folder, Stop.NEVER));
+        ((DavSource) s).removeFolder(folder, Stop.NEVER);
     }
 
     private static boolean has(String name, String signs) {
@@ -187,7 +207,7 @@ final class NetContract {
             that(SourceContract.list(s, sub).containsKey(n) || limits.hides && n.startsWith("."), "in a folder with a name like " + n);
             s.move(sub + "/" + n, sub + "/" + n + "2", Stop.NEVER);
             s.delete(sub + "/" + n + "2", Stop.NEVER);
-            s.delete(sub, Stop.NEVER);
+            deleteFolder(s, sub, limits);
         }
     }
 
