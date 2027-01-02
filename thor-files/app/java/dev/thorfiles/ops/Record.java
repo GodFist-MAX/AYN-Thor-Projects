@@ -8,8 +8,9 @@ final class Record {
         /** All questions are answered, and the work begins. */
         STARTED,
         /**
-         * About to happen. After a crash, these say where to look. WILL_COPY has code 1 if the original goes afterwards.
-         * WILL_DELETE has the two paths if it is the copy that goes.
+         * About to happen. After a crash, these say where to look. WILL_COPY has code 1 if the original goes afterwards,
+         * and "modified" is the moment from which on its unfinished file can be. WILL_DELETE has the two paths if it is
+         * the copy that goes.
          */
         WILL_COPY, WILL_MOVE, WILL_DELETE,
         /** A folder, made or already there (code 1 or 0). */

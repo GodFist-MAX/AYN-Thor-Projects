@@ -130,10 +130,12 @@ class Steps extends Repair {
                 try {
                     b.makeFolder(to);
                 } catch (IOException x) {
+                    Problem.Why why = Problem.why(x);
+                    // Nobody knows whether it was still made. The next try finds it in the log and takes it as its own.
+                    if (Problem.away(why)) throw x;
                     untake(e.b, to);
                     putBack(way);
                     log(new Record(Record.Type.VOID, i));
-                    Problem.Why why = Problem.why(x);
                     String safe = Names.safe(name);
                     if (why == Problem.Why.BAD_NAME && !safe.equals(name)) {
                         name = safe;
@@ -227,7 +229,12 @@ class Steps extends Repair {
             synchronized (taken) {
                 if (!taken.add(source + fold(p))) continue;
             }
-            if (stat(s, p) == null) return p;
+            try {
+                if (stat(s, p) == null) return p;
+            } catch (IOException x) {
+                untake(source, p);
+                throw x;
+            }
         }
     }
 
@@ -244,6 +251,17 @@ class Steps extends Repair {
             b = bundles.computeIfAbsent(s.id() + "\n" + volume, k -> new Trash.Bundle(s, volume, job.id, halt));
         }
         return b.place(path);
+    }
+
+    /** The folder that held it in the trash may be gone with it. */
+    @Override
+    void putBack(History.Open o) throws IOException {
+        String bin = o.bin;
+        super.putBack(o);
+        if (bin == null) return;
+        synchronized (bundles) {
+            for (Trash.Bundle b : bundles.values()) b.forget(FilePath.parent(bin));
+        }
     }
 
     /** Puts what is at the target into the trash. Returns false if that was the very item that is to come, which then is back. */
@@ -348,8 +366,8 @@ class Steps extends Repair {
         // A place that copies by itself may show the file while it grows, so that gets a hidden name as well.
         boolean inside = a == b && !t.forever && !from.link && a.can().contains(Can.COPY_INSIDE) && Ground.moves(a);
         String into = t.swap() || inside ? FilePath.join(folder, FileSink.partName()) : t.path;
-        log(record(Record.Type.WILL_COPY, i, up).from(e.a, e.from).to(e.b, into).code(carry ? 1 : 0).times(size, -1, -1)
-                .text(into.equals(t.path) ? null : t.path));
+        log(record(Record.Type.WILL_COPY, i, up).from(e.a, e.from).to(e.b, into).code(carry ? 1 : 0)
+                .times(size, System.currentTimeMillis() - 2000, -1).text(into.equals(t.path) ? null : t.path));
         uncount();
         progress.begin(e.from, size);
         long sent = inside ? inside(a, e.from, into, from.size) : -1;
@@ -419,7 +437,6 @@ class Steps extends Repair {
         ByteBuffer to = ByteBuffer.wrap(buffer);
         long sent = 0;
         String folder = FilePath.parent(into);
-        o.began = System.currentTimeMillis() - 2000;
         ops.writing(b, folder, 1);
         try (Halt.Call call = halt.call();
              SeekableByteChannel in = a.open(from.path, call);
@@ -442,8 +459,8 @@ class Steps extends Repair {
             }
             if (size >= 0 && sent != size && !loose) throw trouble(Problem.Why.DAMAGED);
             out.commit();
-        } catch (IOException x) {
-            o.lost = Problem.why(x) == Problem.Why.OFFLINE;
+        } catch (IOException | RuntimeException x) {
+            o.lost = Problem.why(x) != Problem.Why.NO_SPACE;
             throw x;
         } finally {
             ops.writing(b, folder, -1);
@@ -666,7 +683,12 @@ class Steps extends Repair {
             if (there != null && (e.root || !there.folder && !there.link)) throw trouble(Problem.Why.EXISTS);
             log(new Record(Record.Type.MADE, i).to(e.b, e.to).code(there == null ? 1 : 0));
         }
-        if (there == null) b.makeFolder(e.to);
+        try {
+            if (there == null) b.makeFolder(e.to);
+        } catch (IOException x) {
+            if (!Problem.away(Problem.why(x))) log(new Record(Record.Type.VOID, i));
+            throw x;
+        }
         log(new Record(Record.Type.CLOSED, i).code(i).last());
         ops.changed(b, FilePath.parent(e.to));
     }
@@ -674,9 +696,12 @@ class Steps extends Repair {
     private void empty(int i, Entry e) throws IOException {
         FileSource b = access.get(e.b);
         if (stat(b, e.to) != null) throw trouble(Problem.Why.EXISTS);
-        log(new Record(Record.Type.WILL_COPY, i).to(e.b, e.to).times(0, -1, -1));
+        log(new Record(Record.Type.WILL_COPY, i).to(e.b, e.to).times(0, System.currentTimeMillis() - 2000, -1));
         try (Halt.Call call = halt.call(); FileSink out = b.write(e.to, 0, false, call)) {
             out.commit();
+        } catch (IOException x) {
+            history.open(i).lost = true;
+            throw x;
         }
         FileItem made = stat(b, e.to);
         log(new Record(Record.Type.WROTE, i).to(e.b, e.to).times(0, made == null ? -1 : made.modified, -1).last());
@@ -729,6 +754,7 @@ class Steps extends Repair {
             if (Trash.empty(s, e.from, halt)) {
                 log(new Record(Record.Type.REMOVED, i).from(e.a, e.from).times(-1, folder.modified, -1).code(1));
                 s.delete(e.from);
+                tidy(s, e.from);
                 ops.changed(s, FilePath.parent(e.from));
                 ops.gone(s, e.from);
             }

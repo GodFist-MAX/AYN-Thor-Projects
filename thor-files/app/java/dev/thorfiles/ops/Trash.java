@@ -69,6 +69,18 @@ public final class Trash {
         return path.contains(MARK + "/");
     }
 
+    /** The job that brought the item at this path into the trash, or 0. */
+    static long maker(String path) {
+        int at = path.indexOf(MARK + "/");
+        if (at < 0) return 0;
+        String bundle = path.substring(at + MARK.length() + 1).split("/")[0];
+        try {
+            return Long.parseLong(bundle.substring(bundle.indexOf('-') + 1));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
     /** Whether a path is a trash or a folder around it, which must not be deleted as a whole. */
     static boolean around(String path, String volume) {
         return FilePath.isIn(path, home(volume));
@@ -220,6 +232,11 @@ public final class Trash {
                 }
                 folder = null;
             }
+        }
+
+        /** Something came back out of this folder, which then may not be there any more. */
+        synchronized void forget(String folder) {
+            folders.values().remove(folder);
         }
 
         private String open(String from) throws IOException {

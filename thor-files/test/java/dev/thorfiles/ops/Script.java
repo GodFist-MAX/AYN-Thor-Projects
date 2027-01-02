@@ -25,6 +25,13 @@ final class Script {
         onCrash = then;
     }
 
+    /** Ends the app at this moment, wherever it is. */
+    synchronized void end(Runnable then) {
+        if (dead) return;
+        dead = true;
+        then.run();
+    }
+
     synchronized void at(int point, Runnable event) {
         events.put(point, event);
     }

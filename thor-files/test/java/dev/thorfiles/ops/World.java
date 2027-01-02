@@ -17,7 +17,9 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /** Two places, the app's own folder, the engine, and somebody who answers its questions. */
 final class World {
@@ -33,7 +35,7 @@ final class World {
     final Script script = new Script();
     final MemorySource a, b;
     final List<Question> asked = Collections.synchronizedList(new ArrayList<>());
-    Function<Question, Choice> user = q -> Choice.STOP;
+    Function<Question, Choice> user = Cases::replace;
     /** Whether an answer holds for all the others. */
     boolean all;
     File home = Check.folder();
@@ -73,10 +75,17 @@ final class World {
 
     /** The app ends at this point. */
     void crashAt(int point) {
-        script.crash(point, () -> {
-            saved = Check.folder();
-            copy(home, saved);
-        });
+        script.crash(point, this::save);
+    }
+
+    /** The app ends now. */
+    void kill() {
+        script.end(this::save);
+    }
+
+    private void save() {
+        saved = Check.folder();
+        copy(home, saved);
     }
 
     private static void copy(File from, File to) {
@@ -122,6 +131,19 @@ final class World {
         }
     }
 
+    void until(BooleanSupplier what) throws InterruptedException {
+        long end = System.nanoTime() + 20_000_000_000L;
+        while (!what.getAsBoolean()) {
+            Thread.sleep(0, 200_000);
+            if (System.nanoTime() > end) throw new AssertionError("waited in vain: " + ops.jobs());
+        }
+    }
+
+    /** Room for so many bytes more in both places. */
+    void room(long more) {
+        for (MemorySource s : Arrays.asList(a, b)) s.room = s.room - s.free() + more;
+    }
+
     Job finish(Job job) throws InterruptedException {
         rest();
         return job;
@@ -141,6 +163,10 @@ final class World {
             b.append("\n    ").append(e);
         }
         return b.append('\n').toString();
+    }
+
+    static String story(World w) {
+        return w.ops.jobs().stream().map(World::story).collect(Collectors.joining());
     }
 
     private static boolean trash(String path) {
@@ -190,12 +216,12 @@ final class World {
         return all;
     }
 
-    /** The trash holds nothing, not even its own folders and notes. */
-    boolean binIsClean() {
-        boolean[] clean = {true};
+    /** Everything in the trash, also its own folders and notes. */
+    List<String> trash() {
+        List<String> all = new ArrayList<>();
         for (MemorySource s : Arrays.asList(a, b)) s.each((path, data, time) -> {
-            if (path.contains("/.thorfiles/trash/")) clean[0] = false;
+            if (path.contains("/.thorfiles/trash/")) all.add(s.id() + path);
         });
-        return clean[0];
+        return all;
     }
 }

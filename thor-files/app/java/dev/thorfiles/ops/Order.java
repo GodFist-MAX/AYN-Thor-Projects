@@ -21,6 +21,10 @@ final class Order {
         long size = -1, modified = -1;
         /** The copies of the same content that stay. */
         List<Entry.Keeper> keepers;
+        /** A second try of something in this folder, which was to be removed. Afterwards it goes as well, if it is empty. */
+        String tidy;
+        /** A second try. If it is a folder, the first one has made the one at the target, or has asked about it. */
+        boolean second;
 
         Item(int a, String from, int b, String to, boolean into) {
             this.a = a;
@@ -42,7 +46,7 @@ final class Order {
     final List<Item> items = new ArrayList<>();
     /** UNDO: the job that it takes back. */
     long undoes;
-    /** UNDO: the one that did not get through with that, and whose rest this one does. */
+    /** The job that did not get through with everything, and whose rest this one does. */
     long again;
     /** UNDO: it takes back an undo, so that the work is done again. */
     boolean redo;
@@ -95,6 +99,8 @@ final class Order {
                 out.writeBoolean(i.into);
                 out.writeLong(i.size);
                 out.writeLong(i.modified);
+                SmallFile.text(out, i.tidy);
+                out.writeBoolean(i.second);
                 out.writeInt(i.keepers == null ? 0 : i.keepers.size());
                 if (i.keepers == null) continue;
                 for (Entry.Keeper k : i.keepers) {
@@ -124,6 +130,8 @@ final class Order {
                 Item i = new Item(a, SmallFile.text(in), b, SmallFile.text(in), in.readBoolean());
                 i.size = in.readLong();
                 i.modified = in.readLong();
+                i.tidy = SmallFile.text(in);
+                i.second = in.readBoolean();
                 int keepers = in.readInt();
                 if (keepers > 0) i.keepers = new ArrayList<>();
                 for (; keepers > 0; keepers--) {

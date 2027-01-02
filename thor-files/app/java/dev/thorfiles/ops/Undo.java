@@ -14,21 +14,24 @@ final class Undo {
     /** Steps that were taken back already, and copies whose original was deleted. */
     private final Set<Integer> voided = new HashSet<>(), gone = new HashSet<>();
     /** The times of folders come last, because everything that goes into a folder changes its time. */
-    private final List<Entry> times = new ArrayList<>();
+    private final List<Entry> times;
 
-    private Undo(Job job, Plan.Writer out) {
+    private Undo(Job job, Plan.Writer out, List<Entry> times) {
         this.job = job;
         this.out = out;
+        this.times = times;
     }
 
-    static void plan(Job job, Log done) throws IOException {
+    /** The logs belong together, from the newest to the oldest. */
+    static void plan(Job job, List<Log> done) throws IOException {
         job.progress.phase(Progress.Phase.COUNTING);
         job.progress.total(0, 0, 0);
         job.clearProblems();
+        List<Entry> times = new ArrayList<>();
         try (Plan.Writer w = job.plan.new Writer()) {
-            Undo u = new Undo(job, w);
-            done.readBack(u::turn);
-            for (Entry e : u.times) u.add(e);
+            for (Log l : done) l.readBack(new Undo(job, w, times)::turn);
+            Undo last = new Undo(job, w, times);
+            for (Entry e : times) last.add(e);
             w.finish();
         }
     }
@@ -88,7 +91,7 @@ final class Undo {
             if (r.last && r.type != Record.Type.FAILED) done.set(r.entry);
         });
         try (Plan.Writer w = job.plan.new Writer(); Plan.Reader in = old.plan.new Reader()) {
-            Undo u = new Undo(job, w);
+            Undo u = new Undo(job, w, new ArrayList<>());
             for (Entry e; (e = in.next()) != null; ) if (!done.get(in.index())) u.add(e);
             w.finish();
         }

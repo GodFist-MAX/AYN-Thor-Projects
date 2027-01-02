@@ -38,12 +38,11 @@ final class History {
         String from, to;
         /** The original is being deleted. */
         boolean deleting;
-        // Known only until the app ends:
-        /** What the bytes of the original add up to. */
-        byte[] hash;
-        /** When writing began, and whether the place went away meanwhile and may have kept an unfinished file. */
+        /** When writing began, and whether the place may have kept an unfinished file because nobody could delete it. */
         long began;
         boolean lost;
+        /** What the bytes of the original add up to. Known only until the app ends. */
+        byte[] hash;
 
         Open(int entry) {
             this.entry = entry;
@@ -83,6 +82,7 @@ final class History {
         History h = new History();
         job.clearProblems();
         job.log.read(h::add);
+        for (Open o : h.open.values()) o.lost = o.copy != null && !o.wrote;
         told(job, job::problem);
         return h;
     }
@@ -114,6 +114,7 @@ final class History {
                 o.carry = r.code == 1;
                 o.target = r.text;
                 o.wanted = r.size;
+                o.began = r.modified;
                 break;
             }
             case WILL_MOVE: {

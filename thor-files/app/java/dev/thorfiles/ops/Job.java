@@ -77,7 +77,7 @@ public final class Job {
     private long ended;
     /** Whether it changed anything that can be taken back, and the job that did so. */
     private boolean effects;
-    private long undoneBy;
+    private long undoneBy, retriedBy;
 
     // These belong to the queue.
     /** When its turn is, and whether a thread works on it. */
@@ -85,8 +85,9 @@ public final class Job {
     boolean alive;
     /** Whether it sends bytes, so that it waits for the others that do, and whether the user wants it to run next to them. */
     boolean lane, now;
-    /** Something unfinished still lies in a place that is away. */
+    /** Something unfinished still lies in a place that is away, and when the last look at it was, counted in pokes. */
     boolean untidy;
+    long poked;
     /** Whether it did anything at all. */
     boolean worked;
     /** The user wants it to go on as soon as it is cleaned up. */
@@ -218,7 +219,7 @@ public final class Job {
 
     /** Whether undo can take it back, or what it has done so far. An undo that isn't complete has to be completed first. */
     public synchronized boolean canUndo() {
-        boolean complete = kind != Kind.UNDO || order.redo || state == State.DONE;
+        boolean complete = kind != Kind.UNDO || order.redo || state == State.DONE && retriedBy == 0;
         return effects && complete && undoneBy == 0 && kind != Kind.DELETE && kind != Kind.WORK && !state.active();
     }
 
@@ -233,6 +234,15 @@ public final class Job {
 
     /** Whether what did not work out can be tried once more. */
     public synchronized boolean canRetry() {
+        return retriedBy == 0 && hasRest();
+    }
+
+    /** Another job has tried once more what did not work out here. */
+    public synchronized boolean retried() {
+        return retriedBy != 0;
+    }
+
+    private boolean hasRest() {
         return problemCount > 0 && state.ended() && kind != Kind.WORK || kind == Kind.UNDO && state == State.STOPPED;
     }
 
@@ -375,6 +385,10 @@ public final class Job {
 
     synchronized void undoneBy(long job) {
         undoneBy = job;
+    }
+
+    synchronized void retriedBy(long job) {
+        retriedBy = job;
     }
 
     // How it is kept.

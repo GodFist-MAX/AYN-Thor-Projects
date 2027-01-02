@@ -77,7 +77,7 @@ public final class Ops {
     private final News news = new News((source, folder) -> tell(l -> l.changed(source, folder)));
     private volatile Remover remover = (from, item, stop) -> from.delete(item.path);
     boolean loaded;
-    private long lastId, turns;
+    private long lastId, turns, pokes;
 
     /** Where to keep the jobs, or null to keep nothing. */
     public Ops(File home) {
@@ -223,15 +223,18 @@ public final class Ops {
 
     /** Tries once more what did not work out. */
     public Job retry(Job old) {
-        if (!old.canRetry()) return null;
+        synchronized (old) {
+            if (!old.canRetry()) return null;
+            old.retriedBy(-1);
+        }
         Order o = new Order(old.kind);
         o.confirmed = old.order.confirmed;
+        o.again = old.id;
         if (old.kind == Job.Kind.UNDO) {
             o.sources.addAll(old.order.sources);
             o.items.addAll(old.order.items);
             o.undoes = old.order.undoes;
             o.redo = old.order.redo;
-            o.again = old.id;
             return add(o);
         }
         List<Problem> all = new ArrayList<>();
@@ -246,7 +249,10 @@ public final class Ops {
             boolean made = old.kind == Job.Kind.NEW_FOLDER || old.kind == Job.Kind.NEW_FILE;
             Pick pick = made ? Pick.made(p.source, p.path) : p.to == null ? Pick.of(p.source, p.path) : Pick.of(p.source, p.path).to(p.toSource, p.to);
             List<Entry.Keeper> keepers = keepers(old, p, o);
-            o.add(pick).keepers = keepers;
+            Order.Item i = o.add(pick);
+            i.keepers = keepers;
+            i.second = true;
+            i.tidy = old.kind == Job.Kind.COPY || made ? null : root(old, p);
         }
         return o.items.isEmpty() ? again(old) : add(o);
     }
@@ -257,7 +263,17 @@ public final class Ops {
         o.sources.addAll(old.order.sources);
         o.items.addAll(old.order.items);
         o.confirmed = old.order.confirmed;
+        o.again = old.id;
         return add(o);
+    }
+
+    /** The folder that was picked the first time and that this was in, or null if it was picked itself. */
+    private static String root(Job old, Problem p) {
+        for (Order.Item i : old.order.items) {
+            if (!old.order.sources.get(i.a).equals(p.source) || !FilePath.isIn(i.from, p.path)) continue;
+            return i.tidy != null ? i.tidy : i.from.equals(p.path) ? null : i.from;
+        }
+        return null;
     }
 
     /** What protected the last copy the first time does so again. */
@@ -273,8 +289,8 @@ public final class Ops {
 
     /** Does the rest of a job that was interrupted. */
     public void goOn(Job job) {
-        if (!job.canGoOn()) return;
         synchronized (this) {
+            if (!job.canGoOn()) return;
             job.wanted = job.alive; // Somebody is cleaning up after it at this moment.
         }
         launch(job);
@@ -300,16 +316,17 @@ public final class Ops {
     }
 
     private Job add(Order o) {
-        Job job, undone;
+        Job job, old;
         synchronized (this) {
             lastId = Math.max(lastId + 1, System.currentTimeMillis());
             job = new Job(lastId, o, this);
             jobs.add(job);
-            undone = o.again == 0 ? job(o.undoes) : null;
+            old = job(o.again != 0 ? o.again : o.undoes);
         }
-        if (undone != null) {
-            undone.undoneBy(job.id);
-            tell(undone);
+        if (old != null) {
+            if (o.again != 0) old.retriedBy(job.id);
+            else old.undoneBy(job.id);
+            tell(old);
         }
         launch(job);
         return job;
@@ -405,10 +422,22 @@ public final class Ops {
 
     /** A card or a server may be back. Jobs that wait for one look at once. */
     public void poke() {
+        synchronized (this) {
+            pokes++;
+        }
         for (Job j : jobs()) {
             if (j.plainState() == Job.State.OFFLINE) j.halt.wake();
-            else if (j.untidy && !j.state().active()) thread("thorfiles-tidy-" + j.id, () -> tidyUp(j, false)).start();
+            tidyAgain(j);
         }
+    }
+
+    /** Cleans up after a job if a place may have come back since the last try. */
+    private void tidyAgain(Job job) {
+        synchronized (this) {
+            if (!job.untidy || job.alive || job.poked == pokes) return;
+            takeTurn(job);
+        }
+        thread("thorfiles-tidy-" + job.id, () -> tidyUp(job, false)).start();
     }
 
     /**
@@ -573,6 +602,31 @@ public final class Ops {
         job.turn = ++turns;
     }
 
+    /**
+     * The thread is done with the job. If a place came back meanwhile, or the user wants it to go on, the next thread
+     * takes over at once, so that nobody sees a job that looks finished and isn't.
+     */
+    private void leave(Job job, Job.State state) {
+        job.log.close();
+        Runnable next = null;
+        synchronized (this) {
+            job.alive = false;
+            job.plainState(state);
+            if (job.untidy && job.poked != pokes) {
+                next = () -> tidyUp(job, false);
+            } else if (job.wanted && job.canGoOn()) {
+                job.wanted = false;
+                job.plainState(Job.State.QUEUED);
+                next = () -> live(job);
+            }
+            if (next != null) takeTurn(job);
+            notifyAll();
+        }
+        tell(job);
+        if (next != null) thread("thorfiles-job-" + job.id, next).start();
+        else if (job.forget || nothing(job, state)) drop(job);
+    }
+
     private void live(Job job) {
         try {
             queue(job);
@@ -589,9 +643,10 @@ public final class Ops {
     private void end(Job job, Job.State end) {
         exit(job);
         news.flush();
-        Job undone = job.kind == Job.Kind.UNDO ? job(job.order.undoes) : null;
+        Job old = job(job.order.again != 0 ? job.order.again : job.order.undoes);
         // An undo that could not do anything leaves the job as it was, and the user can try again.
-        if (undone != null && job.order.again == 0 && end.ended() && !job.effects()) undone.undoneBy(0);
+        if (old != null && job.order.again == 0 && end.ended() && !job.effects()) old.undoneBy(0);
+        if (old != null && job.order.again != 0 && nothing(job, end)) old.retriedBy(0);
         if (end.ended() && !nothing(job, end)) {
             try {
                 job.writeSummary(end);
@@ -600,15 +655,8 @@ public final class Ops {
                 // At the next start, the log says the same.
             }
         }
-        job.log.close();
-        synchronized (this) {
-            job.alive = false;
-            job.plainState(end);
-            notifyAll();
-        }
-        tell(job);
-        if (undone != null) tell(undone);
-        if (nothing(job, end) || job.forget) drop(job);
+        leave(job, end);
+        if (old != null) tell(old);
         trim();
     }
 
@@ -623,10 +671,11 @@ public final class Ops {
         synchronized (this) {
             Set<Long> needed = new HashSet<>();
             for (Job j : jobs) if (!j.plainState().ended()) Collections.addAll(needed, j.order.undoes, j.order.again);
-            int loud = 0, quiet = 0;
+            int loud = 0, quiet = 0, untidy = 0;
             for (int i = jobs.size() - 1; i >= 0; i--) {
                 Job j = jobs.get(i);
-                if (!j.plainState().ended() || j.alive || j.untidy || needed.contains(j.id)) continue;
+                if (!j.plainState().ended() || j.alive || needed.contains(j.id)) continue;
+                if (j.untidy && ++untidy <= options.remembered) continue; // Some cards never come back.
                 if (j.quiet() ? ++quiet > QUIET : ++loud > options.remembered) old.add(j);
             }
         }
@@ -645,6 +694,7 @@ public final class Ops {
             }
             Ground ground = new Ground();
             Runner runner = new Runner(job, access, ground, history, this);
+            boolean again = history.started();
             Job.State end;
             try {
                 prepare(job, access, ground, history, runner);
@@ -661,8 +711,8 @@ public final class Ops {
                 job.problem(Problem.why(e), 0, null, 0, null, Problem.detail(e));
                 end = history.worked() && !job.quiet() ? Job.State.INTERRUPTED : Job.State.FAILED;
             }
-            if (end != Job.State.INTERRUPTED) tidyUp(job, runner, history, true);
-            else job.untidy = !history.unfinished().isEmpty();
+            boolean smooth = end == Job.State.DONE && job.failed() == 0 && !again && runner.smooth();
+            if (!smooth) tidyUp(job, runner, history, end != Job.State.INTERRUPTED);
             effects(job, history, access);
             job.worked = history.worked();
             return end;
@@ -725,23 +775,32 @@ public final class Ops {
             }
             if (old.state() == Job.State.INTERRUPTED || old.untidy) tidyUp(old, true);
             if (old.untidy) throw new SourceException(SourceException.Kind.OFFLINE, "Not all places can be reached.");
-            Undo.plan(job, old.log);
+            List<Log> logs = new ArrayList<>();
+            // An undo that needed a second try is taken back as a whole.
+            for (Job j = old; j != null; j = j.kind == Job.Kind.UNDO ? job(j.order.again) : null) logs.add(j.log);
+            Undo.plan(job, logs);
         }
     }
 
     private void tidyUp(Job job, Runner runner, History history, boolean undo) {
+        synchronized (this) {
+            job.poked = pokes;
+        }
+        boolean clean = false;
         try {
             runner.clean(undo);
+            runner.unused();
+            clean = true;
         } catch (IOException e) {
             // Its place is away. As soon as it is back, poke() comes here again.
         }
-        job.untidy = !history.unfinished().isEmpty();
+        job.untidy = !clean || !history.unfinished().isEmpty();
     }
 
     /** For a job that nobody works on: after a crash, when a place is back, or when the user leaves an interrupted one. */
     private void tidyUp(Job job, boolean end) {
+        Job.State state;
         synchronized (job.lock) {
-            Job.State state;
             synchronized (this) {
                 state = job.plainState();
                 if (state.active()) return;
@@ -752,7 +811,6 @@ public final class Ops {
                 Runner runner = new Runner(job, access, new Ground(), history, this);
                 boolean over = end || job.quiet() || state.ended() || history.ended();
                 tidyUp(job, runner, history, over);
-                runner.unused();
                 effects(job, history, access);
                 job.worked = history.worked();
                 // Without its plan, the rest can't be done any more. What was done can still be undone.
@@ -764,16 +822,8 @@ public final class Ops {
             } catch (IOException e) {
                 // The next start tries it once more.
             }
-            job.log.close();
-            synchronized (this) {
-                job.alive = false;
-                job.plainState(state);
-                notifyAll();
-            }
         }
-        if (job.forget || nothing(job, job.plainState())) drop(job);
-        else if (job.wanted && job.canGoOn()) launch(job);
-        else tell(job);
+        leave(job, state);
     }
 
     /** What went into a private place for good isn't taken out by an undo. Only its own screen does that. */
@@ -904,8 +954,10 @@ public final class Ops {
         }
         for (Job j : open) j.plainState(Job.State.INTERRUPTED);
         for (Job j : old) {
-            if (j.kind != Job.Kind.UNDO || j.order.again != 0 || j.plainState().ended() && !j.effects()) continue;
-            for (Job k : old) if (k.id == j.order.undoes) k.undoneBy(j.id);
+            for (Job k : old) {
+                if (k.id == j.order.again) k.retriedBy(j.id);
+                else if (k.id == j.order.undoes && j.order.again == 0 && (j.effects() || !j.plainState().ended())) k.undoneBy(j.id);
+            }
         }
         for (Job j : old) if (j.untidy) open.add(j);
         synchronized (this) {

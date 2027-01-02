@@ -86,8 +86,13 @@ public final class Problem {
         return m.contains("no space left") || m.contains("enospc") ? Why.NO_SPACE : Why.OTHER;
     }
 
+    /** Whether the place doesn't answer at all, so that nobody knows whether the last thing still happened. */
+    static boolean away(Why why) {
+        return why == Why.OFFLINE || why == Why.LOCKED || why == Why.SIGN_IN;
+    }
+
     /** Whether the whole job has to wait for something, and not only this one item. */
     static boolean blocks(Why why) {
-        return why == Why.OFFLINE || why == Why.LOCKED || why == Why.SIGN_IN || why == Why.NO_SPACE;
+        return away(why) || why == Why.NO_SPACE;
     }
 }

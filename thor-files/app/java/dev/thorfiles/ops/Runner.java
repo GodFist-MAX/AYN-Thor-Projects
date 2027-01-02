@@ -33,6 +33,11 @@ final class Runner extends Steps {
         }
     }
 
+    /** Whether nothing ever stood in the way. */
+    boolean smooth() {
+        return solved == 0;
+    }
+
     void run() throws IOException {
         progress.reset();
         progress.phase(Progress.Phase.WORKING);
@@ -120,7 +125,12 @@ final class Runner extends Steps {
                     settle(history.open(i));
                     if (reason != null && !history.done(i)) back(history.open(i));
                     cleaning = clean = false;
-                    if (history.done(i)) return true;
+                    if (history.done(i)) {
+                        // It had happened although the place said that it had not.
+                        if (e.from != null) ops.changed(access.get(e.a), FilePath.parent(e.from));
+                        if (e.to != null) ops.changed(access.get(e.b), up == null ? FilePath.parent(e.to) : up.path);
+                        return true;
+                    }
                 }
                 if (reason != null) break;
                 step.run();

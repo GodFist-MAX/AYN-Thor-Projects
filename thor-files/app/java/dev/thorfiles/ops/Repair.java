@@ -206,7 +206,7 @@ class Repair extends Desk {
         }
     }
 
-    /** What was prepared in a trash before a crash and never used. */
+    /** What was prepared in a trash before a crash and never used, or emptied and not yet removed. */
     void unused() throws IOException {
         Set<String> seen = new HashSet<>();
         for (Order.Item i : job.order.items) {
@@ -218,7 +218,9 @@ class Repair extends Desk {
     private void unused(int source, String path, Set<String> seen) throws IOException {
         FileSource s = access.get(source);
         String volume = s.volume(path);
-        if (seen.add(source + volume)) Trash.sweep(s, volume, job.id, halt);
+        for (long maker : new long[] {job.id, job.order.undoes, Trash.maker(path)}) {
+            if (maker > 0 && seen.add(source + volume + "\n" + maker)) Trash.sweep(s, volume, maker, halt);
+        }
     }
 
     /** Places that can't keep times are still good enough for the files. */

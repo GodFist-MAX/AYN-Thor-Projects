@@ -53,8 +53,8 @@ final class MemorySource implements FileSource {
     /** In bytes. */
     long room = 1L << 40, biggest = -1;
     volatile boolean offline;
-    /** What it throws instead of working while it is locked. */
-    volatile SourceException locked;
+    /** Why it throws instead of working, such as LOCKED. */
+    volatile SourceException.Kind closed;
     /** Paths that can't be deleted, moved or read. */
     final Set<String> stuck = new HashSet<>(), unreadable = new HashSet<>();
     /** Folders below the root that are disks of their own. */
@@ -175,7 +175,7 @@ final class MemorySource implements FileSource {
     private void pass() throws IOException {
         script.pass();
         if (offline) throw bad(SourceException.Kind.OFFLINE, id);
-        if (locked != null) throw locked;
+        if (closed != null) throw bad(closed, id);
     }
 
     @Override
@@ -420,6 +420,7 @@ final class MemorySource implements FileSource {
         synchronized (this) {
             above(path);
             if (find(path) != null) throw bad(SourceException.Kind.EXISTS, path);
+            if (free() <= 0) throw bad(SourceException.Kind.NO_SPACE, path);
             put(path, new Node(FilePath.name(path), true));
         }
         pass();

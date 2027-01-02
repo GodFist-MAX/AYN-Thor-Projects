@@ -30,6 +30,8 @@ final class Planner {
     private final Map<String, Folder> looked = new HashMap<>();
     /** Folders that are missing and get made before something goes into them. */
     private final Set<String> made = new HashSet<>();
+    /** What is planned at this moment. */
+    private Order.Item now;
 
     Planner(Job job, Access access, Ground ground) {
         this.job = job;
@@ -61,8 +63,23 @@ final class Planner {
                 case NEW_FILE: for (Order.Item i : job.order.items) each(i, x -> create(x, Entry.Act.EMPTY)); break;
                 default: throw new IllegalStateException(job.kind.name());
             }
+            tidy();
             w.finish();
         }
+    }
+
+    /** A second try empties folders that the first one had to leave. */
+    private void tidy() throws IOException {
+        Set<String> seen = new HashSet<>();
+        List<Entry> all = new ArrayList<>();
+        for (Order.Item i : job.order.items) {
+            if (i.tidy == null) continue;
+            for (String f = FilePath.parent(i.from); f != null && FilePath.isIn(i.tidy, f) && seen.add(i.a + f); f = FilePath.parent(f)) {
+                all.add(new Entry(Entry.Act.UNMAKE).from(i.a, f));
+            }
+        }
+        all.sort(Comparator.comparingInt((Entry e) -> FilePath.chain(e.from).size()).reversed());
+        for (Entry e : all) add(e);
     }
 
     private interface Step {
@@ -72,6 +89,7 @@ final class Planner {
     /** One bad item doesn't stop the others. A place that is away stops them all. */
     private void each(Order.Item i, Step step) throws IOException {
         halt.rest();
+        now = i;
         try {
             step.plan(i);
         } catch (IOException | RuntimeException e) {
@@ -181,13 +199,13 @@ final class Planner {
         return !from.equals(to) && from.equalsIgnoreCase(to) && FilePath.parent(from).equals(FilePath.parent(to)) && !Ground.hasExactly(s, to, halt);
     }
 
-    private static Entry with(Entry e, FileItem item, FileItem there, boolean root) {
+    private Entry with(Entry e, FileItem item, FileItem there, boolean root) {
         e.folder = item.folder;
         // A link's own size says nothing about the file behind it.
         e.size = item.link ? -1 : item.size;
         e.modified = item.modified;
         e.root = root;
-        if (there != null) {
+        if (there != null && !(root && now.second && item.folder && there.folder)) {
             e.there = true;
             e.thereFolder = there.folder;
             e.thereSize = there.size;
@@ -361,6 +379,7 @@ final class Planner {
             }
             open.clear();
             if (chain.isEmpty()) continue;
+            now = first;
             FileItem item = i == first && chain.size() > 1 ? look(first.a, first.from) : null;
             String aside = item == null ? null : free(access.get(first.a), first.from);
             if (aside != null) add(with(new Entry(Entry.Act.MOVE).from(first.a, first.from).to(first.a, aside), item, null, false));
