@@ -105,6 +105,7 @@ final class Index implements Events.Listener, Ops.Listener, Closeable {
 
         @Override
         protected Collection<Integer> work(Integer row, Held held, Stop stop) throws IOException {
+            table.begin(row);
             if (table.parent(row) != FileTable.NONE || !isPart(held.get(table.source(row)), table.name(row), stop)) return super.work(row, held, stop);
             table.whole(row);
             return read(row, Collections.emptyList());

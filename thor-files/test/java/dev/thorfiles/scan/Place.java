@@ -14,10 +14,12 @@ import dev.thorfiles.ops.OneThing;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
+import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
-import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
@@ -29,6 +31,7 @@ import java.util.Random;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -41,9 +44,29 @@ final class Place implements FileSource {
     /** The key of a vault has exactly so many bytes. */
     static final int KEY = 168;
 
+    /** What happens in the place of a call. It can still make the call. */
+    interface Instead {
+        Object call(Callable<Object> usual) throws Exception;
+    }
+
     /** What a file is made of, so that a big one needs no memory. */
     interface Bytes {
         byte at(long position);
+    }
+
+    /** The same source, and only one of its methods does something else. */
+    static FileSource but(FileSource s, String name, Instead what) {
+        return (FileSource) Proxy.newProxyInstance(FileSource.class.getClassLoader(), new Class<?>[]{FileSource.class}, (self, method, with) -> {
+            if (method.getName().equals("equals")) return self == with[0];
+            Callable<Object> usual = () -> {
+                try {
+                    return method.invoke(s, with);
+                } catch (InvocationTargetException e) {
+                    throw e.getCause() instanceof Exception ? (Exception) e.getCause() : e;
+                }
+            };
+            return method.getName().equals(name) ? what.call(usual) : usual.call();
+        });
     }
 
     private static final class Node {
@@ -61,6 +84,11 @@ final class Place implements FileSource {
     private final EnumSet<Can> can = EnumSet.noneOf(Can.class);
     private final Node top = new Node(true);
     private long clock = 1_000_000;
+    /**
+     * With more than 0, folders get the time of a real clock in steps of so many milliseconds, and that clock is wrong by so
+     * much. Otherwise each change has a time of its own.
+     */
+    volatile long step, wrong;
     private final Map<String, List<Runnable>> watchers = new HashMap<>();
     Spot inside;
     /** What each look at a folder takes, in milliseconds. */
@@ -109,7 +137,13 @@ final class Place implements FileSource {
     private void put(Node folder, String name, Node what) {
         if (what == null) folder.kids.remove(name);
         else folder.kids.put(name, what);
-        folder.modified = ++clock;
+        folder.modified = step == 0 ? ++clock : (System.currentTimeMillis() + wrong) / step * step;
+    }
+
+    /** Somebody gives this folder a time, as those do who copy folders. */
+    synchronized Place dated(String folder, long modified) {
+        find(folder).modified = modified;
+        return this;
     }
 
     synchronized Place folder(String path) {

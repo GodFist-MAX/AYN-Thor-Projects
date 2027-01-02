@@ -49,6 +49,8 @@ public final class FileTable {
     static final int GAMES = 256;
     /** The folder is one thing, such as the one of a vault. Nothing that is in it is kept here, so that nobody can take a part of it away. */
     public static final int WHOLE = 512;
+    /** What is in the folder was read while its time was still going on. So the same time doesn't say that it still holds. */
+    private static final int EARLY = 1024;
     private static final int COMES_DOWN = HIDDEN | TRASH | GAMES;
 
     private static final int BITS = 13, ROWS = 1 << BITS, MASK = ROWS - 1, PAGE = 1 << 16;
@@ -80,6 +82,8 @@ public final class FileTable {
     /** Rows that are written, and how much of the last page is. */
     private int end, pageEnd;
     private final Map<Integer, FileSource> tops = new ConcurrentHashMap<>();
+    /** By the id of the source. */
+    private final Map<String, Ticks> ticks = new HashMap<>();
     private final Map<String, Kind> kinds = new HashMap<>();
 
     FileTable() {
@@ -361,8 +365,18 @@ public final class FileTable {
         end = count;
         int row = append(NONE, s.path, Kind.FOLDER, FOLDER, NONE, -1);
         tops.put(row, s.source);
+        ticks.putIfAbsent(s.source.id(), new Ticks());
         count = end;
         return row;
+    }
+
+    /** Somebody is about to read this folder. */
+    synchronized void begin(int folder) {
+        flag(folder, ticks(folder).isGoingOn(time(folder)) ? EARLY : 0, EARLY);
+    }
+
+    private Ticks ticks(int row) {
+        return ticks.get(source(row).id());
     }
 
     /**
@@ -371,7 +385,9 @@ public final class FileTable {
      */
     synchronized List<Integer> fill(int folder, Collection<FileItem> items) {
         if (is(folder, GONE)) return Collections.emptyList();
+        Ticks seen = ticks(folder);
         for (FileItem i : items) {
+            if (i.folder) seen.saw(i.modified);
             if (!OneThing.marks(i)) continue;
             whole(folder);
             return Collections.emptyList();
@@ -428,7 +444,11 @@ public final class FileTable {
             Block b = blocks[r >> BITS];
             int at = r & MASK;
             // With another time, something in it is different, or it is another folder that has the same name now.
-            if (i.folder && (!is(r, READ | CLOSED) || b.time[at] != i.modified)) unread.add(r);
+            if (i.folder && (!is(r, READ | CLOSED) || is(r, EARLY) || b.time[at] != i.modified)) {
+                unread.add(r);
+                // One more look is enough for all that comes until then.
+                flag(r, 0, EARLY);
+            }
             if (b.time[at] == i.modified && (i.folder || b.size[at] == i.size)) continue;
             if (!i.folder) b.size[at] = i.size;
             b.time[at] = i.modified;

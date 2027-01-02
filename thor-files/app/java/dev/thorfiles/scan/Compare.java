@@ -275,7 +275,7 @@ public final class Compare implements Engine {
                 FileSource a = held.get(table.source(l)), b = held.get(table.source(r));
                 String from = table.path(l), to = table.path(r);
                 // What is compared have to be the files as they are known, also if somebody writes to them meanwhile.
-                FileItem first = a.stat(from, stop), second = b.stat(to, stop);
+                FileItem first = Ticks.settled(a, from, stop), second = Ticks.settled(b, to, stop);
                 odd = !isAsKnown(l, first) || !isAsKnown(r, second);
                 if (!odd) {
                     is = same(a, from, b, to, pair, stop) ? ALIKE : OTHER;

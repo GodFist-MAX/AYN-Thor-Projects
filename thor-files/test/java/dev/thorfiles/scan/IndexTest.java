@@ -181,7 +181,11 @@ public final class IndexTest {
         Events.changed(p.id(), "/folder 3/folder 1");
         // The folder isn't there, so the one around it is read again.
         right(x, p);
-        // The same with the queue, which tells of folders directly.
+        // The same with the queue, which tells of folders directly. What was read right after the start is read once more.
+        Thread.sleep(2200);
+        int before = p.looks.get("/folder 2/folder 3");
+        x.again();
+        await("somebody looks again", () -> p.looks.get("/folder 2/folder 3") > before && !x.runs());
         int looks = p.looks();
         int row = x.table.find(p.id(), "/folder 2/folder 3");
         p.move("/folder 2", "/folder 1/two");
@@ -289,6 +293,84 @@ public final class IndexTest {
             x.close();
             await("all is given back", () -> p.busy.get() == 0);
         }
+    }
+
+    /** Waits for a second to begin, and gives back that time. */
+    static long freshSecond() throws Exception {
+        while (System.currentTimeMillis() % 1000 > 100) Thread.sleep(5);
+        return System.currentTimeMillis() / 1000 * 1000;
+    }
+
+    /**
+     * In the same second, one file comes before somebody looks into the folder and one after that. The time of the folder is
+     * the same for both, and the news only name the folder around it.
+     */
+    @Test
+    public void twoFilesInOneSecond() throws Exception {
+        long hour = 3_600_000;
+        for (long[] clock : new long[][]{{1, 0}, {1000, 0}, {2000, 0}, {1000, -hour}, {1000, hour}, {2000, -400 * 24 * hour}, {1, -hour}, {60_000, -hour}}) {
+            String what = "steps of " + clock[0] + " ms, wrong by " + clock[1] / 1000 + " s";
+            Place p = new Place("index");
+            p.step = clock[0];
+            p.wrong = clock[1];
+            p.file("/a/b/c/1", 1);
+            // Some have a time that is still to come.
+            for (int i = 0; i < 20; i++) p.folder("/old " + i).dated("/old " + i, System.currentTimeMillis() + i * hour);
+            Index x = index(p.spot("/"));
+            await("it ends", () -> !x.runs());
+            if (p.step == 60_000) Thread.sleep(2500);
+            // So that the step doesn't end in between.
+            while (p.step - (System.currentTimeMillis() + p.wrong) % p.step < Math.min(p.step - 100, 1500)) Thread.sleep(5);
+            for (int i = 2; i < 5; i++) {
+                int looks = p.looks.get("/a/b");
+                p.file("/a/b/" + i, i);
+                Events.changed(p.id(), "/a");
+                await(what + ": somebody looks for file " + i, () -> p.looks.get("/a/b") > looks);
+            }
+            right(x, p);
+            x.close();
+        }
+    }
+
+    /** Once the time of a folder is over, the same one says that nobody has to look into it. */
+    @Test
+    public void noLookForNothing() throws Exception {
+        Place p = new Place("index");
+        p.step = 1000;
+        p.fill("/", 3, 4, 2, 100);
+        p.folder("/new");
+        Index x = index(p.spot("/"));
+        await("it ends", () -> !x.runs());
+        Thread.sleep(2200);
+        for (int i = 0; i < 4; i++) {
+            int looks = p.looks();
+            Events.changed(p.id(), "/");
+            await("somebody looks", () -> p.looks() > looks && !x.runs());
+            Thread.sleep(100);
+            // The first time, all that were read right after the start count as unread.
+            if (i > 0) Check.same(1, p.looks() - looks);
+        }
+        right(x, p);
+        x.close();
+    }
+
+    /** The one that began first is slow, and by the time it is done, something else is in the folder. */
+    @Test
+    public void nobodyReadsAFolderTwiceAtOnce() throws Exception {
+        Place p = new Place("index");
+        p.file("/a/1", 1);
+        Index x = index(p.spot("/"));
+        await("it ends", () -> !x.runs());
+        p.hangs.add("/a");
+        for (int i = 2; i < 5; i++) {
+            p.file("/a/" + i, i);
+            Events.changed(p.id(), "/a");
+            Thread.sleep(400);
+        }
+        Check.same(2, p.looks.get("/a"));
+        p.hangs.clear();
+        right(x, p);
+        x.close();
     }
 
     /** Nothing of what is in such a folder is kept, wherever it goes and whatever comes into it. */

@@ -182,6 +182,24 @@ public class CompareTest {
         IndexTest.await("all is given back", () -> a.busy.get() + b.busy.get() == 0 && a.channels.get() + b.channels.get() == 0);
     }
 
+    /** A file that is written twice in the same second has the same time both times. */
+    @Test
+    public void filesThatWereJustWritten() throws Exception {
+        long now = IndexTest.freshSecond();
+        byte[] old = bytes(10, -1), other = bytes(10, 9);
+        for (Place p : new Place[]{a, b}) p.file("/left", old).file("/right", old).file("/old", old);
+        a.file("/left", 10, now, at -> old[(int) at]);
+        b.file("/right", 10, now, at -> old[(int) at]);
+        Compare c = new Compare(a.spot("/"), b.spot("/"), true, true, null, news::incrementAndGet);
+        c.show(EnumSet.allOf(State.class));
+        c.start();
+        Thread.sleep(400);
+        a.file("/left", 10, now, at -> other[(int) at]);
+        b.file("/right", 10, now, at -> other[(int) at]);
+        says("/: NEWER_LEFT left, SAME old, NEWER_RIGHT right", () -> words(c));
+        c.close();
+    }
+
     /** What most storage takes for the same name belongs together, since a copy of one would take the place of the other. */
     @Test
     public void namesThatAreAlike() throws Exception {

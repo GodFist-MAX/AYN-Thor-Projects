@@ -190,6 +190,24 @@ public class DuplicatesTest {
         a.close();
     }
 
+    /** A file that is written twice in the same second has the same time both times. */
+    @Test
+    public void filesThatWereJustWritten() throws Exception {
+        for (int size : new int[]{50, 200_000}) {
+            Place p = new Place("copies");
+            long now = IndexTest.freshSecond();
+            p.file("/a", size, at(5), bytes(1)).file("/b", size, now, bytes(1)).file("/c", size, at(4), bytes(1));
+            Analysis a = analysis(p.spot("/"));
+            gives("/a /c", a);
+            Thread.sleep(300);
+            p.file("/b", size, now, bytes(2));
+            Events.changed(p.id(), "/");
+            ends(a);
+            Check.same("/a /c", groups(a));
+            a.close();
+        }
+    }
+
     @Test
     public void followsWhatHappens() throws Exception {
         Place p = new Place("copies");

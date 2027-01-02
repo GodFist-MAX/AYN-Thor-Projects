@@ -13,9 +13,12 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /**
  * A few threads that work through a list in the background. What one job gives back is done next, before those that wait
@@ -28,6 +31,8 @@ abstract class Crew<T> implements Closeable {
     private final ArrayDeque<T> waiting = new ArrayDeque<>();
     /** One for each place, so that the work in one of them can end at once. */
     private final Map<String, StopSwitch> stops = new HashMap<>();
+    /** What is being done. Nobody begins with the same again meanwhile, because then the older answer could come last. */
+    private final Set<T> open = new HashSet<>();
     /** Places that turned out to be gone or locked. Nobody has to try the other jobs there. */
     private final Set<String> gone = new HashSet<>();
     private Held held;
@@ -91,6 +96,21 @@ abstract class Crew<T> implements Closeable {
         Thread t = thread(name, work);
         t.setPriority(Thread.NORM_PRIORITY - 1);
         return t;
+    }
+
+    /** Waits, but not longer than until the stop. */
+    static void pause(long ms, Stop stop) throws IOException {
+        CountDownLatch end = new CountDownLatch(1);
+        Runnable stopped = end::countDown;
+        stop.onStop(stopped);
+        try {
+            end.await(ms, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            // Nobody interrupts these threads.
+        } finally {
+            stop.forget(stopped);
+        }
+        stop.check();
     }
 
     final void go(T job) {
@@ -200,11 +220,11 @@ abstract class Crew<T> implements Closeable {
             if (bad != null && stop[0].stopped()) {
                 halted(job);
             } else if (bad == null || bad instanceof StoppedException) {
-                done(next);
+                done(job, next);
             } else if (!isGone(bad)) {
                 failed(job, bad);
-                done(next);
-            } else if (done(place(job))) {
+                done(job, next);
+            } else if (lose(job)) {
                 lost(job, bad);
             }
         }
@@ -215,30 +235,43 @@ abstract class Crew<T> implements Closeable {
 
     /** The next job, or null if the thread isn't needed any more. */
     private synchronized T take(StopSwitch[] stop, boolean[] last) {
-        while (!closed && !resting && !isMore() && working > 0) {
+        T job = null;
+        while (!closed && !resting && (job = first()) == null && working > 0) {
             try {
                 wait();
             } catch (InterruptedException e) {
                 // Nobody interrupts these threads. What ends them is the stop.
             }
         }
-        if (!waiting.isEmpty() && !closed && !resting) {
-            working++;
-            T job = waiting.pop();
-            stop[0] = stops.computeIfAbsent(place(job), p -> new StopSwitch());
+        if (job == null) {
+            last[0] = --threads == 0;
+            return null;
+        }
+        working++;
+        open.add(job);
+        stop[0] = stops.computeIfAbsent(place(job), p -> new StopSwitch());
+        return job;
+    }
+
+    /** What to do next, without what is being done already. */
+    private T first() {
+        for (Iterator<T> i = waiting.iterator(); i.hasNext(); ) {
+            T job = i.next();
+            if (open.contains(job)) continue;
+            i.remove();
             return job;
         }
-        last[0] = --threads == 0;
+        for (T job; (job = next()) != null; ) {
+            if (isLost(place(job))) continue;
+            if (!open.contains(job)) return job;
+            waiting.add(job);
+        }
         return null;
     }
 
-    private boolean isMore() {
-        for (T job; waiting.isEmpty() && (job = next()) != null; ) if (!isLost(place(job))) waiting.push(job);
-        return !waiting.isEmpty();
-    }
-
-    private synchronized void done(Collection<T> next) {
+    private synchronized void done(T job, Collection<T> next) {
         working--;
+        open.remove(job);
         if (!closed) add(next);
         else notifyAll();
     }
@@ -246,12 +279,16 @@ abstract class Crew<T> implements Closeable {
     /** Somebody has stopped it in the middle. If that was only for a rest, it is done again. */
     private synchronized void halted(T job) {
         working--;
+        open.remove(job);
         if (!closed && !isLost(place(job))) waiting.push(job);
         notifyAll();
     }
 
-    private synchronized boolean done(String lost) {
+    /** The place of this job is gone. Returns whether nobody has said so yet. */
+    private synchronized boolean lose(T job) {
+        String lost = place(job);
         working--;
+        open.remove(job);
         boolean first = gone.add(lost);
         if (first) waiting.removeIf(t -> place(t).equals(lost));
         notifyAll();

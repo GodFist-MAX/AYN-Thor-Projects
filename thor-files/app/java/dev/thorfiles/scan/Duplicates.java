@@ -181,7 +181,7 @@ public final class Duplicates {
                 FileSource s = held.get(table.source(row));
                 String path = table.path(row);
                 // What is compared has to be the file as it is known, also if somebody writes to it meanwhile.
-                FileItem before = all ? s.stat(path, stop) : null;
+                FileItem before = all ? Ticks.settled(s, path, stop) : null;
                 if (!all || before != null && before.size == size) sum = sum(s, path, row, size, all, stop);
                 if (all && sum != null) {
                     FileItem after = s.stat(path, stop);
