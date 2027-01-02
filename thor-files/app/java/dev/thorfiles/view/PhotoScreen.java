@@ -529,9 +529,9 @@ final class PhotoScreen extends FileScreen implements PhotoView.Host {
         if (second) return Hints.of("L1/R1", "Smaller, larger", "X", "Rotate", "A", "Slide show");
         if (show) return Collections.emptyList();
         Photo p = photo(0);
-        if (p == null || p.problem != null) return hintsWith("L1/R1", "Previous, next", "Y", "Menu");
+        if (p == null || p.problem != null) return hintsFor(null, "");
         String x = view != null && view.moves() ? view.paused() ? "Go on" : "Pause" : label;
-        return hintsWith("X", x, "L1/R1", "Previous, next", "Y", "Menu");
+        return hintsFor(x, "");
     }
 
     @Override

@@ -59,7 +59,7 @@ final class MusicScreen extends DeskScreen {
     private LinearLayout words;
     private ScrollView verses;
     private Timeline time;
-    private Btn toggle, shuffle, repeat;
+    private Btn toggle, shuffle, repeat, before, after, more;
     private Lines songs;
     private Subtitles lyrics;
     private Song shown;
@@ -146,8 +146,10 @@ final class MusicScreen extends DeskScreen {
         toggle = k.mainButton(Icons.PLAY, "Play", music::toggle);
         shuffle = k.iconButton(Icons.SHUFFLE, "Shuffle", () -> music.setShuffle(!music.queue.shuffle()));
         repeat = k.iconButton(Icons.REPEAT, "Repeat", this::repeat);
-        return bar(k, one, time, keys(k, toggle, Arrays.asList(shuffle, k.iconButton(Icons.PREVIOUS, "Previous song", music::previous)),
-                Arrays.asList(k.iconButton(Icons.NEXT, "Next song", music::next), repeat)), null, k.iconButton(Icons.MORE, "Menu", this::menu));
+        before = k.iconButton(Icons.PREVIOUS, "Previous song", music::previous);
+        after = k.iconButton(Icons.NEXT, "Next song", music::next);
+        more = k.iconButton(Icons.MORE, "Menu", this::menu);
+        return bar(k, one, time, keys(k, toggle, Arrays.asList(shuffle, before), Arrays.asList(after, repeat)), null, more);
     }
 
     private void repeat() {
@@ -174,6 +176,7 @@ final class MusicScreen extends DeskScreen {
         Kit k = Kit.of(stage);
         Song s = music.song();
         if (s == null) {
+            if (there) changed();
             there = false;
             shown = null;
             Kit.fill(stage, k.empty(Icons.AUDIO, "No music", "Open a song in any folder. All songs of that folder then play one after the other, also while you do something else.", null));
@@ -188,6 +191,7 @@ final class MusicScreen extends DeskScreen {
         }
         boolean playing = music.playing();
         toggle.icon(playing ? Icons.PAUSE : Icons.PLAY).label(playing ? "Pause" : "Play").enabled(s != null);
+        for (Btn b : Arrays.asList(before, after, more)) b.enabled(s != null);
         shuffle.on(music.queue.shuffle());
         repeat.on(music.queue.repeat() != PlayQueue.Repeat.OFF).badge(music.queue.repeat() == PlayQueue.Repeat.ONE ? "1" : null);
         name.setText(s == null ? "No music" : s.name());
@@ -371,6 +375,7 @@ final class MusicScreen extends DeskScreen {
         l.addView(k.slide("Speed for audiobooks and podcasts", 50, 300, 10, music.speed(), v -> v / 100 + "." + v % 100 / 10 + "×", (v, done) -> {
             if (done) music.setSpeed(v);
         }).note("For everything that is longer than 20 minutes. Songs always play as they are."));
+        if (music.song() == null) return k.scroll(l);
         l.addView(k.link(Icons.OPEN_WITH, "Open with another app", null, this::elsewhere));
         if (one()) l.addView(k.link(Icons.MORE, "More for this file", "Details, share, rename, delete", this::menu));
         l.addView(k.link(Icons.STOP, "Stop and clear the list", null, music::stop));
@@ -419,6 +424,7 @@ final class MusicScreen extends DeskScreen {
 
     @Override
     protected List<Hints.Hint> hints(boolean second) {
+        if (music.song() == null) return second ? Collections.emptyList() : hintsWith();
         if (second) return Hints.of("L1/R1", "Back, forward 10 seconds");
         return hintsWith("X", "Play, pause", "L1/R1", "Previous, next song", "Y", "Menu");
     }

@@ -377,7 +377,7 @@ final class PdfScreen extends FileScreen {
     @Override
     protected List<Hints.Hint> hints(boolean second) {
         if (second) return Hints.of("L1/R1", "Smaller, larger");
-        return hintsWith("X", fit() == PdfView.Fit.WIDTH ? "Whole page" : "Page width", "L1/R1", "Previous, next file", "Y", "Menu");
+        return hintsFor(fit() == PdfView.Fit.WIDTH ? "Whole page" : "Page width", " file");
     }
 
     @Override

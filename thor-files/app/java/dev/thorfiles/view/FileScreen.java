@@ -14,6 +14,7 @@ import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.Stop;
 import dev.thorfiles.fs.StopSwitch;
 import dev.thorfiles.nav.Order;
+import dev.thorfiles.ui.Hints;
 import dev.thorfiles.ui.Icons;
 import dev.thorfiles.ui.Kit;
 import dev.thorfiles.ui.Press;
@@ -198,6 +199,15 @@ abstract class FileScreen extends DeskScreen {
     final void links(Kit k, LinearLayout to) {
         to.addView(k.link(Icons.OPEN_WITH, "Open with another app", null, this::elsewhere));
         if (one()) to.addView(k.link(Icons.MORE, "More for this file", "Details, share, rename, delete", this::menu));
+    }
+
+    /** What the buttons do that every screen for files has. x: for that button, or null. one: what it calls one of its files. */
+    final List<Hints.Hint> hintsFor(String x, String one) {
+        List<Object> all = new ArrayList<>();
+        if (x != null) Collections.addAll(all, "X", x);
+        if (files.size() > 1) Collections.addAll(all, "L1/R1", "Previous, next" + one);
+        Collections.addAll(all, "Y", "Menu");
+        return hintsWith(all.toArray());
     }
 
     @Override

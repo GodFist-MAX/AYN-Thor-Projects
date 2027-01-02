@@ -690,7 +690,7 @@ final class DocScreen extends FileScreen {
     protected List<Hints.Hint> hints(boolean second) {
         if (view != null && view.marking()) return second ? Hints.of("↕", "More") : Hints.of("X", "Copy", "B", "Done");
         if (second) return Hints.of("↕", "Chapter", "X", "Previous page", "L1/R1", "Smaller, larger", "Y", "Find");
-        List<Hints.Hint> all = hintsWith("X", "Next page", "L1/R1", "Previous, next file", "Y", "Menu");
+        List<Hints.Hint> all = hintsFor("Next page", " file");
         if (!back.isEmpty() && back.peek().link) all.addAll(0, Hints.of("B", "Back from the link"));
         return all;
     }

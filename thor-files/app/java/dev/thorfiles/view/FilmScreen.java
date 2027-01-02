@@ -713,7 +713,7 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
     @Override
     protected List<Hints.Hint> hints(boolean second) {
         if (second) return Hints.of("L1/R1", "Back, forward 1 minute", "X", "Start over");
-        List<Hints.Hint> all = hintsWith("X", "Play, pause", "L1/R1", "Previous, next film", "Y", "Menu");
+        List<Hints.Hint> all = hintsFor("Play, pause", " film");
         if (!one()) all.addAll(Hints.of("Start", "Darken"));
         return all;
     }
