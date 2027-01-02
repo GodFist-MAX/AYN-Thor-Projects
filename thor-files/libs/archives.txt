@@ -1,0 +1,2 @@
+# For writing .xz and .7z, and for the filters of both. Reading them is done by the app's own code, which can start in the middle.
+xz | 1.13 | https://repo1.maven.org/maven2/org/tukaani/xz/1.13/xz-1.13.jar | f70ae2e4063c125d2eba65752e166445239162ba8f0cdc60230a08c1b6902e2c | 0BSD
