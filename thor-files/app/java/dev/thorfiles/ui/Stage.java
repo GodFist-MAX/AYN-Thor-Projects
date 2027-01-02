@@ -572,11 +572,15 @@ public final class Stage extends FrameLayout {
         if (v != null || focus != null) setFocus(v, null);
     }
 
-    /** Where to start when nobody says it: with what wants to come first, or else in the middle and not with a line at the edge. */
+    /**
+     * Where to start when nobody says it: with what wants to come first, or else in the middle and not with a line at the edge.
+     * Never with the button in a message, or the next press would be an "Undo" that nobody has asked for. Only a move goes there.
+     */
     private View begin() {
         View best = null;
         int most = -1;
         for (View v : candidates()) {
+            if (within(v, messages)) continue;
             int rank = v instanceof PadView && ((PadView) v).comesFirst() ? 2 : within(v, body) ? 1 : 0;
             if (rank <= most) continue;
             most = rank;
@@ -631,7 +635,9 @@ public final class Stage extends FrameLayout {
 
     private View next(Press.Key way) {
         Rect r = new Rect(), c = new Rect();
-        if (focus == null || !ringRect(focus, r)) return null;
+        // Then there is nothing but the button in a message.
+        if (focus == null) return candidates().stream().findFirst().orElse(null);
+        if (!ringRect(focus, r)) return null;
         View best = null;
         double least = Double.MAX_VALUE;
         for (View v : candidates()) {

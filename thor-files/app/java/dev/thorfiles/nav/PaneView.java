@@ -51,6 +51,8 @@ import java.util.function.Predicate;
 final class PaneView extends LinearLayout implements FileRows.Taps, Crumbs.Taps, TabStrip.Taps {
     private static final long SLOW = 350;
     private static final Press COPY = Press.second(Press.Key.A);
+    /** Half of the small display is narrower than this. */
+    private static final int NARROW = 340;
 
     private final Kit k;
     private final PaneModel pane;
@@ -76,6 +78,7 @@ final class PaneView extends LinearLayout implements FileRows.Taps, Crumbs.Taps,
     private String stateNow = "";
     private Spot counted;
     private Closeable sizes;
+    private boolean narrow;
     /** The row that was held was marked already, so its menu opens once the finger is up. */
     private boolean menuNext;
     /** From which side the next files come in: 1 from the right, -1 from the left, 0 from nowhere. */
@@ -223,9 +226,7 @@ final class PaneView extends LinearLayout implements FileRows.Taps, Crumbs.Taps,
         if (other) path.set(spot);
         Lines.Adapter shows = spot == null ? placeRows : rows;
         if (list.adapter() != shows) list.adapter(shows);
-        int there = spot == null ? GONE : VISIBLE;
-        count.setVisibility(there);
-        look.setVisibility(there);
+        topLine();
         count(spot);
         if (spot == null) {
             head.setVisibility(GONE);
@@ -276,6 +277,24 @@ final class PaneView extends LinearLayout implements FileRows.Taps, Crumbs.Taps,
         states(t, l, spot);
         reading(l.loading() && !l.loaded());
         if (rows.count() > 0 || l.loaded() || l.problem() != null) enter();
+    }
+
+    @Override
+    protected void onMeasure(int w, int h) {
+        boolean now = MeasureSpec.getSize(w) < k.dp(NARROW);
+        if (now != narrow) {
+            narrow = now;
+            topLine();
+            if (pane.spot() != null) counted(pane.tab(), pane.tab().listing());
+        }
+        super.onMeasure(w, h);
+    }
+
+    /** In a narrow pane, the path needs the room: the view is in the folder's menu too, and only marks have to be counted. */
+    private void topLine() {
+        boolean files = pane.spot() != null;
+        look.setVisibility(files && !narrow ? VISIBLE : GONE);
+        count.setVisibility(files && (!narrow || !pane.tab().marked.isEmpty()) ? VISIBLE : GONE);
     }
 
     /** Deeper in comes from the right, and back up from the left. */
@@ -350,7 +369,7 @@ final class PaneView extends LinearLayout implements FileRows.Taps, Crumbs.Taps,
             return;
         }
         long size = size(t.marked());
-        count.label(Texts.number(marked) + " marked" + (size > 0 ? ", " + Texts.size(size) : "")).on(true);
+        count.label(Texts.number(marked) + " marked" + (size > 0 && !narrow ? ", " + Texts.size(size) : "")).on(true);
     }
 
     /** All of them together, or -1 if the size of a folder isn't known. */
