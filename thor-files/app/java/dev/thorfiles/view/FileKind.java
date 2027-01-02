@@ -28,7 +28,7 @@ public enum FileKind {
 
     static {
         put(IMAGE, "jpg jpeg jpe jfif png apng gif webp bmp dib ico cur heic heif hif avif wbmp dng arw nef nrw cr2 orf rw2 pef srw");
-        put(DRAWING, "svg");
+        put(DRAWING, "svg svgz");
         put(VIDEO, "mp4 m4v mkv webm avi mov qt 3gp 3gpp 3g2 ts m2ts mts mpg mpeg m2v mpv vob flv f4v wmv asf ogv ogm divx rmvb");
         put(AUDIO, "mp3 m4a m4b m4r aac flac ogg oga opus wav wave amr awb mid midi rmi wma aif aiff aifc ape mka mp2 mpga wv weba 3ga imy ota rtttl rtx xmf mxmf");
         put(PDF, "pdf");

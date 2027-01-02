@@ -1,0 +1,1 @@
+androidsvg | 1.4 | https://repo1.maven.org/maven2/com/caverock/androidsvg-aar/1.4/androidsvg-aar-1.4.aar | 02a5b08a2b35d2d58eb2eaca9d84ac00fb341da725fdbd653ea3ed130437e95a | Apache-2.0 | app

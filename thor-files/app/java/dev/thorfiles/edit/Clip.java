@@ -13,7 +13,7 @@ import dev.thorfiles.ui.Texts;
 import dev.thorfiles.ui.Work;
 
 /** The clipboard for texts. What is too long for Android's stays inside the app. */
-final class Clip {
+public final class Clip {
     private static final int MOST = 200_000;
     private static final String MARK = "dev.thorfiles.mark";
 
@@ -39,7 +39,7 @@ final class Clip {
     }
 
     /** from: the private source that the text comes from, or null. */
-    static void put(String text, String from) {
+    public static void put(String text, String from) {
         source = from;
         mark = Long.toHexString(System.nanoTime());
         if (text.length() > MOST) {

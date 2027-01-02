@@ -1,7 +1,6 @@
 package dev.thorfiles.view;
 
 import android.media.AudioAttributes;
-import android.media.MediaDataSource;
 import android.media.MediaPlayer;
 import android.media.PlaybackParams;
 import android.os.Handler;
@@ -140,21 +139,7 @@ final class Player {
                         : "Android can't play this kind of file, or it is damaged.");
                 return true;
             });
-            mp.setDataSource(new MediaDataSource() {
-                @Override
-                public int readAt(long position, byte[] buffer, int offset, int size) throws IOException {
-                    return size == 0 ? 0 : f.read(position, buffer, offset, size);
-                }
-
-                @Override
-                public long getSize() throws IOException {
-                    return f.size();
-                }
-
-                @Override
-                public void close() {
-                }
-            });
+            mp.setDataSource(new FeedSource(f));
             if (surface != null) mp.setSurface(surface);
             mp.prepareAsync();
         } catch (StoppedException ignored) {

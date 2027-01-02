@@ -23,6 +23,8 @@ final class Epub {
     private final Stop stop;
     private final Map<String, Item> items = new HashMap<>();
     private final Map<String, String> sheets = new HashMap<>();
+    private final List<String> order = new ArrayList<>();
+    private String toc, cover;
     /** The files of the book that are read, each with the name that stands in front of its anchors. */
     private final Map<String, String> pages = new HashMap<>();
 
@@ -36,8 +38,16 @@ final class Epub {
         new Epub(zip, doc, stop).read();
     }
 
-    private void read() throws IOException {
-        locks();
+    /** The cover of a book, or null if it doesn't say which picture that is. */
+    static Zip.Entry cover(Zip zip, Stop stop) throws IOException {
+        Epub e = new Epub(zip, new Doc(), stop);
+        e.list();
+        Item i = e.cover();
+        return i == null ? null : zip.get(i.file);
+    }
+
+    /** Reads which files the book has, and in which order. */
+    private void list() throws IOException {
         String main = null;
         Tags t = Parts.xml(zip, "META-INF/container.xml", stop);
         if (t != null) for (int k; (k = t.next()) != Tags.END && main == null; ) if (k == Tags.OPEN && t.name.equals("rootfile")) main = Parts.inside(Parts.decoded(t.get("full-path", "")));
@@ -46,9 +56,6 @@ final class Epub {
             for (Zip.Entry e : zip.entries()) if (e.name.endsWith(".opf")) main = e.name;
         }
         if (main == null) throw Zip.damaged();
-        List<String> order = new ArrayList<>();
-        String toc = null, cover = null;
-        boolean first = true;
         t = Parts.xml(zip, main, stop);
         for (int k; (k = t.next()) != Tags.END; ) {
             if (k != Tags.OPEN) continue;
@@ -83,6 +90,12 @@ final class Epub {
                 default:
             }
         }
+    }
+
+    private void read() throws IOException {
+        locks();
+        list();
+        boolean first = true;
         List<Item> read = new ArrayList<>();
         for (String id : order) {
             Item i = items.get(id);
@@ -112,7 +125,7 @@ final class Epub {
             StyleSheet sheet = new StyleSheet();
             new Html(Parts.reader(zip.stream(zip.get(i.file), Parts.MOST_XML, stop)), doc, out, new Inside(i.file, written), sheet, anchor, stop).read();
         }
-        cover(cover);
+        putCover();
         Item nav = null, ncx = toc == null ? null : items.get(toc);
         for (Item i : items.values()) {
             if (i.properties.contains(" nav ")) nav = i;
@@ -123,11 +136,16 @@ final class Epub {
         if (doc.chapters.isEmpty()) doc.chaptersFromHeadings();
     }
 
-    /** A cover that no page shows still comes first. */
-    private void cover(String id) {
-        Item c = id == null ? null : items.get(id);
+    private Item cover() {
+        Item c = cover == null ? null : items.get(cover);
         for (Item i : items.values()) if (i.properties.contains(" cover-image ")) c = i;
-        if (c == null || !c.type.startsWith("image/") || zip.get(c.file) == null) return;
+        return c == null || !c.type.startsWith("image/") || zip.get(c.file) == null ? null : c;
+    }
+
+    /** A cover that no page shows still comes first. */
+    private void putCover() {
+        Item c = cover();
+        if (c == null) return;
         for (int i = 0; i < Math.min(30, doc.blocks.size()); i++) if (doc.blocks.get(i).kind == Doc.Kind.PICTURE) return;
         Doc.Block b = new Doc.Block(Doc.Kind.PICTURE);
         b.picture = c.file;

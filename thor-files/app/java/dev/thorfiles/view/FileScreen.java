@@ -1,5 +1,7 @@
 package dev.thorfiles.view;
 
+import android.widget.LinearLayout;
+
 import dev.thorfiles.app.Deck;
 import dev.thorfiles.app.Opening;
 import dev.thorfiles.app.Pick;
@@ -11,6 +13,8 @@ import dev.thorfiles.fs.FileSource;
 import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.StopSwitch;
 import dev.thorfiles.nav.Order;
+import dev.thorfiles.ui.Icons;
+import dev.thorfiles.ui.Kit;
 import dev.thorfiles.ui.Press;
 import dev.thorfiles.ui.Say;
 import dev.thorfiles.ui.Work;
@@ -146,9 +150,15 @@ abstract class FileScreen extends DeskScreen {
             return;
         }
         if (to == at) return;
+        int by = to - at;
         at = to;
-        opened();
+        went(by);
         changed();
+    }
+
+    /** The user went so many files on, or back. */
+    void went(int by) {
+        opened();
     }
 
     public final void next() {
@@ -169,6 +179,12 @@ abstract class FileScreen extends DeskScreen {
 
     final void elsewhere() {
         Deck.openElsewhere(spot(), item());
+    }
+
+    /** What stands at the end of the options. A single display has no room for the menu anywhere else. */
+    final void links(Kit k, LinearLayout to) {
+        to.addView(k.link(Icons.OPEN_WITH, "Open with another app", null, this::elsewhere));
+        if (one()) to.addView(k.link(Icons.MORE, "More for this file", "Details, share, rename, delete", this::menu));
     }
 
     @Override

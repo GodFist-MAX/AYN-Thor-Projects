@@ -84,6 +84,7 @@ final class Stamp extends Drawn {
             from.set(Math.round((pw - cw) / 2), Math.round((ph - ch) / 2), Math.round((pw + cw) / 2), Math.round((ph + ch) / 2));
             float x = (m + r) / 2, y = (m + b) / 2;
             to.set(x - cw * s / 2, y - ch * s / 2, x + cw * s / 2, y + ch * s / 2);
+            PICTURE.setFilterBitmap(s < 3);
             c.drawBitmap(picture, from, to, PICTURE);
             frame(c, to.left, to.top, to.right, to.bottom, k.dp(1), Math.max(1, k.dp(1)), look.edge);
         }

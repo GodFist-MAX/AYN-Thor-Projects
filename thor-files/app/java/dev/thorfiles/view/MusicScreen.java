@@ -370,6 +370,7 @@ final class MusicScreen extends DeskScreen {
             if (done) music.setSpeed(v);
         }).note("For everything that is longer than 20 minutes. Songs always play as they are."));
         l.addView(k.link(Icons.OPEN_WITH, "Open with another app", null, this::elsewhere));
+        if (one()) l.addView(k.link(Icons.MORE, "More for this file", "Details, share, rename, delete", this::menu));
         l.addView(k.link(Icons.STOP, "Stop and empty the list", null, music::stop));
         return k.scroll(l);
     }

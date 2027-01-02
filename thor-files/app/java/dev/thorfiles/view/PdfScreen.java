@@ -215,6 +215,12 @@ final class PdfScreen extends FileScreen {
         build();
     }
 
+    @Override
+    protected void arrange() {
+        super.arrange();
+        if (view != null) view.ring(!one() || bars);
+    }
+
     private void build() {
         if (!there()) return;
         List<Tabs.Tab> all = new ArrayList<>();
@@ -342,7 +348,7 @@ final class PdfScreen extends FileScreen {
             prefs.put(PAPER, PdfView.Tint.values()[i].name());
             view.tint(tint());
         }));
-        l.addView(k.link(Icons.OPEN_WITH, "Open with another app", null, this::elsewhere));
+        links(k, l);
         return k.scroll(l);
     }
 

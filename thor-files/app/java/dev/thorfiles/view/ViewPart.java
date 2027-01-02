@@ -51,7 +51,9 @@ public final class ViewPart implements Part {
         @Override
         public int fits(FileItem file, byte[] head) {
             if (Kind.of(file) == kind) return 80;
-            return head != null && FileKind.of(file.name, head, head.length) == inside ? 70 : 0;
+            FileKind f = head == null ? FileKind.of(file.name) : FileKind.of(file.name, head, head.length);
+            if (f == FileKind.DRAWING) f = FileKind.IMAGE;
+            return f == inside ? 70 : 0;
         }
 
         @Override
@@ -63,6 +65,8 @@ public final class ViewPart implements Part {
     @Override
     public void register(Registry r) {
         Keep.start();
+        Previews.register(r);
+        r.opener(new Kinds("view.image", "Picture", Icons.IMAGE, Kind.IMAGE, FileKind.IMAGE, PhotoScreen::new));
         r.opener(new Kinds("view.video", "Film", Icons.VIDEO, Kind.VIDEO, FileKind.VIDEO, FilmScreen::new));
         r.opener(new Kinds("view.audio", "Music", Icons.AUDIO, Kind.AUDIO, FileKind.AUDIO, MusicScreen::new));
         r.opener(new Kinds("view.pdf", "PDF", Icons.PDF, Kind.PDF, FileKind.PDF, PdfScreen::new));

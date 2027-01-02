@@ -3,6 +3,7 @@ package dev.thorfiles.view;
 import android.animation.ValueAnimator;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
@@ -36,7 +37,7 @@ abstract class PanView extends View implements PadView {
     private final Paint bar = new Paint(Paint.ANTI_ALIAS_FLAG);
     private ValueAnimator zooming;
     private long movedAt;
-    private boolean down;
+    private boolean down, ringed = true;
 
     PanView(Kit k) {
         super(k.context);
@@ -252,6 +253,18 @@ abstract class PanView extends View implements PadView {
     }
 
     // The controller.
+
+    /** Whether the ring may go around it. Without any controls in sight it would only disturb. */
+    final void ring(boolean on) {
+        ringed = on;
+    }
+
+    @Override
+    public boolean ring(Rect out) {
+        if (ringed) return false;
+        out.set(-100, -100, -50, -50);
+        return true;
+    }
 
     @Override
     public boolean scroll(float dx, float dy) {

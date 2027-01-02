@@ -423,7 +423,7 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
             touch();
         }));
         l.addView(k.toggle("Go on with the next film", "When this one ends", prefs.is("film.next", false), on -> prefs.put("film.next", on)));
-        l.addView(k.link(Icons.OPEN_WITH, "Open with another app", null, this::elsewhere));
+        links(k, l);
         return k.scroll(l);
     }
 

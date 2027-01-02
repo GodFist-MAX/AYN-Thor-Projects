@@ -1,8 +1,6 @@
 package dev.thorfiles.view;
 
 import android.graphics.Bitmap;
-import android.graphics.ImageDecoder;
-import android.media.MediaDataSource;
 import android.media.MediaMetadataRetriever;
 
 import dev.thorfiles.fs.Can;
@@ -12,7 +10,6 @@ import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.Stop;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
 import java.util.ArrayList;
 import java.util.List;
@@ -89,11 +86,11 @@ final class Song {
             byte[] picture = s.tags(held);
             List<FileItem> beside = new ArrayList<>();
             held.source.list(FilePath.parent(held.path), beside::add, Stop.NEVER);
-            s.cover = decode(picture);
+            s.cover = Photo.small(picture, COVER_SIDE);
             String stem = FilePath.stem(held.name());
             for (FileItem i : beside) {
                 if (i.folder) continue;
-                if (s.cover == null && COVER.matcher(i.name).matches() && i.size <= MOST_COVER) s.cover = decode(bytes(held, i, MOST_COVER));
+                if (s.cover == null && COVER.matcher(i.name).matches() && i.size <= MOST_COVER) s.cover = Photo.small(bytes(held, i, MOST_COVER), COVER_SIDE);
                 if (FilePath.ending(i.name).equals("lrc") && FilePath.stem(i.name).equalsIgnoreCase(stem) && i.size <= Subtitles.MOST_BYTES) {
                     s.lyrics = Subtitles.parse(Documents.text(bytes(held, i, Subtitles.MOST_BYTES), Keep.GUESS), "lrc");
                 }
@@ -126,21 +123,7 @@ final class Song {
 
     private byte[] tags(Spot held) {
         try (Feed feed = new Feed(held, 1 << 18); MediaMetadataRetriever r = new MediaMetadataRetriever()) {
-            r.setDataSource(new MediaDataSource() {
-                @Override
-                public int readAt(long position, byte[] buffer, int offset, int n) throws IOException {
-                    return n == 0 ? 0 : feed.read(position, buffer, offset, n);
-                }
-
-                @Override
-                public long getSize() throws IOException {
-                    return feed.size();
-                }
-
-                @Override
-                public void close() {
-                }
-            });
+            r.setDataSource(new FeedSource(feed));
             title = said(r, MediaMetadataRetriever.METADATA_KEY_TITLE);
             artist = said(r, MediaMetadataRetriever.METADATA_KEY_ARTIST);
             if (artist == null) artist = said(r, MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST);
@@ -157,19 +140,5 @@ final class Song {
         String s = r.extractMetadata(key);
         s = s == null ? "" : s.replaceAll("\\p{Cntrl}", " ").trim();
         return s.isEmpty() || s.toLowerCase(Locale.ROOT).equals("<unknown>") ? null : s.length() > 300 ? s.substring(0, 300) : s;
-    }
-
-    private static Bitmap decode(byte[] b) {
-        if (b == null || b.length == 0 || b.length > MOST_COVER) return null;
-        try {
-            return ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(b)), (d, info, source) -> {
-                int w = info.getSize().getWidth(), h = info.getSize().getHeight();
-                double s = Math.min(1, (double) COVER_SIDE / Math.max(w, h));
-                d.setTargetSize(Math.max(1, (int) (w * s)), Math.max(1, (int) (h * s)));
-                d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
-            });
-        } catch (IOException | RuntimeException | OutOfMemoryError e) {
-            return null;
-        }
     }
 }
