@@ -200,7 +200,7 @@ final class EditScreen extends DeskScreen {
                 // Unsaved text lies in the app itself, so nothing else here would find out that its place is locked.
                 if (f.held != null) Reach.check(f.held, Deck::ask, stop);
                 if (f.held != null && l != null) Reach.checkArchive(f.held, Deck::ask, stop);
-                if (as == null) bring(f, l != null ? Collections.singletonList(l) : before(s), stop);
+                if (as == null) bring(f, l != null ? Collections.singletonList(l) : before(f.held, stop), stop);
                 if (f.held == null && f.file == null) throw new SourceException(SourceException.Kind.DAMAGED, "This unsaved text can't be read any more.", f.lost);
                 if (f.file == null) f.file = EditFile.open(f.held.source, s.path, Drafts.folder(), Drafts.KEYS, as, Keep.GUESS, (done, total, soFar) -> Work.main(() -> part(mine, done, total, soFar)), stop);
                 if (f.held != null && f.file.size() >= 0) f.place = Keep.places().get(s, f.file.size());
@@ -228,10 +228,28 @@ final class EditScreen extends DeskScreen {
         }
     }
 
-    /** What earlier runs of the app left of this file, newest first. */
-    private static List<EditFile.Left> before(Spot s) {
+    /**
+     * What earlier runs of the app left of this file, newest first. A file in a vault also finds a text again that has lost
+     * sight of it.
+     */
+    private static List<EditFile.Left> before(Spot s, Stop stop) throws IOException {
         List<EditFile.Left> all = new ArrayList<>();
-        for (EditFile.Left l : EditFile.left(Drafts.folder(), Drafts.KEYS)) if (l.source.equals(s.source.id()) && l.path.equals(s.path)) all.add(l);
+        FileItem f = null;
+        for (EditFile.Left l : EditFile.left(Drafts.folder(), Drafts.KEYS)) {
+            if (l.hidden != s.isPrivate()) continue;
+            if (l.source.equals(s.source.id()) && l.path.equals(s.path)) {
+                all.add(l);
+            } else if (Reach.isLost(l, stop)) {
+                if (f == null) f = s.source.stat(s.path, stop);
+                if (f == null || !l.isOf(f)) continue;
+                try {
+                    l.moved(s);
+                    all.add(l);
+                } catch (IOException e) {
+                    // The storage is full. The text waits for the next time, and the file opens without it.
+                }
+            }
+        }
         return all;
     }
 

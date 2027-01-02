@@ -24,7 +24,10 @@ final class Reach {
     private Reach() {
     }
 
-    /** Where the file of an unsaved text is, or null if that place isn't there any more. Throws what {@link #check} does. */
+    /**
+     * Where the file of an unsaved text is, or null if that place isn't there any more, or if the file went to a private
+     * place that isn't known. Throws what {@link #check} does.
+     */
     static Spot of(EditFile.Left text, Asker asker, Stop stop) throws IOException {
         FileSource s;
         try {
@@ -36,10 +39,32 @@ final class Reach {
         }
         try {
             Spot file = new Spot(s, text.path);
+            if (text.hidden && !file.isPrivate()) return null;
             check(file, asker, stop);
             return file;
         } finally {
             Sources.release(s);
+        }
+    }
+
+    /** Whether the app still has this place. */
+    static boolean isKnown(String source) {
+        try {
+            Sources.release(Sources.hold(source));
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /** Whether the text is private and nobody can say any more where its file is. */
+    static boolean isLost(EditFile.Left text, Stop stop) throws StoppedException {
+        try {
+            return text.hidden && of(text, null, stop) == null;
+        } catch (StoppedException e) {
+            throw e;
+        } catch (IOException e) {
+            return false;
         }
     }
 

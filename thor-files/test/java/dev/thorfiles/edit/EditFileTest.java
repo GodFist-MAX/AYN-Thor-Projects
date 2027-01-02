@@ -24,6 +24,7 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 
 import dev.thorfiles.fs.Can;
+import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.Stop;
 
@@ -414,6 +415,32 @@ public final class EditFileTest {
         g.close(true);
         Draft.settle();
         Check.same(0, left().size());
+    }
+
+    @Test
+    public void unsavedTextOfAFileThatWentIntoAVaultIsHiddenAtOnce() throws Exception {
+        put("/plan.txt", "start");
+        EditFile f = open("/plan.txt");
+        f.doc.replace(5, 5, " now", TextDoc.Kind.OTHER);
+        f.close(true);
+        Draft.settle();
+        FileItem was = source.stat("/plan.txt", Stop.NEVER);
+        Check.that(left().get(0).isOf(was), "the file itself");
+        left().get(0).hide();
+        EditFile.Left l = left().get(0);
+        Check.same("test /plan.txt plan.txt true", l.source + " " + l.path + " " + l.name + " " + l.hidden);
+
+        long t = was.modified;
+        Check.that(l.isOf(FileItem.file("/In/plan.txt", 5, t / 2000 * 2000)), "found again where times are less exact");
+        Check.that(!l.isOf(FileItem.file("/In/plan.txt", 5, t + 60_000)), "changed later");
+        Check.that(!l.isOf(FileItem.file("/In/plan.txt", 6, t)), "another size");
+        Check.that(!l.isOf(FileItem.file("/In/plan.txt", 5, -1)), "no time to compare");
+        Check.that(!l.isOf(FileItem.file("/In/other.txt", 5, t)), "another name");
+
+        MemorySource vault = new MemorySource("vault");
+        vault.put("/In/plan.txt", "start".getBytes(StandardCharsets.UTF_8));
+        l.moved(new Spot(vault, "/In/plan.txt"));
+        Check.same("start now", EditFile.restore(vault, left().get(0), Stop.NEVER).doc.text().toString());
     }
 
     @Test

@@ -107,6 +107,39 @@ public final class ReachTest {
         Check.that(l.hidden, "still private");
     }
 
+    /** The news that a file went into a vault come before the news where it lies there, and the app can end in between. */
+    @Test
+    public void aTextWhoseFileWentAwayIsLostUntilItsNewPlaceIsKnown() throws Exception {
+        Safe disk = new Safe("disk-1", false), safe = new Safe("safe-1", true);
+        Sources.maker("disk", id -> disk);
+        Sources.maker("safe", id -> safe);
+        try {
+            EditFile.Left l = unsaved(disk, "/plan.txt");
+            Check.that(!Reach.isLost(l, Stop.NEVER), "not private");
+            l.hide();
+            EditFile.Left hidden = EditFile.left(drafts, keys).get(0);
+            Check.same(null, Reach.of(hidden, asker(() -> { }), Stop.NEVER));
+            Check.that(Reach.isLost(hidden, Stop.NEVER), "lost");
+            Check.that(Reach.isKnown(hidden.source), "the place that it left is still there");
+
+            hidden.moved(new Spot(safe, "/plan.txt"));
+            EditFile.Left there = EditFile.left(drafts, keys).get(0);
+            Check.same(safe, Reach.of(there, null, Stop.NEVER).source);
+            Check.that(!Reach.isLost(there, Stop.NEVER), "found");
+            safe.locked = true;
+            Check.that(!Reach.isLost(there, Stop.NEVER), "only locked");
+            Sources.maker("safe", null);
+            Sources.drop("safe-1");
+            Check.that(Reach.isLost(there, Stop.NEVER), "its vault is gone");
+            Check.that(!Reach.isKnown(there.source), "not in the list any more");
+        } finally {
+            for (String s : new String[] {"disk", "safe"}) {
+                Sources.maker(s, null);
+                Sources.drop(s + "-1");
+            }
+        }
+    }
+
     @Test
     public void otherPlacesGetNoCall() throws Exception {
         Safe far = new Safe("far-1", false);

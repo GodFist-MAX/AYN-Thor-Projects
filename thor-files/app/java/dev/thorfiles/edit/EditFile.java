@@ -193,6 +193,7 @@ public final class EditFile {
         public final long changed;
         /** It is from a private place. Neither its name nor its text may show while that is locked. */
         public final boolean hidden;
+        private final long size, modified;
 
         private Left(File folder, Draft.Keys keys, Draft.Look look) {
             this.folder = folder;
@@ -201,6 +202,8 @@ public final class EditFile {
             path = look.about.path;
             name = look.about.name;
             hidden = look.about.hidden;
+            size = look.about.size;
+            modified = look.about.modified;
             changed = look.changed;
         }
 
@@ -215,6 +218,16 @@ public final class EditFile {
         /** Its file has another path now. */
         public void moved(Spot to) throws IOException {
             Draft.moved(folder, keys, to);
+        }
+
+        /** Its file went to a private place. Until {@link #moved} says where that is, nothing of it may show. */
+        public void hide() throws IOException {
+            Draft.moved(folder, keys, null);
+        }
+
+        /** Whether this can be its file in another place. Some storages only keep every second second. */
+        public boolean isOf(FileItem file) {
+            return file.name.equals(name) && file.size == size && size >= 0 && modified >= 0 && Math.abs(file.modified - modified) <= 2000;
         }
     }
 

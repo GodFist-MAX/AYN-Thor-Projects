@@ -80,6 +80,11 @@ public final class Draft implements TextDoc.Log {
         About at(Spot to) {
             return new About(to, to.name(), size, to.source.id().equals(source) ? modified : -1);
         }
+
+        /** The same file, which lies in a private place now that isn't known yet. */
+        About hidden() {
+            return new About(source, path, name, size, modified, true);
+        }
     }
 
     static final long WAIT_MS = 300, AGAIN_MS = 5000;
@@ -436,7 +441,7 @@ public final class Draft implements TextDoc.Log {
         });
     }
 
-    /** The same for a draft that nobody has open. */
+    /** The same for a draft that nobody has open. Without a place, its file went to a private one that isn't known yet. */
     static void moved(File folder, Keys keys, Spot to) throws IOException {
         synchronized (LEFT) {
             Draft d = reopen(folder, keys);
@@ -447,7 +452,7 @@ public final class Draft implements TextDoc.Log {
                 ByteArrayOutputStream b = new ByteArrayOutputStream();
                 DataOutputStream o = new DataOutputStream(b);
                 o.writeByte(MOVED);
-                write(o, d.about.at(to));
+                write(o, to == null ? d.about.hidden() : d.about.at(to));
                 // What was cut off at the end makes room, or else the new record could never be reached.
                 d.log.truncate(d.logAt);
                 d.record(b.toByteArray());

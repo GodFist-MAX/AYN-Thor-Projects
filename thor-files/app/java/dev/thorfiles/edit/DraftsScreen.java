@@ -31,6 +31,7 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 /** All texts that were never saved, because the user wanted to go on later or because the app was ended. */
 final class DraftsScreen extends Screen {
@@ -40,16 +41,30 @@ final class DraftsScreen extends Screen {
         /** Null if its place is locked or can't be reached. */
         final Spot file;
         final String title, note;
+        /** What the user can do about a private text that no password opens now. */
+        final String help;
 
         Item(EditFile.Left left, Spot file, String title, String note) {
+            this(left, file, title, note, null);
+        }
+
+        private Item(EditFile.Left left, Spot file, String title, String note, String help) {
             this.left = left;
             this.file = file;
             this.title = title;
             this.note = note;
+            this.help = help;
         }
 
         static Item locked(EditFile.Left left) {
             return new Item(left, null, "A text from a locked vault", when(left));
+        }
+
+        /** known: whether the place is still there that its file left for a vault. */
+        static Item lost(EditFile.Left left, boolean known) {
+            return known ? new Item(left, null, "A text whose file went into a vault", when(left), "Its file went into a vault. Open the file there, then what you wrote is back.")
+                    : new Item(left, null, "A text from a vault that isn't in the list any more", when(left),
+                            "This text is from a vault that isn't in the list any more. Add the vault again and unlock it, then the text opens.");
         }
 
         Icon icon() {
@@ -115,7 +130,7 @@ final class DraftsScreen extends Screen {
         try {
             Spot s = Reach.of(l, null, stop);
             if (s != null) return new Item(l, s, l.name, Item.when(l) + "  ·  " + s.source.name() + FilePath.parent(l.path));
-            if (l.hidden) return new Item(l, null, "A text from a vault that isn't in the list any more", Item.when(l));
+            if (l.hidden) return Item.lost(l, Reach.isKnown(l.source));
             return new Item(l, null, l.name, Item.when(l) + "  ·  Its place isn't there any more");
         } catch (StoppedException e) {
             throw e;
@@ -201,21 +216,27 @@ final class DraftsScreen extends Screen {
 
     /** Asks for the password first if the text is from a vault, so that not even its name shows before. */
     private void open(Item i) {
-        Work.run(stop -> Reach.of(i.left, Deck::ask, stop), s -> {
-            if (s == null) {
-                isGone(i);
-                return;
+        unlocked(i, now -> {
+            if (now.file != null) {
+                close();
+                Deck.open(new EditScreen(now.file, now.left));
+            } else if (now.help != null) {
+                new Ask("This text can't be opened now").icon(Icons.LOCK).text(now.help).cancel("Close").show();
+            } else if (!now.left.hidden) {
+                isGone(now);
             }
-            close();
-            Deck.open(new EditScreen(s, i.left));
-        }, Say::failed);
+        });
+    }
+
+    /** What may show of it after the user was asked for the password, if it needs one. */
+    private static void unlocked(Item i, Consumer<Item> then) {
+        Work.run(stop -> {
+            Reach.of(i.left, Deck::ask, stop);
+            return item(i.left, stop);
+        }, then, Say::failed);
     }
 
     private void isGone(Item i) {
-        if (i.left.hidden) {
-            new Ask("This text can't be opened now").icon(Icons.LOCK).text("This text is from a vault that isn't in the list any more. Add the vault again and unlock it, then the text opens.").cancel("Close").show();
-            return;
-        }
         new Ask("The place of this text isn't there any more").icon(Icons.WARNING).text("The text itself is here, and can be saved somewhere else.").main("Open it", () -> {
             close();
             Deck.open(new EditScreen((Spot) null, i.left));
@@ -232,13 +253,10 @@ final class DraftsScreen extends Screen {
             confirm(i);
             return;
         }
-        Work.run(stop -> {
-            Reach.of(i.left, Deck::ask, stop);
-            return item(i.left, stop);
-        }, now -> {
+        unlocked(i, now -> {
             read();
             confirm(now);
-        }, Say::failed);
+        });
     }
 
     private void confirm(Item i) {

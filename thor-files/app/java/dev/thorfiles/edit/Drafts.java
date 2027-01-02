@@ -6,6 +6,7 @@ import dev.thorfiles.app.Deck;
 import dev.thorfiles.app.Prefs;
 import dev.thorfiles.app.Secrets;
 import dev.thorfiles.fs.Spot;
+import dev.thorfiles.fs.Stop;
 import dev.thorfiles.view.Keep;
 import dev.thorfiles.view.Places;
 
@@ -36,11 +37,29 @@ final class Drafts implements Draft.Keys {
         return new File(Deck.context().getNoBackupFilesDir(), "texts");
     }
 
-    /** Deletes what was written in a file, or in any file of a folder, because it went to a private place. */
+    /**
+     * A file went to a private place, or a folder is on its way there. Nobody wants to lose what is unsaved, so it goes
+     * along instead: {@link #moved} says where to, and until then nothing of it shows.
+     */
     static void forget(String source, String path) {
         Keep.inOrder(() -> {
-            for (EditFile.Left l : EditFile.left(folder(), KEYS)) if (Places.isAt(Spot.save(l.source, l.path), source, path)) l.discard();
+            for (EditFile.Left l : EditFile.left(folder(), KEYS)) {
+                String at = Spot.save(l.source, l.path);
+                try {
+                    if (!l.hidden && Places.isAt(at, source, path) && !stays(at, source, path)) l.hide();
+                } catch (IOException e) {
+                    Log.w("FileDeck", "Nobody knows whether the file of an unsaved text is private now: " + e.getMessage());
+                }
+            }
         });
+    }
+
+    /** Whether the file still lies in the folder, or the archive that it is in. The news about a folder come with its first file. */
+    private static boolean stays(String file, String source, String folder) throws IOException {
+        for (Spot s = Spot.parse(file); s != null; s = s.source.inside()) {
+            if (s.source.id().equals(source)) return !s.path.equals(folder) && s.source.stat(s.path, Stop.NEVER) != null;
+        }
+        return false;
     }
 
     /** What is unsaved stays with its file when that gets another path. */
