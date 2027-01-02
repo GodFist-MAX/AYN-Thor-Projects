@@ -398,8 +398,8 @@ final class Vault implements Closeable {
     }
 
     /**
-     * For before a file is deleted or replaced. If its name in "new" came back later, it would look like a file that only
-     * missed its last step.
+     * For before something leaves its place. If its name in "new" came back later, it would look like something that only
+     * missed its last step, and a folder would then be in two places.
      */
     private void settle() throws IOException {
         if (unsettled) disk.sync(NEW);
@@ -555,6 +555,7 @@ final class Vault implements Closeable {
     /** Writes the label that isn't in use for the new place, then moves the file there. Until then the old one counts. */
     void rename(String from, Labels l, Label label, Id folder, String name) throws IOException {
         String to = place(folder, name);
+        settle();
         label(from, new Label(label.isFolder, l.count() + 1, label.modified, label.id, folder, name), l.unused(label));
         disk.move(from, to);
         folders.remove(from);

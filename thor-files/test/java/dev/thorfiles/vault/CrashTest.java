@@ -111,7 +111,7 @@ public class CrashTest {
             if (is.contains(l)) Check.that(there.contains(l), when + ": missing " + l + " in " + there);
         }
         for (String l : lines(found)) {
-            String named = l.replace(" (recovered)", "");
+            String named = l.replaceFirst(" \\(recovered\\)( \\(\\d+\\))?", "");
             Check.that(was.contains(l) || is.contains(l) || was.contains(named) || is.contains(named), when + ": nobody put this there: " + l);
             there.add(named);
         }
@@ -232,6 +232,30 @@ public class CrashTest {
                 Vault again = Vault.open(d.afterPowerCut(new Random(i)), master, known);
                 Check.same(0, Checkup.tidy(again, Stop.NEVER), "files that came back");
             }
+        }
+    }
+
+    /** The same for a folder, which would be in two places at once if it had moved on in the meantime. */
+    @Test(seconds = 300)
+    public void theFirstNameOfAFolderStaysGone() throws IOException {
+        for (int n = 1; ; n++) {
+            FakeDisk d = base.afterKill(true);
+            Vault v = Vault.open(d, master, known);
+            v.makeFolder("/b/x", Stop.NEVER);
+            TamperTest.write(v, "/b/x/file", new byte[1]);
+            d.dieAfter(n);
+            boolean died = false;
+            try {
+                move(v, "/b/x", "/y");
+            } catch (FakeDisk.Dead e) {
+                died = true;
+            }
+            for (int i = 0; i < 200; i++) {
+                Map<String, String> found = after(d.afterPowerCut(new Random(n * 1000L + i)));
+                Check.that(found.containsKey("/b/x/file") != found.containsKey("/y/file"), "once and no more: " + found);
+                Check.that(died || found.containsKey("/y/file"), "a finished move stays: " + found);
+            }
+            if (!died) return;
         }
     }
 
