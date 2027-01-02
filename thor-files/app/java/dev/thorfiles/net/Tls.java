@@ -28,7 +28,7 @@ import javax.net.ssl.X509TrustManager;
  * TLS to one server. A certificate counts if Android trusts it and it is for this host, or if the user said yes to this
  * very certificate. Otherwise the handshake ends before anything is sent, and the user is asked.
  */
-final class Tls {
+public final class Tls {
     private final Server server;
     private final String host;
     private final SSLContext context;
@@ -71,7 +71,7 @@ final class Tls {
         throw new GeneralSecurityException("No trust manager");
     }
 
-    static String sha256(byte[] data) {
+    public static String sha256(byte[] data) {
         try {
             StringBuilder out = new StringBuilder(64);
             for (byte b : MessageDigest.getInstance("SHA-256").digest(data)) {
@@ -84,7 +84,7 @@ final class Tls {
     }
 
     /** As browsers show it, so that people can compare it. */
-    static String pairs(String hex) {
+    public static String pairs(String hex) {
         return hex.replaceAll("(..)(?!$)", "$1:");
     }
 

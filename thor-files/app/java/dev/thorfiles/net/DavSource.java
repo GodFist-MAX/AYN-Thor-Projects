@@ -56,18 +56,18 @@ public final class DavSource extends NetSource {
     /** The part of an address after the host, with every sign written in the same way. */
     private static String normal(String path) {
         StringBuilder out = new StringBuilder();
-        for (String part : path.split("/")) if (!part.isEmpty()) out.append('/').append(Http.encode(Http.decode(part)));
+        for (String part : path.split("/")) if (!part.isEmpty()) out.append('/').append(Names.escape(Names.unescape(part)));
         return out.toString();
     }
 
     private static List<String> names(String path) {
         List<String> names = new ArrayList<>();
-        for (String part : path.split("/")) if (!part.isEmpty()) names.add(Http.decode(part));
+        for (String part : path.split("/")) if (!part.isEmpty()) names.add(Names.unescape(part));
         return names;
     }
 
     private String address(String path, boolean folder, Stop stop) throws IOException {
-        String p = base(stop) + (path.equals("/") ? "" : Http.encode(path));
+        String p = base(stop) + (path.equals("/") ? "" : Names.escape(path));
         return folder || p.isEmpty() ? p + "/" : p;
     }
 

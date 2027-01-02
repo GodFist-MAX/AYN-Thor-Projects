@@ -708,37 +708,6 @@ final class Http implements Pool.Maker<Http.Line>, Closeable {
         }
     }
 
-    // --- Addresses
-
-    /** A path as it stands in an address. Everything that could mean something else there is written as %XX. */
-    static String encode(String path) {
-        StringBuilder out = new StringBuilder(path.length() + 16);
-        for (byte b : Names.encode(path)) {
-            char c = (char) (b & 0xff);
-            if (c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || "-._~/".indexOf(c) >= 0) out.append(c);
-            else out.append(String.format(Locale.ROOT, "%%%02X", (int) c));
-        }
-        return out.toString();
-    }
-
-    /** One part of a path, without its %XX. */
-    static String decode(String part) {
-        byte[] in = part.getBytes(StandardCharsets.UTF_8);
-        byte[] out = new byte[in.length];
-        int n = 0;
-        for (int i = 0; i < in.length; i++) {
-            int a = in[i] == '%' && i + 2 < in.length ? Character.digit(in[i + 1], 16) : -1;
-            int b = a < 0 ? -1 : Character.digit(in[i + 2], 16);
-            if (b < 0) {
-                out[n++] = in[i];
-            } else {
-                out[n++] = (byte) (a << 4 | b);
-                i += 2;
-            }
-        }
-        return Names.decode(out, 0, n);
-    }
-
     int connections() {
         return pool.open();
     }

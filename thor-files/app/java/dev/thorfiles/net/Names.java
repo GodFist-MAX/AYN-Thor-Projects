@@ -5,8 +5,10 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 
-/** File names as servers write them. */
-final class Names {
+/** File names as servers and addresses write them. */
+public final class Names {
+    private static final String HEX = "0123456789ABCDEF";
+
     private Names() {
     }
 
@@ -14,7 +16,7 @@ final class Names {
      * Reads a name that should be UTF-8. A byte that isn't becomes a lone surrogate (0x80 is U+DC80), so that the same
      * name goes back to the server unchanged and the file can still be opened, renamed or deleted.
      */
-    static String decode(byte[] b, int from, int to) {
+    public static String decode(byte[] b, int from, int to) {
         StringBuilder out = new StringBuilder(to - from);
         int i = from;
         while (i < to) {
@@ -50,7 +52,7 @@ final class Names {
     }
 
     /** The bytes that {@link #decode} made this name from. */
-    static byte[] encode(String name) {
+    public static byte[] encode(String name) {
         boolean odd = false;
         for (int i = 0; i < name.length() && !odd; i++) odd = escaped(name, i);
         if (!odd) return name.getBytes(StandardCharsets.UTF_8);
@@ -71,6 +73,11 @@ final class Names {
         return c >= 0xdc80 && c <= 0xdcff && (i == 0 || !Character.isHighSurrogate(name.charAt(i - 1)));
     }
 
+    /** False if a part of the name couldn't be read. Most storages take no such name. */
+    public static boolean whole(String name) {
+        return name.codePoints().noneMatch(c -> c >= Character.MIN_SURROGATE && c <= Character.MAX_SURROGATE);
+    }
+
     /** For servers that use an older character set. */
     static String decode(byte[] b, int from, int to, Charset set) {
         return StandardCharsets.UTF_8.equals(set) ? decode(b, from, to) : new String(b, from, to - from, set);
@@ -83,5 +90,34 @@ final class Names {
                     "This server's character set, " + set.name() + ", can't write this name.");
         }
         return name.getBytes(set);
+    }
+
+    /** A path as it stands in an address. Everything that could mean something else there is written as %XX. */
+    public static String escape(String path) {
+        StringBuilder out = new StringBuilder(path.length() + 16);
+        for (byte b : encode(path)) {
+            char c = (char) (b & 0xff);
+            if (c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || "-._~/".indexOf(c) >= 0) out.append(c);
+            else out.append('%').append(HEX.charAt(c >> 4)).append(HEX.charAt(c & 15));
+        }
+        return out.toString();
+    }
+
+    /** One part of a path in an address, without its %XX. */
+    public static String unescape(String part) {
+        byte[] in = encode(part);
+        byte[] out = new byte[in.length];
+        int n = 0;
+        for (int i = 0; i < in.length; i++) {
+            int a = in[i] == '%' && i + 2 < in.length ? Character.digit(in[i + 1], 16) : -1;
+            int b = a < 0 ? -1 : Character.digit(in[i + 2], 16);
+            if (b < 0) {
+                out[n++] = in[i];
+            } else {
+                out[n++] = (byte) (a << 4 | b);
+                i += 2;
+            }
+        }
+        return decode(out, 0, n);
     }
 }

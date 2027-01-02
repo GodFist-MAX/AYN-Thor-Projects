@@ -123,6 +123,20 @@ final class NetContract {
     }
 
     static void clear(FileSource s, String folder) throws IOException {
+        // A server can still be busy with an upload that was stopped.
+        for (int tries = 0; tries < 5; tries++) {
+            try {
+                clearOnce(s, folder);
+                return;
+            } catch (SourceException e) {
+                if (!e.getMessage().contains("empty")) throw e;
+                Wire.pause(500, Stop.NEVER);
+            }
+        }
+        clearOnce(s, folder);
+    }
+
+    private static void clearOnce(FileSource s, String folder) throws IOException {
         for (FileItem i : SourceContract.list(s, folder).values()) {
             try {
                 if (i.folder) clear(s, i.path);
@@ -338,6 +352,12 @@ final class NetContract {
                 out.write(block, 0, (int) Math.min(block.length, size - at));
             }
             out.commit();
+        } catch (SourceException e) {
+            // Some servers are set up to take only smaller ones. Then that has to be plain.
+            if (e.kind != Kind.TOO_BIG) throw e;
+            System.out.println("      " + e.getMessage());
+            same(null, s.stat(p, Stop.NEVER), "nothing is left of it");
+            return;
         }
         System.out.printf("      wrote %d MB/s%n", size * 1000 / (System.nanoTime() - start));
         same(size, s.stat(p, Stop.NEVER).size, "size");
