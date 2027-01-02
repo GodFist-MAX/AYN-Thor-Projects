@@ -57,9 +57,10 @@ name | version | https address of the .jar or .aar | SHA-256 | license | use
 
 Everything that holds files is a `FileSource`. Its comments say exactly what each call does. In short:
 
-- `Sources.get(id)` finds a source by its id, also after a restart. `Sources.maker("smb", id -> …)` says which ids a part makes. Making a source opens no connection.
-- A `Spot` is a source and a path in it. `save()` and `Spot.parse()` turn it into text and back.
+- `Sources.hold(id)` finds a source by its id, also after a restart, and keeps it open until you call `Sources.release(source)`. Everything that reads or writes holds its source, and works with the one that `hold` returns. `Sources.get(id)` is only for a short look, such as at its name: the inside of an archive is closed when its last holder lets go.
+- `Sources.maker("smb", id -> …)` says which ids a part makes. Making a source opens no connection. A source inside another one, such as an archive in an archive, holds the outer one in its maker and releases it in its `close()`.
+- A `Spot` is a source and a path in it. `save()` and `Spot.parse()` turn it into text and back, `hold()` and `release()` do the same as for its source.
 - `Volumes.all()` are the device's own volumes, each a source of its own, so a file never moves between volumes inside one source. `Volumes.spot(file)` finds the source and path of a real file, `source.file(path)` the real file of a path.
-- A source that shows the inside of a file says so with `inside()`. It is closed when nobody holds it: call `Sources.hold(source)` while you work with one for longer, then `Sources.release(source)`.
+- A source that shows the inside of a file says so with `inside()`.
 - `commit()` returns when the file is on the storage for good: written, its size checked, renamed, and the folder's list written too. Until then it has a name for which `FileSink.isPart(name)` is true. After a crash, such files can be deleted.
 - A `SourceException` has a kind and one short sentence for the user. `StoppedException` means that the user stopped the work, so it is shown to nobody.
