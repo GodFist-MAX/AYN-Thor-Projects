@@ -2,12 +2,31 @@ package dev.thorfiles.cloud;
 
 import dev.thorfiles.fs.SourceException.Kind;
 
+import java.util.Arrays;
+import java.util.List;
+
 /** Microsoft's sign-in, https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow, and the errors of OneDrive. */
 final class MicrosoftService extends Service {
     private static final String LOGIN = "https://login.microsoftonline.com/common/oauth2/v2.0/", SCOPES = "Files.ReadWrite offline_access";
 
     MicrosoftService() {
-        super("onedrive", "OneDrive", new Value("onedrive.client_id", "Application (client) ID", false, true));
+        super("onedrive", "OneDrive", new Value("onedrive.client_id", "Application (client) ID", false, true)
+                .like("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", "It looks like 00000000-0000-0000-0000-000000000000."));
+    }
+
+    @Override
+    List<Step> steps() {
+        return Arrays.asList(
+                new Step("Under “Entra ID › App registrations”, make a new registration for “Any Entra ID Tenant + Personal Microsoft accounts”.")
+                        .page("Microsoft Entra admin center", "https://entra.microsoft.com"),
+                new Step("Under “Manage › Authentication”, add this address for “Mobile and desktop applications”.").copy("Redirect URI", "http://localhost"),
+                new Step("Under “API permissions”, add these two of “Microsoft Graph › Delegated permissions”.").tick("Permissions", SCOPES.replace(' ', '\n')),
+                new Step("Copy the Application (client) ID from the overview into the field here."));
+    }
+
+    @Override
+    String permissions(String label) {
+        return label.endsWith(OneDrive.WORK) ? "https://myapps.microsoft.com" : "https://account.live.com/consent/Manage";
     }
 
     @Override
@@ -21,11 +40,12 @@ final class MicrosoftService extends Service {
         return "http://localhost:" + port;
     }
 
+    /** The app only knows an account by the name of its owner, and the page would take that for an address. */
     @Override
     String page(SignIn s) {
         return Request.url(LOGIN + "authorize", "client_id", s.client.id, "redirect_uri", s.redirect, "response_type", "code",
                 "response_mode", "query", "scope", SCOPES, "code_challenge", s.challenge, "code_challenge_method", "S256", "state", s.state,
-                "login_hint", s.hint, "prompt", s.hint == null ? "select_account" : null);
+                "prompt", "select_account");
     }
 
     @Override

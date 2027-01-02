@@ -2,6 +2,9 @@ package dev.thorfiles.cloud;
 
 import dev.thorfiles.fs.SourceException.Kind;
 
+import java.util.Arrays;
+import java.util.List;
+
 /** Dropbox's sign-in, https://www.dropbox.com/developers/documentation/http/documentation#authorization, and its errors. */
 final class DropboxService extends Service {
     private static final String TOKEN = "https://api.dropboxapi.com/oauth2/token";
@@ -9,6 +12,20 @@ final class DropboxService extends Service {
 
     DropboxService() {
         super("dropbox", "Dropbox", new Value("dropbox.app_key", "App key", false, true));
+    }
+
+    @Override
+    List<Step> steps() {
+        return Arrays.asList(
+                new Step("Make an app with “Scoped access” and “Full Dropbox”.").page("Developer Console", "https://www.dropbox.com/developers/console/apps"),
+                new Step("On its “Settings” tab, add this address, with the slash at the end. “Allow public clients” stays on.").copy("Redirect URI", redirect(null, PORT)),
+                new Step("On its “Permissions” tab, tick these four and save.").tick("Permissions", SCOPES.replace(' ', '\n')),
+                new Step("Copy the App key from the “Settings” tab into the field here."));
+    }
+
+    @Override
+    String permissions(String label) {
+        return "https://www.dropbox.com/account/connected_apps";
     }
 
     @Override

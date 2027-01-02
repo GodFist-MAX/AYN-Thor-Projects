@@ -198,7 +198,7 @@ final class Preview {
     private View nothing(Found f) {
         if (f.missing != null) return k.empty(Icons.RULES, "Something is missing", f.missing, null);
         if (f.failed == null) {
-            return k.empty(Icons.SERVER, "Look again?", "One of the folders isn't on this device. After a change, FileDeck only looks there when you want it.", k.button(Icons.REFRESH, "Look again", () -> look(true)));
+            return k.empty(Icons.SERVER, "Look again?", "One of the folders isn't on this device. After a change, the app only looks there when you want it.", k.button(Icons.REFRESH, "Look again", () -> look(true)));
         }
         Btn b = k.button(Icons.REFRESH, "Try again", () -> look(true));
         if (f.asks != null) {

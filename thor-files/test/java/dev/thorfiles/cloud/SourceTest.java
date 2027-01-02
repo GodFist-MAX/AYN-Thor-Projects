@@ -3,6 +3,7 @@ package dev.thorfiles.cloud;
 import dev.thorfiles.Check;
 import dev.thorfiles.Test;
 import dev.thorfiles.fs.Can;
+import dev.thorfiles.fs.Events;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.FileSink;
@@ -11,6 +12,7 @@ import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.SourceException.Kind;
 import dev.thorfiles.fs.Stop;
 
+import java.io.Closeable;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -25,7 +27,7 @@ public class SourceTest {
     private static void all(Body body) throws Exception {
         Api.pause = 5;
         try (Server server = new Server()) {
-            Accounts a = new Accounts(new SignInTest.MemorySafe(), new Http(server::detour), Collections.emptyMap(), Check.folder());
+            Accounts a = new Accounts(new SignInTest.MemorySafe(), new Http(server::detour), key -> null, Check.folder());
             for (StandIn s : Arrays.asList(new GoogleStandIn(server), new DropboxStandIn(server), new MicrosoftStandIn(server), new PCloudStandIn(server))) {
                 String id = s.clients.keySet().iterator().next();
                 a.value(s.service().values.get(0), id);
@@ -143,10 +145,64 @@ public class SourceTest {
             Check.same(new byte[] {1}, SourceContract.read(s, "/Work/a.txt"));
             s.move("/Work", "/WORK", Stop.NEVER);
             Check.fails(Kind.EXISTS, () -> s.move("/WORK", "/pCloud", Stop.NEVER));
-            Check.fails(Kind.NOT_FOUND, () -> SourceContract.read(s, "/OneDrive/a.txt"));
             String note = s.trash("/WORK/a.txt", Stop.NEVER);
             a.signOut(a.named("WORK"), Stop.NEVER);
             Check.fails(Kind.NOT_FOUND, () -> s.restore(note, Stop.NEVER));
+        });
+    }
+
+    /** Favorites and rules keep the name that an account had when they were made. */
+    @Test
+    public void findsAnAccountByItsOldName() throws Exception {
+        all((s, a, server) -> {
+            List<String> forgotten = new ArrayList<>();
+            try (Closeable ear = Events.listen(new Events.Listener() {
+                @Override
+                public void forget(String source, String path) {
+                    forgotten.add(source + path);
+                }
+            })) {
+                s.makeFolder("/OneDrive/Inbox", Stop.NEVER);
+                SourceContract.write(s, "/Dropbox/b.txt", new byte[] {2}, false);
+                s.move("/OneDrive", "/Work", Stop.NEVER);
+                s.move("/Work", "/Office", Stop.NEVER);
+                for (String old : Arrays.asList("/OneDrive", "/Work", "/Office")) {
+                    String path = old + "/Inbox/a.txt";
+                    SourceContract.write(s, path, new byte[] {1}, true);
+                    Check.same(path, SourceContract.list(s, old + "/Inbox").get("a.txt").path, "all with the name that was asked for");
+                    Check.same(path, s.stat(path, Stop.NEVER).path);
+                }
+                Check.same(Arrays.asList("Google Drive", "Dropbox", "Office", "pCloud"), names(s, "/"));
+
+                // It gets an old one back. Then another account takes one, and whoever meant the first one has to hear that.
+                s.move("/Office", "/OneDrive", Stop.NEVER);
+                s.move("/OneDrive", "/Office", Stop.NEVER);
+                Check.same(Collections.emptyList(), forgotten);
+                s.move("/Dropbox", "/Work", Stop.NEVER);
+                Check.same(Arrays.asList("cloud/Work"), forgotten);
+                Check.same(Collections.singleton("b.txt"), SourceContract.list(s, "/Work").keySet());
+                Check.same(1, SourceContract.list(s, "/OneDrive").size());
+
+                forgotten.clear();
+                a.signOut(a.named("Office"), Stop.NEVER);
+                Check.same(Arrays.asList("cloud/Office", "cloud/OneDrive"), forgotten);
+                Check.same(null, s.stat("/OneDrive", Stop.NEVER));
+            }
+        });
+    }
+
+    /** The app asks a service how full it is only while somebody works with the account. */
+    @Test
+    public void saysWhichAccountsAreInUse() throws Exception {
+        all((s, a, server) -> {
+            List<String> used = new ArrayList<>();
+            a.whenUsed(one -> used.add(one.name));
+            names(s, "/");
+            s.stat("/Dropbox", Stop.NEVER);
+            Check.same(Collections.emptyList(), used);
+            names(s, "/pCloud");
+            s.stat("/Dropbox/a.txt", Stop.NEVER);
+            Check.same(Arrays.asList("pCloud", "Dropbox"), used);
         });
     }
 }

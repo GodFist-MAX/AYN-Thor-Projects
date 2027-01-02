@@ -27,12 +27,26 @@ abstract class Service {
         /** What the service's own page calls it. */
         final String label;
         final boolean secret, needed;
+        private String pattern = "\\S*", shape = "There is a space in it.";
 
         Value(String key, String label, boolean secret, boolean needed) {
             this.key = key;
             this.label = label;
             this.secret = secret;
             this.needed = needed;
+        }
+
+        /** The service gives out nothing that looks different. Shape says it in words. */
+        Value like(String pattern, String shape) {
+            this.pattern = pattern;
+            this.shape = shape;
+            return this;
+        }
+
+        /** What is odd about a text that should be this value, or null. It is only a hint for somebody who copied the wrong thing. */
+        String odd(String text) {
+            String t = text.trim();
+            return t.isEmpty() || t.matches(pattern) ? null : shape;
         }
     }
 
@@ -52,6 +66,14 @@ abstract class Service {
     /** Null if there is none with this ID. */
     static Service of(String id) {
         for (Service s : all()) if (s.id.equals(id)) return s;
+        return null;
+    }
+
+    /** What the user does at the service to get the values, in short. */
+    abstract List<Step> steps();
+
+    /** The service's page where the user can take back what an app may do, or null if it names none. Label: what it calls the account. */
+    String permissions(String label) {
         return null;
     }
 

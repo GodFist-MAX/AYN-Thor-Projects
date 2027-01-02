@@ -2,15 +2,35 @@ package dev.thorfiles.cloud;
 
 import dev.thorfiles.fs.SourceException.Kind;
 
+import java.util.Arrays;
 import java.util.List;
 
 /** Google's sign-in, https://developers.google.com/identity/protocols/oauth2/native-app, and the errors of Google Drive. */
 final class GoogleService extends Service {
     private static final String SCOPE = "https://www.googleapis.com/auth/drive", TOKEN = "https://oauth2.googleapis.com/token";
+    private static final String CONSOLE = "https://console.cloud.google.com/";
 
     GoogleService() {
-        super("google", "Google Drive", new Value("google.client_id", "Client ID", false, true),
+        super("google", "Google Drive",
+                new Value("google.client_id", "Client ID", false, true).like(".+\\.apps\\.googleusercontent\\.com", "It ends in .apps.googleusercontent.com."),
                 new Value("google.client_secret", "Client secret, only for a client of the type “Desktop app”", true, false));
+    }
+
+    @Override
+    List<Step> steps() {
+        return Arrays.asList(
+                new Step("In Personal mode, make a client of the type “Android” with these two.").page("Personal mode", CONSOLE + "auth/overview/personal")
+                        .copy("Package name", "dev.thorfiles").copy("SHA-1 fingerprint", Step.FINGERPRINT),
+                new Step("Switch on the Google Drive API for the new project.").page("Google Drive API", CONSOLE + "apis/library/drive.googleapis.com"),
+                new Step("Under “Data Access”, add this scope by hand.").page("Data Access", CONSOLE + "auth/scopes").copy("Scope", SCOPE),
+                new Step("Open the client, then its advanced settings, and tick “Enable custom URI scheme”. Google can take some hours until that counts.")
+                        .page("Clients", CONSOLE + "auth/clients"),
+                new Step("Copy the Client ID into the field here."));
+    }
+
+    @Override
+    String permissions(String label) {
+        return "https://myaccount.google.com/linkedapps";
     }
 
     /** Google knows a client of the type "Android" by the app's signing key. It has no secret. */

@@ -134,7 +134,7 @@ final class Runner {
         if (wrong != null) throw new SourceException(Kind.UNSUPPORTED, wrong);
         FileSource from = ends.source(r.from), to = ends.source(r.target());
         // Android would show it some of the files and hide the others.
-        if ((from.file("/") != null || to.file("/") != null) && !sees.getAsBoolean()) throw new SourceException(Kind.DENIED, "FileDeck has no permission for all files at the moment.");
+        if ((from.file("/") != null || to.file("/") != null) && !sees.getAsBoolean()) throw new SourceException(Kind.DENIED, "The app has no permission for all files at the moment.");
         return new Planner(store.rules(), store::seen, clock.getAsLong(), ZoneId.systemDefault()).plan(r, from, to, looking, stop);
     }
 
@@ -196,7 +196,7 @@ final class Runner {
                 health.retry = SourceException.kind(e) == Kind.OFFLINE ? start + HOUR : 0;
                 throw e;
             } catch (RuntimeException e) {
-                health.why = "Something in FileDeck went wrong: " + e;
+                health.why = "Something in the app went wrong: " + e;
                 health.retry = 0;
                 throw e;
             } finally {

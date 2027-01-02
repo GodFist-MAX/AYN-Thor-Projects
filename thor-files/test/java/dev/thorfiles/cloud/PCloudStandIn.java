@@ -155,7 +155,7 @@ final class PCloudStandIn extends StandIn {
             case "userinfo": {
                 long used = 0;
                 for (Item i : items.values()) used += i.data.length;
-                return json(c, Json.of("result", 0, "email", user, "userid", 1234 + user.length(), "quota", 10_737_418_240L, "usedquota", used));
+                return json(c, Json.of("result", 0, "email", user, "userid", user.hashCode() & 0x7fffffff, "quota", 10_737_418_240L, "usedquota", used));
             }
             case "logout": {
                 String t = c.header("Authorization").substring(7);

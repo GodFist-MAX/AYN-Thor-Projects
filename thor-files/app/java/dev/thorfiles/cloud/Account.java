@@ -4,6 +4,8 @@ import dev.thorfiles.fs.SourceException;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /** One account at a service, which shows as a folder at the top of {@link CloudSource}. */
 public final class Account implements Token.Keeper {
@@ -22,6 +24,8 @@ public final class Account implements Token.Keeper {
     private final Accounts all;
     /** The name of its folder. */
     volatile String name;
+    /** The names that it had before this one. */
+    final List<String> before = new CopyOnWriteArrayList<>();
     private volatile String lasting;
 
     Account(Accounts all, Http http, File spool, String id, Service service, Client client, String host, String who, String label, String name, String lasting) {

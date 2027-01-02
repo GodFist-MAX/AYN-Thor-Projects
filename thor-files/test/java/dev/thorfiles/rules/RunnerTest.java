@@ -260,7 +260,7 @@ public class RunnerTest {
                 w.before = s -> { };
                 w.begin();
                 Run run = w.store.log.runs().get(0);
-                Check.same("FileDeck ended before it was through.", run.why);
+                Check.same("The app ended before it was through.", run.why);
                 Check.same(4, w.store.log.read(run.id).entries.size());
                 Check.same(w.store.health(r.id).last + 15 * World.MINUTE, w.store.health(r.id).retry, "it goes on a little later");
                 Run back = w.undo(run);

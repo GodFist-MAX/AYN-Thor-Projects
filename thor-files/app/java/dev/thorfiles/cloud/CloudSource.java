@@ -65,6 +65,7 @@ public final class CloudSource implements FileSource {
     private Account account(String path) throws IOException {
         Account a = find(path);
         if (a == null) throw new SourceException(Kind.NOT_FOUND, "There is no account “" + top(path) + "”.");
+        accounts.used(a);
         return a;
     }
 
@@ -78,7 +79,8 @@ public final class CloudSource implements FileSource {
         if (path.equals("/")) return FileItem.folder("/", -1);
         Account a = find(path);
         if (a == null) return null;
-        if (isTop(path)) return item(a);
+        if (isTop(path)) return FileItem.folder(path, -1);
+        accounts.used(a);
         FileItem i = a.branch.stat(rest(path), stop);
         return i == null ? null : new FileItem(path, i.folder, i.link, i.size, i.modified);
     }
@@ -92,7 +94,8 @@ public final class CloudSource implements FileSource {
             return;
         }
         Account a = account(folder);
-        String top = "/" + a.name;
+        // With the name that was asked for, even if the account has another one by now.
+        String top = "/" + top(folder);
         a.branch.list(rest(folder), i -> out.accept(new FileItem(top + i.path, i.folder, i.link, i.size, i.modified)), stop);
     }
 
@@ -110,7 +113,7 @@ public final class CloudSource implements FileSource {
     public FileSink write(String path, long size, boolean replace, Stop stop) throws IOException {
         if (isTop(path)) throw onlyAccounts();
         Account a = account(path);
-        return a.branch.write("/" + a.name, rest(path), size, replace, stop);
+        return a.branch.write("/" + top(path), rest(path), size, replace, stop);
     }
 
     @Override
@@ -191,7 +194,7 @@ public final class CloudSource implements FileSource {
         if (isTop(link)) return null;
         Account a = account(link);
         String to = a.branch.follow(rest(link), stop);
-        return to == null ? null : to.equals("/") ? "/" + a.name : "/" + a.name + to;
+        return to == null ? null : to.equals("/") ? "/" + top(link) : "/" + top(link) + to;
     }
 
     /** The page of an item on its service's website, or null. */

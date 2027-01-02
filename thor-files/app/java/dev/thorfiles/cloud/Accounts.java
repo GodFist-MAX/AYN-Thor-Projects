@@ -1,5 +1,6 @@
 package dev.thorfiles.cloud;
 
+import dev.thorfiles.fs.Events;
 import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.SourceException.Kind;
@@ -9,9 +10,10 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 
 /**
  * The accounts that are signed in, and the client IDs that the user got from the services. All of it is in the app's
@@ -31,15 +33,16 @@ public final class Accounts {
 
     private final Safe safe;
     private final Http http;
-    /** From keys/cloud.properties on the computer that built the app. */
-    private final Map<String, String> built;
+    /** By its key, what stood in keys/cloud.properties on the computer that built the app, or null. */
+    private final UnaryOperator<String> built;
     private final File spool;
     private final List<Account> all = new CopyOnWriteArrayList<>();
     private final List<Runnable> watchers = new CopyOnWriteArrayList<>();
+    private volatile Consumer<Account> user = a -> { };
     private volatile boolean loaded;
 
     /** Spool: a folder that only this app can read, for files on their way. */
-    Accounts(Safe safe, Http http, Map<String, String> built, File spool) {
+    Accounts(Safe safe, Http http, UnaryOperator<String> built, File spool) {
         this.safe = safe;
         this.http = http;
         this.built = built;
@@ -56,8 +59,10 @@ public final class Accounts {
                 Json a = id.isEmpty() ? Json.NONE : Json.parse(text(ACCOUNT + id));
                 Service s = Service.of(a.text("service"));
                 if (s == null) continue;
-                found.add(new Account(this, http, spool, id, s, new Client(a.text("client"), a.text("secret")), a.text("host"), a.text("who"), a.text("label"),
-                        a.text("name"), text(TOKEN + id)));
+                Account one = new Account(this, http, spool, id, s, new Client(a.text("client"), a.text("secret")), a.text("host"), a.text("who"), a.text("label"),
+                        a.text("name"), text(TOKEN + id));
+                for (Json old : a.at("before").list()) one.before.add(old.text());
+                found.add(one);
             }
             Spool.clear(spool);
             all.addAll(found);
@@ -85,8 +90,10 @@ public final class Accounts {
         return null;
     }
 
+    /** Also by a name that it had before, because favorites and rules still have that one. */
     Account named(String name) {
         for (Account a : all) if (a.name.equals(name)) return a;
+        for (Account a : all) if (a.before.contains(name)) return a;
         return null;
     }
 
@@ -103,12 +110,32 @@ public final class Accounts {
         for (Runnable w : watchers) w.run();
     }
 
+    /** Gets each account that somebody works with, often and on any thread. */
+    void whenUsed(Consumer<Account> user) {
+        this.user = user;
+    }
+
+    void used(Account a) {
+        user.accept(a);
+    }
+
     // What the user got from the services
 
-    /** What was typed into the app. Otherwise what was built into it, and "" if there is neither. */
+    /** What was typed into the app, or "". */
+    String typed(Service.Value v) throws IOException {
+        return text(VALUE + v.key);
+    }
+
+    /** What was built into it, or "". */
+    String built(Service.Value v) {
+        String b = built.apply(v.key);
+        return b == null ? "" : b.trim();
+    }
+
+    /** What was typed comes first. "" if there is neither. */
     String value(Service.Value v) throws IOException {
-        String typed = text(VALUE + v.key);
-        return typed.isEmpty() ? built.getOrDefault(v.key, "").trim() : typed;
+        String typed = typed(v);
+        return typed.isEmpty() ? built(v) : typed;
     }
 
     /** "" goes back to what was built into the app. */
@@ -124,13 +151,16 @@ public final class Accounts {
         return none;
     }
 
+    /** The same in words, such as "its Client ID and its Client secret", or "". */
+    String lacks(Service s) throws IOException {
+        StringBuilder b = new StringBuilder();
+        for (Service.Value v : missing(s)) b.append(b.length() == 0 ? "its " : " and its ").append(v.label);
+        return b.toString();
+    }
+
     Client client(Service s) throws IOException {
-        List<Service.Value> none = missing(s);
-        if (!none.isEmpty()) {
-            StringBuilder b = new StringBuilder(s.name + " needs its ");
-            for (Service.Value v : none) b.append(v == none.get(0) ? "" : " and its ").append(v.label);
-            throw new SourceException(Kind.SIGN_IN, b + " first.");
-        }
+        String none = lacks(s);
+        if (!none.isEmpty()) throw new SourceException(Kind.SIGN_IN, s.name + " needs " + none + " first.");
         return new Client(value(s.values.get(0)), s.values.size() > 1 ? value(s.values.get(1)) : "");
     }
 
@@ -169,6 +199,7 @@ public final class Accounts {
         for (Account a : all) if (a.service == s.service && a.who.equals(who.id)) old = a;
         String id = old == null ? UUID.randomUUID().toString().substring(0, 8) : old.id, name = old == null ? free(s.service.name) : old.name;
         Account now = new Account(this, http, spool, id, s.service, s.client, s.host(), who.id, who.label, name, lasting);
+        if (old != null) now.before.addAll(old.before);
         safe.put(TOKEN + id, lasting);
         store(now);
         if (old == null) all.add(now);
@@ -178,7 +209,7 @@ public final class Accounts {
         return now;
     }
 
-    /** "Google Drive", and "Google Drive 2" for a second account. */
+    /** "Google Drive", and "Google Drive 2" for a second account. Never a name that another one had before. */
     private String free(String name) {
         for (int n = 1; ; n++) {
             String one = n == 1 ? name : name + " " + n;
@@ -187,8 +218,8 @@ public final class Accounts {
     }
 
     private void store(Account a) throws IOException {
-        safe.put(ACCOUNT + a.id, Json.write(Json.of("service", a.service.id, "name", a.name, "label", a.label, "who", a.who, "host", a.host,
-                "client", a.client.id, "secret", a.client.secret)));
+        safe.put(ACCOUNT + a.id, Json.write(Json.of("service", a.service.id, "name", a.name, "before", a.before, "label", a.label, "who", a.who,
+                "host", a.host, "client", a.client.id, "secret", a.client.secret)));
     }
 
     private void storeList() throws IOException {
@@ -197,18 +228,39 @@ public final class Accounts {
         safe.put(LIST, b.length() == 0 ? null : b.toString());
     }
 
-    synchronized void rename(Account a, String name) throws IOException {
-        if (!FilePath.isName(name)) throw new SourceException(Kind.BAD_NAME, "“" + name + "” can't be a name.");
+    /** Why an account can't have this name, or null. */
+    SourceException refuses(Account a, String name) {
+        if (!FilePath.isName(name)) return new SourceException(Kind.BAD_NAME, "“" + name + "” can't be a name.");
         Account there = named(name);
-        if (there != null && there != a) throw new SourceException(Kind.EXISTS, "“" + name + "” is there already.");
-        String before = a.name;
-        a.name = name;
-        try {
-            store(a);
-        } catch (IOException e) {
-            a.name = before;
-            throw e;
+        return there == null || there == a || !there.name.equals(name) ? null : new SourceException(Kind.EXISTS, "“" + name + "” is there already.");
+    }
+
+    void rename(Account a, String name) throws IOException {
+        Account other;
+        synchronized (this) {
+            SourceException no = refuses(a, name);
+            if (no != null) throw no;
+            if (a.name.equals(name)) return;
+            other = named(name);
+            if (other == a) other = null;
+            if (other != null) {
+                other.before.remove(name);
+                store(other);
+            }
+            String old = a.name;
+            a.before.remove(name);
+            a.before.add(old);
+            a.name = name;
+            try {
+                store(a);
+            } catch (IOException e) {
+                a.name = old;
+                a.before.remove(old);
+                throw e;
+            }
         }
+        // Until now, this name led to the other account. A rule must not take its files from this one instead.
+        if (other != null) Events.forget(CloudSource.ID, "/" + name);
         changed();
     }
 
@@ -229,6 +281,8 @@ public final class Accounts {
             safe.put(TOKEN + a.id, null);
             safe.put(ACCOUNT + a.id, null);
         }
+        Events.forget(CloudSource.ID, "/" + a.name);
+        for (String old : a.before) Events.forget(CloudSource.ID, "/" + old);
         changed();
         return revoked;
     }

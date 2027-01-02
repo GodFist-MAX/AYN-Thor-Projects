@@ -14,6 +14,7 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -55,7 +56,7 @@ public class SignInTest {
         }
 
         void start() throws IOException {
-            accounts = new Accounts(safe, new Http(p.server::detour), Collections.emptyMap(), Check.folder());
+            accounts = new Accounts(safe, new Http(p.server::detour), key -> null, Check.folder());
             accounts.load();
         }
 
@@ -105,7 +106,7 @@ public class SignInTest {
 
     @Test
     public void saysWhatIsMissing() throws Exception {
-        Accounts none = new Accounts(new MemorySafe(), new Http(), Collections.singletonMap("dropbox.app_key", " built-in "), Check.folder());
+        Accounts none = new Accounts(new MemorySafe(), new Http(), Collections.singletonMap("dropbox.app_key", " built-in ")::get, Check.folder());
         List<String> said = new ArrayList<>();
         for (Service s : Service.all()) {
             try {
@@ -117,12 +118,56 @@ public class SignInTest {
         }
         Check.same(Arrays.asList("Google Drive needs its Client ID first.", "built-in", "OneDrive needs its Application (client) ID first.",
                 "pCloud needs its Client ID and its Client secret first."), said);
+        Check.same("its Client ID and its Client secret", none.lacks(PCloud.SERVICE));
+        Check.same("", none.lacks(Dropbox.SERVICE));
         Service.Value key = Dropbox.SERVICE.values.get(0);
         none.value(key, " typed ");
         Check.same("typed", none.client(Dropbox.SERVICE).id, "what was typed comes first");
         none.value(key, "");
         Check.same("built-in", none.client(Dropbox.SERVICE).id);
         Check.same(0, SourceContract.list(new CloudSource(none), "/").size(), "no account, no folder, and no error");
+    }
+
+    /** What the app tells the user to register is what it then uses. */
+    @Test
+    public void namesWhatHasToBeRegistered() throws Exception {
+        each(a -> {
+            a.typeValues();
+            SignIn s = a.begin(true);
+            String page = URLDecoder.decode(s.page(), "UTF-8");
+            StringBuilder all = new StringBuilder();
+            int pages = 0;
+            for (Step step : a.service.steps()) {
+                Check.that(step.text.endsWith("."), step.text);
+                for (Step.Part p : step.parts) {
+                    all.append(p.value).append('\n');
+                    if (p.is == Step.Is.PAGE) pages++;
+                    Check.same(p.is == Step.Is.PAGE, p.value.startsWith("https://") && p.label.matches("[A-Z].*") && !p.label.equals("Scope"), p.label);
+                }
+            }
+            Check.that(pages > 0, "where to go");
+            String own = a.service == OneDrive.SERVICE ? s.redirect.replaceAll(":[0-9]+$", "") : s.redirect;
+            if (a.service == Drive.SERVICE) own = own.substring(0, own.indexOf(':'));
+            Check.that(all.toString().contains(own + "\n"), own + " in " + all);
+            String scopes = page.contains("&scope=") ? page.replaceAll(".*&scope=([^&]*).*", "$1") : "";
+            for (String scope : scopes.split(" ")) Check.that(all.toString().contains(scope), scope + " in " + all);
+            for (Service.Value v : a.service.values) {
+                String label = v.label.replaceAll(",.*", "");
+                Check.that(!v.needed || a.service.steps().stream().anyMatch(step -> step.text.contains("Copy the ") && step.text.contains(label)), label);
+            }
+        });
+    }
+
+    @Test
+    public void noticesAValueThatWasCopiedWrongly() {
+        Service.Value google = Drive.SERVICE.values.get(0), microsoft = OneDrive.SERVICE.values.get(0), dropbox = Dropbox.SERVICE.values.get(0);
+        Check.same(null, google.odd(""));
+        Check.same(null, google.odd(" 123-abc.apps.googleusercontent.com\n"));
+        Check.same("It ends in .apps.googleusercontent.com.", google.odd("123-abc"));
+        Check.same(null, microsoft.odd("01234567-89ab-cdef-0123-456789abcdef"));
+        Check.that(microsoft.odd("01234567-89ab-cdef-0123-456789abcde") != null, "one digit is missing");
+        Check.same(null, dropbox.odd("abcdefghijklmno"));
+        Check.same("There is a space in it.", dropbox.odd("App key abcdefghijklmno"));
     }
 
     @Test
@@ -132,7 +177,9 @@ public class SignInTest {
             a.typeValues();
             Account account = a.signIn();
             boolean microsoft = a.service == OneDrive.SERVICE;
-            Check.same(microsoft ? (((MicrosoftStandIn) a.p.standIn).work ? "Anna Example (work or school)" : "Anna Example") : "anna@example.com", account.label);
+            boolean work = microsoft && ((MicrosoftStandIn) a.p.standIn).work;
+            Check.same(microsoft ? work ? "Anna Example (work or school)" : "Anna Example" : "anna@example.com", account.label);
+            if (microsoft) Check.same(work ? "https://myapps.microsoft.com" : "https://account.live.com/consent/Manage", account.service.permissions(account.label));
             byte[] data = {1, 2, 3};
             String path = "/" + a.service.name + "/box/a.txt";
             SourceContract.write(a.source(), path, data, false);
@@ -330,7 +377,7 @@ public class SignInTest {
                 public void put(String name, String value) {
                     throw new AssertionError("nothing has changed");
                 }
-            }, new Http(p.server::detour), Collections.emptyMap(), Check.folder());
+            }, new Http(p.server::detour), key -> null, Check.folder());
             CloudSource s = new CloudSource(late);
             int[] told = {0};
             late.watch(() -> told[0]++);
@@ -426,9 +473,20 @@ public class SignInTest {
             List<String> names = new ArrayList<>();
             a.source().list("/", i -> names.add(i.name), Stop.NEVER);
             Check.same(Arrays.asList(a.service.name, a.service.name + " 2"), names);
+            ben = a.accounts.of(ben.id);
+            Check.same(Kind.EXISTS, a.accounts.refuses(ben, anna.name).kind);
+            Check.same(Kind.BAD_NAME, a.accounts.refuses(ben, "a/b").kind);
+            for (String fine : Arrays.asList(ben.name, "Ben")) Check.same(null, a.accounts.refuses(ben, fine));
+            a.source().move("/" + ben.name, "/Ben", Stop.NEVER);
+            a.source().move("/Ben", "/B", Stop.NEVER);
+            a.start();
+            Check.same(Arrays.asList(a.service.name + " 2", "Ben"), new ArrayList<>(a.accounts.of(ben.id).before));
+            Check.same(null, a.accounts.refuses(a.accounts.of(anna.id), "Ben"));
+            a.p.standIn.user = "cleo@example.com";
+            Check.same(a.service.name + " 3", a.signIn().name, "the second name still leads to Ben's account");
             for (Account x : a.accounts.all()) SourceContract.list(a.source(), "/" + x.name);
             Check.that(!a.accounts.of(anna.id).client.id.equals(a.accounts.of(ben.id).client.id), "each has its own client ID");
-            Check.same(a.accounts.of(ben.id), a.source().of("/" + ben.name + "/x"));
+            Check.same(a.accounts.of(ben.id), a.source().of("/" + a.service.name + " 2/x"));
         });
     }
 

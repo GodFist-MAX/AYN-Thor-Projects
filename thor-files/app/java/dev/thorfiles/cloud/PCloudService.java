@@ -12,6 +12,16 @@ final class PCloudService extends Service {
     }
 
     @Override
+    List<Step> steps() {
+        return Arrays.asList(
+                new Step("Ask pCloud for a new app for personal use, with access to all folders and write access. Its staff has to approve it.")
+                        .page("My applications", "https://docs.pcloud.com/my_apps/"),
+                new Step("When it is active, open it. On its “Settings” tab, add this address and set “Allow implicit grant” to “Disallow”.")
+                        .copy("Redirect URI", redirect(null, PORT)),
+                new Step("Copy the Client ID and the Client secret from the “Details” tab into the fields here."));
+    }
+
+    @Override
     Way way(Client c) {
         return Way.PORT;
     }

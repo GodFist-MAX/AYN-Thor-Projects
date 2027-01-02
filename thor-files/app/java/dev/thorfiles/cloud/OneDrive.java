@@ -22,6 +22,8 @@ final class OneDrive extends Remote {
     /** A multiple of 320 KB, which Graph wants, and at most the 10 MB that it recommends. */
     private static final int PIECE = 32 * 320 << 10;
     private static final String NOT_IN_NAMES = "\"*:<>?/\\|";
+    /** How the label of an account ends that isn't a personal one. */
+    static final String WORK = " (work or school)";
 
     private Node root;
     /** Null: nobody has asked yet. */
@@ -36,7 +38,7 @@ final class OneDrive extends Remote {
     Who who(Stop stop) throws IOException {
         Json d = api.json(Request.get(API + "me/drive?$select=id,driveType,owner"), stop);
         String name = d.at("owner").at("user").text("displayName");
-        return new Who(d.text("id"), d.text("driveType").equals("personal") ? name : name + " (work or school)");
+        return new Who(d.text("id"), d.text("driveType").equals("personal") ? name : name + WORK);
     }
 
     @Override

@@ -63,7 +63,7 @@ final class Log {
             }
             r.entries = null;
             r.end = f.lastModified();
-            r.why = "FileDeck ended before it was through.";
+            r.why = "The app ended before it was through.";
             found.add(r);
         }
         found.sort((a, b) -> Long.compare(b.start, a.start));

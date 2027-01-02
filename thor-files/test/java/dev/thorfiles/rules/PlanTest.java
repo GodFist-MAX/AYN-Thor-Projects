@@ -226,7 +226,7 @@ public class PlanTest {
             Check.fails(SourceException.Kind.OFFLINE, () -> w.plan(r));
             w.ear = (m, args) -> { };
             w.sees = false;
-            Check.same("FileDeck has no permission for all files at the moment.", Check.fails(SourceException.Kind.DENIED, () -> w.plan(r)).getMessage());
+            Check.same("The app has no permission for all files at the moment.", Check.fails(SourceException.Kind.DENIED, () -> w.plan(r)).getMessage());
             w.sees = true;
             r.from = w.spot("/Gone");
             Check.fails(SourceException.Kind.NOT_FOUND, () -> w.plan(r));
