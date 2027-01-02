@@ -60,7 +60,7 @@ public final class Say {
         k.pad(t, 6, 6);
         LinearLayout l = k.line(t);
         l.setBackground(k.box(fill, 14));
-        k.pad(l, 12, 4);
+        l.setPadding(k.dp(12), k.dp(4), k.dp(button == null ? 12 : 6), k.dp(4));
         l.setMinimumHeight(k.dp(46));
         l.setElevation(k.dp(6));
         if (button != null) {
@@ -70,7 +70,6 @@ public final class Say {
             });
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             p.leftMargin = k.dp(8);
-            p.rightMargin = -k.dp(6);
             l.addView(b, p);
         }
         l.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);

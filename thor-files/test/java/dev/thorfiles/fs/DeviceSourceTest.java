@@ -9,6 +9,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -97,10 +98,23 @@ public class DeviceSourceTest {
         Check.same(new String[] {"Photo.JPG"}, root.list());
         Check.same(data, SourceContract.read(s, "/Photo.JPG"));
         s.makeFolder("/album", Stop.NEVER);
+        s.move("/Photo.JPG", "/album/photo.jpg", Stop.NEVER);
+        s.makeFolder("/Album~", Stop.NEVER); // The name that the way there would take.
         s.move("/album", "/Album", Stop.NEVER);
-        s.move("/Photo.JPG", "/Album/photo.jpg", Stop.NEVER);
-        Check.same(new String[] {"Album"}, root.list());
+        String[] there = root.list();
+        Arrays.sort(there);
+        Check.same(new String[] {"Album", "Album~"}, there);
         Check.same(data, SourceContract.read(s, "/Album/photo.jpg"));
+    }
+
+    /** Only FAT32 has such a limit, so this needs a card, see {@code TEST_AT} in {@code test.sh}. */
+    @Test
+    public void whatIsTooBigForTheFileSystemIsToldBeforeTheWork() throws IOException {
+        Space space = s.space("/", Stop.NEVER);
+        if (space.biggestFile < 0 || space.free <= space.biggestFile) return;
+        Check.fails(SourceException.Kind.TOO_BIG, () -> s.write("/disc.iso", space.biggestFile + 1, false, Stop.NEVER));
+        s.write("/disc.iso", space.biggestFile, false, Stop.NEVER).close();
+        Check.same(new String[0], root.list(), "what is left");
     }
 
     @Test
