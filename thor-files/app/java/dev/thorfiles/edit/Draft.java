@@ -1,5 +1,6 @@
 package dev.thorfiles.edit;
 
+import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.Stop;
 
@@ -17,10 +18,12 @@ import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
-import java.util.Collections;
-import java.util.HashSet;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
-import java.util.Set;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -76,19 +79,27 @@ public final class Draft implements TextDoc.Log {
             this.hidden = hidden;
         }
 
-        /** The same file somewhere else. Another storage may keep its time less exactly. */
+        /** The same file somewhere else. Another storage may keep its time less exactly, so that isn't known until someone looks. */
         About at(Spot to) {
             return new About(to, to.name(), size, to.source.id().equals(source) ? modified : -1);
         }
 
-        /** The same file, which lies in a private place now that isn't known yet. */
-        About hidden() {
-            return new About(source, path, name, size, modified, true);
+        private About seen(long modified) {
+            return new About(source, path, name, size, modified, hidden);
+        }
+
+        /** The same after it went there, where it has this time if that is known. Without a place, a private one has it now that isn't known yet. */
+        private About to(Spot to, long modified) {
+            if (to == null) return new About(source, path, name, size, this.modified, true);
+            About a = at(to);
+            return a.modified < 0 ? a.seen(modified) : a;
         }
     }
 
-    static final long WAIT_MS = 300, AGAIN_MS = 5000;
-    private static final int VERSION = 2;
+    static final long WAIT_MS = 300, AGAIN_MS = 5000, LONGEST_MS = 3000;
+    private static final int VERSION = 3;
+    /** The length and the nonce in front of each piece of the log, and how many bytes one piece has at most. */
+    private static final int HEAD = 4 + 12, PIECE = 1 << 18;
     private static final int START = 1, REPLACE = 2, EDITS = 3, ENDS = 4, ENCODING = 5, UNDO = 6, REDO = 7, CARET = 8, SAVED = 9, MOVED = 10;
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final ScheduledExecutorService WRITER = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -98,7 +109,7 @@ public final class Draft implements TextDoc.Log {
     });
 
     /** The ones that are in use now. Nobody may take them for left over, not even while a large file is still being read. */
-    private static final Set<File> OPEN = Collections.synchronizedSet(new HashSet<>());
+    private static final Map<File, Draft> OPEN = new ConcurrentHashMap<>();
     /** Whoever holds this may look at drafts that nobody has open, and nobody opens one meanwhile. */
     static final Object LEFT = new Object();
 
@@ -113,10 +124,18 @@ public final class Draft implements TextDoc.Log {
     private volatile boolean baseWaits;
     /** How many changes the text had since it was opened. Undo counts as one too. */
     private int changes;
+    /** The log ends behind so many changes, because there wasn't enough memory for the next one. */
+    private int last = Integer.MAX_VALUE;
     private Load.Result loaded;
-    private final ByteArrayOutputStream waiting = new ByteArrayOutputStream();
-    private final DataOutputStream ops = new DataOutputStream(waiting);
+    /**
+     * Changes that aren't in the log yet: the ones that are on their way into it, or null, and the ones since. The first
+     * stay here until all of them are in the log, because without them every later one would land in the wrong place.
+     */
+    private Waiting writing, waiting = new Waiting();
     private boolean scheduled, closed;
+    /** Nobody uses it any more, and it only waits until all of it is written. With a full storage that takes long. */
+    private boolean leaving;
+    private volatile long lastChange;
     private volatile IOException problem;
     private volatile Runnable onProblem;
     private TextDoc doc;
@@ -125,11 +144,11 @@ public final class Draft implements TextDoc.Log {
     private Draft(File folder, Keys keys) {
         this.folder = folder;
         this.keys = keys;
-        OPEN.add(folder);
+        OPEN.put(folder, this);
     }
 
     static boolean isOpen(File folder) {
-        return OPEN.contains(folder);
+        return OPEN.containsKey(folder);
     }
 
     // ---------- a new one ----------
@@ -184,10 +203,12 @@ public final class Draft implements TextDoc.Log {
     }
 
     private void start() throws IOException {
+        // It was opened before if the storage was full then.
+        if (log != null) log.close();
         log = FileChannel.open(new File(folder, "log").toPath(), StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING,
                 StandardOpenOption.READ, StandardOpenOption.WRITE);
         logAt = 0;
-        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        Waiting b = new Waiting();
         DataOutputStream o = new DataOutputStream(b);
         o.writeByte(START);
         o.writeByte(VERSION);
@@ -195,7 +216,7 @@ public final class Draft implements TextDoc.Log {
         o.writeLong(base.size());
         string(o, loaded.encoding.charset.name());
         o.writeBoolean(loaded.encoding.hasMark());
-        record(b.toByteArray());
+        record(b.bytes(), b.size());
     }
 
     private static void write(DataOutputStream o, About a) throws IOException {
@@ -219,98 +240,187 @@ public final class Draft implements TextDoc.Log {
 
     private void change(Op op) {
         changes++;
-        add(op);
+        lastChange = System.currentTimeMillis();
+        if (changes > last) return;
+        try {
+            add(op);
+        } catch (OutOfMemoryError e) {
+            // Without this change every later one would land in the wrong place. So the text before it is what is kept.
+            synchronized (this) {
+                last = changes - 1;
+                problem = said(e);
+            }
+            tell();
+        }
     }
 
     private synchronized void add(Op op) {
         if (closed) return;
+        int before = waiting.size();
+        boolean whole = false;
         try {
-            op.write(ops);
+            op.write(new DataOutputStream(waiting));
+            whole = true;
         } catch (IOException e) {
             throw new AssertionError(e);
+        } finally {
+            // With half a change in it, nothing behind that could be read.
+            if (!whole) waiting.cut(before);
         }
-        if (!scheduled) {
-            scheduled = true;
-            WRITER.schedule(this::writeWaiting, WAIT_MS, TimeUnit.MILLISECONDS);
+        writeIn(WAIT_MS);
+    }
+
+    private synchronized void writeIn(long ms) {
+        if (scheduled) return;
+        WRITER.schedule(this::work, ms, TimeUnit.MILLISECONDS);
+        scheduled = true;
+    }
+
+    private static final class Waiting extends ByteArrayOutputStream {
+        byte[] bytes() {
+            return buf;
+        }
+
+        void cut(int to) {
+            count = to;
         }
     }
 
+    private boolean allWritten() {
+        return writing == null && waiting.size() == 0;
+    }
+
+    /** What has to go into the log next: first what couldn't be written the last time. */
+    private synchronized Waiting next() {
+        if (writing == null) {
+            Waiting empty = new Waiting();
+            writing = waiting;
+            waiting = empty;
+        }
+        return writing;
+    }
+
+    private void work() {
+        writeWaiting();
+        leaveIfWritten();
+    }
+
     private void writeWaiting() {
-        byte[] b;
+        int parts;
         synchronized (this) {
             scheduled = false;
-            if (closed || waiting.size() == 0) return;
-            b = waiting.toByteArray();
-            waiting.reset();
+            if (closed || allWritten()) return;
+            parts = writing != null && waiting.size() > 0 ? 2 : 1;
         }
         try {
             if (baseWaits) {
                 make();
-                Sealed copy = Sealed.create(new File(folder, "base"), key);
-                byte[] block = new byte[Sealed.BLOCK];
-                for (long at = 0; at < base.size(); at += block.length) {
-                    int n = (int) Math.min(block.length, base.size() - at);
-                    base.read(at, block, 0, n);
-                    copy.add(block, 0, n);
+                try (Sealed copy = Sealed.create(new File(folder, "base"), key)) {
+                    byte[] block = new byte[Sealed.BLOCK];
+                    for (long at = 0; at < base.size(); at += block.length) {
+                        int n = (int) Math.min(block.length, base.size() - at);
+                        base.read(at, block, 0, n);
+                        copy.add(block, 0, n);
+                    }
+                    copy.finish();
                 }
-                copy.finish();
-                copy.close();
                 start();
                 baseWaits = false;
             }
-            record(b);
-            problem = null;
-        } catch (IOException | RuntimeException e) {
-            problem = e instanceof IOException ? (IOException) e : new IOException(e);
-            synchronized (this) {
-                // Nothing is lost while the app runs: what couldn't be written is tried again.
-                byte[] later = waiting.toByteArray();
-                waiting.reset();
-                waiting.write(b, 0, b.length);
-                waiting.write(later, 0, later.length);
-                if (!scheduled) {
-                    scheduled = true;
-                    WRITER.schedule(this::writeWaiting, AGAIN_MS, TimeUnit.MILLISECONDS);
+            for (; parts > 0; parts--) {
+                Waiting w = next();
+                record(w.bytes(), w.size());
+                synchronized (this) {
+                    writing = null;
                 }
             }
-            Runnable r = onProblem;
-            if (r != null) r.run();
+            boolean well;
+            synchronized (this) {
+                well = problem == null || last < Integer.MAX_VALUE;
+                if (!well) problem = null;
+            }
+            if (!well) tell();
+        } catch (IOException | RuntimeException | OutOfMemoryError e) {
+            // Nothing is lost while the app runs: what couldn't be written is tried again.
+            writeIn(AGAIN_MS);
+            problem = said(e);
+            tell();
         }
     }
 
-    /** One record: its length, a nonce, and the sealed changes. A record that was cut off is left out when reading. */
-    private void record(byte[] plain) throws IOException {
+    private void tell() {
+        Runnable r = onProblem;
+        if (r != null) r.run();
+    }
+
+    private static IOException said(Throwable e) {
+        String m = String.valueOf(e.getMessage()).toLowerCase(Locale.ROOT);
+        if (m.contains("no space left") || m.contains("quota exceeded")) return new SourceException(SourceException.Kind.NO_SPACE, "The device's storage is full.", e);
+        return e instanceof IOException ? (IOException) e : new IOException(e);
+    }
+
+    /**
+     * One record: some changes, which count only if all of them are there. A record that was cut off is left out when reading.
+     * It goes into the log in pieces, because a change with many megabytes would need the same room in memory once more.
+     */
+    private void record(byte[] plain, int size) throws IOException {
+        long start = logAt;
+        boolean whole = false;
+        try {
+            for (int at = 0; at < size; at += PIECE) piece(plain, at, Math.min(PIECE, size - at), size - at > PIECE);
+            // By itself, Android may wait half a minute with that, and the battery can be gone by then.
+            log.force(false);
+            whole = true;
+        } finally {
+            if (!whole) takeBack(start);
+        }
+    }
+
+    /** One piece: its length, which is negative if more of this record follow, a nonce, and the sealed bytes. */
+    private void piece(byte[] plain, int from, int size, boolean more) throws IOException {
         byte[] nonce = new byte[12];
         RANDOM.nextBytes(nonce);
-        byte[] sealed;
+        int sealed = size + Sealed.TAG;
+        ByteBuffer b = ByteBuffer.allocate(HEAD + sealed).putInt(more ? -sealed : sealed).put(nonce);
         try {
-            Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-            c.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(Sealed.TAG * 8, nonce));
-            c.updateAAD(ByteBuffer.allocate(8).putLong(logAt).array());
-            sealed = c.doFinal(plain);
+            cipher(Cipher.ENCRYPT_MODE, nonce, more).doFinal(plain, from, size, b.array(), HEAD);
         } catch (GeneralSecurityException e) {
             throw new IOException(e);
         }
-        ByteBuffer b = ByteBuffer.allocate(4 + 12 + sealed.length).putInt(sealed.length).put(nonce).put(sealed);
-        b.flip();
-        long at = logAt;
+        b.clear();
+        while (b.hasRemaining()) logAt += log.write(b, logAt);
+    }
+
+    /** For the piece that begins at {@link #logAt}. Nobody can move it, or take the ones behind it away without a trace. */
+    private Cipher cipher(int mode, byte[] nonce, boolean more) throws GeneralSecurityException {
+        Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(mode, key, new GCMParameterSpec(Sealed.TAG * 8, nonce));
+        c.updateAAD(ByteBuffer.allocate(9).putLong(logAt).put((byte) (more ? 1 : 0)).array());
+        return c;
+    }
+
+    private void takeBack(long start) {
+        logAt = start;
         try {
-            while (b.hasRemaining()) at += log.write(b, at);
+            log.truncate(start);
         } catch (IOException e) {
-            try {
-                log.truncate(logAt);
-            } catch (IOException ignored) {
-                // The half record is skipped when reading.
-            }
-            throw e;
+            // Half a record is left out when reading, and the next one is written over it.
         }
-        logAt = at;
     }
 
     /** Writes all changes now and waits for it. For the moment before Android may end the app. */
     public void flush() {
+        await(begin());
+    }
+
+    /** Begins to write all changes now. It belongs to the thread of the text, while any other one may {@link #await} its end. */
+    Future<?> begin() {
         TextDoc d = doc;
-        if (d != null && !closed && (!baseWaits || waiting.size() > 0) && (d.anchor() != loggedAnchor || d.caret() != loggedCaret)) {
+        boolean any;
+        synchronized (this) {
+            any = !closed && !nothingYet();
+        }
+        if (d != null && any && (d.anchor() != loggedAnchor || d.caret() != loggedCaret)) {
             loggedAnchor = d.anchor();
             loggedCaret = d.caret();
             add(o -> {
@@ -319,20 +429,32 @@ public final class Draft implements TextDoc.Log {
                 number(o, loggedCaret);
             });
         }
-        Future<?> f = WRITER.submit(() -> {
-            writeWaiting();
-            try {
-                if (log != null && log.isOpen()) log.force(false);
-            } catch (IOException e) {
-                problem = e;
-            }
-        });
+        return WRITER.submit(this::writeWaiting);
+    }
+
+    /** Waits for it, but not for long. Says why the changes can't be kept, or null. */
+    IOException await(Future<?> written) {
         try {
-            f.get(3, TimeUnit.SECONDS);
+            written.get(LONGEST_MS, TimeUnit.MILLISECONDS);
+            return problem;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return new IOException(e);
+        } catch (TimeoutException e) {
+            return new IOException("the storage takes too long", e);
+        } catch (ExecutionException e) {
+            return said(e.getCause());
+        }
+    }
+
+    /** Waits until all that was asked for so far is written, also by the ones that were closed just now, but not for long. */
+    static void settle() {
+        try {
+            WRITER.submit(() -> { }).get(LONGEST_MS, TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (ExecutionException | TimeoutException e) {
-            problem = new IOException(e);
+            // Whoever writes finds out by itself what is wrong.
         }
     }
 
@@ -341,6 +463,7 @@ public final class Draft implements TextDoc.Log {
         return problem;
     }
 
+    /** Hears when there is a problem, and when it is gone. */
     public void onProblem(Runnable r) {
         onProblem = r;
     }
@@ -417,46 +540,64 @@ public final class Draft implements TextDoc.Log {
     }
 
     /** The text that had this number is in the file now. */
-    void saved(About a, int number) {
+    synchronized void saved(About a, int number) {
         about = a;
-        synchronized (this) {
-            if (baseWaits && waiting.size() == 0) return;
-        }
+        if (nothingYet()) return;
         add(o -> {
             o.writeByte(SAVED);
-            number(o, number);
+            number(o, Math.min(number, last));
             write(o, a);
         });
     }
 
     /** The file has another path now. */
-    void moved(Spot to) {
-        About a = about = about.at(to);
-        synchronized (this) {
-            if (baseWaits && waiting.size() == 0) return;
-        }
+    synchronized void moved(Spot to) {
+        is(about.at(to));
+    }
+
+    /** Nobody has changed the file since it went to another storage, and this is the time it has there. Any thread may say so. */
+    synchronized void seen(About of, long modified) {
+        if (about == of) is(of.seen(modified));
+    }
+
+    private synchronized void is(About a) {
+        about = a;
+        if (nothingYet()) return;
         add(o -> {
             o.writeByte(MOVED);
             write(o, a);
         });
     }
 
-    /** The same for a draft that nobody has open. Without a place, its file went to a private one that isn't known yet. */
-    static void moved(File folder, Keys keys, Spot to) throws IOException {
+    /** There is no log, and nothing is on its way into one. */
+    private boolean nothingYet() {
+        return baseWaits && allWritten();
+    }
+
+    /**
+     * The same for a draft that nobody has open. Without a place, its file went to a private one that isn't known yet.
+     * modified: the time that the file has there, or -1.
+     */
+    static void moved(File folder, Keys keys, Spot to, long modified) throws IOException {
         synchronized (LEFT) {
+            Draft waits = back(folder);
+            if (waits != null) {
+                waits.is(waits.about.to(to, modified));
+                waits.close();
+                return;
+            }
             Draft d = reopen(folder, keys);
             Look look = null;
             try {
                 look = d.look();
                 if (look == null) return;
-                ByteArrayOutputStream b = new ByteArrayOutputStream();
+                Waiting b = new Waiting();
                 DataOutputStream o = new DataOutputStream(b);
                 o.writeByte(MOVED);
-                write(o, to == null ? d.about.hidden() : d.about.at(to));
+                write(o, d.about.to(to, modified));
                 // What was cut off at the end makes room, or else the new record could never be reached.
                 d.log.truncate(d.logAt);
-                d.record(b.toByteArray());
-                d.log.force(false);
+                d.record(b.bytes(), b.size());
             } finally {
                 d.log.close();
                 // The time says when the user wrote last.
@@ -484,18 +625,45 @@ public final class Draft implements TextDoc.Log {
         throw new IOException("bad number");
     }
 
+    /** In UTF-8, except for what that can't hold: half a pair of surrogates, as a keyboard may send it before the other half. */
     private static void string(DataOutputStream o, String s) throws IOException {
-        byte[] b = s.getBytes(StandardCharsets.UTF_8);
-        number(o, b.length);
-        o.write(b);
+        int n = utf8(s);
+        o.writeBoolean(n >= 0);
+        if (n < 0) {
+            number(o, s.length() * 2);
+            o.writeChars(s);
+            return;
+        }
+        number(o, n);
+        // In parts, because a huge text would need the same room in memory once more.
+        for (int from = 0, to; from < s.length(); from = to) {
+            to = Math.min(s.length(), from + 8192);
+            if (to < s.length() && Character.isLowSurrogate(s.charAt(to))) to--;
+            o.write(s.substring(from, to).getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    /** How many bytes it takes in UTF-8. -1 if it has half a pair of surrogates. */
+    private static int utf8(String s) {
+        int n = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c < 0x80) n++;
+            else if (c < 0x800) n += 2;
+            else if (!Character.isSurrogate(c)) n += 3;
+            else if (Character.isLowSurrogate(c) || i + 1 == s.length() || !Character.isLowSurrogate(s.charAt(++i))) return -1;
+            else n += 4;
+        }
+        return n;
     }
 
     private static String string(DataInputStream in) throws IOException {
+        boolean fits = in.readBoolean();
         int n = number(in);
         if (n < 0 || n > in.available()) throw new EOFException();
         byte[] b = new byte[n];
         in.readFully(b);
-        return new String(b, StandardCharsets.UTF_8);
+        return fits ? new String(b, StandardCharsets.UTF_8) : ByteBuffer.wrap(b).asCharBuffer().toString();
     }
 
     // ---------- one from before ----------
@@ -535,30 +703,81 @@ public final class Draft implements TextDoc.Log {
         }
     }
 
+    // ---------- one that couldn't be written yet ----------
+
+    /** The folders of the ones in there that were closed and are only in memory until there is room for them. */
+    static List<File> waiting(File root) {
+        List<File> all = new ArrayList<>();
+        for (Draft d : OPEN.values()) if (d.waits() != null && root.equals(d.folder.getParentFile())) all.add(d.folder);
+        return all;
+    }
+
+    /** What the one in this folder is of. Null unless it is such a one. */
+    static Look waits(File folder) {
+        Draft d = OPEN.get(folder);
+        return d == null ? null : d.waits();
+    }
+
+    private synchronized Look waits() {
+        if (!leaving || closed) return null;
+        Look l = new Look();
+        l.about = about;
+        l.unsaved = true;
+        l.changed = lastChange;
+        return l;
+    }
+
+    /** Such a one is in use again from now on, with its text and all steps back. Null if it isn't such a one. */
+    static Draft back(File folder) {
+        Draft d = OPEN.get(folder);
+        if (d == null) return null;
+        synchronized (d) {
+            if (!d.leaving || d.closed) return null;
+            d.leaving = false;
+            return d;
+        }
+    }
+
+    TextDoc doc() {
+        return doc;
+    }
+
+    // ---------- one from before, read again ----------
+
     /** Lets go of a draft that couldn't be restored, and leaves it on the device. */
     void leave() {
         end(false);
     }
 
+    /** The changes of the next record. Null at the end, and where a record was cut off. */
     private byte[] nextRecord() throws IOException {
-        ByteBuffer head = ByteBuffer.allocate(16);
-        long size = log.size();
-        if (size - logAt < 16) return null;
-        fill(head, logAt);
-        int n = head.getInt(0);
-        if (n < Sealed.TAG || n > size - logAt - 16) return null;
-        byte[] sealed = new byte[n];
-        fill(ByteBuffer.wrap(sealed), logAt + 16);
-        try {
-            Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-            c.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(Sealed.TAG * 8, head.array(), 4, 12));
-            c.updateAAD(ByteBuffer.allocate(8).putLong(logAt).array());
-            byte[] plain = c.doFinal(sealed);
-            logAt += 16 + n;
-            return plain;
-        } catch (GeneralSecurityException e) {
-            return null;
+        long start = logAt;
+        ByteArrayOutputStream all = null;
+        while (true) {
+            ByteBuffer head = ByteBuffer.allocate(HEAD);
+            long room = log.size() - logAt - HEAD;
+            if (room < Sealed.TAG) break;
+            fill(head, logAt);
+            int n = head.getInt(0);
+            boolean more = n < 0;
+            if (more) n = -n;
+            if (n < Sealed.TAG || n > room) break;
+            byte[] sealed = new byte[n];
+            fill(ByteBuffer.wrap(sealed), logAt + HEAD);
+            byte[] plain;
+            try {
+                plain = cipher(Cipher.DECRYPT_MODE, Arrays.copyOfRange(head.array(), 4, HEAD), more).doFinal(sealed);
+            } catch (GeneralSecurityException e) {
+                break;
+            }
+            logAt += HEAD + n;
+            if (all == null && !more) return plain;
+            if (all == null) all = new ByteArrayOutputStream();
+            all.write(plain, 0, plain.length);
+            if (!more) return all.toByteArray();
         }
+        logAt = start;
+        return null;
     }
 
     private void fill(ByteBuffer b, long at) throws IOException {
@@ -750,10 +969,25 @@ public final class Draft implements TextDoc.Log {
 
     // ---------- the end ----------
 
-    /** Closes the draft and leaves it on the device, for the next start of the app. */
+    /**
+     * Closes the draft and leaves it on the device, for the next start of the app. It doesn't wait for that. What can't be
+     * written because the storage is full stays in memory and is tried again, see {@link #back}.
+     */
     void close() {
-        flush();
-        end(false);
+        begin();
+        synchronized (this) {
+            leaving = true;
+        }
+        WRITER.execute(this::leaveIfWritten);
+    }
+
+    /** On the writer's thread. */
+    private void leaveIfWritten() {
+        synchronized (this) {
+            if (!leaving || closed || !allWritten()) return;
+            closed = true;
+        }
+        shut(false);
     }
 
     /** Nothing is unsaved any more, or the user doesn't want it: deletes the draft. */
@@ -766,16 +1000,18 @@ public final class Draft implements TextDoc.Log {
             if (closed) return;
             closed = true;
         }
-        WRITER.execute(() -> {
-            try {
-                if (log != null) log.close();
-                if (base != null) base.close();
-            } catch (IOException ignored) {
-                // It is deleted or read again from the start anyway.
-            }
-            if (delete) remove(folder, keys);
-            OPEN.remove(folder);
-        });
+        WRITER.execute(() -> shut(delete));
+    }
+
+    private void shut(boolean delete) {
+        try {
+            if (log != null) log.close();
+            if (base != null) base.close();
+        } catch (IOException ignored) {
+            // It is deleted or read again from the start anyway.
+        }
+        if (delete) remove(folder, keys);
+        OPEN.remove(folder);
     }
 
     static void remove(File folder, Keys keys) {
@@ -783,10 +1019,5 @@ public final class Draft implements TextDoc.Log {
         keys.remove(folder.getName());
         for (String n : new String[]{"log", "base"}) new File(folder, n).delete();
         folder.delete();
-    }
-
-    /** For tests: waits until everything that was asked for is done. */
-    static void settle() throws Exception {
-        WRITER.submit(() -> { }).get();
     }
 }

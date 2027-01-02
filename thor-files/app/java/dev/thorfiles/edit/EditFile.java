@@ -12,6 +12,8 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.Future;
+import java.util.function.Supplier;
 
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FileSink;
@@ -56,7 +58,6 @@ public final class EditFile {
     /** It came back from a draft. */
     public final boolean restored;
     private final Draft draft;
-    private volatile Draft.About about;
 
     private EditFile(FileSource source, TextDoc doc, Load.Result loaded, Draft draft, boolean restored) {
         this.source = source;
@@ -64,7 +65,6 @@ public final class EditFile {
         this.loaded = loaded;
         this.draft = draft;
         this.restored = restored;
-        about = draft.about();
     }
 
     public FileSource source() {
@@ -72,23 +72,22 @@ public final class EditFile {
     }
 
     public String path() {
-        return about.path;
+        return draft.about().path;
     }
 
     public String name() {
-        return about.name;
+        return draft.about().name;
     }
 
     /** The size of the file when it was opened or saved last, or -1. */
     public long size() {
-        return about.size;
+        return draft.about().size;
     }
 
     /** The file has another path now, and that is where it is saved. */
-    public void moved(Spot to) {
+    public synchronized void moved(Spot to) {
         draft.moved(to);
         source = to.source;
-        about = draft.about();
     }
 
     // ---------- opening ----------
@@ -212,17 +211,25 @@ public final class EditFile {
         }
 
         public void discard() {
-            Draft.discard(folder, keys);
+            Draft waits = Draft.back(folder);
+            if (waits != null) waits.delete();
+            else Draft.discard(folder, keys);
         }
 
         /** Its file has another path now. */
         public void moved(Spot to) throws IOException {
-            Draft.moved(folder, keys, to);
+            FileItem there = null;
+            try {
+                there = to.source.stat(to.path, Stop.NEVER);
+            } catch (IOException e) {
+                // Then only its size can tell later whether somebody else changed it.
+            }
+            Draft.moved(folder, keys, to, there != null && there.size == size ? there.modified : -1);
         }
 
         /** Its file went to a private place. Until {@link #moved} says where that is, nothing of it may show. */
         public void hide() throws IOException {
-            Draft.moved(folder, keys, null);
+            Draft.moved(folder, keys, null, -1);
         }
 
         /** Whether this can be its file in another place. Some storages only keep every second second. */
@@ -231,15 +238,29 @@ public final class EditFile {
         }
     }
 
-    /** Finds the drafts with unsaved text, newest first, and clears away those that have none. */
+    /**
+     * Finds the drafts with unsaved text, newest first, and clears away those that have none. The ones that couldn't be
+     * written yet, because the storage is full, are among them.
+     */
     public static List<Left> left(File drafts, Draft.Keys keys) {
         List<Left> out = new ArrayList<>();
+        // A text that was closed just now is still on its way.
+        Draft.settle();
         synchronized (Draft.LEFT) {
-            Set<File> all = new HashSet<>();
+            Set<File> all = new HashSet<>(Draft.waiting(drafts));
             for (String name : keys.drafts()) all.add(new File(drafts, name));
             File[] folders = drafts.listFiles(File::isDirectory);
-            if (folders != null) for (File f : folders) if (!all.contains(f)) Draft.discard(f, keys);
+            if (folders != null) for (File f : folders) {
+                // The list of keys may only be empty because it couldn't be read.
+                if (hasKey(f, keys)) all.add(f);
+                else if (!all.contains(f)) Draft.discard(f, keys);
+            }
             for (File f : all) {
+                Draft.Look waits = Draft.waits(f);
+                if (waits != null) {
+                    out.add(new Left(f, keys, waits));
+                    continue;
+                }
                 if (Draft.isOpen(f)) continue;
                 try {
                     Draft.Look look = Draft.peek(f, keys);
@@ -254,11 +275,21 @@ public final class EditFile {
         return out;
     }
 
+    private static boolean hasKey(File folder, Draft.Keys keys) {
+        try {
+            return keys.get(folder.getName()) != null;
+        } catch (IOException e) {
+            return true;
+        }
+    }
+
     /**
      * Brings the unsaved text back, with the steps to undo. Null if every step was undone already, so that the file
      * itself is what to open. Without a source, which means that the file can't be reached, the text comes back anyway.
      */
     public static EditFile restore(FileSource source, Left left, Stop stop) throws IOException {
+        Draft waits = Draft.back(left.folder);
+        if (waits != null) return new EditFile(source, waits.doc(), waits.loaded(), waits, true);
         Draft draft = Draft.reopen(left.folder, left.keys);
         boolean fine = false;
         try {
@@ -273,14 +304,31 @@ public final class EditFile {
             return f;
         } catch (UncheckedIOException e) {
             throw e.getCause();
+        } catch (RuntimeException e) {
+            // A change that doesn't fit the text. That must not keep the file itself from opening.
+            throw new IOException("the draft can't be read", e);
         } finally {
             if (!fine) draft.leave();
         }
     }
 
-    /** Writes down all that isn't saved. Call it before Android may end the app. */
+    /** Writes down all that isn't saved and waits for it. */
     public void keep() {
         draft.flush();
+    }
+
+    /**
+     * Begins to write down all that isn't saved. What it gives back waits for the end of that, which belongs on another
+     * thread, and says why it can't be kept; null if all is well.
+     */
+    public Supplier<IOException> keeping() {
+        Future<?> written = draft.begin();
+        return () -> draft.await(written);
+    }
+
+    /** Waits until all that was begun is written, also of files that were closed just now. Call it before Android may end the app. */
+    public static void settle() {
+        Draft.settle();
     }
 
     /** Why unsaved text can't be kept right now, such as a full storage; null if all is well. */
@@ -294,6 +342,7 @@ public final class EditFile {
 
     /** Closes the file. keep: what isn't saved stays as a draft and comes back later. */
     public void close(boolean keep) {
+        draft.onProblem(null);
         if (keep && doc.unsaved()) draft.close();
         else draft.delete();
     }
@@ -302,10 +351,31 @@ public final class EditFile {
 
     /** Looks whether somebody else changed the file. */
     public Now now(Stop stop) throws IOException {
-        FileItem item = source.stat(about.path, stop);
-        if (item == null) return Now.GONE;
-        boolean same = (about.size < 0 || item.size == about.size) && (about.modified < 0 || item.modified == about.modified);
-        return same ? Now.SAME : Now.CHANGED;
+        return place().now(stop);
+    }
+
+    private synchronized Place place() {
+        return new Place(source, draft.about());
+    }
+
+    /** Where the file is, and what is known of it there. Both change at once. */
+    private final class Place {
+        final FileSource source;
+        final Draft.About about;
+
+        Place(FileSource source, Draft.About about) {
+            this.source = source;
+            this.about = about;
+        }
+
+        Now now(Stop stop) throws IOException {
+            FileItem item = source.stat(about.path, stop);
+            if (item == null) return Now.GONE;
+            boolean same = (about.size < 0 || item.size == about.size) && (about.modified < 0 || item.modified == about.modified);
+            // After the file went to another storage, this is the first look at the time it has there.
+            if (same && about.modified < 0 && item.modified >= 0) draft.seen(about, item.modified);
+            return same ? Now.SAME : Now.CHANGED;
+        }
     }
 
     /** The text as it is now, ready to be saved on another thread while the user types on. */
@@ -324,19 +394,37 @@ public final class EditFile {
         private Saving() {
         }
 
-        /** Writes the file it came from. The old one stays until the new one is whole. */
-        public void run(Stop stop) throws IOException {
-            run(source, about.path, about.name, true, stop);
+        /**
+         * Writes the file it came from. The old one stays until the new one is whole. False if somebody else changed the
+         * file, also while the new one was being written. Then it is as they left it.
+         */
+        public boolean run(Stop stop) throws IOException {
+            if (place().now(stop) == Now.CHANGED) return false;
+            // With the time that this look may have found out.
+            Place p = place();
+            return run(p.source, p.about.path, p.about.name, true, p, stop);
+        }
+
+        /** The same, and what somebody else changed is gone. */
+        public void runAnyway(Stop stop) throws IOException {
+            Place p = place();
+            run(p.source, p.about.path, p.about.name, true, stop);
         }
 
         /** Writes another file. Throws {@link Save.Unknown} before it writes anything if a character doesn't fit in. */
         public void run(FileSource to, String path, String name, boolean replace, Stop stop) throws IOException {
+            run(to, path, name, replace, null, stop);
+        }
+
+        /** same: what has to be there still when all is written, or null. */
+        private boolean run(FileSource to, String path, String name, boolean replace, Place same, Stop stop) throws IOException {
             try {
                 long size = Save.size(text, encoding, stop);
                 try (FileSink sink = to.write(path, size, replace, stop)) {
                     OutputStream out = new BufferedOutputStream(sink, 1 << 16);
                     Save.write(text, encoding, out, stop);
                     out.flush();
+                    if (same != null && same.now(stop) == Now.CHANGED) return false;
                     sink.commit();
                 }
                 FileItem item = to.stat(path, stop);
@@ -345,6 +433,7 @@ public final class EditFile {
                 }
                 target = to;
                 written = new Draft.About(new Spot(to, path), name, item.size, item.modified);
+                return true;
             } catch (UncheckedIOException e) {
                 throw e.getCause();
             }
@@ -353,10 +442,11 @@ public final class EditFile {
         /** Tells the document that it is saved. After saving under another name, the editor goes on with that file. */
         public void done() {
             if (written == null) throw new IllegalStateException("not written");
-            source = target;
-            about = written;
+            synchronized (EditFile.this) {
+                source = target;
+                draft.saved(written, number);
+            }
             doc.markSaved(text, encoding);
-            draft.saved(written, number);
         }
 
         public long size() {

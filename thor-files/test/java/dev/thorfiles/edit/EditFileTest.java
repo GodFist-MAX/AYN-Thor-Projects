@@ -5,6 +5,7 @@ import dev.thorfiles.Test;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
@@ -25,6 +26,8 @@ import javax.crypto.spec.SecretKeySpec;
 
 import dev.thorfiles.fs.Can;
 import dev.thorfiles.fs.FileItem;
+import dev.thorfiles.fs.FileSink;
+import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.Stop;
 
@@ -33,6 +36,14 @@ public final class EditFileTest {
     static final class TestKeys implements Draft.Keys {
         final Map<String, byte[]> all = new ConcurrentHashMap<>();
         boolean gone;
+        /** As with a full storage, where nothing can be written. */
+        volatile boolean full;
+        /** As with a full memory. */
+        volatile boolean noMemory;
+        /** The list can't be read, which looks as if it were empty. */
+        boolean listGone;
+        /** Happens while a draft is being written for the first time. */
+        volatile Runnable meanwhile;
 
         TestKeys copy() {
             TestKeys k = new TestKeys();
@@ -41,8 +52,11 @@ public final class EditFileTest {
         }
 
         @Override
-        public void put(String draft, byte[] key) {
+        public void put(String draft, byte[] key) throws IOException {
+            if (full) throw new IOException("write failed: ENOSPC (No space left on device)");
+            if (noMemory) throw new OutOfMemoryError("for the test");
             all.put(draft, key.clone());
+            if (meanwhile != null) meanwhile.run();
         }
 
         @Override
@@ -58,7 +72,7 @@ public final class EditFileTest {
 
         @Override
         public List<String> drafts() {
-            return new ArrayList<>(all.keySet());
+            return listGone ? new ArrayList<>() : new ArrayList<>(all.keySet());
         }
     }
 
@@ -238,6 +252,134 @@ public final class EditFileTest {
         Check.that(empty < 20, "most logs held something");
     }
 
+    /** A huge change goes into the log in pieces. Without one of them it isn't there at all. */
+    @Test
+    public void aHugeChangeIsThereAsAWholeOrNotAtAll() throws Exception {
+        put("/c.txt", "start");
+        EditFile f = open("/c.txt");
+        f.doc.replace(5, 5, " a", TextDoc.Kind.OTHER);
+        f.keep();
+        Random r = new Random(11);
+        StringBuilder b = new StringBuilder();
+        while (b.length() < 1_100_000) b.append(Character.toChars(r.nextInt(50) == 0 ? 0x1F600 + r.nextInt(50) : r.nextInt(9) == 0 ? 0xE4 : 'a' + r.nextInt(26)));
+        String huge = b.toString();
+        f.doc.replace(7, 7, huge, TextDoc.Kind.OTHER);
+        f.keep();
+        f.doc.replace(0, 0, "z ", TextDoc.Kind.OTHER);
+        f.close(true);
+        Draft.settle();
+        List<String> wanted = Arrays.asList("start a", "start a" + huge, "z start a" + huge);
+        byte[] log = Files.readAllBytes(new File(drafts.listFiles()[0], "log").toPath());
+        int[] seen = new int[3];
+        for (int i = 0; i < 40; i++) {
+            File copy = new File(root.toFile(), "cut" + i);
+            copy(drafts, copy);
+            byte[] cut = i == 0 ? log : Arrays.copyOf(log, i < 8 ? log.length - i * 9 : 400 + r.nextInt(log.length - 400));
+            if (i % 4 == 3) cut[cut.length - 1 - r.nextInt(20)] ^= 1;
+            Files.write(new File(copy.listFiles()[0], "log").toPath(), cut);
+            EditFile g = EditFile.restore(source, EditFile.left(copy, keys.copy()).get(0), Stop.NEVER);
+            int which = wanted.indexOf(g.doc.text().toString());
+            Check.that(which >= 0, "the text of one of the steps, " + cut.length + " of " + log.length + " bytes");
+            seen[which]++;
+            g.doc.replace(0, 0, "go on ", TextDoc.Kind.OTHER);
+            g.close(true);
+            Draft.settle();
+            g = EditFile.restore(source, EditFile.left(copy, keys.copy()).get(0), Stop.NEVER);
+            Check.that(("go on " + wanted.get(which)).contentEquals(g.doc.text()), "and it goes on from there");
+            g.close(false);
+        }
+        Check.that(seen[0] > 5 && seen[1] > 0 && seen[2] > 0, "all of them: " + Arrays.toString(seen));
+    }
+
+    /** What couldn't be written for lack of memory isn't missing in front of what is typed later. */
+    @Test
+    public void whatFoundNoMemoryIsWrittenLater() throws Exception {
+        put("/m.txt", "one two three\n");
+        EditFile f = open("/m.txt");
+        keys.noMemory = true;
+        f.doc.replace(0, 0, "My own words come first. ", TextDoc.Kind.OTHER);
+        f.keep();
+        Check.that(f.problem() != null, "the app knows");
+        int end = f.doc.text().length() - 1;
+        f.doc.replace(end, end, " four", TextDoc.Kind.OTHER);
+        keys.noMemory = false;
+        f.keep();
+        Check.same(null, f.problem());
+        f.close(true);
+        Draft.settle();
+        EditFile g = EditFile.restore(source, left().get(0), Stop.NEVER);
+        Check.same("My own words come first. one two three four\n", g.doc.text().toString());
+        g.close(false);
+    }
+
+    /** Fills the memory, all but so many megabytes. */
+    private static List<byte[]> fill(int free) {
+        List<byte[]> full = new ArrayList<>();
+        System.gc();
+        try {
+            while (true) full.add(new byte[1 << 20]);
+        } catch (OutOfMemoryError e) {
+            for (int i = 0; i < free; i++) full.remove(full.size() - 1);
+        }
+        return full;
+    }
+
+    /** Filling a memory that is larger than on the device takes too long. */
+    private static boolean large() {
+        return Runtime.getRuntime().maxMemory() > 600 << 20;
+    }
+
+    @Test
+    public void aHugeChangeNeedsLittleMemoryToBeWritten() throws Exception {
+        if (large()) return;
+        put("/m.txt", "one two three\n");
+        EditFile f = open("/m.txt");
+        f.doc.replace(0, 0, "x".repeat(8 << 20), TextDoc.Kind.OTHER);
+        List<byte[]> full = fill(4);
+        f.keep();
+        IOException why = f.problem();
+        full.clear();
+        Check.same(null, why);
+        String typed = f.doc.text().toString();
+        f.close(true);
+        Draft.settle();
+        EditFile g = EditFile.restore(source, left().get(0), Stop.NEVER);
+        Check.that(typed.contentEquals(g.doc.text()), "all of it is there");
+        g.close(false);
+    }
+
+    /** The text goes on, and what is kept of it ends in front of that change, instead of with a hole in the middle. */
+    @Test
+    public void aChangeWithoutRoomInTheMemoryEndsWhatIsKept() throws Exception {
+        if (large()) return;
+        put("/m.txt", "abcdefgh\n".repeat(200_000));
+        EditFile f = open("/m.txt");
+        f.doc.replace(0, 0, "one ", TextDoc.Kind.OTHER);
+        f.keep();
+        Edits many = new Edits();
+        for (int i = 0; i < 1_600_000; i++) many.add(4 + i, 4 + i, i % 2 == 0 ? "x" : "y");
+        Rope result = many.apply(f.doc.text());
+        List<byte[]> full = fill(1);
+        boolean taken = f.doc.adopt(f.doc.text(), result, many, 0, 0);
+        full.clear();
+        Check.that(taken, "the text has the change");
+        Check.that(f.problem() != null, "the app knows that it can't be kept");
+        f.doc.replace(f.doc.text().length(), f.doc.text().length(), " end", TextDoc.Kind.OTHER);
+        f.keep();
+        Check.that(f.problem() != null, "and still does");
+        File copy = new File(root.toFile(), "copy");
+        copy(drafts, copy);
+        EditFile g = EditFile.restore(source, EditFile.left(copy, keys.copy()).get(0), Stop.NEVER);
+        Check.that(("one " + text("/m.txt")).contentEquals(g.doc.text()), "the text before it comes back");
+        g.close(false);
+        save(f);
+        f.keep();
+        File saved = new File(root.toFile(), "saved");
+        copy(drafts, saved);
+        Check.same(0, EditFile.left(saved, keys.copy()).size());
+        f.close(true);
+    }
+
     @Test
     public void typingWhileSavingStaysUnsaved() throws Exception {
         put("/d.txt", "abc");
@@ -316,6 +458,70 @@ public final class EditFileTest {
         f.close(false);
     }
 
+    /** Closes a file with a change while the storage is full. */
+    private EditFile.Left closedWithoutRoom(String path) throws IOException {
+        keys.full = true;
+        put(path, "one\n");
+        EditFile f = open(path);
+        Check.same(null, f.keeping().get());
+        f.doc.replace(4, 4, "An hour of work.\n", TextDoc.Kind.OTHER);
+        Check.same(SourceException.Kind.NO_SPACE, SourceException.kind(f.keeping().get()));
+        f.close(true);
+        List<EditFile.Left> l = left();
+        Check.same(1, l.size(), "it is in the list, although it's only in memory");
+        Check.same(path, l.get(0).path);
+        return l.get(0);
+    }
+
+    @Test
+    public void whatIsClosedWithAFullStorageComesBack() throws Exception {
+        EditFile g = EditFile.restore(source, closedWithoutRoom("/a.txt"), Stop.NEVER);
+        Check.same(0, left().size(), "it is open now");
+        Check.same("one\nAn hour of work.\n", g.doc.text().toString());
+        g.doc.undo();
+        Check.same("one\n", g.doc.text().toString());
+        g.doc.redo();
+        g.doc.replace(0, 0, "Zero\n", TextDoc.Kind.OTHER);
+        g.close(true);
+        keys.full = false;
+        Thread.sleep(Draft.AGAIN_MS + 1000);
+        Draft.settle();
+        Check.that(!Draft.isOpen(left().get(0).folder), "it is written as soon as there is room");
+        EditFile h = EditFile.restore(source, left().get(0), Stop.NEVER);
+        Check.same("Zero\none\nAn hour of work.\n", h.doc.text().toString());
+        save(h);
+        Check.same("Zero\none\nAn hour of work.\n", text("/a.txt"));
+        h.close(true);
+        Check.same(0, left().size());
+    }
+
+    @Test
+    public void whatIsClosedWithAFullStorageFollowsItsFile() throws Exception {
+        MemorySource other = new MemorySource("other");
+        closedWithoutRoom("/a.txt").moved(new Spot(other, "/b/c.txt"));
+        Check.same("other:/b/c.txt", left().get(0).source + ":" + left().get(0).path);
+        left().get(0).hide();
+        Check.that(left().get(0).hidden, "hidden");
+        keys.full = false;
+        Thread.sleep(Draft.AGAIN_MS + 1000);
+        Draft.settle();
+        EditFile.Left l = left().get(0);
+        Check.that(!Draft.isOpen(l.folder) && l.hidden && l.path.equals("/b/c.txt"), "the same once it is written");
+        l.discard();
+        Check.same(0, left().size());
+    }
+
+    @Test
+    public void whatIsClosedWithAFullStorageCanBeDiscarded() throws Exception {
+        closedWithoutRoom("/a.txt").discard();
+        Check.same(0, left().size());
+        keys.full = false;
+        Thread.sleep(Draft.AGAIN_MS + 1000);
+        Draft.settle();
+        Check.same(0, left().size());
+        Check.same(0, keys.all.size());
+    }
+
     @Test
     public void noKeyNoLoss() throws Exception {
         put("/h.txt", "abc");
@@ -327,6 +533,101 @@ public final class EditFileTest {
         Check.same(0, left().size());
         keys.gone = false;
         Check.same(1, left().size());
+        keys.listGone = true;
+        Check.same(1, left().size());
+        keys.listGone = false;
+        Check.same(1, left().size());
+    }
+
+    /** A file went to the card while its text was unsaved, and then another app writes a version of the same size there. */
+    @Test
+    public void aNewerVersionOnAnotherStorageIsSeen() throws Exception {
+        for (boolean open : new boolean[] {true, false}) {
+            MemorySource card = new MemorySource("card");
+            put("/a.txt", "price: 10\n");
+            card.put("/a.txt", source.get("/a.txt"));
+            EditFile f = open("/a.txt");
+            f.doc.replace(0, 0, "My ", TextDoc.Kind.OTHER);
+            if (open) {
+                f.moved(new Spot(card, "/a.txt"));
+                Check.same(EditFile.Now.SAME, f.now(Stop.NEVER), "right after it went there");
+            } else {
+                f.close(true);
+                Draft.settle();
+                left().get(0).moved(new Spot(card, "/a.txt"));
+            }
+            card.put("/a.txt", "price: 99\n".getBytes(StandardCharsets.UTF_8));
+            if (!open) f = EditFile.restore(card, left().get(0), Stop.NEVER);
+            Check.same(EditFile.Now.CHANGED, f.now(Stop.NEVER));
+            EditFile.Saving s = f.saving();
+            Check.same(false, s.run(Stop.NEVER));
+            Check.same("price: 99\n", new String(card.get("/a.txt"), StandardCharsets.UTF_8));
+            s.runAnyway(Stop.NEVER);
+            s.done();
+            Check.same("My price: 10\n", new String(card.get("/a.txt"), StandardCharsets.UTF_8));
+            f.close(true);
+        }
+    }
+
+    @Test
+    public void whatSomebodyElseWritesDuringTheSaveStays() throws Exception {
+        String theirs = "a newer version from elsewhere\n";
+        MemorySource slow = new MemorySource("slow") {
+            @Override
+            public FileSink write(String path, long size, boolean replace, Stop stop) throws IOException {
+                FileSink s = super.write(path, size, replace, stop);
+                put(path, theirs.getBytes(StandardCharsets.UTF_8));
+                return s;
+            }
+        };
+        slow.put("/a.txt", "one\n".getBytes(StandardCharsets.UTF_8));
+        EditFile f = EditFile.open(slow, "/a.txt", drafts, keys, null, null, null, Stop.NEVER);
+        f.doc.replace(4, 4, "two\n", TextDoc.Kind.OTHER);
+        Check.same(false, f.saving().run(Stop.NEVER));
+        Check.same(theirs, new String(slow.get("/a.txt"), StandardCharsets.UTF_8));
+        Check.that(f.doc.unsaved(), "unsaved");
+        f.close(false);
+    }
+
+    /** As some old programs leave it when they cut a text, and as a keyboard may send it before the other half. */
+    @Test
+    public void halfAPairOfSurrogatesComesBackToo() throws Exception {
+        put("/a.txt", "ab\n");
+        EditFile f = open("/a.txt");
+        f.doc.replace(1, 1, "\uD83D", TextDoc.Kind.TYPE);
+        f.close(true);
+        Draft.settle();
+        EditFile g = EditFile.restore(source, left().get(0), Stop.NEVER);
+        Check.same("a\uD83Db\n", g.doc.text().toString());
+        g.doc.replace(2, 2, "\uDE00", TextDoc.Kind.TYPE);
+        save(g);
+        Check.same("a\uD83D\uDE00b\n", text("/a.txt"));
+        g.close(true);
+    }
+
+    @Test
+    public void whatWasSavedWhileItsDraftBeganIsNoDraft() throws Exception {
+        put("/a.txt", "one\n");
+        EditFile f = open("/a.txt");
+        keys.meanwhile = () -> {
+            try {
+                save(f);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        };
+        f.doc.replace(4, 4, "two\n", TextDoc.Kind.OTHER);
+        f.keep();
+        keys.meanwhile = null;
+        f.keep();
+        Check.same("one\ntwo\n", text("/a.txt"));
+        Check.same(false, f.doc.unsaved());
+        // The app is ended here.
+        File copy = new File(root.toFile(), "after");
+        copy(drafts, copy);
+        Check.same(1, copy.list().length);
+        Check.same(0, EditFile.left(copy, keys.copy()).size());
+        f.close(true);
     }
 
     @Test
