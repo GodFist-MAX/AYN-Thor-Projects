@@ -8,6 +8,7 @@ import dev.thorfiles.fs.Stop;
 import dev.thorfiles.fs.StopSwitch;
 import dev.thorfiles.fs.StoppedException;
 
+import java.io.IOException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
@@ -42,12 +43,19 @@ public final class Work {
             } catch (StoppedException e) {
                 // Nobody waits for it.
             } catch (Exception e) {
-                main(() -> {
-                    if (!stop.stopped()) failed.accept(e);
-                });
+                fail(stop, failed, e);
+            } catch (OutOfMemoryError | StackOverflowError | LinkageError e) {
+                // A file that was made to be harmful, or a build that lacks something. The app itself is fine.
+                fail(stop, failed, new IOException(e instanceof LinkageError ? "This build can't do that." : "There isn't enough memory for that.", e));
             }
         });
         return stop;
+    }
+
+    private static void fail(Stop stop, Consumer<Exception> failed, Exception e) {
+        main(() -> {
+            if (!stop.stopped()) failed.accept(e);
+        });
     }
 
     /** Runs something in the background that nobody waits for. */

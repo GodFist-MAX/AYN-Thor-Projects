@@ -29,9 +29,12 @@ public final class Sources {
     private Sources() {
     }
 
-    /** The prefix is the letters and digits at the start of the ids, such as "smb" for "smb-3f2a". */
-    public static synchronized void maker(String prefix, Maker maker) {
-        MAKERS.put(prefix, maker);
+    /**
+     * The prefix is the letters and digits at the start of the ids, such as "smb" for "smb-3f2a". Returns who made them
+     * until now, or null.
+     */
+    public static synchronized Maker maker(String prefix, Maker maker) {
+        return maker == null ? MAKERS.remove(prefix) : MAKERS.put(prefix, maker);
     }
 
     /**
