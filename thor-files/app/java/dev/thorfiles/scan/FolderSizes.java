@@ -113,6 +113,7 @@ public final class FolderSizes implements Sizes, Events.Listener, Engine {
     }
 
     /** A folder has another path now. Its numbers go along, so it isn't counted again. */
+    @Override
     public void moved(String source, String from, String toSource, String to) {
         SizeTree t = trees.get(source);
         if (t == null) return;

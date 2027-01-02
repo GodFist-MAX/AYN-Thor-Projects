@@ -24,12 +24,8 @@ public final class ScanTools {
         r.sizes(sizes);
         r.life(Running.life());
         Running.watchVolumes();
+        // What was moved is among the news of the app.
         Hub.ops().listen(new Ops.Listener() {
-            @Override
-            public void moved(String source, String from, String toSource, String to) {
-                sizes.moved(source, from, toSource, to);
-            }
-
             @Override
             public void gone(String source, String path) {
                 sizes.gone(source, path);

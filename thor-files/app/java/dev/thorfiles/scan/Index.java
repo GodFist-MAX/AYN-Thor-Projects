@@ -445,6 +445,7 @@ final class Index implements Events.Listener, Ops.Listener, Closeable {
         return rows;
     }
 
+    /** The queue says it, and then the app does as well. The second time, there is nothing at the old place any more. */
     @Override
     public void moved(String source, String from, String toSource, String to) {
         if (isMine(source, from)) send(() -> {

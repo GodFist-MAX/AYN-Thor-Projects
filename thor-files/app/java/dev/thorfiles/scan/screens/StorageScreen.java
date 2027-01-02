@@ -608,7 +608,7 @@ final class StorageScreen extends LowScreen {
 
         @Override
         public int height(int kind, int width) {
-            return kind == BACK ? k.dp(48) : PartRow.heightOf(Kit.of(list));
+            return kind == BACK ? Kit.of(list).dp(48) : PartRow.heightOf(Kit.of(list));
         }
 
         @Override

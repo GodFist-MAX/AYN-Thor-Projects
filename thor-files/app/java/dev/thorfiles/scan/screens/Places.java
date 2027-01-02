@@ -62,7 +62,8 @@ final class Places {
     }
 
     static String note(Spot s) {
-        return s.path.equals("/") ? "All of it" : s.source.name() + ", " + s.path;
+        Spot up = s.up();
+        return up == null ? "All of it" : up.source.name() + (up.path.equals("/") ? "" : ", " + up.path.substring(1));
     }
 
     static Icon icon(Collection<Spot> places) {
