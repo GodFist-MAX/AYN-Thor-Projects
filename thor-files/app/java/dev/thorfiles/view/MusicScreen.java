@@ -41,6 +41,8 @@ import java.util.Objects;
 /** The music that plays: its cover and words on top, its controls and the list below. It goes on without this screen. */
 final class MusicScreen extends DeskScreen {
     private static final long TICK = 200, STEP = 10_000, LEFT_ALONE = 6_000;
+    /** So much heavier are the letters of the line that is sung. */
+    private static final int STRONGER = 150;
     private static final String SONGS = "songs", OPTIONS = "options";
     private static final int[] SLEEPS = {0, 15, 30, 45, 60, 90, -1};
     /** The one that is open. One is enough, because there is only one music. */
@@ -257,11 +259,11 @@ final class MusicScreen extends DeskScreen {
             int i = lyrics.last(at);
             if (i != line) {
                 Kit k = Kit.of(stage);
-                if (line >= 0) say((TextView) words.getChildAt(line), k.look.dim, Typeface.NORMAL);
+                if (line >= 0) say((TextView) words.getChildAt(line), k.look.dim, -STRONGER);
                 line = i;
                 if (i >= 0) {
                     View v = words.getChildAt(i);
-                    say((TextView) v, k.accent, Typeface.BOLD);
+                    say((TextView) v, k.accent, STRONGER);
                     verses.smoothScrollTo(0, Math.max(0, v.getTop() + v.getHeight() / 2 - verses.getHeight() * 2 / 5));
                 }
             }
@@ -269,9 +271,9 @@ final class MusicScreen extends DeskScreen {
         if (music.playing()) Work.later(TICK, ticks);
     }
 
-    private static void say(TextView v, int color, int style) {
+    private static void say(TextView v, int color, int heavier) {
         v.setTextColor(color);
-        v.setTypeface(Typeface.create(v.getTypeface(), style));
+        v.setTypeface(Typeface.create(v.getTypeface(), v.getTypeface().getWeight() + heavier, false));
     }
 
     // The lists.
