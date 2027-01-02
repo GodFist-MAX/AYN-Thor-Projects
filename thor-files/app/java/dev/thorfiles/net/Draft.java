@@ -61,17 +61,62 @@ final class Draft {
         useKey = s.useKey;
     }
 
-    /** Takes an address apart that names its own kind of server, as soon as somebody pastes one. True if that changed the kind. */
+    /** Takes the kind of server and its protection from a new address that names them, as sftp://nas does. True if that changed them. */
+    boolean heed() {
+        Address a = read();
+        if (!isNew || a == null || a.kind == null) return false;
+        Server.Kind k = kind;
+        Server.Safety s = safety;
+        heed(a);
+        return kind != k || safety != s;
+    }
+
+    private void heed(Address a) {
+        if (a.kind != null) kind = a.kind;
+        if (kind == Server.Kind.WEBDAV) safety = a.safety == Server.Safety.NONE ? a.safety : Server.Safety.TLS;
+        else if (a.safety != null) safety = a.safety;
+    }
+
+    /**
+     * Puts the parts of the address into their own fields, once the user is done with it. It was typed last, so it counts
+     * more than what stood there before. True if that changed something.
+     */
     boolean adapt() {
-        if (!isNew || !address.contains("://") && !address.startsWith("\\\\")) return false;
+        Address a = read();
+        if (a == null || !isNew && a.kind != null && a.kind != kind) return false;
+        String before = typed();
+        spread(a);
+        return !typed().equals(before);
+    }
+
+    /** Null while it isn't complete. */
+    private Address read() {
         try {
-            Server.Kind now = Address.read(address).kind;
-            if (now == null || now == kind) return false;
-            kind = now;
-            return true;
+            return Address.read(address);
         } catch (Address.Broken e) {
-            return false; // It may not be complete yet.
+            return null;
         }
+    }
+
+    private String typed() {
+        return String.join("\n", kind.name(), safety.name(), address, port, user, domain, folder);
+    }
+
+    /** A web address keeps its port and its path. */
+    private void spread(Address a) {
+        heed(a);
+        boolean web = kind == Server.Kind.WEBDAV;
+        if (!a.user.trim().isEmpty()) user = a.user.trim();
+        if (!a.domain.isEmpty()) domain = a.domain;
+        if (a.password != null) password = a.password;
+        if (!web && a.port != 0) port = Integer.toString(a.port);
+        if (!web && a.path.length() > 1) folder = a.path;
+        Server s = Server.create(kind);
+        s.host = a.host;
+        s.port = a.port;
+        s.safety = safety;
+        s.base = a.path.isEmpty() ? "/" : a.path;
+        address = Address.of(s);
     }
 
     /**
@@ -85,27 +130,26 @@ final class Draft {
         } catch (Address.Broken e) {
             throw new Wrong(Field.ADDRESS, e.getMessage());
         }
-        if (a.kind != null && a.kind != kind) {
-            if (!isNew) throw new Wrong(Field.ADDRESS, "This is the address of another kind of server. Add it as a new one.");
-            kind = a.kind;
+        if (a.kind != null && a.kind != kind && !isNew) {
+            throw new Wrong(Field.ADDRESS, "This is the address of another kind of server. Add it as a new one.");
         }
+        spread(a);
         Server s = server != null && server.kind == kind ? server.copy() : Server.create(kind);
         s.host = a.host;
         try {
-            s.port = a.port != 0 || kind == Server.Kind.WEBDAV ? a.port : Address.port(port);
+            s.port = kind == Server.Kind.WEBDAV ? a.port : Address.port(port);
         } catch (Address.Broken e) {
             throw new Wrong(Field.PORT, e.getMessage());
         }
-        s.safety = kind == Server.Kind.SMB || kind == Server.Kind.SFTP ? Server.Safety.TLS : a.safety != null ? a.safety : safety;
-        if (kind == Server.Kind.WEBDAV && s.safety == Server.Safety.TLS_AT_ONCE) s.safety = Server.Safety.TLS;
-        s.user = user.trim().isEmpty() ? a.user.trim() : user.trim();
-        s.domain = kind == Server.Kind.SMB ? domain.trim().isEmpty() ? a.domain : domain.trim() : "";
+        s.safety = kind == Server.Kind.SMB || kind == Server.Kind.SFTP ? Server.Safety.TLS : safety;
+        s.user = user.trim();
+        s.domain = kind == Server.Kind.SMB ? domain.trim() : "";
         s.charset = kind == Server.Kind.FTP ? charset : "";
         s.encrypt = kind == Server.Kind.SMB && encrypt;
         s.useKey = kind == Server.Kind.SFTP && useKey;
         s.name = name.trim();
         s.base = kind != Server.Kind.WEBDAV || a.path.isEmpty() ? "/" : a.path;
-        s.start = start(!folder.trim().isEmpty() || kind == Server.Kind.WEBDAV || a.path.equals("/") ? folder.trim() : a.path);
+        s.start = start(folder.trim());
         if (kind == Server.Kind.SFTP && s.user.isEmpty()) throw new Wrong(Field.USER, "SFTP needs a user name.");
 
         // What the user said yes to was about this one server and this way to reach it.
@@ -113,7 +157,6 @@ final class Draft {
         if (!same || forget) s.hostKey = s.certificate = "";
         if (!same || server.safety != s.safety) s.plainAccepted = false;
         forget = false;
-        password = a.password;
         server = s;
         show(s);
         return s.copy();

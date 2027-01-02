@@ -23,12 +23,21 @@ final class ServerPlaces extends PlaceGroup {
 
     @Override
     public List<Place> places() {
+        List<Server> servers = ServerStore.all();
         List<Place> all = new ArrayList<>();
-        for (Server s : ServerStore.all()) {
-            all.add(new Place(s.id, s.label(), Icons.SERVER).note(s.kind.title + (s.name.isEmpty() ? "" : ", " + s.host))
+        for (Server s : servers) {
+            boolean alone = servers.stream().filter(o -> o.label().equals(s.label())).count() == 1;
+            all.add(new Place(s.id, s.label(), Icons.SERVER).note(note(s, alone))
                 .at(s.id, s.start.isEmpty() ? "/" : s.start).menu(m -> menu(m, s.id)));
         }
         return all;
+    }
+
+    /** Several servers with the same name show what tells them apart. */
+    private static String note(Server s, boolean alone) {
+        String note = s.kind.title + (s.name.isEmpty() ? "" : ", " + s.host);
+        if (alone) return note;
+        return note + ", port " + s.realPort() + (s.user.isEmpty() ? "" : ", " + s.user);
     }
 
     @Override

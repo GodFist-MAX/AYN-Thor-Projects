@@ -69,6 +69,7 @@ public final class DraftTest {
         Draft d = new Draft(Server.Kind.SMB);
         d.address = "sftp://anna:secret@nas.local:2222/srv/films";
         that(d.adapt() && d.kind == Server.Kind.SFTP, "The address says what it is");
+        same("nas.local 2222 anna /srv/films", d.address + " " + d.port + " " + d.user + " " + d.folder, "And everything goes into its field at once");
         that(!d.adapt(), "Only once");
         Server s = d.finish();
         that(s.id.startsWith("sftp-"), "The id says it too: " + s.id);
@@ -97,6 +98,54 @@ public final class DraftTest {
         same(Draft.Field.USER, fails(Draft.Wrong.class, d::finish).field);
         d.address = "nas local";
         same(Draft.Field.ADDRESS, fails(Draft.Wrong.class, d::finish).field);
+    }
+
+    @Test
+    public void whatWasTypedLastCounts() throws Exception {
+        Draft d = new Draft(Server.Kind.FTP);
+        d.safety = Server.Safety.NONE;
+        d.user = "bob";
+        d.folder = "/music";
+        d.address = "smb://HOME;anna@nas.local";
+        that(d.heed(), "Another kind of server");
+        same("SMB smb://HOME;anna@nas.local bob", d.kind + " " + d.address + " " + d.user, "While somebody types, the address stays whole");
+        that(!d.heed(), "Only once");
+        that(d.adapt(), "The user is done");
+        same("nas.local anna HOME /music", d.address + " " + d.user + " " + d.domain + " " + d.folder);
+        that(!d.adapt(), "Only once");
+        d.address = "ftp://";
+        that(!d.heed() && !d.adapt(), "Half an address says nothing yet");
+        same("SMB ftp://", d.kind + " " + d.address);
+        d.address = "ftp://nas.local";
+        that(d.heed(), "Yet another kind");
+        same(Server.Safety.NONE, d.finish().safety);
+        d.address = "bob@nas.local:2121/in";
+        that(!d.heed(), "No kind in it");
+        that(d.adapt(), "But more than a computer");
+        same("nas.local 2121 bob /in", d.address + " " + d.port + " " + d.user + " " + d.folder);
+
+        d = new Draft(Server.Kind.FTP);
+        d.safety = Server.Safety.NONE;
+        d.kind = Server.Kind.WEBDAV;
+        d.address = "https://anna:secret@cloud.example.com/dav/";
+        that(d.adapt(), "The name goes into its field");
+        same("https://cloud.example.com/dav/ anna", d.address + " " + d.user);
+        same("secret", new String(d.password));
+        that(!d.adapt(), "A web address stays as it is");
+        d.finish();
+        same("secret", new String(d.password), "Until somebody takes it");
+        d.address = "cloud.example.com";
+        same(Server.Safety.TLS, d.finish().safety, "What was chosen for FTP doesn't count here");
+
+        Server saved = Server.create(Server.Kind.SFTP);
+        saved.host = "nas.local";
+        saved.user = "anna";
+        d = new Draft(saved);
+        d.address = "ftp://nas.local";
+        that(!d.heed() && !d.adapt(), "A saved server stays what it is");
+        d.address = "sftp://bob@nas.local:2222";
+        that(d.adapt(), "The same kind");
+        same("nas.local 2222 bob", d.address + " " + d.port + " " + d.user);
     }
 
     @Test

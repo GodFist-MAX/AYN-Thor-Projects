@@ -13,6 +13,7 @@ import dev.thorfiles.app.Deck;
 import dev.thorfiles.app.Screen;
 import dev.thorfiles.app.Secrets;
 import dev.thorfiles.fs.FileSource;
+import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.Sources;
 import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.StopSwitch;
@@ -60,10 +61,12 @@ final class ServerScreen extends Screen {
     /** Runs while it connects. */
     private StopSwitch work;
     private String failure;
+    /** The form is built again around the address while the user types there. */
+    private boolean typesOn;
 
     private double width;
     private FrameLayout form, foot, about;
-    private Field address, port, user, folder;
+    private Field address, port, user, domain, folder;
     private Password password, keyPassword;
     private Row keyRow;
 
@@ -100,12 +103,20 @@ final class ServerScreen extends Screen {
 
     @Override
     protected void attach(ViewGroup top, ViewGroup bottom) {
-        Kit k = Kit.of(top);
         ViewGroup in = bottom == null ? top : bottom;
+        // Each view needs the context of its own display, or a text field's selection handles end the app.
+        Kit k = Kit.of(in);
         boolean narrow = bottom == null && top.getResources().getConfiguration().screenWidthDp < 720;
-        form = new FrameLayout(k.context);
+        form = new FrameLayout(k.context) {
+            @Override
+            public void requestChildFocus(View child, View focused) {
+                super.requestChildFocus(child, focused);
+                // A tap leads from one text field to the next, and nobody else hears of it.
+                post(ServerScreen.this::addressDone);
+            }
+        };
         foot = new FrameLayout(k.context);
-        about = new FrameLayout(k.context);
+        about = new FrameLayout(top.getContext());
         LinearLayout inner = k.column(form);
         if (narrow) inner.addView(about);
         LinearLayout left = k.column(k.growDown(k.scroll(inner)), foot);
@@ -156,8 +167,8 @@ final class ServerScreen extends Screen {
         address = k.field(web ? "Web address" : "Computer", draft.address)
             .kind(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS).mono()
             .hint(web ? "https://cloud.example.com/remote.php/dav" : "nas.local or 192.168.1.20")
-            .onChange(s -> typed(() -> draft.address = s)).onDone(this::adapt);
-        port = k.field("Port", draft.port).number().hint(Integer.toString(standard())).onChange(s -> typed(() -> draft.port = s));
+            .onChange(this::addressTyped).onDone(this::addressDone);
+        port = k.field("Port", draft.port).number().onChange(s -> typed(() -> draft.port = s));
         if (web) {
             l.addView(address);
         } else {
@@ -168,9 +179,7 @@ final class ServerScreen extends Screen {
 
         Server old = draft.server();
         boolean byKey = kind == Server.Kind.SFTP && draft.useKey;
-        user = k.field("User name", draft.user)
-            .hint(kind == Server.Kind.SMB ? "Empty: as a guest" : kind == Server.Kind.SFTP ? "" : "Empty: without an account")
-            .onChange(s -> typed(() -> draft.user = s));
+        user = k.field("User name", draft.user).onChange(s -> typed(() -> draft.user = s));
         password = k.password("Password");
         password.hint(typed != null || draft.password != null ? "Typed already" : old != null && StoredLogins.has(old.passwordName())
             ? "Stored, type to change it" : "Empty: the app asks").onChange(s -> typed(null));
@@ -196,7 +205,7 @@ final class ServerScreen extends Screen {
         }
         Field name = k.field("Name in the list", draft.name).hint("Empty: the computer's name").onChange(s -> typed(() -> draft.name = s));
         folder = k.field(kind == Server.Kind.SMB ? "Share or folder to open" : "Folder to open", draft.folder).mono()
-            .hint(kind == Server.Kind.SMB ? "Empty: all shares" : "Empty: your own folder").onChange(s -> typed(() -> draft.folder = s));
+            .onChange(s -> typed(() -> draft.folder = s));
         l.addView(pair(k, name, folder));
 
         l.addView(k.gap(4));
@@ -205,15 +214,73 @@ final class ServerScreen extends Screen {
             formAgain();
         }));
         l.addView(fold);
+        domain = null;
         if (more) fillMore(k, l);
         Kit.fill(form, l);
+        hints();
+    }
+
+    /** What stands in the fields that are empty. The address may say it already. */
+    private void hints() {
+        Address a = null;
+        try {
+            a = Address.read(draft.address);
+        } catch (Address.Broken e) {
+            // It isn't complete yet.
+        }
+        boolean web = draft.kind == Server.Kind.WEBDAV, smb = draft.kind == Server.Kind.SMB;
+        port.hint(Integer.toString(a != null && a.port != 0 ? a.port : standard()));
+        user.hint(a != null && !a.user.isEmpty() ? a.user : smb ? "Empty: as a guest" : draft.kind == Server.Kind.SFTP ? "" : "Empty: without an account");
+        folder.hint(a != null && !web && a.path.length() > 1 ? a.path : smb ? "Empty: all shares" : "Empty: your own folder");
+    }
+
+    /** An address such as sftp://nas says itself what it is. The form follows while the user types on. */
+    private void addressTyped(String s) {
+        typed(() -> draft.address = s);
+        hints();
+        Stage stage = Stage.of(form);
+        // The controller's keyboard belongs to this field, so then the form waits until the user is done with it.
+        if (stage == null || stage.ringShows() || !draft.heed()) return;
+        form.post(() -> {
+            if (form == null) return;
+            typesOn = true;
+            formAgain();
+            Stage.of(form).focus(address);
+            address.type();
+            typesOn = false;
+        });
+    }
+
+    /** The parts of an address go into their own fields, once the user is done with it. */
+    private void addressDone() {
+        if (form == null || typesOn || address.hasFocus()) return;
+        Server.Kind kind = draft.kind;
+        Server.Safety safety = draft.safety;
+        if (!draft.adapt()) return;
+        if (draft.kind != kind || draft.safety != safety) {
+            change(null);
+            return;
+        }
+        // The user may be typing in another field already, so the form stays.
+        address.set(draft.address);
+        port.set(draft.port);
+        user.set(draft.user);
+        folder.set(draft.folder);
+        if (domain != null) domain.set(draft.domain);
+        if (draft.password != null) password.hint("Typed already");
+    }
+
+    @Override
+    protected void focusMoved() {
+        addressDone();
     }
 
     private void fillMore(Kit k, LinearLayout l) {
         Server.Kind kind = draft.kind;
         Server old = draft.server();
         if (kind == Server.Kind.SMB) {
-            l.addView(k.field("Domain", draft.domain).hint("Only in networks of companies").onChange(s -> typed(() -> draft.domain = s)));
+            domain = k.field("Domain", draft.domain).hint("Only in networks of companies").onChange(s -> typed(() -> draft.domain = s));
+            l.addView(domain);
             l.addView(k.gap(6));
             l.addView(k.toggle("Only with encryption", "Refuses servers that can't encrypt everything", draft.encrypt,
                 b -> typed(() -> draft.encrypt = b)));
@@ -277,16 +344,6 @@ final class ServerScreen extends Screen {
     private void kind(Server.Kind kind) {
         if (kind == draft.kind) return;
         change(() -> draft.kind = kind);
-    }
-
-    /** An address such as sftp://nas says itself what it is. */
-    private void adapt() {
-        if (draft.adapt()) change(null);
-    }
-
-    @Override
-    protected void focusMoved() {
-        if (form != null && !Field.typing()) adapt();
     }
 
     private void showKey(boolean missing) {
@@ -561,7 +618,16 @@ final class ServerScreen extends Screen {
             if (s.start.isEmpty()) ServerStore.opensAt(s.id, start);
             Deck.show(new Spot(held[0], start));
             Sources.release(held[0]);
-        }, this::failed);
+        }, e -> {
+            if (SourceException.kind(e) != SourceException.Kind.NOT_FOUND || s.start.isEmpty() || form == null) {
+                failed(e);
+                return;
+            }
+            work = null;
+            connecting = null;
+            fillFoot();
+            wrong(new Draft.Wrong(Draft.Field.FOLDER, "The server has no such folder."));
+        });
         fillFoot();
     }
 

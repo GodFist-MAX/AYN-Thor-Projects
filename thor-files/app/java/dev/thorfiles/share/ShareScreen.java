@@ -81,12 +81,12 @@ final class ShareScreen extends Screen {
 
     @Override
     protected void attach(ViewGroup top, ViewGroup bottom) {
-        Kit k = Kit.of(top);
+        Kit k = Kit.of(bottom == null ? top : bottom);
         boolean runs = Shares.now() != null;
         narrow = bottom == null && top.getResources().getConfiguration().screenWidthDp < 720;
         main = new FrameLayout(k.context);
         foot = new FrameLayout(k.context);
-        about = new FrameLayout(k.context);
+        about = new FrameLayout(top.getContext());
         LinearLayout inner = k.column(main);
         if (narrow) inner.addView(about, runs ? 0 : 1);
         around = k.scroll(inner);

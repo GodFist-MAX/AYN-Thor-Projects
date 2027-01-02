@@ -171,6 +171,10 @@ su tester -c "HOME=/tmp rclone serve sftp /data --addr :2225 --user tester --pas
 
 # --- SMB on 4445 (encryption possible), 4446 (encryption required), 4447 (only SMB 1), 4448 (only SMB 2, which can't
 # encrypt) and 4449 (SMB 3.0.2, whose cipher is another one than that of 3.1.1)
+# Samba takes one of two accounts with the same number for the other and then refuses to write, so anna has one of her own here.
+useradd -u 1501 -g tester -M -s /usr/sbin/nologin smb-anna 2>/dev/null || true
+echo 'smb-anna = anna' > /etc/samba/users
+chmod g+w /data
 smb_conf() { # port, line about encryption, oldest and newest version
   mkdir -p "/var/lib/samba-$1/private" "/run/samba-$1" "/var/cache/samba-$1"
   cat > "/etc/samba/smb-$1.conf" <<CONF
@@ -179,6 +183,9 @@ smb_conf() { # port, line about encryption, oldest and newest version
   server role = standalone server
   smb ports = $1
   disable netbios = yes
+  username map = /etc/samba/users
+  force create mode = 0664
+  force directory mode = 0775
   map to guest = bad user
   guest account = tester
   private dir = /var/lib/samba-$1/private
@@ -197,26 +204,26 @@ smb_conf() { # port, line about encryption, oldest and newest version
 [Files]
   path = /data
   read only = no
-  valid users = tester anna
+  valid users = tester smb-anna
 [Photos of Ä & B]
   comment = A second share
   path = /data2
   read only = no
-  valid users = tester anna
+  valid users = tester smb-anna
 [Read only]
   path = /data
   read only = yes
-  valid users = tester anna
+  valid users = tester smb-anna
 [Open]
   path = /data2
   read only = yes
   guest ok = yes
 [Hidden\$]
   path = /data2
-  valid users = tester anna
+  valid users = tester smb-anna
 CONF
   printf '%s\n%s\n' "$PASS" "$PASS" | smbpasswd -c "/etc/samba/smb-$1.conf" -s -a tester >/dev/null
-  printf '%s\n%s\n' "$ANNA" "$ANNA" | smbpasswd -c "/etc/samba/smb-$1.conf" -s -a anna >/dev/null
+  printf '%s\n%s\n' "$ANNA" "$ANNA" | smbpasswd -c "/etc/samba/smb-$1.conf" -s -a smb-anna >/dev/null
   smbd -D -s "/etc/samba/smb-$1.conf"
 }
 smb_conf 4445 "server smb encrypt = desired" SMB2_02 SMB3_11
