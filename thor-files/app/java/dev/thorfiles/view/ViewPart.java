@@ -66,6 +66,7 @@ public final class ViewPart implements Part {
         Thumbs.start();
         r.opener(new Kinds("view.video", "Film", Icons.VIDEO, Kind.VIDEO, FileKind.VIDEO, FilmScreen::new));
         r.opener(new Kinds("view.audio", "Music", Icons.AUDIO, Kind.AUDIO, FileKind.AUDIO, MusicScreen::new));
+        r.opener(new Kinds("view.pdf", "PDF", Icons.PDF, Kind.PDF, FileKind.PDF, PdfScreen::new));
         r.tool(new Tool(Music.TOOL, "Music", "What plays, and what played last", Icons.AUDIO, state -> new MusicScreen(null)));
         r.life(new Life() {
             @Override

@@ -3,7 +3,6 @@ package dev.thorfiles.view;
 import dev.thorfiles.app.Deck;
 import dev.thorfiles.app.Opening;
 import dev.thorfiles.app.Pick;
-import dev.thorfiles.app.Screen;
 import dev.thorfiles.fs.Events;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
@@ -26,7 +25,7 @@ import java.util.Map;
 import java.util.function.Predicate;
 
 /** Shows one file of a folder, with a way to the one before it and to the next one. */
-abstract class FileScreen extends Screen {
+abstract class FileScreen extends DeskScreen {
     private static final long SOON = 400;
 
     final Opening what;
@@ -39,8 +38,6 @@ abstract class FileScreen extends Screen {
     private StopSwitch looking;
     /** The file was there when its folder was listed. */
     private boolean seen;
-    /** What shows on a single display: the controls, and the lists beside them. */
-    boolean bars = true, lists;
 
     /** mine: the files of the folder that this kind of screen can show as well. */
     FileScreen(Opening what, Predicate<FileItem> mine) {
@@ -179,7 +176,7 @@ abstract class FileScreen extends Screen {
         if (p.is(Press.Key.L1)) previous();
         else if (p.is(Press.Key.R1)) next();
         else if (p.is(Press.Key.Y)) menu();
-        else return false;
+        else return super.press(p);
         return true;
     }
 

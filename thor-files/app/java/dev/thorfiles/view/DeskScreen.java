@@ -1,0 +1,163 @@
+package dev.thorfiles.view;
+
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import dev.thorfiles.app.Screen;
+import dev.thorfiles.ui.Btn;
+import dev.thorfiles.ui.Hints;
+import dev.thorfiles.ui.Icons;
+import dev.thorfiles.ui.Kit;
+import dev.thorfiles.ui.Press;
+import dev.thorfiles.ui.Row;
+import dev.thorfiles.ui.Type;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** A screen with what is read, watched or heard on the top display, and its controls and lists on the bottom one. */
+abstract class DeskScreen extends Screen {
+    Desk desk;
+    Tabs tabs;
+    /** The list that the user picked, or null. */
+    String tab;
+    /** What shows on a single display: the controls, and the lists beside the content. */
+    boolean bars = true, lists;
+    TextView name, note;
+
+    /** Puts everything in its place. Call it at the end of attach. */
+    final void desk(Kit low, ViewGroup top, ViewGroup bottom, View content, View bar) {
+        tabs = new Tabs(low, id -> {
+            tab = id;
+            turned();
+        });
+        desk = new Desk(low, top, bottom, content, bar, tabs.view);
+        arrange();
+    }
+
+    /**
+     * The controls: the name of what shows with a note, a line to move along, and the buttons. extra: what stands beside
+     * the name with two displays. beside: a button that belongs to the note, or null.
+     */
+    final View bar(Kit k, boolean one, Row line, LinearLayout keys, Btn beside, View... extra) {
+        name = k.text(one ? Type.HEAD : Type.TITLE, "");
+        note = k.text(Type.NOTE, "", k.look.dim);
+        int wrap = ViewGroup.LayoutParams.WRAP_CONTENT;
+        LinearLayout all = k.column();
+        if (one) {
+            LinearLayout texts = k.column(name, note);
+            texts.setLayoutParams(new LinearLayout.LayoutParams(0, wrap, beside == null ? 0.8f : 0.6f));
+            name.setMaxLines(2);
+            keys.setLayoutParams(new LinearLayout.LayoutParams(0, wrap, 1.3f));
+            LinearLayout l = k.line(texts, k.gap(8));
+            if (beside != null) l.addView(beside);
+            l.addView(keys);
+            l.addView(k.gap(8));
+            l.addView(k.iconButton(Icons.LIST, "Lists and options", this::lists));
+            l.addView(k.iconButton(Icons.FULL_SCREEN, "Hide the controls", () -> bars(false)));
+            if (line != null) all.addView(line);
+            all.addView(k.pad(l, 14, 0));
+            return k.pad(all, 0, 4);
+        }
+        LinearLayout head = k.line(k.grow(name));
+        for (View v : extra) head.addView(v);
+        LinearLayout under = k.line(k.grow(note));
+        if (beside != null) {
+            under.addView(beside);
+            // The line keeps its height when the button comes and goes.
+            under.setMinimumHeight(k.dp(46));
+        }
+        all.addView(k.pad(k.column(head, under), 14, 8));
+        if (line != null) all.addView(line);
+        all.addView(k.pad(keys, 10, 2));
+        return all;
+    }
+
+    /** The buttons next to each other, the one that is used most in the middle and wider than the others. */
+    static LinearLayout keys(Kit k, Btn main, List<? extends View> before, List<? extends View> after) {
+        LinearLayout l = k.line();
+        for (View v : before) l.addView(k.grow(v));
+        l.addView(k.gap(4));
+        l.addView(k.grow(main));
+        ((LinearLayout.LayoutParams) main.getLayoutParams()).weight = 2.2f;
+        l.addView(k.gap(4));
+        for (View v : after) l.addView(k.grow(v));
+        return l;
+    }
+
+    /** Another list shows now. */
+    void turned() {
+    }
+
+    final boolean one() {
+        return desk != null && desk.one;
+    }
+
+    final void lists() {
+        lists = !lists;
+        arrange();
+    }
+
+    final void bars(boolean on) {
+        bars = on;
+        arrange();
+        changed();
+    }
+
+    /** A tap on what is read or watched: on a single display it brings the controls and takes them away. */
+    final void tapped() {
+        if (one()) bars(!bars);
+    }
+
+    void arrange() {
+        if (desk == null) return;
+        desk.show(bars, lists);
+        fullScreen(full());
+    }
+
+    /** Whether the content has the display for itself, without Android's bars. */
+    boolean full() {
+        return !desk.one || !bars;
+    }
+
+    @Override
+    protected boolean press(Press p) {
+        if (p.is(Press.Key.START)) {
+            if (!one()) return false;
+            bars(!bars);
+        } else if (p.is(Press.Key.SELECT)) {
+            if (!one()) tabs.turn();
+            else if (bars) lists();
+            else {
+                lists = true;
+                bars(true);
+            }
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+    /** What its buttons do, with the ones for the lists and the controls behind them. */
+    final List<Hints.Hint> hintsWith(Object... own) {
+        List<Hints.Hint> all = new ArrayList<>(Hints.of(own));
+        if (desk == null) return all;
+        all.addAll(desk.one ? Hints.of("Select", "Lists", "Start", bars ? "Hide controls" : "Show controls") : Hints.of("Select", "Lists"));
+        return all;
+    }
+
+    @Override
+    protected boolean back() {
+        if (!one() || bars) return true;
+        bars(true);
+        return false;
+    }
+
+    @Override
+    protected void detach() {
+        desk = null;
+        tabs = null;
+    }
+}

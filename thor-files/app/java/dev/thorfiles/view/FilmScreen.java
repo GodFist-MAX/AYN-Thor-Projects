@@ -6,7 +6,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.TextView;
 
 import dev.thorfiles.app.Opening;
 import dev.thorfiles.app.Prefs;
@@ -27,12 +26,12 @@ import dev.thorfiles.ui.Press;
 import dev.thorfiles.ui.Row;
 import dev.thorfiles.ui.Say;
 import dev.thorfiles.ui.Texts;
-import dev.thorfiles.ui.Type;
 import dev.thorfiles.ui.Work;
 
 import java.io.IOException;
 import java.nio.channels.SeekableByteChannel;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -57,18 +56,16 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
     private Map<String, String> with = new HashMap<>();
     private List<Subtitles.Match> found = Collections.emptyList();
     private Subtitles subtitles;
-    private String problem, tab;
+    private String problem;
     private boolean wasPlaying, still, ready, isDark;
     private int line = -1;
+    /** The list of subtitles has just come up and goes to the current one, whatever the user did last. */
+    private boolean fresh;
 
     private FilmView view;
     private FrameLayout stage;
-    private Desk desk;
-    private TextView name, note;
     private Timeline time;
     private Btn toggle, before, after, over;
-    private LinearLayout went;
-    private Tabs tabs;
     private Lines list;
     private View shade;
 
@@ -283,19 +280,16 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
         bars(!bars);
     }
 
-    private void bars(boolean on) {
-        bars = on;
-        arrange();
-        changed();
+    @Override
+    void arrange() {
+        super.arrange();
+        if (view != null) view.ring(!one() || bars);
+        fresh = true;
     }
 
-    /** What is seen of the controls on a single display. */
-    private void arrange() {
-        if (desk == null) return;
-        desk.show(bars, lists);
-        // The picture has the whole display to itself whenever nothing else is on it.
-        fullScreen(!desk.one || !bars);
-        if (view != null) view.ring(!desk.one || bars);
+    @Override
+    void turned() {
+        touched = 0;
     }
 
     // The views.
@@ -309,23 +303,16 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
         view.setPlayer(player);
         stage = new FrameLayout(k.context);
         stage.addView(view);
-        tabs = new Tabs(low, id -> {
-            tab = id;
-            touched = 0;
-        });
-        desk = new Desk(low, top, bottom, stage, bar(low, bottom == null), tabs.view);
+        desk(low, top, bottom, stage, controls(low, bottom == null));
         if (bottom != null) {
             shade = new Shade(k);
             shade.setVisibility(View.GONE);
             bottom.addView(shade, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
-        arrange();
         build();
     }
 
-    private View bar(Kit k, boolean one) {
-        name = k.text(one ? Type.HEAD : Type.TITLE, "");
-        note = k.text(Type.NOTE, "", k.look.dim);
+    private View controls(Kit k, boolean one) {
         time = new Timeline(k, (v, done) -> {
             touch();
             if (player == null) return;
@@ -335,32 +322,10 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
         before = k.iconButton(Icons.PREVIOUS, "The film before", this::previous);
         after = k.iconButton(Icons.NEXT, "The next film", this::next);
         toggle = k.mainButton(Icons.PLAY, "Play", this::toggle);
-        Btn back = k.iconButton(ViewIcons.BACK_10, "10 seconds back", () -> by(-STEP)), on = k.iconButton(ViewIcons.FORWARD_10, "10 seconds on", () -> by(STEP));
         over = k.button(Icons.REFRESH, "Start over", this::over);
-        LinearLayout keys = k.line(k.grow(before), k.grow(back), k.gap(4), k.grow(toggle), k.gap(4), k.grow(on), k.grow(after));
-        ((LinearLayout.LayoutParams) toggle.getLayoutParams()).weight = 2.2f;
-        LinearLayout l;
-        if (one) {
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f);
-            keys.setLayoutParams(p);
-            went = k.line(k.grow(k.column(name, note)), over);
-            went.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-            l = k.column(time.view, k.pad(k.line(went, k.gap(8), keys, k.gap(8), k.iconButton(Icons.LIST, "Lists and options", this::lists),
-                    k.iconButton(Icons.FULL_SCREEN, "Hide the controls", () -> bars(false))), 14, 0));
-            k.pad(l, 0, 4);
-        } else {
-            went = k.line(k.grow(note), over);
-            went.setMinimumHeight(k.dp(46));
-            l = k.column(k.line(k.grow(name), k.iconButton(Icons.MOON, "Darken this display", () -> dark(true)), k.iconButton(Icons.MORE, "Menu", this::menu)), went);
-            k.pad(l, 14, 8);
-            l = k.column(l, time.view, k.pad(keys, 10, 2));
-        }
-        return l;
-    }
-
-    private void lists() {
-        lists = !lists;
-        arrange();
+        LinearLayout keys = keys(k, toggle, Arrays.asList(before, k.iconButton(ViewIcons.BACK_10, "10 seconds back", () -> by(-STEP))),
+                Arrays.asList(k.iconButton(ViewIcons.FORWARD_10, "10 seconds on", () -> by(STEP)), after));
+        return bar(k, one, time.view, keys, over, k.iconButton(Icons.MOON, "Darken this display", () -> dark(true)), k.iconButton(Icons.MORE, "Menu", this::menu));
     }
 
     /** Shows everything anew that depends on the file. */
@@ -383,6 +348,7 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
 
     private View spoken(Kit k) {
         line = -1;
+        fresh = true;
         list = new Lines(k, new Spoken(k));
         return list;
     }
@@ -617,15 +583,16 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
         time.show(now, player.length());
         if (list != null && subtitles != null) {
             int i = subtitles.last(now - delay);
-            if (i != line) {
+            if (i != line || fresh) {
                 int old = line;
                 line = i;
                 if (old >= 0) list.changed(old);
                 if (i >= 0) list.changed(i);
-                if (i >= 0 && System.currentTimeMillis() - touched > LEFT_ALONE) {
+                if (i >= 0 && (fresh || System.currentTimeMillis() - touched > LEFT_ALONE)) {
                     // A few lines of what comes next stay in sight.
                     list.row(Math.min(i + 3, subtitles.count() - 1));
                     list.row(i);
+                    fresh = false;
                 }
             }
         }
@@ -688,16 +655,8 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
             by(LEAP);
         } else if (p.same(Press.second(Press.Key.X))) {
             over();
-        } else if (p.is(Press.Key.START)) {
-            if (desk.one) bars(!bars);
-            else dark(true);
-        } else if (p.is(Press.Key.SELECT)) {
-            if (desk.one) {
-                if (!bars) bars(true);
-                lists();
-            } else {
-                tabs.turn();
-            }
+        } else if (p.is(Press.Key.START) && !one()) {
+            dark(true);
         } else {
             return super.press(p);
         }
@@ -707,20 +666,14 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
     @Override
     protected List<Hints.Hint> hints(boolean second) {
         if (second) return Hints.of("L1/R1", "1 minute back, on", "X", "Start over");
-        boolean one = desk != null && desk.one;
-        return Hints.of("X", "Play, pause", "L1/R1", "Film before, next", "Y", "Menu", "Select", "Lists", "Start", one ? bars ? "Hide controls" : "Show controls" : "Darken");
+        List<Hints.Hint> all = hintsWith("X", "Play, pause", "L1/R1", "Film before, next", "Y", "Menu");
+        if (!one()) all.addAll(Hints.of("Start", "Darken"));
+        return all;
     }
 
     @Override
     protected View first(boolean second) {
-        return desk != null && (second || desk.one && bars) ? toggle : view;
-    }
-
-    @Override
-    protected boolean back() {
-        if (desk == null || !desk.one || bars) return true;
-        bars(true);
-        return false;
+        return desk != null && (second || one() && bars) ? toggle : view;
     }
 
     // Its life.
@@ -730,10 +683,9 @@ final class FilmScreen extends FileScreen implements Player.Watcher, Session.Ord
         Work.never(ticks);
         Work.never(night);
         if (view != null) view.setPlayer(null);
+        super.detach();
         view = null;
-        desk = null;
         stage = null;
-        tabs = null;
         list = null;
         shade = null;
         isDark = false;

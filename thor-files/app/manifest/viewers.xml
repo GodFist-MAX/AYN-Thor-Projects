@@ -13,6 +13,13 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
+        <!-- Draws PDF files. It has no permission and sees nothing but the one file that it is handed. -->
+        <service
+            android:name=".view.PdfService"
+            android:exported="false"
+            android:isolatedProcess="true"
+            android:process=":pdf" />
+
         <!-- What a tap on the music's notification starts. It only brings the app to the front. -->
         <activity
             android:name=".view.MusicActivity"

@@ -12,7 +12,6 @@ import android.widget.TextView;
 import dev.thorfiles.app.Deck;
 import dev.thorfiles.app.Opening;
 import dev.thorfiles.app.Pick;
-import dev.thorfiles.app.Screen;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.Kind;
@@ -40,7 +39,7 @@ import java.util.List;
 import java.util.Objects;
 
 /** The music that plays: its cover and words on top, its controls and the list below. It goes on without this screen. */
-final class MusicScreen extends Screen {
+final class MusicScreen extends DeskScreen {
     private static final long TICK = 200, STEP = 10_000, LEFT_ALONE = 6_000;
     private static final String SONGS = "songs", OPTIONS = "options";
     private static final int[] SLEEPS = {0, 15, 30, 45, 60, 90, -1};
@@ -50,19 +49,15 @@ final class MusicScreen extends Screen {
     private final Music music = Music.get();
     private final Runnable watcher = this::show, ticks = this::tick;
     private StopSwitch looking;
-    private boolean bars = true, lists = true;
-    private String tab;
     private long touched;
 
-    private Desk desk;
     private FrameLayout stage;
     private CoverView cover;
-    private TextView big, from, small, smallNote;
+    private TextView big, from;
     private LinearLayout words;
     private ScrollView verses;
     private Timeline time;
     private Btn toggle, shuffle, repeat;
-    private Tabs tabs;
     private Lines songs;
     private Subtitles lyrics;
     private Song shown;
@@ -74,6 +69,7 @@ final class MusicScreen extends Screen {
     MusicScreen(Opening what) {
         if (open != null) open.close();
         open = this;
+        lists = true;
         music.watch(watcher);
         music.seen(true);
         if (what == null || what.state != null) {
@@ -117,9 +113,7 @@ final class MusicScreen extends Screen {
         there = false;
         stage = new FrameLayout(k.context);
         stage.setBackgroundColor(k.look.ground);
-        tabs = new Tabs(low, id -> tab = id);
-        desk = new Desk(low, top, bottom, stage, bar(low, bottom == null), tabs.view);
-        arrange();
+        desk(low, top, bottom, stage, controls(low, bottom == null));
         show();
     }
 
@@ -145,23 +139,13 @@ final class MusicScreen extends Screen {
         return l;
     }
 
-    private View bar(Kit k, boolean one) {
-        small = k.text(one ? Type.HEAD : Type.TITLE, "");
-        smallNote = k.text(Type.NOTE, "", k.look.dim);
+    private View controls(Kit k, boolean one) {
         time = new Timeline(k, (v, done) -> music.seek(v, done));
         toggle = k.mainButton(Icons.PLAY, "Play", music::toggle);
         shuffle = k.iconButton(Icons.SHUFFLE, "Play them in any order", () -> music.setShuffle(!music.queue.shuffle()));
         repeat = k.iconButton(Icons.REPEAT, "Repeat", this::repeat);
-        LinearLayout keys = k.line(k.grow(shuffle), k.grow(k.iconButton(Icons.PREVIOUS, "The song before", music::previous)), k.gap(4), k.grow(toggle), k.gap(4),
-                k.grow(k.iconButton(Icons.NEXT, "The next song", music::next)), k.grow(repeat));
-        ((LinearLayout.LayoutParams) toggle.getLayoutParams()).weight = 2.2f;
-        if (one) {
-            keys.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f));
-            return k.pad(k.column(time.view, k.pad(k.line(k.grow(k.column(small, smallNote)), k.gap(8), keys, k.gap(8),
-                    k.iconButton(Icons.LIST, "Songs and options", this::lists), k.iconButton(Icons.FULL_SCREEN, "Hide the controls", () -> bars(false))), 14, 0)), 0, 4);
-        }
-        LinearLayout head = k.pad(k.column(k.line(k.grow(small), k.iconButton(Icons.MORE, "Menu", this::menu)), smallNote), 14, 8);
-        return k.column(head, time.view, k.pad(keys, 10, 2));
+        return bar(k, one, time.view, keys(k, toggle, Arrays.asList(shuffle, k.iconButton(Icons.PREVIOUS, "The song before", music::previous)),
+                Arrays.asList(k.iconButton(Icons.NEXT, "The next song", music::next), repeat)), null, k.iconButton(Icons.MORE, "Menu", this::menu));
     }
 
     private void repeat() {
@@ -180,23 +164,6 @@ final class MusicScreen extends Screen {
             default:
                 throw new IllegalStateException();
         }
-    }
-
-    private void lists() {
-        lists = !lists;
-        arrange();
-    }
-
-    private void bars(boolean on) {
-        bars = on;
-        arrange();
-        changed();
-    }
-
-    private void arrange() {
-        if (desk == null) return;
-        desk.show(bars, lists);
-        fullScreen(desk.one && !bars);
     }
 
     /** Brings everything on the displays up to date. */
@@ -221,10 +188,10 @@ final class MusicScreen extends Screen {
         toggle.icon(playing ? Icons.PAUSE : Icons.PLAY).label(playing ? "Pause" : "Play").enabled(s != null);
         shuffle.on(music.queue.shuffle());
         repeat.on(music.queue.repeat() != PlayQueue.Repeat.OFF).badge(music.queue.repeat() == PlayQueue.Repeat.ONE ? "1" : null);
-        small.setText(s == null ? "No music" : s.name());
-        smallNote.setText(s == null ? "" : music.problem() != null ? music.problem() : note(s));
-        smallNote.setTextColor(music.problem() != null ? k.look.bad : k.look.dim);
-        smallNote.setVisibility(smallNote.length() == 0 ? View.GONE : View.VISIBLE);
+        name.setText(s == null ? "No music" : s.name());
+        note.setText(s == null ? "" : music.problem() != null ? music.problem() : note(s));
+        note.setTextColor(music.problem() != null ? k.look.bad : k.look.dim);
+        note.setVisibility(note.length() == 0 ? View.GONE : View.VISIBLE);
         if (s != null) {
             big.setText(s.name());
             from.setText(music.problem() != null ? music.problem() : s.from());
@@ -437,22 +404,12 @@ final class MusicScreen extends Screen {
             by(-STEP);
         } else if (p.same(Press.second(Press.Key.R1))) {
             by(STEP);
-        } else if (p.is(Press.Key.START)) {
-            if (!desk.one) return false;
-            bars(!bars);
-        } else if (p.is(Press.Key.SELECT)) {
-            if (!desk.one) {
-                tabs.turn();
-            } else {
-                if (!bars) bars(true);
-                lists();
-            }
         } else if (p.is(Press.Key.Y)) {
             // A row of the list has a menu of its own.
             if (songs != null && songs.hasFocus()) return false;
             menu();
         } else {
-            return false;
+            return super.press(p);
         }
         return true;
     }
@@ -460,13 +417,12 @@ final class MusicScreen extends Screen {
     @Override
     protected List<Hints.Hint> hints(boolean second) {
         if (second) return Hints.of("L1/R1", "10 seconds back, on");
-        return desk != null && desk.one ? Hints.of("X", "Play, pause", "L1/R1", "Song before, next", "Y", "Menu", "Select", "Lists", "Start", bars ? "Hide controls" : "Show controls")
-                : Hints.of("X", "Play, pause", "L1/R1", "Song before, next", "Y", "Menu", "Select", "Lists");
+        return hintsWith("X", "Play, pause", "L1/R1", "Song before, next", "Y", "Menu");
     }
 
     @Override
     protected View first(boolean second) {
-        return desk != null && (second || desk.one) && music.on() ? toggle : null;
+        return desk != null && (second || one()) && music.on() ? toggle : null;
     }
 
     @Override
@@ -501,10 +457,9 @@ final class MusicScreen extends Screen {
     @Override
     protected void detach() {
         Work.never(ticks);
-        desk = null;
+        super.detach();
         stage = null;
         songs = null;
-        tabs = null;
     }
 
     @Override
