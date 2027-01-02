@@ -57,14 +57,6 @@ public final class Trash {
             this.was = was;
             this.deleted = deleted;
         }
-
-        /**
-         * From when on the days count that it has been here, or -1. While the clock is behind, as after an empty battery,
-         * everything is deleted long ago. The numbers of jobs never go back, so then the number is closer to the truth.
-         */
-        public long since() {
-            return deleted < 0 ? -1 : Math.max(deleted, maker(item.path));
-        }
     }
 
     /** The trash folder of a volume. */
@@ -178,12 +170,21 @@ public final class Trash {
             List<FileItem> files = Reach.all(s, bundle.path, halt);
             Set<String> used = new HashSet<>();
             for (FileItem i : files) {
-                if (!i.folder) continue;
-                if (empty(s, i.path, halt)) Reach.delete(s, i.path, halt);
-                else used.add(i.name + FROM);
+                if (i.folder && (!empty(s, i.path, halt) || !deleted(s, i.path, halt))) used.add(i.name + FROM);
             }
             for (FileItem i : files) if (!i.folder && !used.contains(i.name)) Reach.delete(s, i.path, halt);
-            if (used.isEmpty()) Reach.delete(s, bundle.path, halt);
+            if (used.isEmpty()) deleted(s, bundle.path, halt);
+        }
+    }
+
+    /** Deletes a folder that looks empty. Where a server hides files, it stays: an old file may lie in it that no list shows. */
+    private static boolean deleted(FileSource s, String folder, Halt halt) throws IOException {
+        try {
+            Reach.delete(s, folder, halt);
+            return true;
+        } catch (SourceException e) {
+            if (e.kind != SourceException.Kind.UNSUPPORTED && e.kind != SourceException.Kind.EXISTS) throw e;
+            return false;
         }
     }
 

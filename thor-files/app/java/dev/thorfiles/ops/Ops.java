@@ -407,12 +407,12 @@ public final class Ops {
         }
         all.removeIf(p -> p.why.note());
         if (old.kind == Job.Kind.MOVE) all.replaceAll(p -> whole(old, p));
-        Set<String> tried = new HashSet<>();
-        for (Problem p : all) tried.add(p.source + "\n" + p.path);
+        Set<String> paths = new HashSet<>(), tried = new HashSet<>();
+        for (Problem p : all) paths.add(p.source + "\n" + p.path);
         for (Problem p : all) {
             if (p.path == null) return again(old);
             // What is in a folder that is tried again is tried again with it.
-            if (!tried.remove(p.source + "\n" + p.path) || inside(p, all)) continue;
+            if (!tried.add(p.source + "\n" + p.path) || inside(p, paths)) continue;
             boolean made = old.kind == Job.Kind.NEW_FOLDER || old.kind == Job.Kind.NEW_FILE;
             Way way = made ? Way.made(p.source, p.path) : p.to == null ? Way.of(p.source, p.path) : Way.of(p.source, p.path).to(p.toSource, p.to);
             List<Entry.Keeper> keepers = keepers(old, p, o);
@@ -442,8 +442,8 @@ public final class Ops {
         return p;
     }
 
-    private static boolean inside(Problem p, List<Problem> all) {
-        for (Problem q : all) if (q != p && q.path != null && q.source.equals(p.source) && !q.path.equals(p.path) && FilePath.isIn(q.path, p.path)) return true;
+    private static boolean inside(Problem p, Set<String> paths) {
+        for (String up = FilePath.parent(p.path); up != null; up = FilePath.parent(up)) if (paths.contains(p.source + "\n" + up)) return true;
         return false;
     }
 
@@ -546,6 +546,17 @@ public final class Ops {
     public synchronized Job job(long id) {
         for (Job j : jobs) if (j.id == id) return j;
         return null;
+    }
+
+    /** The one that this job tries again or takes back, or null. */
+    private Job before(Job job) {
+        return job(job.order.again != 0 ? job.order.again : job.order.undoes);
+    }
+
+    private History history(Job job) throws IOException {
+        History h = History.of(job);
+        for (Job j = before(job); j != null; j = before(j)) h.after(job, j);
+        return h;
     }
 
     /** What the undo button takes back: the last thing that the user did and didn't take back yet. Null: nothing. */
@@ -914,7 +925,7 @@ public final class Ops {
     private void end(Job job, Job.State end) {
         exit(job);
         news.flush();
-        Job old = job(job.order.again != 0 ? job.order.again : job.order.undoes);
+        Job old = before(job);
         // An undo that could not do anything leaves the job as it was, and the user can try again.
         if (old != null && job.order.again == 0 && end.ended() && !job.effects() && !complete(end, job)) old.undoneBy(0);
         if (old != null && job.order.again != 0 && nothing(job, end)) old.retriedBy(0);
@@ -963,7 +974,7 @@ public final class Ops {
             job.access(access);
             History history;
             try {
-                history = History.of(job);
+                history = history(job);
             } catch (IOException e) {
                 job.problem(Problem.Why.OTHER, 0, null, 0, null, null);
                 return Job.State.FAILED;
@@ -971,6 +982,7 @@ public final class Ops {
             Ground ground = new Ground(job, access, history);
             Runner runner = new Runner(job, access, ground, history, this);
             boolean again = history.started();
+            runner.broken = job.plan.ready();
             Job.State end;
             try {
                 prepare(job, access, ground, history, runner);
@@ -1049,7 +1061,7 @@ public final class Ops {
             new Planner(job, access, ground, before).plan();
             return;
         }
-        Job old = job(job.order.again != 0 ? job.order.again : job.order.undoes);
+        Job old = before(job);
         if (old == null) throw new Problem.Trouble(Problem.Why.NOT_FOUND);
         synchronized (old.lock) {
             if (job.order.again != 0) {
@@ -1092,7 +1104,7 @@ public final class Ops {
                 if (!job.alive) takeTurn(job);
             }
             try (Access access = new Access(job.order.sources, options)) {
-                History history = History.of(job);
+                History history = history(job);
                 Runner runner = new Runner(job, access, new Ground(job, access, history), history, this);
                 boolean over = end || job.quiet() || state.ended() || history.ended();
                 tidyUp(job, runner, history, over);

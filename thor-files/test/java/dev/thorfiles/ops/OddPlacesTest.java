@@ -195,6 +195,20 @@ public final class OddPlacesTest {
         w.close();
     }
 
+    /** On servers, names can be written in another way than UTF-8. What can't be read of them comes as half a letter. */
+    @Test
+    public void namesThatNobodyCanRead() throws Exception {
+        w.a.file("/in/latin-\udce4.txt", "1", 1000).file("/in/\ud83d\ude00.txt", "2", 2000);
+        w.b.folder("/out").fat = true;
+        Map<String, String> before = w.tree();
+        Job job = done(w.ops.move(a, list("/in"), b, "/out"));
+        is("b/out/in/latin-_.txt=1, b/out/in/\ud83d\ude00.txt=2");
+        Check.same(0, job.failed());
+        Check.same(1, job.notes(), World.story(job));
+        undo(job, before);
+        w.close();
+    }
+
     @Test
     public void bigAndSmallLettersOnACard() throws Exception {
         w.a.file("/in/Saves/1", "1", 1000).file("/in/saves/1", "2", 2000).file("/in/A", "3", 3000).file("/in/a", "4", 4000);
@@ -323,6 +337,31 @@ public final class OddPlacesTest {
     }
 
     // Servers
+
+    /** Where a server hides files, folders stay, also the empty ones in its trash. No job waits for those. */
+    @Test
+    public void aServerThatHidesFiles() throws Exception {
+        for (int point = 0, points = 0; point <= points; point++) {
+            World w = new World();
+            w.a.file("/in/f", "new", 1000).file("/in/.g", "new", 2000);
+            w.b.file("/out/f", "old", 1000).file("/out/.g", "old", 2000).can(Can.FAR).hides = true;
+            w.b.tellsPart = false; // Such a place cleans up after itself.
+            Map<String, String> before = w.tree();
+            if (point > 0) w.script.at(point, () -> w.b.offline = true);
+            Job job = w.ops.copy(w.a.id(), list("/in/f", "/in/.g"), w.b.id(), "/out");
+            w.until(() -> job.state() == Job.State.OFFLINE || !job.alive);
+            if (point == 0) points = w.script.points();
+            w.b.offline = false;
+            w.ops.poke();
+            String when = "a break at point " + point + " of " + points;
+            Check.same(Job.State.DONE, w.finish(job).state(), when + World.story(job));
+            Check.same("a/in/.g=new, a/in/f=new, b/out/.g=new, b/out/f=new", w.files(), when);
+            Check.same(Job.State.DONE, w.finish(w.ops.undo(job)).state(), when + World.story(w));
+            Check.same(before, w.tree(), when + World.story(w));
+            Check.same(Collections.emptyList(), w.bin(), when + World.story(w));
+            w.close();
+        }
+    }
 
     @Test
     public void manySmallFilesToAServer() throws Exception {

@@ -118,7 +118,7 @@ final class Undo {
             case MOVED:
                 // What came out of the trash goes there again, but not into the place that it had: that may be gone.
                 if (r.code == Record.ITEM && Trash.holds(r.from)) add(new Entry(Entry.Act.TRASH).from(r.b, r.to));
-                else add(new Entry(Entry.Act.MOVE).from(r.b, r.to).to(r.code == Record.ITEM ? r.a : r.b, r.from));
+                else add(back(new Entry(Entry.Act.MOVE).from(r.b, r.to).to(r.code == Record.ITEM ? r.a : r.b, r.from), r));
                 break;
             case TRASHED:
                 if (r.code == Record.GIVEN) {

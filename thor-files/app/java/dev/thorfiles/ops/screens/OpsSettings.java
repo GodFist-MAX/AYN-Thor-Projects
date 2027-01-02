@@ -39,7 +39,7 @@ final class OpsSettings implements SettingsPage {
         f.link(Icons.CLOCK, "Tasks", "What runs, what came of it, and the way back", () -> Tasks.open(null));
         f.head("Deleting");
         f.toggle(Hub.prefs(), Hub.ASK, false, "Ask before something goes into the trash", "Undo brings it back in any case.");
-        f.choice(Hub.prefs(), Hub.DAYS, "0", "The trash keeps files", "On this device and its cards. The days only count while Android sets the time by itself", Hub::expire,
+        f.choice(Hub.prefs(), Hub.DAYS, "0", "The trash keeps files", "On this device and its cards. FileDeck counts the days itself, with the time from the network. Without it, everything stays", Hub::expire,
                 "0", "Until you empty it", "7", "For a week", "30", "For 30 days", "90", "For 90 days");
         f.link(Icons.TRASH, "Open the trash", "Bring files back, or delete them for good", () -> Deck.openTool(Bin.ID));
         f.head("Notifications");

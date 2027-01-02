@@ -1,5 +1,6 @@
 package dev.thorfiles.ops;
 
+import dev.thorfiles.fs.Can;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.FileSource;
@@ -295,6 +296,20 @@ final class Planner {
     /** To another place, or as a copy: every file by itself. Returns false if something is left out, which the user is told. */
     private boolean tree(int a, FileItem item, int b, String to, FileItem there, boolean root, Entry.Act act, int depth) throws IOException {
         FileSource s = access.get(a);
+        if (item.size < 0 && item.modified < 0 && !item.folder && !item.link && !s.can().contains(Can.FAR)) {
+            // Its folder couldn't look at it, as while a card is being pulled out. It may even be a folder itself.
+            String path = item.path;
+            try {
+                item = Reach.stat(s, path, halt);
+                if (item == null) throw trouble(Problem.Why.NOT_FOUND);
+            } catch (IOException | RuntimeException y) {
+                halt.rest();
+                IOException x = access.judge(y, s, halt);
+                if (root || Problem.blocks(Problem.why(x))) throw x;
+                job.problem(Problem.why(x), a, path, b, to, Problem.detail(x));
+                return false;
+            }
+        }
         Entry e = with(new Entry(act).from(a, item.path).to(b, to), item, there, root);
         if (item.link && !behind(s, item, e)) {
             job.problem(Problem.Why.LINK, a, item.path, b, to, null);

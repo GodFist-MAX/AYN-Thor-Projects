@@ -14,6 +14,7 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -51,6 +52,11 @@ final class MemorySource implements FileSource {
     boolean noCase;
     /** Refuses the names that an SD card refuses. */
     boolean fat;
+    /**
+     * Leaves everything with a dot at its start out of its lists, as some web servers do. They would delete it along with
+     * its folder, so the app keeps every folder there.
+     */
+    boolean hides;
     /** Sets times in steps of two seconds, as a card does. */
     boolean coarse;
     /** In bytes. */
@@ -62,6 +68,10 @@ final class MemorySource implements FileSource {
     volatile IOException fault;
     /** Paths that can't be deleted, moved or read. */
     final Set<String> stuck = new HashSet<>(), unreadable = new HashSet<>();
+    /** What a damaged card can't read the name of. Its folder leaves that out without an error, and takes it along when it is deleted. */
+    final Set<String> hidden = new HashSet<>();
+    /** What its folder lists without size and date, because nobody can look at it. Right after that, the place is gone. */
+    final Set<String> unseen = new HashSet<>();
     /** Why those can't be read. */
     SourceException.Kind bad = SourceException.Kind.DENIED;
     /** Names of files that get other bytes than they were given, as on a broken card. */
@@ -83,6 +93,8 @@ final class MemorySource implements FileSource {
     boolean tellsNotes = true;
     /** How many jobs keep it from locking itself, and how often a file was opened to read it. */
     final AtomicInteger busy = new AtomicInteger(), opened = new AtomicInteger();
+    /** How many bytes were read from it. */
+    final AtomicInteger taken = new AtomicInteger();
     /** What went away with a call of its own: into the trash of the place, or for good. */
     final List<String> trashed = Collections.synchronizedList(new ArrayList<>()), deleted = Collections.synchronizedList(new ArrayList<>());
     private final Map<String, Binned> trash;
@@ -262,7 +274,11 @@ final class MemorySource implements FileSource {
         pass();
         synchronized (this) {
             Node n = find(path);
-            return n == null ? null : item(path, n);
+            if (unseen.contains(path)) {
+                offline = true;
+                throw bad(SourceException.Kind.DAMAGED, path);
+            }
+            return n == null || hidden.contains(path) ? null : item(path, n);
         }
     }
 
@@ -275,7 +291,10 @@ final class MemorySource implements FileSource {
             if (n == null) throw bad(SourceException.Kind.NOT_FOUND, folder);
             if (n.kids == null) throw bad(SourceException.Kind.UNSUPPORTED, folder);
             if (unreadable.contains(folder)) throw bad(bad, folder);
-            for (Node k : n.kids.values()) all.add(item(folder.equals("/") ? "/" + k.name : folder + "/" + k.name, k));
+            for (Node k : n.kids.values()) {
+                String path = FilePath.join(folder, k.name);
+                if (!hidden.contains(path) && !(hides && k.name.startsWith("."))) all.add(unseen.contains(path) ? new FileItem(path, false, false, -1, -1) : item(path, k));
+            }
         }
         for (FileItem i : all) {
             stop.check();
@@ -318,6 +337,7 @@ final class MemorySource implements FileSource {
             int n = (int) Math.min(to.remaining(), b.length - at);
             to.put(b, (int) at, n);
             at += n;
+            taken.addAndGet(n);
             return n;
         }
 
@@ -365,6 +385,7 @@ final class MemorySource implements FileSource {
         if (n == null || n.kids == null) throw bad(SourceException.Kind.NOT_FOUND, path);
         String name = FilePath.name(path);
         if (fat) for (int i = 0; i < name.length(); i++) if ("\"*:<>?\\|".indexOf(name.charAt(i)) >= 0) throw bad(SourceException.Kind.BAD_NAME, path);
+        if (fat && !StandardCharsets.UTF_8.newEncoder().canEncode(name)) throw bad(SourceException.Kind.BAD_NAME, path);
         return n;
     }
 
@@ -557,9 +578,12 @@ final class MemorySource implements FileSource {
             Node n = find(path);
             if (n == null) throw bad(SourceException.Kind.NOT_FOUND, path);
             if (stuck.contains(path)) throw bad(SourceException.Kind.DENIED, path);
-            if (n.kids != null && !n.kids.isEmpty()) throw bad(SourceException.Kind.EXISTS, path);
+            if (hides && n.kids != null && !FileSink.isPart(n.name) && n.kids.values().stream().allMatch(k -> k.name.startsWith("."))) {
+                throw bad(SourceException.Kind.UNSUPPORTED, path);
+            }
+            if (n.kids != null) for (Node k : n.kids.values()) if (!hidden.contains(FilePath.join(path, k.name))) throw bad(SourceException.Kind.EXISTS, path);
             take(path, n);
-            if (n.kids == null) used -= n.data.length;
+            used -= size(n);
             deleted.add(path);
         }
         pass(stop);

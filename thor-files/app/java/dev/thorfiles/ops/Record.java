@@ -24,7 +24,7 @@ final class Record {
         MADE,
         /** A finished copy at "to". */
         WROTE,
-        /** Renamed inside one source. */
+        /** Renamed inside one source. The text is what it is a copy of, after the number of the source, if an undo put it into the trash. */
         MOVED,
         /**
          * The original of a checked copy is deleted: together with WROTE, a move between two places. The text is what the
@@ -42,7 +42,7 @@ final class Record {
         FAILED,
         /** Something for the user to read at the end. */
         TOLD,
-        /** A folder and everything in it is done. The code is its entry. */
+        /** A folder and everything in it is done. The code is its entry, and the size is 1 if something in it stays where it is. */
         CLOSED,
         /** The user ended the job. */
         ENDED,
@@ -50,7 +50,9 @@ final class Record {
          * The copy at "to" has the same content as "from", which stays until all of its folder goes at once. The size is the
          * number of bytes, "modified" the time of the copy, and "before" the one of the original.
          */
-        CHECKED
+        CHECKED,
+        /** The place "a" has said that it is damaged. From then on, its folders stay. */
+        DAMAGED
     }
 
     /** What WILL_MOVE, MOVED and TRASHED are about: the item itself, what was at its target before, or a finished copy that gets its name. */

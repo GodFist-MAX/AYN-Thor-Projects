@@ -181,10 +181,10 @@ final class ConflictBox extends Overlay {
             switch (c) {
                 case KEEP_BOTH: b = q.coming.item.folder ? k.button(null, "Keep both", run) : k.mainButton(null, "Keep both", run); break;
                 case MERGE: b = k.mainButton(null, "Put them together", run); break;
-                case REPLACE: b = q.forever ? k.dangerButton(null, "Replace", run) : k.button("Replace", run); break;
+                case REPLACE: b = replace(k, "Replace", run); break;
                 case SKIP: b = k.button("Skip", run); break;
-                case NEWER: b = k.button(large ? "Replace older" : "Replace older ones", run); break;
-                case DIFFERENT: b = k.button(large ? "Replace different" : "Replace different ones", run); break;
+                case NEWER: b = replace(k, large ? "Replace older" : "Replace older ones", run); break;
+                case DIFFERENT: b = replace(k, large ? "Replace different" : "Replace different ones", run); break;
                 case STOP: b = k.flatButton(null, "Stop", run); break;
                 default: continue;
             }
@@ -193,6 +193,10 @@ final class ConflictBox extends Overlay {
         }
         extras();
         return f;
+    }
+
+    private Btn replace(Kit k, String label, Runnable run) {
+        return q.forever ? k.dangerButton(null, label, run) : k.button(label, run);
     }
 
     /** These two only make sense for several files. */

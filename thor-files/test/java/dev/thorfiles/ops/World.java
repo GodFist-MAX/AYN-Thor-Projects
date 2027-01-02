@@ -12,8 +12,10 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -205,6 +207,17 @@ final class World {
             s.each((path, data, time) -> {
                 if (!trash(path)) all.put(name + path, data == null ? "folder" : text(data) + " @" + (time > 1L << 40 ? "now" : time));
             });
+        }
+        return all;
+    }
+
+    /** "a" and "b": where a job found damage, so that the folders and the trash there stay as they are. */
+    Set<String> damaged() throws IOException {
+        Set<String> all = new HashSet<>();
+        for (Job j : ops.jobs()) {
+            History h = History.of(j);
+            if (h.damaged(j.order.sources.indexOf(a.id()))) all.add("a");
+            if (h.damaged(j.order.sources.indexOf(b.id()))) all.add("b");
         }
         return all;
     }

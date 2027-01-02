@@ -3,11 +3,16 @@ package dev.thorfiles.ops;
 import dev.thorfiles.fs.Can;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
+import dev.thorfiles.fs.FileSource;
 import dev.thorfiles.fs.Space;
 import dev.thorfiles.fs.StoppedException;
 
 import java.io.IOException;
 import java.util.ArrayDeque;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 
 /** Works through a plan, several small files at once where that helps, and deals with what goes wrong on the way. */
 final class Runner extends Steps {
@@ -18,6 +23,8 @@ final class Runner extends Steps {
     private static final long SMALL_FAR = 4 << 20, SMALL_HERE = 256 << 10;
     /** After so many failures in a row, something bigger is wrong. */
     private static final int STREAK = 25;
+    /** How often one step may lose its place before it is given up. */
+    private static final int MOST_LOST = 5;
 
     /** One thread at a time deals with what stops them all. The others notice by this number that it is solved. */
     private final Object trouble = new Object();
@@ -25,6 +32,8 @@ final class Runner extends Steps {
     private Choice full, locked;
     private int streak, patience = STREAK;
     private long small = SMALL_HERE;
+    /** Since the plan was made, a place was gone for a while, or the app itself. */
+    boolean broken;
 
     Runner(Job job, Access access, Ground ground, History history, Ops ops) {
         super(job, access, ground, history, ops);
@@ -58,6 +67,7 @@ final class Runner extends Steps {
                     if (!e.remove) f.keep();
                     done(f);
                 } else if (history.done(i)) {
+                    if (up != null && history.keeps(i)) up.keep();
                     count(e);
                     if (e.opens()) skip(in);
                 } else if (e.opens()) {
@@ -77,6 +87,64 @@ final class Runner extends Steps {
                 }
             }
             crew.finish();
+        }
+        if (broken && job.kind == Job.Kind.COPY) missing();
+    }
+
+    /**
+     * When a card slips out while its folders are counted, the list of one of them can end too early, and nobody says so. Then
+     * the copy would miss files without a word. A move finds them by itself, because its folder isn't empty.
+     */
+    private void missing() throws IOException {
+        Map<Integer, String> made = new HashMap<>();
+        Set<String> told = new HashSet<>();
+        job.log.read(r -> {
+            if (r.type == Record.Type.MADE) made.put(r.entry, r.to);
+            if (r.type == Record.Type.VOID) made.remove(r.entry);
+        });
+        History.told(job, p -> told.add(p.source + p.path));
+        ArrayDeque<String> open = new ArrayDeque<>();
+        ArrayDeque<Set<String>> planned = new ArrayDeque<>();
+        try (Plan.Reader in = job.plan.new Reader()) {
+            for (Entry e; (e = in.next()) != null; ) {
+                if (e.act == Entry.Act.END) {
+                    missing(e, open.pop(), planned.pop(), told);
+                    continue;
+                }
+                if (!planned.isEmpty()) planned.peek().add(e.from);
+                if (!e.opens()) continue;
+                String to = made.get(in.index());
+                if (to == null) {
+                    in.leaveFolder();
+                } else {
+                    open.push(to);
+                    planned.push(new HashSet<>());
+                }
+            }
+        }
+    }
+
+    private void missing(Entry e, String to, Set<String> planned, Set<String> told) throws IOException {
+        for (int lost = 1; ; lost++) {
+            FileSource s = null;
+            try {
+                halt.rest();
+                s = access.get(e.a);
+                // A server sends the whole list or says that it couldn't.
+                if (s.can().contains(Can.FAR) || stat(s, e.from) == null) return;
+                for (FileItem i : Reach.children(s, e.from, halt)) {
+                    if (planned.contains(i.path) || !told.add(s.id() + i.path)) continue;
+                    tell(Problem.Why.NOT_LISTED, e.a, i.path, e.b, FilePath.join(to, i.name), null);
+                }
+                return;
+            } catch (IOException | RuntimeException x) {
+                if (x instanceof StoppedException || halt.stopped()) throw new StoppedException();
+                IOException y = access.judge(x, s, halt);
+                if (Problem.away(Problem.why(y)) && lost < MOST_LOST && solve(y, null, solved)) continue;
+                // Nobody knows what is in it, so it has to be looked at once more.
+                if (told.add(job.order.sources.get(e.a) + e.from)) tell(Problem.why(y), e.a, e.from, e.b, to, Problem.detail(y));
+                return;
+            }
         }
     }
 
@@ -125,6 +193,7 @@ final class Runner extends Steps {
     private boolean tried(int i, Entry e, OpenFolder up, Step step) throws IOException {
         IOException reason = null;
         boolean clean = history.begun(i), dirty = false;
+        int lost = 0;
         while (true) {
             int seen = solved;
             boolean cleaning = false;
@@ -154,8 +223,15 @@ final class Runner extends Steps {
                 // Another thread has seen that it was gone, and has waited until it was back.
                 if (Problem.odd(y) && solved != seen) y = Access.gone(y);
                 clean = true;
-                history.open(i).refused = !Problem.unknown(y);
-                if (Problem.blocks(Problem.why(y)) && solve(y, e, seen)) continue;
+                History.Open o = history.open(i);
+                o.refused = !Problem.unknown(y);
+                if (o.wrote) {
+                    o.broken = true;
+                    o.hash = null;
+                }
+                // A bad spot can take its card down each time. The other files don't have to wait for that one forever.
+                boolean again = Problem.why(y) != Problem.Why.OFFLINE || cleaning || ++lost < MOST_LOST;
+                if (again && Problem.blocks(Problem.why(y)) && solve(y, e, seen)) continue;
                 if (reason == null) reason = y;
                 if (cleaning) {
                     dirty = true;
@@ -221,6 +297,7 @@ final class Runner extends Steps {
     private void waitFor(IOException x) throws IOException {
         long since = System.currentTimeMillis(), wait = ops.options.firstWait;
         Job.State before = job.plainState();
+        broken |= before != Job.State.COUNTING;
         ops.exit(job);
         job.state(Job.State.OFFLINE);
         access.idle(true);

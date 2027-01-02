@@ -1,6 +1,6 @@
 package dev.thorfiles.ops.screens;
 
-import android.provider.Settings;
+import android.os.SystemClock;
 
 import dev.thorfiles.app.Deck;
 import dev.thorfiles.app.Prefs;
@@ -17,11 +17,13 @@ import dev.thorfiles.fs.Stop;
 import dev.thorfiles.ops.Job;
 import dev.thorfiles.ops.Ops;
 import dev.thorfiles.ops.Trash;
+import dev.thorfiles.ops.TrashAge;
 import dev.thorfiles.ui.Icons;
 import dev.thorfiles.ui.Work;
 
 import java.io.File;
 import java.io.IOException;
+import java.time.DateTimeException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -30,14 +32,13 @@ public final class Hub {
     /** Settings: compare each copy with its original, how many jobs copy at the same time, ask before the trash, and how long it keeps files. */
     static final String CHECK = "check", AT_ONCE = "at_once", ASK = "ask", DAYS = "days";
 
-    private static final long SOON = 60_000, DAY = 24 * 3_600_000;
-    /** A device whose battery was empty thinks that it is 1970. What was deleted then isn't old. */
-    private static final long NO_CLOCK = 1_577_836_800_000L;
+    private static final long SOON = 60_000, HOUR = 3_600_000, DAY = 24 * HOUR;
     private static final Runnable EXPIRE = Hub::expire;
 
     /** Set while the engine itself tells the app what to forget. It knows that already. */
     private static final ThreadLocal<Boolean> OWN = new ThreadLocal<>();
     private static Ops ops;
+    private static TrashAge age;
 
     private Hub() {
     }
@@ -53,7 +54,9 @@ public final class Hub {
     }
 
     private static Ops make() {
-        Ops o = new Ops(new File(Deck.context().getFilesDir(), "ops"));
+        File home = new File(Deck.context().getFilesDir(), "ops");
+        Ops o = new Ops(home);
+        age = new TrashAge(home);
         o.remover(Hub::remove);
         o.listen(new Ops.Listener() {
             @Override
@@ -116,17 +119,20 @@ public final class Hub {
     /** Deletes what has been in the trash of the device and its cards for longer than the user wants. Never anything by itself. */
     static void expire() {
         Work.never(EXPIRE);
-        long days = Long.parseLong(prefs().text(DAYS, "0")), now = System.currentTimeMillis();
+        long days = Long.parseLong(prefs().text(DAYS, "0")), now;
         if (days <= 0) return;
+        try {
+            now = SystemClock.currentNetworkTimeClock().millis();
+        } catch (DateTimeException e) {
+            // Nobody but the network can say what time it is. The device's own clock can be set.
+            Work.later(HOUR, EXPIRE);
+            return;
+        }
         Work.later(DAY, EXPIRE);
-        // Somebody has set the clock by hand, such as ahead for a game. Then it can't tell how long something has been there.
-        if (Settings.Global.getInt(Deck.context().getContentResolver(), Settings.Global.AUTO_TIME, 0) == 0) return;
         List<FileSource> volumes = new ArrayList<>(Volumes.all());
         Work.run(stop -> {
             List<Trash.Item> old = new ArrayList<>();
-            for (FileSource s : volumes) {
-                for (Trash.Item i : Trash.list(s, "/", stop)) if (i.since() > NO_CLOCK && i.since() < now - days * DAY) old.add(i);
-            }
+            for (FileSource s : volumes) old.addAll(age.over(s.id(), Trash.list(s, "/", stop), now, days * DAY));
             return old;
         }, old -> {
             if (!old.isEmpty()) ops().expire(old);

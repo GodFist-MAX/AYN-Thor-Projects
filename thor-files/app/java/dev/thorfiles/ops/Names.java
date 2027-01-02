@@ -55,8 +55,9 @@ public final class Names {
     public static String safe(String name) {
         StringBuilder b = new StringBuilder(name);
         for (int i = 0; i < b.length(); i++) {
-            char c = b.charAt(i);
-            if (c < ' ' || c == '/' || ODD.indexOf(c) >= 0) b.setCharAt(i, '_');
+            int c = b.codePointAt(i);
+            if (c > 0xffff) i++;
+            else if (c < ' ' || c == '/' || ODD.indexOf(c) >= 0 || Character.isSurrogate((char) c)) b.setCharAt(i, '_');
         }
         for (int i = b.length() - 1; i >= 0 && (b.charAt(i) == '.' || b.charAt(i) == ' '); i--) b.setCharAt(i, '_');
         if (b.length() == 0) return "_";

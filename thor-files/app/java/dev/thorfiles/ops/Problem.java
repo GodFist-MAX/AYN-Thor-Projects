@@ -35,6 +35,8 @@ public final class Problem {
          * is still there.
          */
         NOT_WHOLE,
+        /** It is in a folder that was copied, but not in the plan: it is new, or the folder's list was cut short by a card that came out. */
+        NOT_LISTED,
         OTHER,
 
         /** Only for information: another file came to this name in the meantime, so both are there now. */
@@ -60,7 +62,9 @@ public final class Problem {
         /** Only for information: this copy may not be the same as its original any more, so it went to the trash and not away for good. */
         NOT_SAME,
         /** As NOT_SAME, but only because comparing the two would take long. The title of the undo says where it is. */
-        UNREAD;
+        UNREAD,
+        /** Only for information: this place is damaged, so the folders that were emptied there are still there. */
+        FOLDERS_STAY;
 
         /** Nothing is missing and nothing has to be tried again. */
         public boolean note() {

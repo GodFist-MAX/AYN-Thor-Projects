@@ -5,6 +5,7 @@ import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FileSource;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.util.Locale;
 
 /** What everything that works on one job shares. {@link Repair}, {@link Steps} and {@link Runner} build on each other. */
@@ -28,6 +29,9 @@ abstract class Desk {
         this.ops = ops;
         progress = job.progress;
         halt = job.halt;
+        access.onDamage(i -> {
+            if (!history.damaged(i)) log(new Record(Record.Type.DAMAGED, -1).from(i, null));
+        });
     }
 
     void log(Record r) throws IOException {
@@ -76,6 +80,39 @@ abstract class Desk {
 
     static Problem.Trouble trouble(Problem.Why why) {
         return new Problem.Trouble(why);
+    }
+
+    /**
+     * Linux leaves out of a FAT32 folder what it can't read, and deletes it with the folder, as if that were empty. So once a
+     * place has said that it is damaged, no folder of it goes any more. The user hears of that once.
+     */
+    synchronized boolean stays(int source) throws IOException {
+        if (!history.damaged(source)) return false;
+        if (!history.staying(source)) tell(Problem.Why.FOLDERS_STAY, source, null, source, null, null);
+        return true;
+    }
+
+    /** Opens a file of this job. What goes wrong with it is about its own place, and not about the one that the bytes go to. */
+    Reading read(FileSource s, String path, Halt.Call call) throws IOException {
+        try {
+            return new Reading(s, path, call) {
+                @Override
+                int read(ByteBuffer to) throws IOException {
+                    try {
+                        return super.read(to);
+                    } catch (IOException x) {
+                        throw of(s, x);
+                    }
+                }
+            };
+        } catch (IOException x) {
+            throw of(s, x);
+        }
+    }
+
+    private IOException of(FileSource s, IOException x) throws IOException {
+        halt.rest();
+        return access.judge(x, s, halt);
     }
 
     FileItem stat(FileSource s, String path) throws IOException {

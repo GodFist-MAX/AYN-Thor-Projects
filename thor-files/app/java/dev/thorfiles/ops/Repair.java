@@ -65,8 +65,6 @@ abstract class Repair extends Desk {
         if (o.blank()) return;
         if (o.wrote) {
             if (o.deleting && stat(access.get(o.a), o.original) == null) log(new Record(Record.Type.GONE, o.entry).last());
-            o.broken = true;
-            o.hash = null;
             return;
         }
         FileSource b = access.get(o.b);
@@ -205,11 +203,6 @@ abstract class Repair extends Desk {
         if (!o.wrote) return;
         FileSource a = access.get(o.a), b = access.get(o.b);
         FileItem original = stat(a, o.original);
-        if (original != null && o.deleting && vanishes(a, b)) {
-            // Its deletion may have begun with its bytes, so only the copy is sure to be whole.
-            remove(o.a, original, b);
-            original = null;
-        }
         if (original == null) log(new Record(Record.Type.GONE, o.entry).last());
         else discard(o);
     }
@@ -220,7 +213,7 @@ abstract class Repair extends Desk {
         FileItem made = stat(b, o.copy);
         if (written(made, o)) {
             FileItem original = stat(a, o.original);
-            if (original != null && unchanged(original, o) && (!o.broken || equal(a, original, b, made))) delete(b, o.copy);
+            if (original != null && unchanged(original, o) && (!o.broken || same(a, original, b, made))) delete(b, o.copy);
             else outdated(o.b, o.copy);
         }
         putBack(o);
@@ -296,7 +289,7 @@ abstract class Repair extends Desk {
 
     /** After something left a trash: the folder that only held it goes as well. Nothing depends on that. */
     void tidy(FileSource s, String path) throws IOException {
-        if (!Trash.holds(path)) return;
+        if (!Trash.holds(path) || history.damaged(access.number(s))) return;
         try {
             Trash.tidy(s, FilePath.parent(path), halt);
         } catch (IOException e) {
@@ -315,7 +308,7 @@ abstract class Repair extends Desk {
 
     private void unused(int source, String path, Set<String> seen) throws IOException {
         FileSource s = access.get(source);
-        if (Ground.keeps(s)) return;
+        if (Ground.keeps(s) || history.damaged(source)) return;
         String volume = s.volume(path);
         for (long maker : new long[] {job.id, job.order.undoes, Trash.maker(path)}) {
             if (maker > 0 && seen.add(source + volume + "\n" + maker)) Trash.sweep(s, volume, maker, halt);
@@ -379,7 +372,7 @@ abstract class Repair extends Desk {
         MessageDigest sum = sha();
         byte[] buffer = buffers.get();
         ByteBuffer to = ByteBuffer.wrap(buffer);
-        try (Halt.Call call = halt.call(); Reading in = new Reading(s, path, call)) {
+        try (Halt.Call call = halt.call(); Reading in = read(s, path, call)) {
             while (true) {
                 halt.rest();
                 to.clear();
@@ -391,11 +384,28 @@ abstract class Repair extends Desk {
         }
     }
 
+    /** Whether two files have the same content for sure. What can't be read hasn't. For big ones, the progress shows how far that is. */
+    boolean same(FileSource a, FileItem x, FileSource b, FileItem y) throws IOException {
+        boolean big = y.size > ops.options.compared;
+        if (big) {
+            progress.counted(0, 0, 2 * y.size);
+            progress.checking(true);
+        }
+        try {
+            return big ? equal(a, x, b, y, progress::check) : equal(a, x, b, y);
+        } catch (IOException e) {
+            halt.rest();
+            IOException why = access.judge(e, null, halt);
+            if (Problem.blocks(Problem.why(why))) throw why;
+            return false;
+        }
+    }
+
     boolean equal(FileSource a, FileItem x, FileSource b, FileItem y) throws IOException {
         return equal(a, x, b, y, n -> { });
     }
 
-    boolean equal(FileSource a, FileItem x, FileSource b, FileItem y, Count count) throws IOException {
+    private boolean equal(FileSource a, FileItem x, FileSource b, FileItem y, Count count) throws IOException {
         if (x.folder || !x.link && x.size >= 0 && y.size >= 0 && x.size != y.size) return false;
         return Arrays.equals(sum(a, x.path, count), sum(b, y.path, count));
     }

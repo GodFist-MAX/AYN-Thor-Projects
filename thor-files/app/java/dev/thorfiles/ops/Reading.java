@@ -12,7 +12,7 @@ import java.nio.channels.SeekableByteChannel;
  * A file that is only read. What came out of it is right even if closing it fails afterwards, as it does now and then in
  * Android's shared storage.
  */
-final class Reading implements Closeable {
+class Reading implements Closeable {
     private final SeekableByteChannel in;
 
     Reading(FileSource s, String path, Stop stop) throws IOException {

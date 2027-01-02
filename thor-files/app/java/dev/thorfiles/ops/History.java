@@ -108,6 +108,10 @@ final class History {
     private final Brought brought = new Brought();
     /** What came back from the trash of its place. */
     private final Set<String> restored = new HashSet<>();
+    /** Folders in which something stays where it is. */
+    private final BitSet kept = new BitSet();
+    /** The sources that are damaged, and those of them whose folders stay, as the user knows. */
+    private final BitSet damaged = new BitSet(), staying = new BitSet();
     /** The folder that was completed last. */
     private Folder closed;
     private boolean worked, started, ended;
@@ -119,7 +123,10 @@ final class History {
         History h = new History();
         job.clearProblems();
         job.log.read(h::add);
-        for (Open o : h.open.values()) o.lost = o.copy != null && !o.wrote && o.part == null;
+        for (Open o : h.open.values()) {
+            o.lost = o.copy != null && !o.wrote && o.part == null;
+            o.broken = o.wrote;
+        }
         told(job, job::problem);
         return h;
     }
@@ -150,7 +157,10 @@ final class History {
                 return;
             case STARTED: started = true; return;
             case ENDED: ended = true; return;
-            case TOLD: return;
+            case TOLD:
+                if (r.text.equals(Problem.Why.FOLDERS_STAY.name())) staying.set(r.a);
+                return;
+            case DAMAGED: damaged.set(r.a); return;
             case WILL_COPY: {
                 Open o = open(r.entry);
                 o.a = r.a;
@@ -277,6 +287,7 @@ final class History {
             case CLOSED:
                 closed = folders.remove(r.code);
                 done.set(r.code);
+                if (r.size == 1) kept.set(r.code);
                 break;
             default: break;
         }
@@ -338,6 +349,11 @@ final class History {
         return i >= 0 && i < last;
     }
 
+    /** Whether this entry, which is done, has left something where it is. */
+    synchronized boolean keeps(int entry) {
+        return failed.get(entry) || skipped.get(entry) || kept.get(entry);
+    }
+
     synchronized Brought.Part brought(long first) {
         return brought.since(first);
     }
@@ -346,6 +362,23 @@ final class History {
     synchronized boolean restored(int source, String path) {
         for (String p = path; p != null; p = FilePath.parent(p)) if (restored.contains(source + p)) return true;
         return false;
+    }
+
+    synchronized boolean damaged(int source) {
+        return source >= 0 && damaged.get(source);
+    }
+
+    /** Whether the user knows that the folders of this source stay. */
+    synchronized boolean staying(int source) {
+        return staying.get(source);
+    }
+
+    /** A job that goes on from this one works with the same places. */
+    void after(Job job, Job earlier) throws IOException {
+        earlier.log.read(r -> {
+            int i = r.type == Record.Type.DAMAGED ? job.order.sources.indexOf(earlier.order.sources.get(r.a)) : -1;
+            if (i >= 0) add(new Record(Record.Type.DAMAGED, -1).from(i, null));
+        });
     }
 
     /** Whether anything in the log can be taken back. */

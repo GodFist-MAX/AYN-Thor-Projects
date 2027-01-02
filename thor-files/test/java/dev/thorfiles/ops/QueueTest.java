@@ -122,8 +122,7 @@ public final class QueueTest {
         Question q = asking[0].question();
         asking[0].answer(q, Choice.STOP, false);
         asking[0].answer(q, Choice.GO_ON, false);
-        w.rest();
-        Check.that(!w.ops.jobs().contains(asking[0]), "stopped before anything happened, so nobody needs to see it");
+        w.until(() -> !w.ops.jobs().contains(asking[0])); // It stopped before anything happened, so nobody needs to see it.
         w.close();
     }
 

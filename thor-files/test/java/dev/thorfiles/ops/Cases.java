@@ -10,6 +10,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
@@ -90,8 +91,11 @@ final class Cases {
                 Check.same(Job.State.DONE, undo.state(), when + World.story(w));
             }
             TreeSet<String> lost = w.lost();
-            as(without(lost), w, when);
-            boolean clean = w.trash().isEmpty() || !lost.isEmpty() || leaves || w.nameless();
+            Set<String> damaged = w.damaged();
+            Map<String, String> wanted = without(lost), now = w.tree();
+            now.keySet().removeIf(p -> now.get(p).equals("folder") && !before.containsKey(p) && damaged.contains(p.substring(0, 1)));
+            if (!wanted.equals(now)) Check.same(wanted, now, when + World.story(w));
+            boolean clean = w.bin().isEmpty() && w.trash().stream().allMatch(p -> damaged.contains(p.substring(0, 1))) || !lost.isEmpty() || leaves || w.nameless();
             Check.that(clean, when + ": something stays in the trash: " + w.trash() + World.story(w));
         }
 

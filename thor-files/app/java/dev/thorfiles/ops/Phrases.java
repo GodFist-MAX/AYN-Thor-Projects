@@ -252,6 +252,9 @@ public final class Phrases {
 
     /** One sentence about one item, for the user. */
     public static String why(Problem p) {
+        if (p.why == Problem.Why.FOLDERS_STAY) {
+            return placeName(p.source) + " has damaged spots. Its folders stay, because they may hold files that it no longer shows. Copying from there is safer than moving.";
+        }
         return why(p.why, p.to, p.detail);
     }
 
@@ -279,13 +282,14 @@ public final class Phrases {
             case CHECK_FAILED: return "The copy wasn't the same as the original, so it was deleted again. The original is still there.";
             case INTO_ITSELF: return "A folder can't go into itself.";
             case LINK: return "It is a link, and a link can't go to another place.";
-            case LAST_COPY: return "No other copy is left, so this one stays.";
+            case LAST_COPY: return "Maybe no other copy is left, so this one stays.";
             case ORIGINAL_STAYS: return "It was copied, but the original couldn't be deleted. Both are there now.";
             case HOLDS_TRASH: return "The trash lies in this folder, so it stays.";
             case TOO_DEEP: return "It lies in too many folders inside each other.";
             case NO_TRASH: return "There is no trash in this place, so it stays.";
             case NO_FOLDER: return "The folder that it was in isn't there any more, so it stays in the trash.";
             case NOT_WHOLE: return "Not everything in the folder could be copied, so all of it is still there.";
+            case NOT_LISTED: return "It wasn't in the list when the task began, so it wasn't copied. Try again to copy it.";
             case KEPT_BOTH: return "Something else has this name now, so both are there.";
             case KEPT_CHANGED: return "It was changed since then, or its original was, so it stays as it is.";
             case ALREADY_GONE: return "It wasn't there any more.";

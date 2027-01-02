@@ -79,7 +79,7 @@ final class Entry {
     boolean there, thereFolder;
     long thereSize = -1, thereModified = -1;
     List<Keeper> keepers;
-    /** RESTORE: what the place calls it. */
+    /** RESTORE: what the place calls it. MOVE: what it is a copy of, after the number of the source, if an undo put it into the trash. */
     String note;
     /** UNCOPY and RESTORE: GIVEN or CARRIED if they take back such a move. SAME: as in the record CHECKED. */
     int code;
