@@ -72,7 +72,7 @@ final class Crumbs extends Drawn implements PadView {
     /** Null while the places show. */
     void set(Spot folder) {
         all.clear();
-        for (Spot s = folder; s != null; s = s.up()) all.add(new Part(s.name(), s));
+        for (Spot s = folder; s != null; s = Closed.up(s)) all.add(new Part(s.name(), s));
         Collections.reverse(all);
         for (int i = 0; i + 1 < all.size(); i++) all.get(i).next = all.get(i + 1).spot.path;
         if (all.isEmpty()) all.add(new Part("Places", null));

@@ -79,7 +79,7 @@ final class Tab {
     private void leave(Spot from) {
         gone = from;
         Work.run(stop -> {
-            for (Spot s = from.up(); s != null; s = s.up()) {
+            for (Spot s = Closed.up(from); s != null; s = Closed.up(s)) {
                 Spot held = s.hold();
                 try {
                     FileItem i = held.source.stat(held.path, stop);
@@ -181,7 +181,8 @@ final class Tab {
         return new Visit(spot, place);
     }
 
-    void go(Spot to, String item) {
+    void go(Spot folder, String item) {
+        Spot to = Closed.reach(folder);
         if (to.equals(spot)) {
             wanted = item;
             changed();
@@ -195,8 +196,14 @@ final class Tab {
         show(to, true);
     }
 
+    /** A folder that Android keeps closed may be open now. */
+    void tryClosed() {
+        if (listing != null && listing.problem() != null && !Closed.reach(spot).equals(spot)) show(spot, true);
+    }
+
     /** Null shows the places. */
-    private void show(Spot to, boolean asks) {
+    private void show(Spot folder, boolean asks) {
+        Spot to = folder == null ? null : Closed.reach(folder);
         Listing old = listing;
         spot = to;
         marked.clear();
@@ -213,19 +220,19 @@ final class Tab {
     /** False at the very top. */
     boolean up() {
         if (spot == null) return false;
-        Spot up = spot.up();
+        Spot up = Closed.up(spot);
         if (up == null) {
             places();
             return true;
         }
-        Spot from = FilePath.parent(spot.path) == null ? spot.source.inside() : spot;
+        String from = Closed.pathIn(up, FilePath.parent(spot.path) == null ? spot.source.inside() : spot);
         // Going up right after going down leads to where the list was.
         if (!back.isEmpty() && up.equals(back.peek().spot)) {
             back();
-            wanted = from.path;
+            wanted = from;
             return true;
         }
-        go(up, from.path);
+        go(up, from);
         return true;
     }
 

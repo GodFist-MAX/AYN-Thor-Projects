@@ -165,8 +165,8 @@ final class PaneModel implements Pane, Tab.Owner {
     void goUpTo(Spot folder) {
         String from = null;
         for (Spot s = spot(), up; s != null && from == null; s = up) {
-            up = s.up();
-            if (folder.equals(up)) from = (FilePath.parent(s.path) == null ? s.source.inside() : s).path;
+            up = Closed.up(s);
+            if (folder.equals(up)) from = Closed.pathIn(up, FilePath.parent(s.path) == null ? s.source.inside() : s);
         }
         go(folder, from);
     }

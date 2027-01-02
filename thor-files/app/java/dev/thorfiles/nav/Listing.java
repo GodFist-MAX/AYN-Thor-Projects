@@ -2,6 +2,7 @@ package dev.thorfiles.nav;
 
 import android.os.SystemClock;
 
+import dev.thorfiles.app.Access;
 import dev.thorfiles.app.Deck;
 import dev.thorfiles.fs.Events;
 import dev.thorfiles.fs.FileItem;
@@ -116,7 +117,8 @@ final class Listing {
 
     // Reading.
 
-    private void soon() {
+    /** Reads the folder again in a moment. */
+    void soon() {
         if (!open) return;
         if (loading) {
             waiting = true;
@@ -145,6 +147,10 @@ final class Listing {
         Predicate<FileItem> keep = filter;
         Collection<FileItem> before = all;
         reading = Work.run(stop -> {
+            // Without it Android shows the folders and hides the files, which looks as if they were gone.
+            if (folder.source.file("/") != null && !Access.has()) {
+                throw new SourceException(SourceException.Kind.DENIED, Deck.name() + " isn't allowed to see the files.");
+            }
             FileSource s = source;
             if (s == null) {
                 s = Sources.hold(folder.source);

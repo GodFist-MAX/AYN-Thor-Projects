@@ -10,6 +10,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import dev.thorfiles.app.Access;
+import dev.thorfiles.app.Action;
 import dev.thorfiles.app.Deck;
 import dev.thorfiles.app.Pick;
 import dev.thorfiles.app.Place;
@@ -31,6 +32,7 @@ import dev.thorfiles.ui.Icons;
 import dev.thorfiles.ui.Kit;
 import dev.thorfiles.ui.Lines;
 import dev.thorfiles.ui.Menu;
+import dev.thorfiles.ui.Press;
 import dev.thorfiles.ui.Say;
 import dev.thorfiles.ui.Stage;
 import dev.thorfiles.ui.Texts;
@@ -48,6 +50,7 @@ import java.util.function.Predicate;
 /** One pane on the display: its tabs, where it is, and what is there. */
 final class PaneView extends LinearLayout implements FileRows.Taps, Crumbs.Taps, TabStrip.Taps {
     private static final long SLOW = 350;
+    private static final Press COPY = Press.second(Press.Key.A);
 
     private final Kit k;
     private final PaneModel pane;
@@ -152,6 +155,11 @@ final class PaneView extends LinearLayout implements FileRows.Taps, Crumbs.Taps,
     /** What has the focus while nothing else does: the files, or the button that stands in their place. */
     View target() {
         return stateButton != null ? stateButton : list;
+    }
+
+    /** Whether this is the list and a message with a button stands in its place. */
+    boolean isCovered(View v) {
+        return v == list && stateButton != null;
     }
 
     /** Goes to the first name that starts like this, or else to one that has it in it. */
@@ -269,8 +277,8 @@ final class PaneView extends LinearLayout implements FileRows.Taps, Crumbs.Taps,
     private static int way(Spot from, Spot to) {
         if (to == null) return -1;
         if (from == null) return 1;
-        for (Spot s = to.up(); s != null; s = s.up()) if (s.equals(from)) return 1;
-        for (Spot s = from.up(); s != null; s = s.up()) if (s.equals(to)) return -1;
+        for (Spot s = Closed.up(to); s != null; s = Closed.up(s)) if (s.equals(from)) return 1;
+        for (Spot s = Closed.up(from); s != null; s = Closed.up(s)) if (s.equals(to)) return -1;
         return 0;
     }
 
@@ -332,7 +340,8 @@ final class PaneView extends LinearLayout implements FileRows.Taps, Crumbs.Taps,
     private void counted(Tab t, Listing l) {
         int marked = t.marked.size();
         if (marked == 0) {
-            count.label(l.loaded() || rows.count() > 0 ? Texts.count(rows.count(), "item", "items") : "").on(false);
+            boolean known = l.problem() == null && l.loaded() || rows.count() > 0;
+            count.label(known ? Texts.count(rows.count(), "item", "items") : "").on(false);
             return;
         }
         long size = size(t.marked());
@@ -403,12 +412,16 @@ final class PaneView extends LinearLayout implements FileRows.Taps, Crumbs.Taps,
         Exception e = l.problem();
         if (e != null) {
             SourceException.Kind kind = Deck.canSolve(spot.source, e) ? SourceException.kind(e) : null;
-            if (kind == SourceException.Kind.LOCKED) {
+            Note way = SourceException.kind(e) == SourceException.Kind.DENIED ? Closed.advice(spot) : null;
+            if (way != null) {
+                state("closed " + way.text, Icons.LOCK, "This folder is closed", way.text, way.button == null ? null : k.mainButton(Icons.KEY, way.button, way.run));
+            } else if (kind == SourceException.Kind.LOCKED) {
                 state("locked", Icons.LOCK, "Locked", Say.why(e), k.mainButton(Icons.UNLOCK, "Unlock", () -> retry(e)));
             } else if (kind == SourceException.Kind.SIGN_IN) {
                 state("sign in", Icons.KEY, "You are signed out", Say.why(e), k.mainButton(Icons.KEY, "Sign in", () -> retry(e)));
             } else {
-                state("problem " + e.getMessage(), Icons.WARNING, "This folder can't be shown", Say.why(e), k.mainButton(Icons.REFRESH, "Try again", () -> retry(e)));
+                boolean away = SourceException.kind(e) == SourceException.Kind.OFFLINE;
+                state("problem " + e.getMessage(), away ? Icons.PLUG : Icons.WARNING, away ? "Not connected" : "This folder can't be shown", Say.why(e), k.mainButton(Icons.REFRESH, "Try again", () -> retry(e)));
             }
         } else if (!l.loaded()) {
             noState();
@@ -419,8 +432,21 @@ final class PaneView extends LinearLayout implements FileRows.Taps, Crumbs.Taps,
             state("hidden", Icons.EYE_OFF, "Only hidden files", Texts.count(l.count(), "name starts", "names start") + " with a dot.",
                     k.button(Icons.EYE, "Show them", () -> pane.home.view(spot, t.mode().hidden(true))));
         } else {
-            state("empty", Icons.FOLDER_LINES, "Empty folder", null, null);
+            empty();
         }
+    }
+
+    /** What can be done with an empty folder: put something in. */
+    private void empty() {
+        Pick p = pane.pickFolder();
+        Btn make = null;
+        boolean copies = false;
+        for (Action a : Registry.get().actions()) {
+            if (make == null && a.group() == Action.Group.MAKE && a.fits(p)) make = k.button(a.icon, a.label(p), () -> a.start(pane.pickFolder()));
+            copies |= COPY.same(a.button());
+        }
+        copies &= p.can(Can.WRITE);
+        state("empty " + copies + (make != null), Icons.FOLDER_LINES, "Empty folder", copies ? COPY.text() + " in the other pane copies files here." : null, make);
     }
 
     private void retry(Exception e) {

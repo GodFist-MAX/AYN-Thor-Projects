@@ -482,7 +482,7 @@ public final class Lines extends ViewGroup implements PadView {
             v.setOnClickListener(x -> adapter.click(s.index));
             v.setOnLongClickListener(x -> {
                 held = s.index;
-                if (x instanceof Row && ((Row) x).downOnIcon() || x instanceof Tile && ((Tile) x).downOnMark()) adapter.holdIcon(s.index);
+                if (x instanceof Drawn && ((Drawn) x).downOnPart()) adapter.holdIcon(s.index);
                 else adapter.hold(s.index);
                 return true;
             });

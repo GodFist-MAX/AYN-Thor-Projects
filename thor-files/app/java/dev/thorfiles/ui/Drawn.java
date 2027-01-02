@@ -5,6 +5,7 @@ import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.os.SystemClock;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewOutlineProvider;
 
@@ -22,6 +23,8 @@ public abstract class Drawn extends View {
     protected final Look look;
     private final float radius;
     private long glowFrom;
+    private Runnable onPart;
+    private boolean downOnPart;
 
     /** The radius in dp is that of the view's corners, for the ring around it. */
     protected Drawn(Kit k, double radius) {
@@ -79,6 +82,49 @@ public abstract class Drawn extends View {
     protected static void dot(Canvas c, float x, float y, float radius, int color) {
         FILL.setColor(color);
         c.drawCircle(x, y, radius, FILL);
+    }
+
+    // A part of it with an action of its own, such as the icon of a row.
+
+    final void onPart(Runnable r) {
+        onPart = r;
+    }
+
+    final boolean hasPart() {
+        return onPart != null;
+    }
+
+    boolean isPart(float x, float y) {
+        return false;
+    }
+
+    /** Whether the finger went down on that part and is still there. */
+    final boolean downOnPart() {
+        return downOnPart;
+    }
+
+    @Override
+    public boolean performLongClick() {
+        boolean taken = super.performLongClick();
+        // The finger that goes up after this is no tap.
+        if (taken) downOnPart = false;
+        return taken;
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent e) {
+        int what = e.getActionMasked();
+        boolean on = onPart != null && isPart(e.getX(), e.getY());
+        if (what == MotionEvent.ACTION_DOWN) downOnPart = on;
+        else if (what == MotionEvent.ACTION_CANCEL || !on) downOnPart = false;
+        if (what != MotionEvent.ACTION_UP || !downOnPart) return super.onTouchEvent(e);
+        downOnPart = false;
+        MotionEvent end = MotionEvent.obtain(e);
+        end.setAction(MotionEvent.ACTION_CANCEL);
+        super.onTouchEvent(end);
+        end.recycle();
+        onPart.run();
+        return true;
     }
 
     @Override

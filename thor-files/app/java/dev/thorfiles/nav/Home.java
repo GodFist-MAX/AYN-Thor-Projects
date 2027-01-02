@@ -23,6 +23,7 @@ import dev.thorfiles.app.Registry;
 import dev.thorfiles.app.Screen;
 import dev.thorfiles.app.Tool;
 import dev.thorfiles.app.Volumes;
+import dev.thorfiles.fs.DeviceSource;
 import dev.thorfiles.fs.Events;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
@@ -85,6 +86,7 @@ public final class Home extends Screen implements Tree.Taps {
         load(first);
         load(second);
         for (PlaceGroup g : groups()) g.listen(this::placesChanged);
+        Volumes.onChange(this::volumesChanged);
         Events.listen(new Events.Listener() {
             @Override
             public void locked(String source) {
@@ -332,8 +334,20 @@ public final class Home extends Screen implements Tree.Taps {
     }
 
     private void placesChanged() {
-        for (PaneModel p : panes()) if (p.view() != null) p.view().fillPlaces();
+        for (PaneModel p : panes()) {
+            p.tab().tryClosed();
+            if (p.view() != null) p.view().fillPlaces();
+        }
         if (tree != null) tree.fill();
+    }
+
+    /** What was open on a card or a drive says that it is gone now, or shows its files again. */
+    private void volumesChanged() {
+        for (PaneModel p : panes()) {
+            for (Tab t : p.tabs) {
+                if (t.listing() != null && t.spot().source instanceof DeviceSource && !t.spot().source.id().equals(Volumes.INTERNAL)) t.listing().soon();
+            }
+        }
     }
 
     /** Also the names of the other tabs can come from a private place. */
@@ -404,6 +418,13 @@ public final class Home extends Screen implements Tree.Taps {
     protected void focusMoved() {
         Stage s = Stages.front();
         View f = s == null ? null : s.focus();
+        // Behind another screen, a message with a button may have taken the place of the list that had the focus.
+        for (PaneModel p : panes()) {
+            if (p.view() != null && f != null && p.view().isCovered(f)) {
+                s.focus(p.view().target());
+                return;
+            }
+        }
         PaneModel now = within(f, first.view()) || tree != null && f == tree.list() ? first : within(f, second.view()) ? second : front;
         if (now != front) {
             front = now;
@@ -758,7 +779,10 @@ public final class Home extends Screen implements Tree.Taps {
         else if (!inList()) own.addAll(Hints.of("B", "To the files"));
         else if (front.spot() == null) own.addAll(Hints.of("B", "Leave", "R2", "Other pane"));
         else own.addAll(Hints.of("B", front.marked().isEmpty() ? "Up" : "Unmark"));
-        if (front.spot() != null && inList()) own.addAll(Hints.of("X", "Mark", "Y", "Menu", "R2", "Other pane"));
+        if (front.spot() != null && inList()) {
+            if (pick != null && !pick.items.isEmpty()) own.addAll(Hints.of("X", "Mark"));
+            own.addAll(Hints.of("Y", "Menu", "R2", "Other pane"));
+        }
         own.addAll(Hints.of("L2", "More"));
         own.addAll(all);
         return own;

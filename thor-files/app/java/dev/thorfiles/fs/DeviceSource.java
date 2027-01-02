@@ -38,6 +38,8 @@ public final class DeviceSource implements FileSource {
         Closeable watch(File folder, Runnable changed) throws IOException;
     }
 
+    /** What a file on a card with FAT32 can hold at most. */
+    private static final long MOST_ON_FAT = 0xFFFFFFFFL;
     /** Characters that Windows' file systems, and with them Android's shared storage, don't have in names. */
     private static final String ODD = "\"*:<>?\\|\u007f";
 
@@ -45,7 +47,6 @@ public final class DeviceSource implements FileSource {
     private final Path root;
     private final Watcher watcher;
     private final Set<Can> can;
-    private final long biggestFile;
 
     public DeviceSource(String id, String name, File root, Watcher watcher) {
         this.id = id;
@@ -55,23 +56,22 @@ public final class DeviceSource implements FileSource {
         EnumSet<Can> c = EnumSet.of(Can.WRITE, Can.MOVE, Can.SET_TIME, Can.SPACE);
         if (watcher != null) c.add(Can.WATCH);
         can = Collections.unmodifiableSet(c);
-        biggestFile = biggestFile("/mnt/media_rw/" + root.getName());
     }
 
     /**
-     * A card with FAT32 holds no file of 4 GB or more. Android shows cards through a layer of its own that doesn't say
-     * so, but the card itself is in the list of what is mounted.
+     * Android shows cards through a layer of its own that doesn't say what file system they have, but the card itself is
+     * in the list of what is mounted.
      */
-    private static long biggestFile(String card) {
+    private boolean isFat() {
         try {
             for (String line : Files.readAllLines(Paths.get("/proc/self/mounts"), StandardCharsets.ISO_8859_1)) {
                 String[] f = line.split(" ");
-                if (f.length > 2 && f[1].equals(card)) return f[2].equals("vfat") || f[2].equals("msdos") ? 0xFFFFFFFFL : -1;
+                if (f.length > 2 && f[1].equals("/mnt/media_rw/" + root.getFileName())) return f[2].equals("vfat") || f[2].equals("msdos");
             }
         } catch (IOException ignored) {
             // Not known, then.
         }
-        return -1;
+        return false;
     }
 
     @Override
@@ -177,7 +177,7 @@ public final class DeviceSource implements FileSource {
                 online();
                 throw new SourceException(SourceException.Kind.NO_SPACE, "There isn't enough room on " + name + " for " + quoted(path) + ".");
             }
-            if (biggestFile > 0 && size > biggestFile) {
+            if (size > MOST_ON_FAT && isFat()) {
                 throw new SourceException(SourceException.Kind.TOO_BIG, name + " can't hold files of 4 GB or more, and " + quoted(path) + " is that big.");
             }
             if (there == null) tryName(target, path);
@@ -314,11 +314,37 @@ public final class DeviceSource implements FileSource {
         }
     }
 
-    /** After a change of only the case, Android's storage layer doesn't find the new name until the folder is read again. */
-    private static void readAgain(Path folder) throws IOException {
-        try (DirectoryStream<Path> all = Files.newDirectoryStream(folder)) {
-            for (Path ignored : all) Thread.yield();
+    /**
+     * From a.txt to A.txt. Storage that doesn't tell them apart finds the file itself under the new name, so that name
+     * can't be taken first. FAT32 and exFAT report success and keep the old letters. There it takes two steps, over a
+     * name that the user can see in case the second one never comes.
+     */
+    private static void changeLetters(Path from, Path to, boolean folder) throws IOException {
+        Files.move(from, to, StandardCopyOption.ATOMIC_MOVE);
+        if (isListed(to)) return;
+        Path between = to.resolveSibling(to.getFileName() + "~");
+        while (attributes(between) != null) between = between.resolveSibling(between.getFileName() + "~");
+        moveToFree(from, between, folder);
+        try {
+            moveToFree(between, to, folder);
+        } catch (IOException | RuntimeException e) {
+            moveToFree(between, from, folder);
+            throw e;
         }
+    }
+
+    /**
+     * Whether the folder has the name with exactly these letters. Android's storage layer also needs somebody to read
+     * the folder before it finds a name of which only the letters' case is new.
+     */
+    private static boolean isListed(Path p) throws IOException {
+        boolean found = false;
+        try (DirectoryStream<Path> all = Files.newDirectoryStream(p.getParent())) {
+            for (Path one : all) found |= one.getFileName().equals(p.getFileName());
+        } catch (DirectoryIteratorException e) {
+            throw e.getCause();
+        }
+        return found;
     }
 
     /** Writes the folder's list of names to the disk. Without it, a rename can be undone by a dead battery. */
@@ -360,10 +386,8 @@ public final class DeviceSource implements FileSource {
             boolean taken = attributes(b) != null;
             boolean sameFile = taken && Files.isSameFile(a, b);
             if (taken && !sameFile) throw exists(to);
-            // Storage that doesn't tell a from A finds the file itself under the new name, so that can't be taken first.
-            if (sameFile || from.equalsIgnoreCase(to)) Files.move(a, b, StandardCopyOption.ATOMIC_MOVE);
+            if (sameFile || from.equalsIgnoreCase(to)) changeLetters(a, b, what.isDirectory());
             else moveToFree(a, b, what.isDirectory());
-            if (attributes(b) == null) readAgain(b.getParent());
             settle(b.getParent());
             if (!a.getParent().equals(b.getParent())) settle(a.getParent());
         } catch (FileAlreadyExistsException e) {
@@ -408,7 +432,7 @@ public final class DeviceSource implements FileSource {
         online();
         File f = root.toFile();
         long total = f.getTotalSpace();
-        return total <= 0 ? null : new Space(total, f.getUsableSpace(), biggestFile);
+        return total <= 0 ? null : new Space(total, f.getUsableSpace(), isFat() ? MOST_ON_FAT : -1);
     }
 
     @Override
