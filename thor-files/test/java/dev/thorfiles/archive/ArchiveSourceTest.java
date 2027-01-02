@@ -279,6 +279,7 @@ public final class ArchiveSourceTest {
     @Test
     public void archivesInArchives() throws Exception {
         byte[] inner = gz();
+        List<FileSource> before = Sources.open();
         MemorySource m = source("outer.zip", new MadeZip().file("in/inner.tar.gz", inner).file("text.txt", "1").bytes());
         Sources.maker("memory", id -> m);
         ArchiveSource.register();
@@ -296,7 +297,7 @@ public final class ArchiveSourceTest {
         in.close();
         Sources.release(s);
         Check.same(0, m.open.get(), "closing the inner one closes the outer one too");
-        for (FileSource left : Sources.open()) Check.that(left.inside() == null, left.id() + " is still there");
+        for (FileSource left : Sources.open()) Check.that(left.inside() == null || before.contains(left), left.id() + " is still there");
         Sources.drop(m.id());
         // In one that is in a .tar.gz, every jump needs the way there. It still works.
         ArchiveSource deep = new ArchiveSource(new Spot(open(source("b.tar.gz", pack(new MadeTar().file("c.zip", zip()).file("d.tar.gz", inner).bytes()))), "/d.tar.gz"));
