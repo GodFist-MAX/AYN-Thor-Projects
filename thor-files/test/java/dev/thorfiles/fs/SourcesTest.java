@@ -3,104 +3,39 @@ package dev.thorfiles.fs;
 import dev.thorfiles.Check;
 import dev.thorfiles.Test;
 
-import java.io.Closeable;
+import java.io.File;
 import java.io.IOException;
-import java.nio.channels.SeekableByteChannel;
+import java.nio.file.FileSystemException;
+import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.Collections;
-import java.util.Set;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Consumer;
 
 public class SourcesTest {
     private static final AtomicInteger NEXT = new AtomicInteger();
 
     /** Stands for an open archive: it can't be read any more once it is closed. */
-    private static class Archive implements FileSource {
-        private final String id;
+    private static class Archive extends EmptySource {
         private final FileSource parent;
         private final AtomicInteger closed = new AtomicInteger();
 
         Archive(String id, FileSource parent) {
-            this.id = id;
+            super(id, new Spot(parent, "/a.zip"));
             this.parent = parent;
         }
 
         void read() {
-            Check.that(closed.get() == 0, id + " was closed while someone worked with it");
-        }
-
-        @Override
-        public String id() {
-            return id;
-        }
-
-        @Override
-        public Spot inside() {
-            return new Spot(parent, "/a.zip");
+            Check.that(closed.get() == 0, id() + " was closed while someone worked with it");
         }
 
         @Override
         public void close() {
             closed.incrementAndGet();
             if (parent instanceof Archive) Sources.release(parent);
-        }
-
-        @Override
-        public Set<Can> can() {
-            return Collections.emptySet();
-        }
-
-        @Override
-        public FileItem stat(String path, Stop stop) {
-            return null;
-        }
-
-        @Override
-        public void list(String folder, Consumer<FileItem> out, Stop stop) {
-        }
-
-        @Override
-        public SeekableByteChannel open(String path, Stop stop) throws IOException {
-            throw new IOException("nothing in here");
-        }
-
-        @Override
-        public FileSink write(String path, long size, boolean replace, Stop stop) throws IOException {
-            throw new IOException("nothing in here");
-        }
-
-        @Override
-        public void makeFolder(String path, Stop stop) {
-        }
-
-        @Override
-        public void move(String from, String to, Stop stop) {
-        }
-
-        @Override
-        public boolean copyInside(String from, String to, Stop stop) {
-            return false;
-        }
-
-        @Override
-        public void delete(String path, Stop stop) {
-        }
-
-        @Override
-        public void setTime(String path, long modified, Stop stop) {
-        }
-
-        @Override
-        public Space space(String path, Stop stop) {
-            return null;
-        }
-
-        @Override
-        public Closeable watch(String folder, Runnable changed) {
-            return null;
         }
     }
 
@@ -205,5 +140,40 @@ public class SourcesTest {
         Check.that(made.get() > 100, "the archive was opened again and again: " + made.get());
         Check.same(made.get(), closed.get(), "each one that was opened is closed");
         for (FileSource s : Sources.open()) Check.that(!s.id().equals(id), "nothing stays open");
+    }
+
+    private static FileSource keptIn(String id, File folder) {
+        return new EmptySource(id, null) {
+            @Override
+            public File keptIn() {
+                return folder;
+            }
+        };
+    }
+
+    @Test
+    public void findsWhatKeepsItsFilesInAFolder() throws IOException {
+        File top = Check.folder(), vault = new File(top, "a/vault"), other = new File(top, "b");
+        Check.that(new File(vault, "in").mkdirs() && other.mkdirs(), "the folders");
+        File link = new File(other, "link");
+        try {
+            Files.createSymbolicLink(link.toPath(), new File(top, "a").toPath());
+        } catch (FileSystemException e) {
+            // Android's shared storage has no links, but two paths: /sdcard and /storage/emulated/0.
+            link = new File(top, "a").getCanonicalFile();
+        }
+        FileSource one = Sources.put(keptIn(kind + "-1", vault)), two = Sources.put(keptIn(kind + "-2", new File(link, "vault")));
+        FileSource gone = Sources.put(keptIn(kind + "-3", new File(top, "c/vault")));
+        List<FileSource> both = Arrays.asList(one, two);
+        for (File f : new File[] {vault, new File(top, "a"), link}) {
+            List<FileSource> found = Sources.keptIn(f);
+            Check.that(found.containsAll(both), f + " holds both, by whichever path they know it");
+            Check.that(!found.contains(gone), f + " doesn't hold the third one");
+        }
+        Check.that(Sources.keptIn(top).containsAll(Arrays.asList(one, two, gone)), "everything lies in the top folder");
+        for (File f : new File[] {new File(vault, "in"), new File(top, "a/vaul"), new File(top, "a/vault2")}) {
+            Check.that(Collections.disjoint(Sources.keptIn(f), Arrays.asList(one, two, gone)), f + " holds none of them");
+        }
+        for (FileSource s : Arrays.asList(one, two, gone)) Sources.drop(s.id());
     }
 }

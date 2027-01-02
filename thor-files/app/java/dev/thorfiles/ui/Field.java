@@ -11,7 +11,6 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
-import android.view.WindowInsets;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
@@ -255,7 +254,15 @@ public class Field extends LinearLayout implements PadView {
         end(stage(), edit);
         edit.setShowSoftInputOnFocus(true);
         // If another field has taken over, the keyboard is for that one now.
-        if (typing && getWindowInsetsController() != null) getWindowInsetsController().hide(WindowInsets.Type.ime());
+        if (typing) hideKeyboard(edit);
+    }
+
+    /**
+     * Android's keyboard can be on the other display than the field. {@code WindowInsetsController.hide} only reaches the
+     * one on the field's own display.
+     */
+    private static void hideKeyboard(View typed) {
+        typed.getContext().getSystemService(InputMethodManager.class).hideSoftInputFromWindow(typed.getWindowToken(), 0);
     }
 
     final void finish() {
@@ -281,7 +288,7 @@ public class Field extends LinearLayout implements PadView {
             View v = s.findFocus();
             if (!(v instanceof EditText)) continue;
             end(s, v);
-            if (v.getWindowInsetsController() != null) v.getWindowInsetsController().hide(WindowInsets.Type.ime());
+            hideKeyboard(v);
         }
     }
 

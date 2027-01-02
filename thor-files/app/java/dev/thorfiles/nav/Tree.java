@@ -211,7 +211,7 @@ final class Tree extends Lines.Adapter {
 
     private void lock(String source) {
         for (Node n : roots) {
-            if (n.spot == null || !n.spot.source.id().equals(source)) continue;
+            if (n.spot == null || !n.spot.isIn(source)) continue;
             forget(n);
             n.open = false;
         }
