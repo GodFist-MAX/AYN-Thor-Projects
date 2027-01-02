@@ -34,9 +34,19 @@ final class Testing {
     }
 
     private static void test(Spot file, Jobs.Progress progress, Stop stop) throws IOException {
+        Checkup c = read(file, null, false, 0, 0, progress, stop);
+        Work.main(() -> show(file.name(), c));
+    }
+
+    /**
+     * Reads all of an archive. The password is only for one that was just made, and otherwise the user is asked. The
+     * progress goes on from what was done before.
+     */
+    static Checkup read(Spot file, char[] password, boolean hidden, long bytesBefore, long filesBefore, Jobs.Progress progress, Stop stop) throws IOException {
         ArchiveSource a = (ArchiveSource) Sources.hold(ArchiveSource.id(file));
         Closeable busy = a.busy();
         try {
+            if (password != null) a.unlock(password, stop);
             try {
                 Deck.ask(a, () -> {
                     a.list("/", i -> { }, stop);
@@ -47,28 +57,27 @@ final class Testing {
                 if (e.kind != SourceException.Kind.DAMAGED || a.fault() == null) throw e;
             }
             ArchiveSource.Total all = a.total(stop);
-            progress.total(all.bytes, all.files);
-            boolean hidden = a.can().contains(Can.PRIVATE);
+            progress.total(bytesBefore + all.bytes, filesBefore + all.files);
+            boolean nameless = hidden || a.can().contains(Can.PRIVATE);
             Checkup c = new Checkup(a);
             Deck.ask(a, () -> {
                 c.run((bytes, files, path) -> {
-                    progress.done(bytes, files);
-                    if (path != null && !hidden) progress.now(FilePath.name(path));
+                    progress.done(bytesBefore + bytes, filesBefore + files);
+                    if (path != null && !nameless) progress.now(FilePath.name(path));
                 }, stop);
                 return null;
             }, stop);
-            String kind = a.kind(), name = a.name();
-            Work.main(() -> show(name, kind, c));
+            return c;
         } finally {
             busy.close();
             Sources.release(a);
         }
     }
 
-    private static void show(String name, String kind, Checkup c) {
+    static void show(String name, Checkup c) {
         String read = Texts.count(c.files(), "file", "files") + " with " + Texts.size(c.bytes()) + " were read.";
         if (c.bad.isEmpty() && c.fault() == null) {
-            String sums = "tar".equals(kind) ? " A .tar has no checksums for its files, so this only says that nothing is missing." : "";
+            String sums = "tar".equals(c.kind()) ? " A .tar has no checksums for its files, so this only says that nothing is missing." : "";
             new Ask("“" + name + "” is all right").icon(Icons.SHIELD).text(read + sums).main("OK", null).show();
             return;
         }

@@ -63,7 +63,7 @@ final class Unpacking {
         m.show();
     }
 
-    private static boolean writable(Spot s) {
+    static boolean writable(Spot s) {
         return s != null && s.source.can().contains(Can.WRITE);
     }
 

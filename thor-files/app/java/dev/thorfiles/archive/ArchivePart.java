@@ -21,6 +21,8 @@ public final class ArchivePart implements Part {
                 .when(ArchivePart::archives).run(Unpacking::ask));
         r.action(Action.onFolder("archive.unpack-all", "Unpack all of it…", Icons.UNPACK).brief("Unpack").group(Action.Group.TRANSFER)
                 .when(p -> p.source instanceof ArchiveSource).run(Unpacking::ask));
+        r.action(Action.onItems("archive.make", "Make an archive…", Icons.PACK).brief("Pack").group(Action.Group.TRANSFER)
+                .when(p -> !p.items.isEmpty()).run(Making::ask));
         r.action(Action.onItems("archive.test", "Test", Icons.SHIELD).group(Action.Group.MORE)
                 .when(ArchivePart::archives).run(Testing::start));
         r.action(Action.onFolder("archive.test-this", "Test this archive", Icons.SHIELD).brief("Test").group(Action.Group.MORE)

@@ -7,6 +7,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.util.Arrays;
 
 import javax.crypto.Cipher;
@@ -47,21 +48,76 @@ final class Aes {
                             }
                         }
                         int blocks = len + 15 >> 4;
-                        long n = (from >> 4) + 1;
-                        for (int i = 0; i < blocks; i++, n++) {
-                            for (int k = 0; k < 8; k++) counters[i * 16 + k] = (byte) (n >>> 8 * k);
-                            for (int k = 8; k < 16; k++) counters[i * 16 + k] = 0;
-                        }
-                        try {
-                            cipher.update(counters, 0, blocks * 16, counters, 0);
-                        } catch (GeneralSecurityException e) {
-                            throw new IOException(e);
-                        }
+                        count(counters, blocks, (from >> 4) + 1);
+                        turned(cipher, counters, blocks * 16);
                         for (int i = 0; i < len; i++) b[i] ^= counters[i];
                     }
                 };
             }
         };
+    }
+
+    /** A file on its way into a .zip, with a key of its own. What is encrypted goes on from one piece to the next. */
+    static final class Out {
+        private static final SecureRandom RANDOM = new SecureRandom();
+
+        private final byte[] head = new byte[18], counters = new byte[CHUNK];
+        private final Cipher cipher;
+        private final Mac mac;
+        private long block = 1;
+        private int used = CHUNK;
+
+        Out(byte[] password) throws IOException {
+            byte[] salt = new byte[16];
+            RANDOM.nextBytes(salt);
+            byte[] keys = Sha1.keys(password, salt, 1000, 66);
+            System.arraycopy(salt, 0, head, 0, 16);
+            System.arraycopy(keys, 64, head, 16, 2);
+            cipher = cipher("AES/ECB/NoPadding", Arrays.copyOf(keys, 32), null);
+            mac = mac(Arrays.copyOfRange(keys, 32, 64));
+            Arrays.fill(keys, (byte) 0);
+        }
+
+        /** What stands in front of the file: the salt, and two bytes that tell a wrong password. */
+        byte[] head() {
+            return head;
+        }
+
+        void turn(byte[] b, int off, int len) throws IOException {
+            for (int i = off, end = off + len; i < end; ) {
+                if (used == CHUNK) {
+                    count(counters, CHUNK / 16, block);
+                    block += CHUNK / 16;
+                    turned(cipher, counters, CHUNK);
+                    used = 0;
+                }
+                int n = Math.min(end - i, CHUNK - used);
+                for (int k = 0; k < n; k++) b[i + k] ^= counters[used + k];
+                used += n;
+                i += n;
+            }
+            mac.update(b, off, len);
+        }
+
+        /** What stands behind it. */
+        byte[] sum() {
+            return Arrays.copyOf(mac.doFinal(), 10);
+        }
+    }
+
+    private static void count(byte[] to, int blocks, long first) {
+        for (int i = 0; i < blocks; i++, first++) {
+            for (int k = 0; k < 8; k++) to[i * 16 + k] = (byte) (first >>> 8 * k);
+            for (int k = 8; k < 16; k++) to[i * 16 + k] = 0;
+        }
+    }
+
+    private static void turned(Cipher c, byte[] b, int len) throws IOException {
+        try {
+            c.update(b, 0, len, b, 0);
+        } catch (GeneralSecurityException e) {
+            throw new IOException(e);
+        }
     }
 
     /** A .7z: each block is mixed with the one before it. */
@@ -91,11 +147,7 @@ final class Aes {
                             }
                             cipher = cipher("AES/CBC/NoPadding", key, before);
                         }
-                        try {
-                            cipher.update(b, 0, len, b, 0);
-                        } catch (GeneralSecurityException e) {
-                            throw new IOException(e);
-                        }
+                        turned(cipher, b, len);
                         next = from + len;
                     }
                 };

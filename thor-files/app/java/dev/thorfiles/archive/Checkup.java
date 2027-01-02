@@ -37,9 +37,15 @@ public final class Checkup {
     private List<String> files;
     private int next;
     private long bytes;
+    private String kind;
 
     public Checkup(ArchiveSource archive) {
         this.archive = archive;
+    }
+
+    /** What kind of archive it is, such as "zip". */
+    public String kind() {
+        return kind;
     }
 
     /** How many files were looked at. */
@@ -59,6 +65,7 @@ public final class Checkup {
 
     public void run(Way way, Stop stop) throws IOException {
         if (files == null) files = archive.files(stop);
+        kind = archive.kind();
         ByteBuffer b = ByteBuffer.allocate(PIECE);
         for (; next < files.size(); next++) {
             String path = files.get(next);

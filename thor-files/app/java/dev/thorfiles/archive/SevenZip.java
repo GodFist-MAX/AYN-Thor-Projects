@@ -6,8 +6,6 @@ import dev.thorfiles.fs.Stop;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.security.GeneralSecurityException;
-import java.security.MessageDigest;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -21,11 +19,12 @@ import java.util.zip.CRC32;
  * those in front of it in the same group have to be unpacked as well.
  */
 final class SevenZip extends Reader {
-    private static final long COPY = 0, DELTA = 3, LZMA2 = 0x21, LZMA = 0x030101, X86 = 0x03030103, BCJ2 = 0x0303011B, POWER = 0x03030205,
+    static final long COPY = 0, LZMA2 = 0x21, AES = 0x06F10701;
+    private static final long DELTA = 3, LZMA = 0x030101, X86 = 0x03030103, BCJ2 = 0x0303011B, POWER = 0x03030205,
             ITANIUM = 0x03030401, ARM = 0x03030501, THUMB = 0x03030701, SPARC = 0x03030805, PPMD = 0x030401, DEFLATE = 0x040108,
-            DEFLATE_64 = 0x040109, BZIP2 = 0x040202, ZSTANDARD = 0x04F71101, AES = 0x06F10701;
+            DEFLATE_64 = 0x040109, BZIP2 = 0x040202, ZSTANDARD = 0x04F71101;
     /** What a part of the list is about. */
-    private static final int END = 0, HEADER = 1, PROPERTIES = 2, MORE_STREAMS = 3, STREAMS = 4, FILES = 5, PACKED = 6, UNPACKED = 7, SPLIT = 8,
+    static final int END = 0, HEADER = 1, PROPERTIES = 2, MORE_STREAMS = 3, STREAMS = 4, FILES = 5, PACKED = 6, UNPACKED = 7, SPLIT = 8,
             SIZE = 9, SUM = 10, FOLDER = 11, OUT_SIZES = 12, COUNTS = 13, EMPTY = 14, EMPTY_FILE = 15, ANTI = 16, NAMES = 17, MODIFIED = 20,
             ATTRIBUTES = 21, PACKED_HEADER = 23;
     private static final int MOST_CODERS = 32;
@@ -631,7 +630,7 @@ final class SevenZip extends Reader {
 
     @Override
     boolean unlock(char[] password, Stop stop) throws IOException {
-        byte[] p = new String(password).getBytes(StandardCharsets.UTF_16LE);
+        byte[] p = Passwords.wide(password);
         Group g = closed;
         if (g == null && streams != null) {
             for (Group x : streams.groups) if (x.graph.encrypted() && (g == null || x.firstSize < g.firstSize)) g = x;
@@ -744,39 +743,11 @@ final class SevenZip extends Reader {
         return Aes.chain(b, key(salt == 0 ? new byte[0] : Arrays.copyOfRange(p, 2, 2 + salt), rounds, password), vector);
     }
 
-    /** The password is stirred half a million times, so that trying out many takes long. One key serves for the whole archive. */
+    /** One key serves for the whole archive. */
     private byte[] key(byte[] salt, int rounds, byte[] password) throws IOException {
         synchronized (keys) {
             for (Key k : keys) if (k.rounds == rounds && Arrays.equals(k.salt, salt) && Arrays.equals(k.password, password)) return k.key;
-            byte[] key;
-            byte[] one = new byte[salt.length + password.length + 8];
-            System.arraycopy(salt, 0, one, 0, salt.length);
-            System.arraycopy(password, 0, one, salt.length, password.length);
-            if (rounds == 63) {
-                key = Arrays.copyOf(Arrays.copyOf(one, one.length - 8), 32);
-            } else {
-                try {
-                    MessageDigest d = MessageDigest.getInstance("SHA-256");
-                    // Many small pieces at once: each call from Java into the cipher library costs as much as the work itself.
-                    int many = Math.max(1, (64 << 10) / one.length);
-                    byte[] all = new byte[many * one.length];
-                    for (int i = 0; i < many; i++) System.arraycopy(one, 0, all, i * one.length, one.length);
-                    long n = 0, end = 1L << rounds;
-                    while (n < end) {
-                        int k = (int) Math.min(many, end - n);
-                        for (int i = 0; i < k; i++, n++) {
-                            int at = (i + 1) * one.length - 8;
-                            for (int j = 0; j < 8; j++) all[at + j] = (byte) (n >>> 8 * j);
-                        }
-                        d.update(all, 0, k * one.length);
-                    }
-                    key = d.digest();
-                    Passwords.wipe(all);
-                } catch (GeneralSecurityException e) {
-                    throw new IOException(e);
-                }
-            }
-            Passwords.wipe(one);
+            byte[] key = Passwords.stir(salt, rounds, password);
             keys.add(new Key(salt, rounds, password, key));
             return key;
         }
