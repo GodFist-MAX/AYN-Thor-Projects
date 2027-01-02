@@ -13,6 +13,7 @@ import android.os.storage.StorageVolume;
 import android.provider.Settings;
 
 import dev.thorfiles.fs.DeviceSource;
+import dev.thorfiles.fs.LocalTimes;
 import dev.thorfiles.fs.Sources;
 import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.Watches;
@@ -137,6 +138,13 @@ public final class Volumes {
         usb.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
         app.registerReceiver(news, usb);
         look();
+        LocalTimes.start(new File(app.getFilesDir(), "offsets"));
+        app.registerReceiver(new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                LocalTimes.note();
+            }
+        }, new IntentFilter(Intent.ACTION_TIMEZONE_CHANGED));
     }
 
     /** The volumes that are there now. The internal storage comes first. */
