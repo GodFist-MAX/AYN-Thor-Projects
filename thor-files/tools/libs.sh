@@ -75,6 +75,8 @@ while IFS=$'\t' read -r name version address sum license use part; do
         touch "$folder/.done"
       fi
       jars="$(find "$folder" -name '*.jar' | sort)"
+      # Only these two are code for the app. Others, such as lint.jar or one in assets/, are not.
+      jars="$(ls "$folder"/classes.jar "$folder"/libs/*.jar 2>/dev/null || true)"
       if [ "$use" = app ]; then echo "$folder" >> "$NEW/aars.txt"; fi ;;
     *) jars="$file" ;;
   esac
