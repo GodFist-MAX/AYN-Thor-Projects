@@ -110,7 +110,6 @@ public final class DocView extends RollView {
     private Magnifier glass;
     /** With the controller, whole rows are marked: the one where it began, and the one where it is now. */
     private int markFrom = NONE, mark = NONE;
-    private boolean ringed = true;
 
     public DocView(Kit k, Host host) {
         super(k);
@@ -158,6 +157,7 @@ public final class DocView extends RollView {
         type = new Typeset(doc, pictures, paper, letters, em, leading, k.dp(1f), column, full, getResources().getDisplayMetrics().heightPixels * 0.8f);
         place(row, part);
         anew(part);
+        post(this::moved);
     }
 
     /** A picture came. Rows that had to guess its size are set again. */
@@ -166,10 +166,6 @@ public final class DocView extends RollView {
         boolean any = rows.values().removeIf(r -> r.shows.contains(name));
         if (any && type != null) anew(part);
         invalidate();
-    }
-
-    void ring(boolean on) {
-        ringed = on;
     }
 
     @Override
@@ -682,9 +678,7 @@ public final class DocView extends RollView {
             out.set((int) Math.max(k.dp(2), x - k.dp(8)), (int) Math.max(k.dp(2), y(a) + r.above - k.dp(5)), (int) Math.min(getWidth() - k.dp(2), x + wide + k.dp(8)), (int) Math.min(getHeight() - k.dp(2), y(b) + z.low + k.dp(5)));
             return true;
         }
-        if (ringed) return false;
-        out.set(-1000, -1000, -900, -900);
-        return true;
+        return super.ring(out);
     }
 
     @Override

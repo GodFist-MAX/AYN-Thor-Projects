@@ -403,10 +403,14 @@ final class EditScreen extends DeskScreen {
         strip.setVisibility(View.GONE);
         page.addView(strip, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, k.dp(42)));
         if (doc != null) {
-            if (page.getParent() == null) Kit.fill(body, page);
+            if (page.getParent() == null) {
+                Kit.fill(body, page);
+                arrived(body);
+            }
         } else if (problem != null) {
             Kit.fill(body, k.empty(Icons.TEXT, notText ? "This isn't a text" : tooLarge ? "It is too large for the editor" : "This file can't be opened", problem,
                     notText ? k.button(Icons.TEXT, "Open it as text anyway", () -> again(Encoding.named("ISO-8859-1", false))) : k.button(Icons.OPEN_WITH, "Open with another app", this::elsewhere)));
+            arrived(body);
         } else {
             Kit.fill(body, k.empty(Icons.TEXT, "Opening…", null, null));
         }
@@ -902,7 +906,10 @@ final class EditScreen extends DeskScreen {
     @Override
     protected void arrange() {
         super.arrange();
-        if (strip == null || view == null) return;
+        if (view == null) return;
+        view.ring(!one() || bars);
+        frame(view);
+        if (strip == null) return;
         boolean now = one() && imeShows() && view.isFocused() && file != null;
         if (now != (strip.getVisibility() == View.VISIBLE)) strip.setVisibility(now ? View.VISIBLE : View.GONE);
     }

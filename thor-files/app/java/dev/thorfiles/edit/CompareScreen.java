@@ -245,6 +245,14 @@ final class CompareScreen extends DeskScreen {
         if (rows != null) begin();
     }
 
+    @Override
+    protected void arrange() {
+        super.arrange();
+        if (view == null) return;
+        view.ring(!one() || bars);
+        frame(view);
+    }
+
     /** Goes to the difference that was looked at, or to the first one, as soon as the view has its size. */
     private void begin() {
         if (view == null) return;
@@ -278,6 +286,7 @@ final class CompareScreen extends DeskScreen {
             Kit.fill(body, k.empty(Icons.CHECK, "No difference", same(), null));
         } else if (page.getParent() == null) {
             Kit.fill(body, page);
+            arrived(body);
         }
         note();
         changed();

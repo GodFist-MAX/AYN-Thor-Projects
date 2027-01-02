@@ -25,6 +25,7 @@ import dev.thorfiles.ui.Icons;
 import dev.thorfiles.ui.Kit;
 import dev.thorfiles.ui.Lines;
 import dev.thorfiles.ui.Menu;
+import dev.thorfiles.ui.PadView;
 import dev.thorfiles.ui.Press;
 import dev.thorfiles.ui.Row;
 import dev.thorfiles.ui.Say;
@@ -43,6 +44,8 @@ final class MusicScreen extends DeskScreen {
     private static final long TICK = 200, STEP = 10_000, LEFT_ALONE = 6_000;
     /** So much heavier are the letters of the line that is sung. */
     private static final int STRONGER = 150;
+    /** Room for the ring beside the words, in dp. */
+    private static final int ASIDE = 8;
     private static final String SONGS = "songs", OPTIONS = "options";
     private static final int[] SLEEPS = {0, 15, 30, 45, 60, 90, -1};
     /** The one that is open. One is enough, because there is only one music. */
@@ -121,10 +124,12 @@ final class MusicScreen extends DeskScreen {
 
     private View stage(Kit k) {
         cover = new CoverView(k, Icons.AUDIO, k.look.kind(Kind.AUDIO));
-        cover.setOnClickListener(v -> music.toggle());
-        cover.setContentDescription("Play or pause");
-        big = k.text(one() ? Type.TITLE : Type.HUGE, "");
-        from = k.text(Type.BODY, "", k.look.dim);
+        cover.setOnClickListener(v -> {
+            if (alone()) tapped();
+            else music.toggle();
+        });
+        big = k.pad(k.text(one() ? Type.TITLE : Type.HUGE, ""), ASIDE, 0);
+        from = k.pad(k.text(Type.BODY, "", k.look.dim), ASIDE, 0);
         words = k.column();
         k.pad(words, 0, 12);
         verses = k.scroll(words);
@@ -135,10 +140,23 @@ final class MusicScreen extends DeskScreen {
         l.setGravity(Gravity.CENTER_VERTICAL);
         k.pad(l, one() ? 20 : 36, one() ? 16 : 30);
         LinearLayout.LayoutParams left = new LinearLayout.LayoutParams(0, wrap, one() ? 1 : 0.9f), right = new LinearLayout.LayoutParams(0, match, 1);
-        right.leftMargin = k.dp(one() ? 18 : 36);
+        right.leftMargin = k.dp((one() ? 18 : 36) - ASIDE);
         l.addView(cover, left);
         l.addView(texts, right);
         return l;
+    }
+
+    @Override
+    protected void arrange() {
+        super.arrange();
+        if (cover == null) return;
+        cover.ring(!alone());
+        cover.setContentDescription(alone() ? "Show the controls" : "Play or pause");
+    }
+
+    /** On a single display, with the controls put away. */
+    private boolean alone() {
+        return one() && !bars;
     }
 
     private View controls(Kit k, boolean one) {
@@ -175,14 +193,16 @@ final class MusicScreen extends DeskScreen {
         if (!there()) return;
         Kit k = Kit.of(stage);
         Song s = music.song();
+        boolean came = s != null && !there;
         if (s == null) {
             if (there) changed();
             there = false;
             shown = null;
             Kit.fill(stage, k.empty(Icons.AUDIO, "No music", "Open a song in any folder. All songs of that folder then play one after the other, also while you do something else.", null));
-        } else if (!there) {
+        } else if (came) {
             there = true;
             Kit.fill(stage, stage(k));
+            arrange();
         }
         List<Song> all = music.queue.items();
         if (tabs.now() == null || !same(all)) {
@@ -216,6 +236,7 @@ final class MusicScreen extends DeskScreen {
         } else if (songs != null) {
             songs.changed(now);
         }
+        if (came) arrived(toggle);
         keepOn(playing && s != null && s.lyrics != null);
         tick();
     }
@@ -243,15 +264,35 @@ final class MusicScreen extends DeskScreen {
         verses.setVisibility(n == 0 ? View.GONE : View.VISIBLE);
         for (int i = 0; i < n; i++) {
             Subtitles.Cue c = lyrics.get(i);
-            TextView t = k.pad(k.text(one() ? Type.BODY : Type.TITLE, c.text, k.look.dim), 0, 5);
-            t.setOnClickListener(v -> {
+            words.addView(new Verse(k, one() ? Type.BODY : Type.TITLE, c.text, () -> {
                 music.seek(c.from);
                 music.play();
-            });
-            t.setDefaultFocusHighlightEnabled(false);
-            words.addView(t);
+            }));
         }
         verses.scrollTo(0, 0);
+    }
+
+    /** A line of the words. A press plays from there. */
+    private static final class Verse extends TextView implements PadView {
+        Verse(Kit k, Type type, String s, Runnable go) {
+            super(k.context);
+            type.on(this);
+            setText(s);
+            setTextColor(k.look.dim);
+            k.pad(this, ASIDE, 5);
+            setOnClickListener(v -> go.run());
+            setDefaultFocusHighlightEnabled(false);
+        }
+
+        @Override
+        public boolean press(Press p) {
+            return false;
+        }
+
+        @Override
+        public String hint() {
+            return "Play from here";
+        }
     }
 
     private void tick() {
@@ -402,7 +443,7 @@ final class MusicScreen extends DeskScreen {
 
     @Override
     protected boolean press(Press p) {
-        if (p.is(Press.Key.X)) {
+        if (p.is(Press.Key.X) || p.is(Press.Key.A) && alone()) {
             if (!p.again) music.toggle();
         } else if (p.is(Press.Key.L1)) {
             music.previous();

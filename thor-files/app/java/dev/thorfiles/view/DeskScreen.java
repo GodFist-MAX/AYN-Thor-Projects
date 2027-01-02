@@ -11,6 +11,7 @@ import dev.thorfiles.ui.Hints;
 import dev.thorfiles.ui.Icons;
 import dev.thorfiles.ui.Kit;
 import dev.thorfiles.ui.Press;
+import dev.thorfiles.ui.Stage;
 import dev.thorfiles.ui.Type;
 
 import java.util.ArrayList;
@@ -88,6 +89,27 @@ public abstract class DeskScreen extends Screen {
 
     /** Another list shows now. */
     protected void turned() {
+    }
+
+    /**
+     * What is read or watched is there now, or the reason why it isn't. On a single display the focus had to wait for it at
+     * one of the buttons, and goes there. It stays if the user went to a list meanwhile.
+     */
+    protected final void arrived(View content) {
+        Stage s = one() ? Stage.of(content) : null;
+        View to = s == null ? null : Stage.firstIn(content);
+        if (to == null) return;
+        for (Object at = s.focus(); at instanceof View; at = ((View) at).getParent()) if (at == tabs.view) return;
+        s.focus(to);
+    }
+
+    /** Room around a text for the ring, which would lie over its first line on a single display. */
+    protected final void frame(View text) {
+        int in = one() && bars ? Kit.of(text).dp(4) : 0;
+        ViewGroup.MarginLayoutParams p = (ViewGroup.MarginLayoutParams) text.getLayoutParams();
+        if (p.topMargin == in) return;
+        p.setMargins(in, in, in, in);
+        text.setLayoutParams(p);
     }
 
     /** Everything is on a single display now. */

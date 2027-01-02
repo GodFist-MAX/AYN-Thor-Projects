@@ -237,12 +237,16 @@ final class PdfScreen extends FileScreen {
         name.setText(item().name);
         boolean there = pages != null;
         if (there) {
-            if (view.getParent() == null) Kit.fill(stage, view);
+            if (view.getParent() == null) {
+                Kit.fill(stage, view);
+                arrived(stage);
+            }
         } else if (problem != null) {
             boolean can = locked && PdfService.passwords();
             Kit.fill(stage, k.empty(locked ? Icons.LOCK : Icons.PDF, locked ? "It needs a password" : "This file can't be shown",
                     locked && !can ? "This version of Android can't open PDF files with a password. Another app may do it." : problem,
                     can ? k.mainButton(Icons.LOCK, "Enter the password", this::password) : k.mainButton(Icons.OPEN_WITH, "Open with another app", this::elsewhere)));
+            arrived(stage);
         } else {
             Kit.fill(stage, k.empty(Icons.PDF, "Opening…", null, null));
         }

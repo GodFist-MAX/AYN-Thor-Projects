@@ -270,9 +270,11 @@ final class DocScreen extends FileScreen {
             if (view.getParent() == null) {
                 Kit.fill(stage, view);
                 pick = new PickBar(k, stage);
+                arrived(stage);
             }
         } else if (problem != null) {
             Kit.fill(stage, k.empty(Icons.WARNING, "This file can't be shown", problem, k.mainButton(Icons.OPEN_WITH, "Open with another app", this::elsewhere)));
+            arrived(stage);
         } else {
             Kit.fill(stage, k.empty(Icons.BOOK, "Opening…", null, null));
         }

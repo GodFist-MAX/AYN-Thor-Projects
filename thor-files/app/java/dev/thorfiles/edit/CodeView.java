@@ -103,7 +103,7 @@ final class CodeView extends View implements PadView, TextDoc.Watcher, LineBoxes
     private int steps;
     private Search.Hits hits;
     private Rope hitsOf;
-    private boolean caretOn = true, typingNow, down, handles;
+    private boolean caretOn = true, typingNow, down, handles, ringed = true;
     private int grabbed = NONE;
     private float grabX, grabY, touchX, touchY;
     /** The word under a long press, where the finger was then, and whether it has left that place. */
@@ -907,6 +907,18 @@ final class CodeView extends View implements PadView, TextDoc.Watcher, LineBoxes
 
     @Override
     public boolean comesFirst() {
+        return true;
+    }
+
+    /** Whether the ring goes around it when it has the focus. */
+    void ring(boolean on) {
+        ringed = on;
+    }
+
+    @Override
+    public boolean ring(Rect out) {
+        if (ringed) return false;
+        out.set(-1000, -1000, -900, -900);
         return true;
     }
 

@@ -2,6 +2,7 @@ package dev.thorfiles.view;
 
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.os.SystemClock;
 import android.view.GestureDetector;
 import android.view.HapticFeedbackConstants;
@@ -36,7 +37,7 @@ public abstract class RollView extends View implements PadView {
     private int last = -1;
     private float lastShift;
     private int flown;
-    private boolean thumb;
+    private boolean thumb, ringed = true;
     private long scrolledAt;
 
     protected RollView(Kit k) {
@@ -361,6 +362,18 @@ public abstract class RollView extends View implements PadView {
 
     @Override
     public boolean comesFirst() {
+        return true;
+    }
+
+    /** Whether the ring goes around it when it has the focus. */
+    public final void ring(boolean on) {
+        ringed = on;
+    }
+
+    @Override
+    public boolean ring(Rect out) {
+        if (ringed) return false;
+        out.set(-1000, -1000, -900, -900);
         return true;
     }
 
