@@ -114,6 +114,14 @@ final class Welcome extends Screen {
         return second ? null : start;
     }
 
+    /** The switch on Android's page took a finger, so there is no ring yet. With only one button here, A needs none. */
+    @Override
+    protected boolean press(Press p) {
+        if (!p.is(Press.Key.A) || !Access.has()) return false;
+        close();
+        return true;
+    }
+
     @Override
     protected List<Hints.Hint> hints(boolean second) {
         return second ? Collections.emptyList() : Hints.of("B", Access.has() ? "Start" : "Later");

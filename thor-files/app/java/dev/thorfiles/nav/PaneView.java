@@ -263,7 +263,7 @@ final class PaneView extends LinearLayout implements FileRows.Taps, Crumbs.Taps,
             if (i >= 0) {
                 list.row(i);
                 t.wanted = null;
-            } else if (l.loaded()) {
+            } else if (l.settled()) {
                 t.wanted = null;
             }
         }

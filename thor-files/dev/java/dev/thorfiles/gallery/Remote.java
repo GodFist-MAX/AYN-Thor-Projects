@@ -65,7 +65,7 @@ final class Remote extends BroadcastReceiver {
 
     private static void go(String folder, Pane p, boolean tab) {
         if (folder == null) return;
-        Work.run(stop -> Spot.parse(Spot.save(Volumes.INTERNAL, folder)), s -> {
+        Work.run(stop -> Spot.parse(folder.startsWith("/") ? Spot.save(Volumes.INTERNAL, folder) : folder), s -> {
             if (tab) p.newTab(s);
             else p.go(s);
         }, Say::failed);

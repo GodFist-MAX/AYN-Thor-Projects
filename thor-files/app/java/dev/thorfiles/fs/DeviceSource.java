@@ -553,10 +553,11 @@ public final class DeviceSource implements FileSource {
         if (says(e, "read-only")) {
             return new SourceException(SourceException.Kind.DENIED, name + " can only be read.", e);
         }
-        if (says(e, "not connected") || says(e, "no such device")) {
+        if (says(e, "not connected") || says(e, "connection abort") || says(e, "no such device")) {
             return new SourceException(SourceException.Kind.OFFLINE, name + " isn't connected any more.", e);
         }
-        if (says(e, "input/output error") || says(e, "structure needs cleaning")) {
+        // The first one is what Android says, the second one Linux.
+        if (says(e, "i/o error") || says(e, "input/output error") || says(e, "structure needs cleaning")) {
             return new SourceException(SourceException.Kind.DAMAGED, name + " has a fault at " + quoted(path) + ".", e);
         }
         if (e instanceof AccessDeniedException || says(e, "permitted") || says(e, "denied")) {

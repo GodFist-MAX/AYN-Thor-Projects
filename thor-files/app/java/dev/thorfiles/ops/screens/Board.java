@@ -298,7 +298,7 @@ final class Board implements Ops.Listener, Life {
         if (!Deck.shows() || j.firstTarget() == null || !made && (j.kind != Job.Kind.RENAME || j.count() != 1)) return false;
         for (Pane p : Arrays.asList(Deck.front(), Deck.other())) {
             Spot at = p.spot();
-            if (at == null || !at.source.id().equals(j.toSource()) || at.path.equals(j.firstTarget()) || !FilePath.isIn(j.firstTarget(), at.path)) continue;
+            if (at == null || !at.source.id().equals(j.toSource()) || at.path.equals(j.firstTarget()) || !FilePath.isIn(at.path, j.firstTarget())) continue;
             String item = j.firstTarget();
             while (!at.path.equals(FilePath.parent(item))) item = FilePath.parent(item);
             p.go(at, item);

@@ -189,6 +189,8 @@ final class Tab {
         Spot to = Closed.reach(folder);
         if (to.equals(spot)) {
             wanted = item;
+            // What was made just now may not be in the list yet.
+            if (item != null && !has(item)) listing.soon();
             changed();
             return;
         }
@@ -294,6 +296,11 @@ final class Tab {
 
     List<FileItem> items() {
         return listing == null ? Collections.emptyList() : listing.shown();
+    }
+
+    private boolean has(String path) {
+        for (FileItem i : items()) if (i.path.equals(path)) return true;
+        return false;
     }
 
     List<FileItem> marked() {

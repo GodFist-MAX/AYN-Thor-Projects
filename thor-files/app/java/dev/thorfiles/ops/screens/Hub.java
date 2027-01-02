@@ -60,6 +60,11 @@ public final class Hub {
             }
 
             @Override
+            public void moved(String source, String from, String toSource, String to) {
+                Events.moved(source, from, toSource, to);
+            }
+
+            @Override
             public void vanished(String source, String path) {
                 OWN.set(true);
                 try {
