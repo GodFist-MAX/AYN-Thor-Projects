@@ -231,7 +231,10 @@ public final class Trash {
 
         private String open(String from) throws IOException {
             ensure(s, path, halt);
-            String folder = FilePath.join(path, String.valueOf(++count));
+            // After an interruption the same job begins to count anew, and with a fast clock in the same folder.
+            String folder;
+            do folder = FilePath.join(path, String.valueOf(++count));
+            while (Reach.stat(s, folder, halt) != null);
             ByteArrayOutputStream note = new ByteArrayOutputStream();
             String inVolume = volume.equals("/") ? from.substring(1) : from.equals(volume) ? "" : from.substring(volume.length() + 1);
             note.write((inVolume + "\n").getBytes(StandardCharsets.UTF_8));

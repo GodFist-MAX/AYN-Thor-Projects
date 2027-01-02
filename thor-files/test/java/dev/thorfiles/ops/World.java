@@ -38,11 +38,18 @@ final class World {
     Function<Question, Choice> user = Cases::replace;
     /** Whether an answer holds for all the others. */
     boolean all;
+    /** With one thread, everything happens in the same order each time. */
+    private final int threads;
     File home = Check.folder();
     private File saved;
     Ops ops;
 
     World() {
+        this(1);
+    }
+
+    World(int threads) {
+        this.threads = threads;
         int n = IDS.incrementAndGet();
         a = new MemorySource("a" + n + "-", script);
         b = new MemorySource("b" + n + "-", script);
@@ -61,6 +68,7 @@ final class World {
         ops = new Ops(home);
         ops.started = System.currentTimeMillis();
         ops.options.firstWait = 1;
+        ops.options.threads = threads;
         ops.listen(new Ops.Listener() {
             @Override
             public void job(Job job) {

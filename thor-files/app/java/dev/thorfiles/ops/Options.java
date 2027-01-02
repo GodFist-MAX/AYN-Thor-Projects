@@ -6,6 +6,8 @@ public final class Options {
     public volatile boolean checkContent = true;
     /** How many long jobs run at the same time. Short ones never wait. */
     public volatile int transfers = 1;
+    /** How many small files one job copies at the same time. */
+    volatile int threads = 4;
     /** How many finished jobs can still be undone. */
     public volatile int remembered = 50;
     /** How long a job waits for a card or a server that is gone before it gives up for now. In milliseconds. */

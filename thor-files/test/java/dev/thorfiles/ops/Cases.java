@@ -43,7 +43,11 @@ final class Cases {
         }
 
         World world() {
-            World w = new World();
+            return world(1);
+        }
+
+        World world(int threads) {
+            World w = new World(threads);
             setup.make(w);
             return w;
         }

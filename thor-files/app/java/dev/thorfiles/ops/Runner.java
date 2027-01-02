@@ -11,8 +11,11 @@ import java.util.ArrayDeque;
 
 /** Works through a plan, several small files at once where that helps, and deals with what goes wrong on the way. */
 final class Runner extends Steps {
-    /** Files up to this size can be copied several at a time. */
-    private static final long SMALL = 4 << 20;
+    /**
+     * Files up to this size are copied several at a time: on a server each one waits for answers, on a disk for the
+     * moment when it is really written. Bigger ones at once would only make the head of a card jump back and forth.
+     */
+    private static final long SMALL_FAR = 4 << 20, SMALL_HERE = 256 << 10;
     /** After so many failures in a row, something bigger is wrong. */
     private static final int STREAK = 25;
 
@@ -21,6 +24,7 @@ final class Runner extends Steps {
     private volatile int solved;
     private Choice full, locked;
     private int streak, patience = STREAK;
+    private long small = SMALL_HERE;
 
     Runner(Job job, Access access, Ground ground, History history, Ops ops) {
         super(job, access, ground, history, ops);
@@ -41,7 +45,8 @@ final class Runner extends Steps {
     void run() throws IOException {
         progress.reset();
         progress.phase(Progress.Phase.WORKING);
-        try (Plan.Reader in = job.plan.new Reader(); Crew crew = new Crew("thorfiles-job-" + job.id, threads())) {
+        for (int i = 0; i < access.count(); i++) if (access.get(i).can().contains(Can.FAR)) small = SMALL_FAR;
+        try (Plan.Reader in = job.plan.new Reader(); Crew crew = new Crew("thorfiles-job-" + job.id, ops.options.threads)) {
             ArrayDeque<OpenFolder> open = new ArrayDeque<>();
             for (Entry e; (e = in.next()) != null; ) {
                 halt.rest();
@@ -63,7 +68,7 @@ final class Runner extends Steps {
                     if (up != null) up.begin();
                     else if (!e.copies()) crew.finish(); // An undo has no folders around its steps, only their order.
                     Entry item = e;
-                    crew.take(e.copies() && e.size <= SMALL, () -> {
+                    crew.take(e.copies() && e.size <= small, () -> {
                         if (!attempt(i, item, up, () -> step(i, item, up)) && up != null) up.keep();
                         count(item);
                         done(up);
@@ -72,12 +77,6 @@ final class Runner extends Steps {
             }
             crew.finish();
         }
-    }
-
-    /** Several small files at once only pay off where each one waits for a server. */
-    private int threads() throws IOException {
-        for (int i = 0; i < access.count(); i++) if (access.get(i).can().contains(Can.FAR)) return 4;
-        return 1;
     }
 
     private void skip(Plan.Reader in) throws IOException {
