@@ -325,10 +325,18 @@ final class NetContract {
                 write(far, top + "/cut2.bin", data, false);
                 that(Arrays.equals(data, SourceContract.read(s, top + "/cut2.bin")), "the second try");
             } else {
-                fails(Kind.OFFLINE, () -> write(far, p, data, false));
-                same(null, s.stat(p, Stop.NEVER), "the cut file");
-                proxy.cutUp.set(Long.MAX_VALUE);
-                write(far, p, data, false);
+                boolean whole = false;
+                try {
+                    write(far, p, data, false);
+                    whole = true;
+                } catch (SourceException e) {
+                    same(Kind.OFFLINE, e.kind, e.toString());
+                }
+                that(proxy.cutUp.get() > 1L << 50, "the connection was cut");
+                // On a busy machine the break can come before the server has confirmed anything. Then the upload starts again.
+                if (whole) that(Arrays.equals(data, SourceContract.read(s, p)), "an upload that went well in spite of the break");
+                else same(null, s.stat(p, Stop.NEVER), "the cut file");
+                write(far, p, data, whole);
                 that(Arrays.equals(data, SourceContract.read(s, p)), "the second try");
             }
             for (int i = 0; SourceContract.list(s, top).keySet().stream().anyMatch(FileSink::isPart); i++) {

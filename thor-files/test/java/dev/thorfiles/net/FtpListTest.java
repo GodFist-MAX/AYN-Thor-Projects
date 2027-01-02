@@ -85,6 +85,18 @@ public final class FtpListTest {
     }
 
     /** A line can be 64 KB long, and a server can put into it what it likes. */
+    /** A folder counts as empty only if each of its lines is one of these. */
+    @Test
+    public void linesThatAreNoFiles() {
+        for (String line : new String[] {"", "  ", "total 24", "insgesamt 0", "type=cdir;modify=20260304050607; /x", "Type=pdir; ..", "size=1;type=cdir; ."}) {
+            that(FtpList.idle(line), line);
+        }
+        for (String line : new String[] {"-rw-r--r-- 1 a b 5 Jan  4 10:00 AC/DC", "srwxr-xr-x 1 a b 0 Jan  4 10:00 x", "size=3; x", "type=file; type=cdir; x",
+                "x type=cdir; y", "total", "What is this?", "total 24 files"}) {
+            that(!FtpList.idle(line), line);
+        }
+    }
+
     @Test(seconds = 20)
     public void linesThatNoServerWrites() {
         for (String part : new String[] {"1 ", "x ", " ", "1", "-", "Jan 1 10:00", "\t", "<", "1,"}) {

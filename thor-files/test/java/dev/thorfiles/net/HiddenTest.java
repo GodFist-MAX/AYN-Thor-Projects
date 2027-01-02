@@ -321,7 +321,7 @@ public final class HiddenTest {
         Tree[] trees = {new Tree("/empty/"), new Tree("/empty/")};
         for (Tree t : trees) t.noNewFolders = true;
         both(trees[0], trees[1], (s, t) -> {
-            stays(s, "/empty", Kind.DENIED, "couldn't find out");
+            stays(s, "/empty", Kind.UNSUPPORTED, "couldn't find out");
             t.has("/", "/game/", "/game/rom.bin", "/empty/");
         });
     }

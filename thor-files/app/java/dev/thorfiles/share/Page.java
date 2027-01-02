@@ -130,7 +130,7 @@ final class Page {
     static String sure(Sharing s, Guest g, String folder, Collection<String> names) throws IOException {
         Page p = start(s, g, "Delete");
         p.form(folder, "card").token(g).add("<h1>Delete ").text(Texts.count(names.size(), "thing", "things")).add("?</h1>\n");
-        p.add("<p>They are gone for good then. A folder goes with everything in it.</p>\n<ul class=\"names\">\n");
+        p.add("<p>They are gone for good then. A folder goes with everything in it, hidden files too.</p>\n<ul class=\"names\">\n");
         int shown = 0;
         for (String n : names) {
             p.add("<input type=\"hidden\" name=\"n\" value=\"").text(Names.escape(n)).add("\">");

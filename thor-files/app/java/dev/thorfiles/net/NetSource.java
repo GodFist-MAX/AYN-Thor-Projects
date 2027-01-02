@@ -158,8 +158,9 @@ abstract class NetSource implements FileSource {
             tidy = true;
             return good;
         } catch (SourceException e) {
-            if (e.kind == Kind.OFFLINE || e.kind == Kind.SIGN_IN || e.kind == Kind.NO_SPACE) throw e;
-            throw new SourceException(e.kind, "There may be hidden files in " + quoted(folder) + ". The app couldn't find out, so the folder stays.", e);
+            if (e.kind == Kind.OFFLINE || e.kind == Kind.SIGN_IN) throw e;
+            throw new SourceException(Kind.UNSUPPORTED,
+                "There may be hidden files in " + quoted(folder) + ". The app couldn't find out, so the folder stays.", e);
         } finally {
             if (!tidy) {
                 sweep(() -> {
