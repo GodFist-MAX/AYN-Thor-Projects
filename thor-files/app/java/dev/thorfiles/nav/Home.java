@@ -60,7 +60,7 @@ import java.util.function.Consumer;
 public final class Home extends Screen implements Tree.Taps {
     private static final String TABS = "tabs ", AT = "at ";
     /** From these widths on, in dp, there is room for both panes, for the tree beside one, and for the hints beside the tools. */
-    private static final int BOTH = 560, TREE = 800, HINTS = 720;
+    private static final int BOTH = 520, TREE = 800, HINTS = 720;
     private static final long LEAVE = 3000, TYPING = 1000;
 
     private final PaneModel first = new PaneModel(this, true), second = new PaneModel(this, false);
@@ -147,16 +147,16 @@ public final class Home extends Screen implements Tree.Taps {
     protected void attach(ViewGroup top, ViewGroup bottom) {
         start();
         firstSeen = secondSeen = true;
-        Kit k = Kit.of(top);
-        PaneView a = new PaneView(k, first), b = new PaneView(k, second);
+        Kit k = Kit.of(top), low = bottom == null ? k : Kit.of(bottom);
+        PaneView a = new PaneView(k, first), b = new PaneView(low, second);
         int width = width(top);
-        tools = new ToolBar(k, this, bottom != null || width >= BOTH);
+        tools = new ToolBar(low, this, bottom != null || width >= BOTH);
         if (bottom != null) {
             lookPlace[0] = frame(k, width >= TREE && PanesPage.tree() ? withTree(k, a) : a);
-            lookPlace[1] = frame(k, b);
+            lookPlace[1] = frame(low, b);
             Kit.fill(top, lookPlace[0]);
-            LinearLayout l = k.column();
-            l.addView(k.growDown(lookPlace[1]));
+            LinearLayout l = low.column();
+            l.addView(low.growDown(lookPlace[1]));
             l.addView(tools.edge());
             l.addView(tools);
             Kit.fill(bottom, l);

@@ -52,7 +52,7 @@ final class Settings extends Screen {
     protected void attach(ViewGroup top, ViewGroup bottom) {
         Kit k = Kit.of(top);
         rows.clear();
-        ScrollView list = list(k);
+        ScrollView list = list(bottom == null ? k : Kit.of(bottom));
         right = new FrameLayout(k.context);
         right.setBackgroundColor(k.look.ground);
         int width = top.getResources().getConfiguration().screenWidthDp;

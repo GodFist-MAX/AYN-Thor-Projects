@@ -18,6 +18,8 @@ abstract class DeckActivity extends Activity {
 
     private Stage stage;
     private boolean alone, inRecents = true;
+    /** The density and the width of the display that the views were made for. */
+    private int density, width;
 
     Stage stage() {
         return stage;
@@ -39,6 +41,7 @@ abstract class DeckActivity extends Activity {
 
     private void make() {
         stage = new Stage(this, Screens.isTop(getDisplay()));
+        resized(getResources().getConfiguration());
         stage.onFocus(Buttons::moved);
         Stage s = stage;
         stage.first(() -> Show.first(s));
@@ -121,7 +124,16 @@ abstract class DeckActivity extends Activity {
             make();
             Show.replaced(old, this);
         }
-        Theme.update(this);
+        if (resized(c) && !Theme.update(this)) Show.look();
+        else Theme.update(this);
+    }
+
+    /** Whether the views need other sizes, for example because the user has changed Android's display size. */
+    private boolean resized(Configuration c) {
+        if (c.densityDpi == density && c.screenWidthDp == width) return false;
+        density = c.densityDpi;
+        width = c.screenWidthDp;
+        return true;
     }
 
     @Override
