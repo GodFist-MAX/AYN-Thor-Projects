@@ -11,6 +11,9 @@ import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.SourceException.Kind;
 import dev.thorfiles.fs.Stop;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -142,6 +145,28 @@ public final class DavHostileTest {
         try (Script circle = new Script((head, body) -> Script.status("301 Moved", "", "Location: /dav/")); DavSource s = source(circle, "/")) {
             fails(Kind.UNSUPPORTED, () -> s.stat("/", Stop.NEVER));
             that(circle.heads.size() < 8, "requests: " + circle.heads.size());
+        }
+    }
+
+    @Test
+    public void aServerThatHangsUpWhenTlsBegins() throws Exception {
+        try (ServerSocket door = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))) {
+            Thread t = new Thread(() -> {
+                while (true) {
+                    try (Socket s = door.accept()) {
+                        s.getInputStream().readNBytes(50);
+                    } catch (IOException e) {
+                        return;
+                    }
+                }
+            }, "hangs up");
+            t.setDaemon(true);
+            t.start();
+            Server server = Servers.server(Server.Kind.WEBDAV, door.getLocalPort(), Server.Safety.TLS);
+            server.host = "127.0.0.1";
+            try (DavSource s = new DavSource(server, Servers.LOGINS)) {
+                fails(Kind.OFFLINE, () -> s.stat("/", Stop.NEVER));
+            }
         }
     }
 

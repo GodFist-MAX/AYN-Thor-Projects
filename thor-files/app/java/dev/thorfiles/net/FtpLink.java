@@ -97,8 +97,8 @@ final class FtpLink implements Closeable {
             if (server.safety == Server.Safety.TLS) {
                 Reply r = ask("AUTH TLS");
                 if (!r.good()) {
-                    throw new SourceException(Kind.UNSUPPORTED,
-                        "This server offers no encryption. Nothing was sent to it.");
+                    throw Question.settings(server, "This server offers no encryption, so nothing was sent to it. "
+                        + "To connect anyway, set “Protection” to “None”.");
                 }
                 protectControl();
             }

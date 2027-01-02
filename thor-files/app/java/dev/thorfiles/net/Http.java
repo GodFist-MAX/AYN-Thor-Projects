@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.Socket;
+import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
@@ -27,6 +28,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.net.ssl.SSLException;
 
 /**
  * HTTP/1.1 to one server. It sends the password nowhere else, follows no redirect by itself, and checks every length,
@@ -273,10 +275,22 @@ final class Http implements Pool.Maker<Http.Line>, Closeable {
         Socket raw = Wire.connect(server, stop);
         try (Wire.Hold hold = new Wire.Hold(stop, raw)) {
             return new Line(raw, safe ? tls().wrap(raw, server.realPort(), "TLSv1.3", "TLSv1.2") : raw);
+        } catch (SSLException e) {
+            Wire.quiet(raw);
+            throw Wire.explain(server, unsafe(e), stop);
         } catch (IOException e) {
             Wire.quiet(raw);
             throw Wire.explain(server, e, stop);
         }
+    }
+
+    /** A connection that was only lost isn't the settings' fault. */
+    private IOException unsafe(SSLException e) {
+        for (Throwable t = e.getCause(); t != null; t = t.getCause()) {
+            if (t instanceof EOFException || t instanceof SocketException) return (IOException) t;
+        }
+        return Question.settings(server, "There is no encryption on port " + server.realPort() + ", or only an old one, so nothing was sent. "
+            + "If the address begins with http://, write it that way.");
     }
 
     private char[] password() throws IOException {

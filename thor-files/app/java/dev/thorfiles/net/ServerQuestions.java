@@ -102,6 +102,11 @@ final class ServerQuestions implements Solver {
     }
 
     private static void settings(Server s, String why, Consumer<Boolean> done) {
+        if (ServerScreen.asks(s)) {
+            // The form is open and shows the reason.
+            done.accept(false);
+            return;
+        }
         new Ask(s.label()).icon(Icons.SERVER).text(why)
             .main("Edit the server", () -> ServerScreen.edit(s, done))
             .cancel("Cancel").onCancel(() -> done.accept(false)).show();

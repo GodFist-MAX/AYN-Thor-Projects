@@ -58,6 +58,7 @@ final class SshKeys {
             Found f = look(i.name, file);
             if (f != null) keys.add(f);
         }
+        keys.sort((a, b) -> a.name.compareToIgnoreCase(b.name));
         return keys;
     }
 

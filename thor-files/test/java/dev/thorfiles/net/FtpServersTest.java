@@ -122,7 +122,7 @@ public final class FtpServersTest {
     public void aServerWithoutTlsGetsNoPassword() throws Exception {
         if (!Servers.there(2121)) return;
         try (FtpSource s = source(server(2121, Server.Safety.TLS))) {
-            fails(Kind.UNSUPPORTED, () -> s.stat("/", Stop.NEVER));
+            Servers.asks(Question.Ask.SETTINGS, () -> s.stat("/", Stop.NEVER));
         }
     }
 

@@ -122,6 +122,17 @@ public final class DavServersTest {
     }
 
     @Test
+    public void aServerWithoutTlsGetsNoPassword() throws Exception {
+        for (int port : new int[] {8081, 8082, 8083}) {
+            if (!Servers.there(port)) continue;
+            try (Proxy proxy = new Proxy(Servers.HOST, port, false); DavSource s = source(Servers.through(server(port, Server.Safety.TLS, "/"), proxy))) {
+                Servers.asks(Question.Ask.SETTINGS, () -> s.stat("/", Stop.NEVER));
+                same(1, proxy.connections.get(), "connections to port " + port);
+            }
+        }
+    }
+
+    @Test
     public void nothingConnectsBeforeTheQuestionAboutProtection() throws Exception {
         if (!Servers.there(8081)) return;
         try (Proxy proxy = new Proxy(Servers.HOST, 8081, false)) {

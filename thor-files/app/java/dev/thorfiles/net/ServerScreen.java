@@ -84,9 +84,14 @@ final class ServerScreen extends Screen {
         Deck.open(new ServerScreen(new Draft(Server.Kind.SMB), null));
     }
 
+    /** Whether the form of this server is open and waits for its own connection. */
+    static boolean asks(Server s) {
+        return connecting != null && connecting.isOpen() && connecting.id.equals(s.id);
+    }
+
     /** @param done hears whether the user has saved it; can be null */
     static void edit(Server s, Consumer<Boolean> done) {
-        if (connecting != null && connecting.isOpen() && connecting.id.equals(s.id)) {
+        if (asks(s)) {
             // The question came from the form itself, which is still there.
             if (done != null) done.accept(false);
             return;
@@ -231,7 +236,7 @@ final class ServerScreen extends Screen {
         boolean web = draft.kind == Server.Kind.WEBDAV, smb = draft.kind == Server.Kind.SMB;
         port.hint(Integer.toString(a != null && a.port != 0 ? a.port : standard()));
         user.hint(a != null && !a.user.isEmpty() ? a.user : smb ? "Empty: as a guest" : draft.kind == Server.Kind.SFTP ? "" : "Empty: without an account");
-        folder.hint(a != null && !web && a.path.length() > 1 ? a.path : smb ? "Empty: all shares" : "Empty: your own folder");
+        folder.hint(a != null && !web && a.path.length() > 1 ? a.path : smb ? "Empty: all shares" : web ? "Empty: all folders" : "Empty: your own folder");
     }
 
     /** An address such as sftp://nas says itself what it is. The form follows while the user types on. */
