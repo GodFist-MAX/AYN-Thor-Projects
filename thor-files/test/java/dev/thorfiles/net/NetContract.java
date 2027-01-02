@@ -375,7 +375,9 @@ final class NetContract {
         long listed = all.get("random.bin").modified, exact = s.stat(root + "/random.bin", Stop.NEVER).modified;
         that(Math.abs(listed - exact) < 60_000, "a new time: " + listed + ", exact " + exact);
         that(all.containsKey(".hidden file") || limits.hides, "hidden files show");
-        that(SourceContract.list(s, root + "/[brackets] {x} *").containsKey("in.txt"), "a folder with signs for patterns");
+        if (limits.badInFolders.indexOf('*') < 0) {
+            that(SourceContract.list(s, root + "/[brackets] {x} *").containsKey("in.txt"), "a folder with signs for patterns");
+        }
         same("inner", new String(SourceContract.read(s, root + "/A folder with spaces/ä é ñ 😀 日本.txt"),
             StandardCharsets.UTF_8).trim(), "a file with a name of many kinds");
     }

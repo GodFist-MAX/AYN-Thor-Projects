@@ -191,7 +191,7 @@ final class Ssh {
             }
             return new Key(pair);
         } catch (JSchException | RuntimeException e) {
-            throw Question.settings(server, "This file has no SSH key that FileDeck can use.");
+            throw Question.settings(server, "This file has no SSH key that this app can use.");
         } finally {
             Arrays.fill(file, (byte) 0);
             if (own != null) Arrays.fill(own, '\0');

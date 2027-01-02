@@ -143,22 +143,23 @@ final class SftpLink implements Closeable {
             if (!there()) stop.onStop(ring);
             boolean done = false;
             try {
-                synchronized (this) {
-                    while (answer == null && broken == null) {
-                        stop.check();
-                        long now = System.nanoTime();
-                        long silent = (now - Math.max(since, heard)) / 1_000_000;
-                        if (silent > Wire.ANSWER || (now - since) / 1_000_000 > limit) break;
-                        if (silent > ASK) knock();
-                        wait(500);
+                while (!there()) {
+                    stop.check();
+                    long now = System.nanoTime();
+                    long silent = (now - Math.max(since, heard)) / 1_000_000;
+                    if (silent > Wire.ANSWER || (now - since) / 1_000_000 > limit) end(new SocketTimeoutException());
+                    else if (silent > ASK) knock();
+                    synchronized (this) {
+                        if (!there() && !stop.stopped()) wait(500);
                     }
+                }
+                synchronized (this) {
                     if (answer != null) {
                         done = true;
                         return answer;
                     }
+                    throw broken instanceof SocketTimeoutException ? new SocketTimeoutException() : new EOFException();
                 }
-                if (broken == null) end(new SocketTimeoutException());
-                throw broken instanceof SocketTimeoutException ? new SocketTimeoutException() : new EOFException();
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new StoppedException();

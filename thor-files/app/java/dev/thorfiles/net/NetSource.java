@@ -70,6 +70,10 @@ abstract class NetSource implements FileSource {
 
     /** The password, or the question for it. Only for servers with an account. */
     char[] password() throws IOException {
+        return password(server, secrets);
+    }
+
+    static char[] password(Server server, Secrets secrets) throws IOException {
         char[] p = secrets.password(server);
         if (p == null) throw Question.password(server, false);
         return p;

@@ -280,9 +280,7 @@ final class Http implements Pool.Maker<Http.Line>, Closeable {
     }
 
     private char[] password() throws IOException {
-        char[] password = secrets.password(server);
-        if (password == null) throw Question.password(server, false);
-        return password;
+        return NetSource.password(server, secrets);
     }
 
     /** A server says nothing on a resting connection unless it ends it. */

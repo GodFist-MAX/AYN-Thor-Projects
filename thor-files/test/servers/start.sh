@@ -165,8 +165,9 @@ SFTPHostKey /etc/certs/ssh_host_ed25519_key
 SFTPAuthMethods password"
 su tester -c "HOME=/tmp rclone serve sftp /data --addr :2225 --user tester --pass '$PASS' --log-file /tmp/rclone-sftp.log" &
 
-# --- SMB on 4445 (encryption possible) and 4446 (encryption required)
-smb_conf() {
+# --- SMB on 4445 (encryption possible), 4446 (encryption required), 4447 (only SMB 1), 4448 (only SMB 2, which can't
+# encrypt) and 4449 (SMB 3.0.2, whose cipher is another one than that of 3.1.1)
+smb_conf() { # port, line about encryption, oldest and newest version
   mkdir -p "/var/lib/samba-$1/private" "/run/samba-$1" "/var/cache/samba-$1"
   cat > "/etc/samba/smb-$1.conf" <<CONF
 [global]
@@ -186,7 +187,8 @@ smb_conf() {
   load printers = no
   printing = bsd
   printcap name = /dev/null
-  min protocol = ${3:-SMB2}
+  server min protocol = $3
+  server max protocol = $4
   $2
 [Files]
   path = /data
@@ -212,8 +214,11 @@ CONF
   printf '%s\n%s\n' "$PASS" "$PASS" | smbpasswd -c "/etc/samba/smb-$1.conf" -s -a tester >/dev/null
   smbd -D -s "/etc/samba/smb-$1.conf"
 }
-smb_conf 4445 "server smb encrypt = desired"
-smb_conf 4446 "server smb encrypt = required" SMB3
+smb_conf 4445 "server smb encrypt = desired" SMB2_02 SMB3_11
+smb_conf 4446 "server smb encrypt = required" SMB3_00 SMB3_11
+smb_conf 4447 "" NT1 NT1
+smb_conf 4448 "" SMB2_02 SMB2_10
+smb_conf 4449 "server smb encrypt = desired" SMB2_02 SMB3_02
 
 # --- WebDAV: Apache on 8081 (Basic), 8444 (Basic, TLS), and /digest/ on both
 htpasswd -bc /etc/apache2/users "tester" "$PASS" 2>/dev/null
