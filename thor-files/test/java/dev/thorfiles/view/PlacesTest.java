@@ -133,6 +133,23 @@ public final class PlacesTest {
     }
 
     @Test
+    public void aFolderThatWentAwayIsForgotten() throws IOException {
+        File f = new File(Check.folder(), "places");
+        Places p = new Places(f);
+        FileSource s = named("a");
+        Spot film = new Spot(s, "/Films/Sea/a.mkv"), other = new Spot(s, "/Films/Seaside.mkv"), elsewhere = new Spot(named("b"), film.path);
+        for (Spot i : new Spot[] {film, other, elsewhere}) p.put(i, 5, at(50));
+        p.forget("a", "/Films/Sea");
+        Check.that(p.get(film, 5) == null && p.get(other, 5) != null && p.get(elsewhere, 5) != null, "only what was in the folder");
+        p.write();
+        p = new Places(f);
+        p.forget("a", other.path);
+        Check.that(p.get(other, 5) == null && p.get(elsewhere, 5) != null, "only the file");
+        p.forget("b", "/");
+        Check.that(p.get(elsewhere, 5) == null, "the whole source");
+    }
+
+    @Test
     public void privateSourcesLeaveNothingBehind() throws IOException {
         File f = new File(Check.folder(), "places");
         Places p = new Places(f);
@@ -141,6 +158,13 @@ public final class PlacesTest {
         p.write();
         Check.same(50L, p.get(film, 5).at);
         Check.that(new Places(f).get(film, 5) == null, "only as long as the app runs");
+        p.locked("other");
+        Check.same(50L, p.get(film, 5).at);
+        p.locked("vault");
+        p.put(film, 5, at(60));
+        Check.that(p.get(film, 5) == null, "gone with the lock, also what comes too late");
+        p.put(film, 5, at(70));
+        Check.same(70L, p.get(film, 5).at);
     }
 
     @Test

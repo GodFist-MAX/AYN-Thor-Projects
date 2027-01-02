@@ -1,56 +1,72 @@
 package dev.thorfiles.view;
 
-import android.content.Context;
-import android.content.SharedPreferences;
-import android.os.Handler;
-import android.os.Looper;
 import android.util.Log;
 
+import dev.thorfiles.app.Deck;
 import dev.thorfiles.edit.Encoding;
 import dev.thorfiles.edit.Guesser;
+import dev.thorfiles.fs.Events;
+import dev.thorfiles.ui.Work;
 
 import java.io.File;
 import java.io.IOException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
-/** What the viewers share: places to go on from, a few settings, and a thread for what blocks. */
+/** What the viewers share: the places where films, songs and books go on. */
 final class Keep {
-    /** For short work with files, one after the other. */
-    static final ExecutorService WORK = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "viewers");
-        t.setPriority(Thread.NORM_PRIORITY - 1);
-        return t;
-    });
-    static final Handler MAIN = new Handler(Looper.getMainLooper());
     static final Encoding.Guess GUESS = new Guesser();
 
-    private static Places places;
-    private static SharedPreferences settings;
+    private static final Object READING = new Object();
+    private static volatile Places places;
+    private static boolean asked;
 
     private Keep() {
     }
 
+    /** Once when the process starts. Reads nothing yet. */
+    static void start() {
+        Events.listen(new Events.Listener() {
+            @Override
+            public void locked(String source) {
+                if (places != null) places.locked(source);
+            }
+
+            @Override
+            public void forget(String source, String path) {
+                Work.run(() -> {
+                    places().forget(source, path);
+                    write();
+                });
+            }
+        });
+    }
+
     /** Blocks the first time. */
-    static synchronized Places places(Context c) {
-        if (places == null) places = new Places(new File(c.getFilesDir(), "places"));
+    static Places places() {
+        if (places != null) return places;
+        synchronized (READING) {
+            if (places == null) places = new Places(new File(Deck.context().getFilesDir(), "places"));
+            return places;
+        }
+    }
+
+    /** For the main thread: null until they were read, and then the list should be shown again. */
+    static Places placesNow(Runnable later) {
+        if (places == null && !asked) {
+            asked = true;
+            Work.run(stop -> places(), p -> later.run(), e -> { });
+        }
         return places;
     }
 
     /** Writes the places to the storage in the background. */
-    static void write(Context c) {
-        WORK.execute(() -> {
+    static void write() {
+        Work.run(() -> {
             try {
-                places(c).write();
+                places().write();
             } catch (IOException e) {
                 // The storage is full. It tries again with the next change.
                 Log.w("FileDeck", "Places weren't kept: " + e.getMessage());
             }
         });
-    }
-
-    static synchronized SharedPreferences settings(Context c) {
-        if (settings == null) settings = c.getSharedPreferences("viewers", Context.MODE_PRIVATE);
-        return settings;
     }
 }

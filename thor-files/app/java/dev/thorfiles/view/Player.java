@@ -1,6 +1,5 @@
 package dev.thorfiles.view;
 
-import android.content.Context;
 import android.media.AudioAttributes;
 import android.media.MediaDataSource;
 import android.media.MediaPlayer;
@@ -13,6 +12,7 @@ import android.os.Process;
 import android.os.SystemClock;
 import android.view.Surface;
 
+import dev.thorfiles.app.Deck;
 import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.StoppedException;
 
@@ -65,7 +65,6 @@ final class Player {
     }
 
     final Spot spot;
-    private final Context context;
     private final Watcher watcher;
     private final boolean film;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -95,8 +94,7 @@ final class Player {
     private Surface surface;
 
     /** start: milliseconds from the beginning. */
-    Player(Context c, Spot spot, boolean film, long start, boolean play, float speed, Watcher watcher) {
-        context = c.getApplicationContext();
+    Player(Spot spot, boolean film, long start, boolean play, float speed, Watcher watcher) {
         this.spot = spot;
         this.film = film;
         this.watcher = watcher;
@@ -124,7 +122,7 @@ final class Player {
             }
             mp = new MediaPlayer();
             mp.setAudioAttributes(attributes(film));
-            mp.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK);
+            mp.setWakeMode(Deck.context(), PowerManager.PARTIAL_WAKE_LOCK);
             mp.setOnPreparedListener(m -> safely(this::prepared));
             mp.setOnSeekCompleteListener(m -> safely(this::sought));
             mp.setOnCompletionListener(m -> ended());

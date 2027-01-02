@@ -13,6 +13,8 @@ import android.media.session.PlaybackState;
 import android.os.Handler;
 import android.os.Looper;
 
+import dev.thorfiles.app.Deck;
+
 /**
  * What the rest of the device knows about what plays here: headphones and the lock screen can control it, and it makes
  * room for calls and for other players. Belongs to the main thread.
@@ -35,7 +37,7 @@ final class Session {
             | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS;
 
     final MediaSession session;
-    private final Context context;
+    private final Context context = Deck.context();
     private final Orders orders;
     private final AudioManager audio;
     private final AudioFocusRequest focus;
@@ -48,8 +50,7 @@ final class Session {
     };
     private boolean mine, listens, goesOn;
 
-    Session(Context c, boolean film, Orders orders) {
-        context = c.getApplicationContext();
+    Session(boolean film, Orders orders) {
         this.orders = orders;
         audio = context.getSystemService(AudioManager.class);
         focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(Player.attributes(film))

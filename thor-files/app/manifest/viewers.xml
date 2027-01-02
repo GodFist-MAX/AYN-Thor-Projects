@@ -12,5 +12,14 @@
             android:name=".view.MusicService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+
+        <!-- What a tap on the music's notification starts. It only brings the app to the front. -->
+        <activity
+            android:name=".view.MusicActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
     </application>
 </manifest>

@@ -5,6 +5,7 @@ import android.graphics.ImageDecoder;
 import android.media.MediaDataSource;
 import android.media.MediaMetadataRetriever;
 
+import dev.thorfiles.fs.Can;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.Spot;
@@ -29,10 +30,42 @@ final class Song {
     long length, size = -1;
     Bitmap cover;
     Subtitles lyrics;
-    boolean read;
+    FileItem item;
+    /** Everything is there, or only its name was asked for. */
+    boolean read, named;
 
     Song(Spot spot) {
         this.spot = spot;
+    }
+
+    /** Nothing of it may show outside of the app. */
+    boolean isPrivate() {
+        return spot.source.can().contains(Can.PRIVATE);
+    }
+
+    /** Takes over what {@link #read} found. */
+    void take(Song r) {
+        if (r == this) return;
+        name(r);
+        size = r.size;
+        cover = r.cover;
+        lyrics = r.lyrics;
+        item = r.item;
+        read = true;
+    }
+
+    void name(Song r) {
+        title = r.title;
+        artist = r.artist;
+        album = r.album;
+        length = r.length;
+    }
+
+    /** Gives its picture back. */
+    void small() {
+        if (cover == null) return;
+        cover = null;
+        read = false;
     }
 
     String name() {
@@ -51,8 +84,8 @@ final class Song {
         Spot held = null;
         try {
             held = spot.hold();
-            FileItem f = held.source.stat(held.path, Stop.NEVER);
-            s.size = f == null ? 0 : f.size;
+            s.item = held.source.stat(held.path, Stop.NEVER);
+            s.size = s.item == null ? 0 : s.item.size;
             byte[] picture = s.tags(held);
             List<FileItem> beside = new ArrayList<>();
             held.source.list(FilePath.parent(held.path), beside::add, Stop.NEVER);
@@ -69,6 +102,18 @@ final class Song {
             // It plays without them, and if it doesn't play, the player says why.
         } finally {
             if (held != null) held.release();
+        }
+        return s;
+    }
+
+    /** Only what the file says about its name. Blocks. */
+    static Song named(Spot spot) throws IOException {
+        Song s = new Song(spot);
+        Spot held = spot.hold();
+        try {
+            s.tags(held);
+        } finally {
+            held.release();
         }
         return s;
     }

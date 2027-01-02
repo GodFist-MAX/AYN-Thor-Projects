@@ -13,6 +13,7 @@ import android.os.IBinder;
 import android.util.Log;
 
 import dev.thorfiles.R;
+import dev.thorfiles.ui.Work;
 
 /** Keeps the app alive while its music plays, and shows the music's controls among the notifications. */
 public final class MusicService extends Service {
@@ -29,7 +30,7 @@ public final class MusicService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
-        music = Music.get(this);
+        music = Music.get();
         NotificationChannel c = new NotificationChannel(CHANNEL, "Music", NotificationManager.IMPORTANCE_LOW);
         c.setDescription("The controls of the music that plays");
         c.setShowBadge(false);
@@ -68,13 +69,21 @@ public final class MusicService extends Service {
     private void show() {
         if (!music.on()) return;
         Song s = music.song();
-        String now = s.name() + "\n" + s.from() + "\n" + music.playing() + (s.cover == null ? "" : s.cover.hashCode());
+        String now = name(s) + "\n" + from(s) + "\n" + music.playing() + (s.cover == null ? "" : s.cover.hashCode());
         if (now.equals(shown)) return;
         shown = now;
-        Keep.MAIN.removeCallbacks(lets);
+        Work.never(lets);
         if (music.playing() && !front) front();
         else getSystemService(NotificationManager.class).notify(ID, notification());
-        if (!music.playing()) Keep.MAIN.postDelayed(lets, HOLD_MS);
+        if (!music.playing()) Work.later(HOLD_MS, lets);
+    }
+
+    private static String name(Song s) {
+        return s.isPrivate() ? "Private music" : s.name();
+    }
+
+    private static String from(Song s) {
+        return s.isPrivate() ? "" : s.from();
     }
 
     private Notification notification() {
@@ -82,10 +91,9 @@ public final class MusicService extends Service {
                 .setVisibility(Notification.VISIBILITY_PUBLIC).setShowWhen(false).setOnlyAlertOnce(true);
         Song s = music.song();
         if (s == null || music.session() == null) return b.setContentTitle("Music").build();
-        Intent open = getPackageManager().getLaunchIntentForPackage(getPackageName());
-        if (open != null) b.setContentIntent(PendingIntent.getActivity(this, 0, open.putExtra("music", true), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+        b.setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MusicActivity.class), PendingIntent.FLAG_IMMUTABLE));
         boolean playing = music.playing();
-        return b.setContentTitle(s.name()).setContentText(s.from()).setLargeIcon(s.cover == null ? null : Icon.createWithBitmap(s.cover))
+        return b.setContentTitle(name(s)).setContentText(from(s)).setLargeIcon(s.cover == null || s.isPrivate() ? null : Icon.createWithBitmap(s.cover))
                 .setOngoing(playing).setDeleteIntent(order(STOP))
                 .addAction(action(android.R.drawable.ic_media_previous, "Previous", PREVIOUS))
                 .addAction(action(playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play, playing ? "Pause" : "Play", TOGGLE))
@@ -104,7 +112,7 @@ public final class MusicService extends Service {
     @Override
     public void onDestroy() {
         music.forget(watcher);
-        Keep.MAIN.removeCallbacks(lets);
+        Work.never(lets);
         super.onDestroy();
     }
 
