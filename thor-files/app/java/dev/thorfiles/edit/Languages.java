@@ -296,7 +296,7 @@ public final class Languages {
     }
 
     /** The language that a code block in Markdown names; null if it isn't known. */
-    static Syntax byWord(String word) {
+    public static Syntax byWord(String word) {
         if (word.isEmpty()) return null;
         String w = word.toLowerCase(Locale.ROOT);
         Entry e = BY_NAME.get(w);
