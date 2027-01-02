@@ -20,6 +20,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.NotDirectoryException;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -44,6 +45,7 @@ public final class DeviceSource implements FileSource {
     private final Path root;
     private final Watcher watcher;
     private final Set<Can> can;
+    private final long biggestFile;
 
     public DeviceSource(String id, String name, File root, Watcher watcher) {
         this.id = id;
@@ -53,6 +55,23 @@ public final class DeviceSource implements FileSource {
         EnumSet<Can> c = EnumSet.of(Can.WRITE, Can.MOVE, Can.SET_TIME, Can.SPACE);
         if (watcher != null) c.add(Can.WATCH);
         can = Collections.unmodifiableSet(c);
+        biggestFile = biggestFile("/mnt/media_rw/" + root.getName());
+    }
+
+    /**
+     * A card with FAT32 holds no file of 4 GB or more. Android shows cards through a layer of its own that doesn't say
+     * so, but the card itself is in the list of what is mounted.
+     */
+    private static long biggestFile(String card) {
+        try {
+            for (String line : Files.readAllLines(Paths.get("/proc/self/mounts"), StandardCharsets.ISO_8859_1)) {
+                String[] f = line.split(" ");
+                if (f.length > 2 && f[1].equals(card)) return f[2].equals("vfat") || f[2].equals("msdos") ? 0xFFFFFFFFL : -1;
+            }
+        } catch (IOException ignored) {
+            // Not known, then.
+        }
+        return -1;
     }
 
     @Override
@@ -158,6 +177,9 @@ public final class DeviceSource implements FileSource {
                 online();
                 throw new SourceException(SourceException.Kind.NO_SPACE, "There isn't enough room on " + name + " for " + quoted(path) + ".");
             }
+            if (biggestFile > 0 && size > biggestFile) {
+                throw new SourceException(SourceException.Kind.TOO_BIG, name + " can't hold files of 4 GB or more, and " + quoted(path) + " is that big.");
+            }
             if (there == null) tryName(target, path);
             Path part = target.resolveSibling(FileSink.partName());
             return new Sink(path, target, part, FileChannel.open(part, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE), size, replace, stop);
@@ -199,7 +221,7 @@ public final class DeviceSource implements FileSource {
         private final long size;
         private final boolean replace;
         private final Stop stop;
-        private long written;
+        private long written, time = -1;
         private boolean done;
 
         Sink(String path, Path target, Path part, FileChannel out, long size, boolean replace, Stop stop) {
@@ -229,6 +251,16 @@ public final class DeviceSource implements FileSource {
         }
 
         @Override
+        public void setTime(long modified) {
+            time = modified;
+        }
+
+        @Override
+        public String part() {
+            return pathOf(part.toFile());
+        }
+
+        @Override
         public void commit() throws IOException {
             if (done) return;
             stop.check();
@@ -239,6 +271,7 @@ public final class DeviceSource implements FileSource {
                 }
                 out.force(true);
                 out.close();
+                if (time >= 0) Files.setLastModifiedTime(part, FileTime.fromMillis(time));
                 if (replace) Files.move(part, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
                 else moveToFree(part, target, false);
                 done = true;
@@ -298,7 +331,7 @@ public final class DeviceSource implements FileSource {
     }
 
     @Override
-    public void makeFolder(String path) throws IOException {
+    public void makeFolder(String path, Stop stop) throws IOException {
         Path p = real(path);
         try {
             needFolder(path);
@@ -314,7 +347,7 @@ public final class DeviceSource implements FileSource {
     }
 
     @Override
-    public void move(String from, String to) throws IOException {
+    public void move(String from, String to, Stop stop) throws IOException {
         Path a = real(from), b = real(to);
         try {
             BasicFileAttributes what = attributes(a);
@@ -350,7 +383,7 @@ public final class DeviceSource implements FileSource {
     }
 
     @Override
-    public void delete(String path) throws IOException {
+    public void delete(String path, Stop stop) throws IOException {
         if (path.equals("/")) throw new SourceException(SourceException.Kind.DENIED, name + " itself can't be deleted.");
         try {
             Files.delete(real(path));
@@ -362,7 +395,7 @@ public final class DeviceSource implements FileSource {
     }
 
     @Override
-    public void setTime(String path, long modified) throws IOException {
+    public void setTime(String path, long modified, Stop stop) throws IOException {
         try {
             Files.setLastModifiedTime(real(path), FileTime.fromMillis(modified));
         } catch (IOException e) {
@@ -371,11 +404,11 @@ public final class DeviceSource implements FileSource {
     }
 
     @Override
-    public Space space(String path) throws IOException {
+    public Space space(String path, Stop stop) throws IOException {
         online();
         File f = root.toFile();
         long total = f.getTotalSpace();
-        return total <= 0 ? null : new Space(total, f.getUsableSpace());
+        return total <= 0 ? null : new Space(total, f.getUsableSpace(), biggestFile);
     }
 
     @Override

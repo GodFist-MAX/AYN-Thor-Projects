@@ -42,25 +42,38 @@ public interface FileSource extends Closeable {
     FileSink write(String path, long size, boolean replace, Stop stop) throws IOException;
 
     /** Throws EXISTS if something is there already. The folder above has to be there. */
-    void makeFolder(String path) throws IOException;
+    void makeFolder(String path, Stop stop) throws IOException;
 
     /**
      * Moves or renames inside this source and never replaces: EXISTS. Between two volumes of one source it throws
      * UNSUPPORTED and changes nothing, and the caller copies, checks and deletes. Changing only the case of a name works.
      * A link is moved itself, not what it leads to.
      */
-    void move(String from, String to) throws IOException;
+    void move(String from, String to, Stop stop) throws IOException;
 
     /** Copies without sending the bytes through the app; false if it can't, and then nothing has changed. */
     boolean copyInside(String from, String to, Stop stop) throws IOException;
 
     /** A file, a link itself, or an empty folder. A folder with something in it throws EXISTS and stays as it was. */
-    void delete(String path) throws IOException;
+    void delete(String path, Stop stop) throws IOException;
 
-    void setTime(String path, long modified) throws IOException;
+    /**
+     * With {@link Can#TRASH}: puts a file or a whole folder into the source's own trash. Returns a short text with which
+     * {@link #restore} brings it back, or null if only the source's own app or page can do that.
+     */
+    default String trash(String path, Stop stop) throws IOException {
+        throw new SourceException(SourceException.Kind.UNSUPPORTED, name() + " has no trash of its own.");
+    }
+
+    /** Takes back a {@link #trash}. Never replaces: EXISTS. */
+    default void restore(String note, Stop stop) throws IOException {
+        throw new SourceException(SourceException.Kind.UNSUPPORTED, name() + " has no trash of its own.");
+    }
+
+    void setTime(String path, long modified, Stop stop) throws IOException;
 
     /** Null if not known. */
-    Space space(String path) throws IOException;
+    Space space(String path, Stop stop) throws IOException;
 
     /** Calls back, on any thread, after something in the folder itself changed. Null if the source can't tell. */
     Closeable watch(String folder, Runnable changed) throws IOException;
@@ -83,6 +96,15 @@ public interface FileSource extends Closeable {
     /** For a source that shows the inside of a file, such as an archive: that file. Null for a source of its own. */
     default Spot inside() {
         return null;
+    }
+
+    /**
+     * Keeps the source from closing or locking itself while long work uses it, such as a vault when the screen goes dark.
+     * Whoever works with many files calls it once at the start, and closes what it returns at the end. The user can still
+     * lock it: then the calls throw LOCKED.
+     */
+    default Closeable busy() {
+        return () -> { };
     }
 
     @Override

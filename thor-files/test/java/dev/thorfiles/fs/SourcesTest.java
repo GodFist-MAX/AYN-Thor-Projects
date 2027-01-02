@@ -73,11 +73,11 @@ public class SourcesTest {
         }
 
         @Override
-        public void makeFolder(String path) {
+        public void makeFolder(String path, Stop stop) {
         }
 
         @Override
-        public void move(String from, String to) {
+        public void move(String from, String to, Stop stop) {
         }
 
         @Override
@@ -86,15 +86,15 @@ public class SourcesTest {
         }
 
         @Override
-        public void delete(String path) {
+        public void delete(String path, Stop stop) {
         }
 
         @Override
-        public void setTime(String path, long modified) {
+        public void setTime(String path, long modified, Stop stop) {
         }
 
         @Override
-        public Space space(String path) {
+        public Space space(String path, Stop stop) {
             return null;
         }
 
