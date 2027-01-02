@@ -13,7 +13,7 @@ final class Marks {
             super(name);
             this.values = values;
             comment = values.comment;
-            deeper = "[{";
+            deeper = "[ {";
         }
 
         @Override

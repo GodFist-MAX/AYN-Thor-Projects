@@ -195,6 +195,11 @@ final class Code extends Syntax {
         return this;
     }
 
+    Code starters(String words) {
+        starters = words;
+        return this;
+    }
+
     // ---------- looking at a line ----------
 
     @Override

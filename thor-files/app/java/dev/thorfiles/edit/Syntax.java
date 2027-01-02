@@ -51,8 +51,10 @@ public abstract class Syntax {
     public String comment;
     /** How a comment in the middle starts and ends; null if there is none. */
     public String open, close;
-    /** A line that ends with one of these makes the next one start further in. */
-    public String deeper = "{([";
+    /** A line that ends with one of these makes the next one start further in. Spaces are between them. */
+    public String deeper = "{ ( [";
+    /** So does a line that starts with one of these words, unless it ends with "end" or the like. */
+    public String starters = "";
 
     Syntax(String name) {
         this.name = name;

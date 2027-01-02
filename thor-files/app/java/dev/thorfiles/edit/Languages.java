@@ -125,7 +125,7 @@ public final class Languages {
                 .types("int double num bool void Never").constants("true false null"));
         add("Diff", ".diff .patch .rej", () -> Marks.DIFF);
         add("Dockerfile", ".dockerfile dockerfile containerfile", () -> new Code("Dockerfile").with(FIRST | DOLLAR | SPACED | OPTIONS).line("#").quote("\"", DOLLAR_WORD).quote("'", 0));
-        add("Elixir", ".ex .exs", () -> new Code("Elixir").with(CASE | SYMBOLS | AT_VARIABLE).more("?!").line("#").lines("\"\"\"", HASH_BRACE).lines("\"", HASH_BRACE).lines("'", HASH_BRACE).deeper("do->")
+        add("Elixir", ".ex .exs", () -> new Code("Elixir").with(CASE | SYMBOLS | AT_VARIABLE).more("?!").line("#").lines("\"\"\"", HASH_BRACE).lines("\"", HASH_BRACE).lines("'", HASH_BRACE).deeper("do -> { ( [ else")
                 .words("after alias and case catch cond def defdelegate defexception defguard defimpl defmacro defmodule defp defprotocol defstruct do else end fn for if import in not or quote raise receive require rescue "
                         + "super throw try unless unquote use when with").constants("true false nil"));
         add("Erlang", ".erl .hrl", () -> new Code("Erlang").with(CASE).line("%").lines("\"", 0).quote("'", 0).words("after and andalso begin bnot bor case catch cond div end fun if let not of or orelse receive rem try when xor"));
@@ -133,7 +133,7 @@ public final class Languages {
         add("Fortran", ".f .f90 .f95 .for", () -> new Code("Fortran").with(ANY_CASE).line("!").plain("\"", "\"", false, true).plain("'", "'", false, true)
                 .words("allocatable allocate call case close contains continue cycle deallocate dimension do else elseif end enddo endif exit format function goto if implicit in inout intent interface module none only open out "
                         + "parameter pointer print program public private read recursive result return select stop subroutine then type use where while write").types("integer real double precision complex logical character"));
-        add("GDScript", ".gd", () -> new Code("GDScript").with(CASE | AT | DOLLAR).line("#").lines("\"\"\"", 0).quote("\"", 0).quote("'", 0).deeper(":{([")
+        add("GDScript", ".gd", () -> new Code("GDScript").with(CASE | AT | DOLLAR).line("#").lines("\"\"\"", 0).quote("\"", 0).quote("'", 0).deeper(": { ( [")
                 .words("and as assert await break breakpoint class class_name const continue elif else enum export extends for func if in is match not onready or pass preload return self setget signal static super tool var while yield")
                 .types("int float bool void").constants("true false null PI TAU INF NAN"));
         add("Go", ".go", () -> new Code("Go").with(CASE).line("//").block("/*", "*/").quote("\"", 0).quote("'", 0).plain("`", "`", true, false)
@@ -143,7 +143,7 @@ public final class Languages {
         add("GraphQL", ".graphql .gql", () -> new Code("GraphQL").with(CASE | AT | DOLLAR).line("#").lines("\"\"\"", 0).quote("\"", 0)
                 .words("directive enum extend fragment implements input interface mutation on query scalar schema subscription type union").constants("true false null"));
         add("Groovy", ".groovy .gradle .gvy jenkinsfile", () -> java("Groovy").with(REGEX).words("as def in trait it").lines("\"\"\"", DOLLAR_BRACE).lines("'''", 0).quote("\"", DOLLAR_BRACE));
-        add("Haskell", ".hs .lhs", () -> new Code("Haskell").with(CASE).more("'").line("--").block("{-", "-}").nested().quote("\"", 0).deeper("where=do")
+        add("Haskell", ".hs .lhs", () -> new Code("Haskell").with(CASE).more("'").line("--").block("{-", "-}").nested().quote("\"", 0).deeper("where = do of -> then else {")
                 .words("case class data default deriving do else forall foreign if import in infix infixl infixr instance let module newtype of qualified then type where"));
         add("HTML", ".html .htm .xhtml .shtml .vue .svelte .jsp .asp .aspx .hbs .ejs", () -> new Markup("HTML", true));
         add("INI", ".ini .cfg .conf .config .inf .reg .editorconfig .gitconfig .gitmodules .desktop .service .socket .timer .cht .opt .slangp .glslp .cgp .theme .npmrc", () -> new Marks.Ini("INI", values(";").line("#")));
@@ -151,7 +151,7 @@ public final class Languages {
         add("JavaScript", ".js .mjs .cjs .jsx", () -> script("JavaScript"));
         add("JSON", ".json .jsonc .json5 .geojson .webmanifest .lpl .ipynb .har .topojson .map .gltf .lock", () -> new Code("JSON").with(KEYS | KEY_WORDS).line("//").block("/*", "*/").quote("\"", 0).quote("'", 0)
                 .constants("true false null NaN Infinity"));
-        add("Julia", ".jl", () -> new Code("Julia").with(CASE | AT).more("!").line("#").block("#=", "=#").nested().lines("\"\"\"", DOLLAR_WORD).quote("\"", DOLLAR_WORD).quote("'", 0)
+        add("Julia", ".jl", () -> new Code("Julia").with(CASE | AT).starters("function if elseif else for while begin let try catch finally struct mutable module macro quote").more("!").line("#").block("#=", "=#").nested().lines("\"\"\"", DOLLAR_WORD).quote("\"", DOLLAR_WORD).quote("'", 0)
                 .words("abstract baremodule begin break catch const continue do else elseif end export finally for function global if import in isa let local macro module mutable primitive quote return struct try type using where while")
                 .constants("true false nothing missing Inf NaN pi"));
         add("Kotlin", ".kt .kts", () -> new Code("Kotlin").with(CASE | AT).line("//").block("/*", "*/").nested().lines("\"\"\"", DOLLAR_WORD).quote("\"", DOLLAR_WORD).quote("'", 0)
@@ -162,19 +162,19 @@ public final class Languages {
         add("Less", ".less", () -> new Css("Less", true));
         add("Lisp", ".lisp .lsp .cl .el .scm .ss .rkt", () -> lisp("Lisp").constants("t nil #t #f").words("lambda let let* letrec if cond case when unless progn begin setq setf quote loop do and or not"));
         add("Log", ".log .logcat", () -> Marks.LOG);
-        add("Lua", ".lua .luau .wlua .rockspec", () -> new Code("Lua").with(LONG_BRACKETS).line("--").quote("\"", 0).quote("'", 0).deeper("{(thendoelse")
+        add("Lua", ".lua .luau .wlua .rockspec", () -> new Code("Lua").with(LONG_BRACKETS).line("--").quote("\"", 0).quote("'", 0).deeper("{ ( then do else repeat").starters("function local")
                 .words("and break do else elseif end for function goto if in local not or repeat return then until while").constants("true false nil _G _VERSION").variables("self")
                 .functions("assert collectgarbage dofile error getmetatable ipairs load next pairs pcall print rawget rawset require select setmetatable tonumber tostring type unpack xpcall"));
         add("Makefile", ".mk .mak makefile gnumakefile", () -> new Code("Makefile").with(DOLLAR | LABELS | SPACED | KEY_WORDS).more(".-/%").line("#").quote("\"", DOLLAR_WORD).quote("'", 0)
                 .words("ifeq ifneq ifdef ifndef else endif include -include sinclude define endef export unexport override vpath .PHONY .SUFFIXES .DEFAULT .SECONDARY"));
         add("Markdown", ".md .markdown .mdown .mkd .mdx .rmd readme", Markdown::new);
-        add("MATLAB", ".m .mat", () -> new Code("MATLAB").line("%", "...").block("%{", "%}").plain("\"", "\"", false, true).plain("'", "'", false, true)
+        add("MATLAB", ".m .mat", () -> new Code("MATLAB").starters("function if elseif else for while switch case otherwise try catch classdef methods properties parfor").line("%", "...").block("%{", "%}").plain("\"", "\"", false, true).plain("'", "'", false, true)
                 .words("break case catch classdef continue else elseif end for function global if methods otherwise parfor persistent properties return switch try while").constants("true false pi inf nan eps"));
         add("Nix", ".nix", () -> new Code("Nix").line("#").block("/*", "*/").lines("''", DOLLAR_BRACE).lines("\"", DOLLAR_BRACE).more("-'").words("assert else if in inherit let or rec then with import").constants("true false null"));
         add("Objective-C", ".mm", () -> c("Objective-C").with(AT).words("@interface @implementation @end @protocol @property @synthesize @dynamic @class @public @private @protected @try @catch @finally @throw @selector @import "
                 + "@autoreleasepool @synchronized @optional @required self super in").types("id instancetype BOOL SEL IMP Class").constants("YES NO nil Nil"));
         add("OCaml", ".ml .mli", () -> ml("OCaml"));
-        add("Pascal", ".pas .pp .dpr .lpr .dfm", () -> new Code("Pascal").with(ANY_CASE).line("//").block("{", "}").block("(*", "*)").plain("'", "'", false, true).deeper("beginthendoelseofvar")
+        add("Pascal", ".pas .pp .dpr .lpr .dfm", () -> new Code("Pascal").with(ANY_CASE).line("//").block("{", "}").block("(*", "*)").plain("'", "'", false, true).deeper("begin then do else of var try repeat")
                 .words("and array as begin case class const constructor destructor div do downto else end except exports file finalization finally for function goto if implementation in inherited initialization inline interface "
                         + "is label library mod not object of on operator or out override packed private procedure program property protected public published raise record repeat set shl shr then to try type unit until uses var "
                         + "virtual while with xor").types("boolean byte cardinal char double extended int64 integer longint longword pointer real shortint single smallint string word").constants("true false nil"));
@@ -190,7 +190,7 @@ public final class Languages {
         add("Protocol Buffers", ".proto", () -> new Code("Protocol Buffers").with(CASE).line("//").block("/*", "*/").quote("\"", 0).quote("'", 0)
                 .words("enum extend extensions import map message oneof option optional package public repeated required reserved returns rpc service stream syntax to")
                 .types("bool bytes double fixed32 fixed64 float int32 int64 sfixed32 sfixed64 sint32 sint64 string uint32 uint64").constants("true false"));
-        add("Python", ".py .pyw .pyi .pyx .rpy sconstruct sconscript", () -> new Code("Python").with(CASE | AT).line("#").deeper(":{([")
+        add("Python", ".py .pyw .pyi .pyx .rpy sconstruct sconscript", () -> new Code("Python").with(CASE | AT).line("#").deeper(": { ( [")
                 .add(new Code.Quote("f\"\"\"", "\"\"\"", '\\', true, BRACE, false)).add(new Code.Quote("f'''", "'''", '\\', true, BRACE, false)).add(new Code.Quote("f\"", "\"", '\\', false, BRACE, false)).add(new Code.Quote("f'", "'", '\\', false, BRACE, false))
                 .lines("\"\"\"", 0).lines("'''", 0).quote("\"", 0).quote("'", 0).prefixes("rRbBuUfF")
                 .words("and as assert async await break case class continue def del elif else except finally for from global if import in is lambda match nonlocal not or pass raise return try while with yield")
@@ -199,13 +199,13 @@ public final class Languages {
                 .functions("print len range open enumerate zip map filter sorted reversed isinstance issubclass super type input abs min max sum any all iter next repr round getattr setattr hasattr"));
         add("R", ".r .rprofile", () -> new Code("R").more(".").line("#").quote("\"", 0).quote("'", 0).words("break else for function if in next repeat return while library require").constants("TRUE FALSE NULL NA Inf NaN T F"));
         add("Ruby", ".rb .rake .gemspec .ru gemfile rakefile vagrantfile podfile fastfile", () -> new Code("Ruby").with(CASE | SYMBOLS | AT_VARIABLE | DOLLAR | HERE | REGEX).more("?!").line("#").block("=begin", "=end")
-                .lines("\"", HASH_BRACE).lines("'", 0).lines("`", HASH_BRACE).deeper("do{([|")
+                .lines("\"", HASH_BRACE).lines("'", 0).lines("`", HASH_BRACE).deeper("do { ( [ | else ensure rescue").starters("def class module if unless while until case begin for elsif when")
                 .words("alias and begin BEGIN break case class def defined? do else elsif end END ensure extend for if in include loop module next not or private protected public raise redo require require_relative rescue retry return "
                         + "super then undef unless until when while yield attr_accessor attr_reader attr_writer puts lambda proc").constants("true false nil __FILE__ __LINE__").variables("self"));
         add("Rust", ".rs", () -> new Code("Rust").with(CASE | LIFETIMES | RAW).line("//").block("/*", "*/").nested().lines("\"", 0).prefixes("bc")
                 .words("as async await break const continue crate dyn else enum extern fn for if impl in let loop macro_rules match mod move mut pub ref return static struct super trait type union unsafe use where while yield")
                 .types("bool char f32 f64 i8 i16 i32 i64 i128 isize str u8 u16 u32 u64 u128 usize").constants("true false").variables("self Self"));
-        add("Scala", ".scala .sc .sbt", () -> new Code("Scala").with(CASE | AT).line("//").block("/*", "*/").nested().lines("\"\"\"", DOLLAR_WORD).quote("\"", DOLLAR_WORD).quote("'", 0).deeper("{([=")
+        add("Scala", ".scala .sc .sbt", () -> new Code("Scala").with(CASE | AT).line("//").block("/*", "*/").nested().lines("\"\"\"", DOLLAR_WORD).quote("\"", DOLLAR_WORD).quote("'", 0).deeper("{ ( [ = =>")
                 .words("abstract case catch class def do else enum export extends extension final finally for forSome given if implicit import inline lazy match new object opaque open override package private protected return "
                         + "sealed super then this throw trait transparent try type using val var while with yield").constants("true false null"));
         add("SCSS", ".scss .sass", () -> new Css("SCSS", true));
@@ -216,7 +216,7 @@ public final class Languages {
                         + "half4 int2 int3 int4 uint uint2 uint3 uint4 Texture2D SamplerState matrix vector f32 i32 u32")
                 .variables("gl_Position gl_FragColor gl_FragCoord gl_VertexID gl_InstanceID"));
         add("Shell", ".sh .bash .zsh .ksh .fish .command .ebuild .bashrc .zshrc .profile .bash_profile .bash_aliases .zprofile .zshenv pkgbuild apkbuild", () -> new Code("Shell").with(DOLLAR | HERE | SPACED | OPTIONS | SCRIPT).line("#")
-                .lines("\"", DOLLAR_WORD).plain("'", "'", true, false).lines("`", DOLLAR_WORD).more("-").deeper("{(thendoelsein")
+                .lines("\"", DOLLAR_WORD).plain("'", "'", true, false).lines("`", DOLLAR_WORD).more("-").deeper("{ ( then do else in")
                 .words("if then else elif fi for while until do done case esac in function select time return exit break continue local export readonly declare typeset unset shift source alias trap set eval exec")
                 .functions("echo printf read cd pwd test ls cp mv rm mkdir rmdir ln cat grep sed awk find sort uniq head tail cut tr wc xargs chmod chown tar zip unzip gzip curl wget ssh scp git sudo su adb am pm getprop setprop kill ps mount umount")
                 .constants("true false"));
@@ -272,7 +272,7 @@ public final class Languages {
     }
 
     private static Code ml(String name) {
-        return new Code(name).with(CASE).more("'").line(name.equals("F#") ? "//" : "(*)").block("(*", "*)").nested().lines("\"\"\"", 0).lines("\"", 0).deeper("=->{([")
+        return new Code(name).with(CASE).more("'").line(name.equals("F#") ? "//" : "(*)").block("(*", "*)").nested().lines("\"\"\"", 0).lines("\"", 0).deeper("= -> { ( [ begin struct then else with")
                 .words("abstract and as assert begin class constraint default delegate do done downto elif else end exception extern finally for fun function functor global if in include inherit inline interface internal lazy let "
                         + "match member method module mutable namespace new nonrec object of open or override private public rec return sig static struct then to try type upcast use val virtual void when while with yield")
                 .types("int float bool string char unit list array option").constants("true false null None");

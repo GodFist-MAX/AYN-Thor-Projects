@@ -7,7 +7,7 @@ final class Yaml extends Syntax {
     Yaml() {
         super("YAML");
         comment = "#";
-        deeper = ":-";
+        deeper = ": -";
     }
 
     @Override

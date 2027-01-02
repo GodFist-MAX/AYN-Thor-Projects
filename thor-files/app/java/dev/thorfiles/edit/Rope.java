@@ -315,12 +315,12 @@ public final class Rope implements CharSequence {
                         if (i == n) cr = true;
                         else if (part.charAt(i) == '\n') i++;
                     }
-                    if (longer == null) return part.substring(from, Math.min(end, from + most));
-                    return longer.append(part, from, Math.min(end, from + Math.max(0, most - longer.length()))).toString();
+                    if (longer == null) return part.substring(from, from + Math.min(end - from, most));
+                    return longer.append(part, from, from + Math.min(end - from, Math.max(0, most - longer.length()))).toString();
                 }
                 i = n;
                 if (longer == null) longer = new StringBuilder();
-                longer.append(part, from, Math.min(end, from + Math.max(0, most - longer.length())));
+                longer.append(part, from, from + Math.min(end - from, Math.max(0, most - longer.length())));
             }
         }
     }

@@ -11,7 +11,7 @@ final class Markup extends Syntax {
         this.html = html;
         open = "<!--";
         close = "-->";
-        deeper = ">";
+        deeper = "";
     }
 
     private static final State PLAIN = new State(TEXT, 0, null, null, null);
