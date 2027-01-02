@@ -1,0 +1,417 @@
+package dev.thorfiles.scan;
+
+import dev.thorfiles.fs.Can;
+import dev.thorfiles.fs.FileItem;
+import dev.thorfiles.fs.FilePath;
+import dev.thorfiles.fs.FileSink;
+import dev.thorfiles.fs.FileSource;
+import dev.thorfiles.fs.SourceException;
+import dev.thorfiles.fs.Sources;
+import dev.thorfiles.fs.Space;
+import dev.thorfiles.fs.Spot;
+import dev.thorfiles.fs.Stop;
+
+import java.io.Closeable;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.SeekableByteChannel;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+
+/** A place in memory that only tests change. It can be big, slow, watched, broken, locked or gone. */
+final class Place implements FileSource {
+    private static final AtomicInteger IDS = new AtomicInteger();
+
+    /** What a file is made of, so that a big one needs no memory. */
+    interface Bytes {
+        byte at(long position);
+    }
+
+    private static final class Node {
+        final Map<String, Node> kids;
+        long size, modified = 1_000_000;
+        Bytes bytes = p -> 0;
+        String link;
+
+        Node(boolean folder) {
+            kids = folder ? new TreeMap<>() : null;
+        }
+    }
+
+    private final String id;
+    private final EnumSet<Can> can = EnumSet.noneOf(Can.class);
+    private final Node top = new Node(true);
+    private final Map<String, List<Runnable>> watchers = new HashMap<>();
+    Spot inside;
+    /** What each look at a folder takes, in milliseconds. */
+    volatile long delay;
+    /** Why everything fails, such as OFFLINE. */
+    volatile SourceException.Kind closed;
+    /** Folders that can't be read, and folders whose list only ends with a stop. */
+    final Set<String> denied = ConcurrentHashMap.newKeySet(), hangs = ConcurrentHashMap.newKeySet();
+    /** Whether each item comes twice, first with a wrong size. */
+    volatile boolean twice;
+    /** How often each folder was looked at, and each file opened. */
+    final Map<String, Integer> looks = new ConcurrentHashMap<>(), opened = new ConcurrentHashMap<>();
+    final AtomicInteger busy = new AtomicInteger(), atOnce = new AtomicInteger(), most = new AtomicInteger(), bytesRead = new AtomicInteger();
+    volatile boolean shut;
+    volatile Space space;
+
+    Place(String prefix, Can... what) {
+        id = prefix + IDS.incrementAndGet();
+        can.addAll(Arrays.asList(what));
+        Sources.put(this);
+    }
+
+    // For tests.
+
+    private Node find(String path) {
+        Node at = top;
+        for (String n : path.split("/")) {
+            if (n.isEmpty()) continue;
+            at = at.kids == null ? null : at.kids.get(n);
+            if (at == null) return null;
+        }
+        return at;
+    }
+
+    synchronized Place folder(String path) {
+        Node at = top;
+        for (String n : path.split("/")) if (!n.isEmpty()) at = at.kids.computeIfAbsent(n, k -> new Node(true));
+        return this;
+    }
+
+    Place file(String path, long size) {
+        return file(path, size, 1_000_000, p -> 0);
+    }
+
+    Place file(String path, long size, long modified) {
+        return file(path, size, modified, p -> 0);
+    }
+
+    Place text(String path, String text) {
+        return file(path, text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    Place file(String path, byte[] data) {
+        return file(path, data.length, 1_000_000, p -> data[(int) p]);
+    }
+
+    Place file(String path, long size, long modified, Bytes bytes) {
+        synchronized (this) {
+            String in = FilePath.parent(path);
+            if (find(in) == null) folder(in);
+            Node n = new Node(false);
+            n.size = size;
+            n.modified = modified;
+            n.bytes = bytes;
+            find(in).kids.put(FilePath.name(path), n);
+        }
+        tell(FilePath.parent(path));
+        return this;
+    }
+
+    Place link(String path, String to) {
+        file(path, 9);
+        synchronized (this) {
+            find(path).link = to;
+        }
+        return this;
+    }
+
+    Place remove(String path) {
+        synchronized (this) {
+            find(FilePath.parent(path)).kids.remove(FilePath.name(path));
+        }
+        tell(FilePath.parent(path));
+        return this;
+    }
+
+    Place move(String from, String to) {
+        synchronized (this) {
+            Node n = find(FilePath.parent(from)).kids.remove(FilePath.name(from));
+            find(FilePath.parent(to)).kids.put(FilePath.name(to), n);
+        }
+        tell(FilePath.parent(from));
+        tell(FilePath.parent(to));
+        return this;
+    }
+
+    /** Runs the watchers of this folder. */
+    void tell(String folder) {
+        List<Runnable> now;
+        synchronized (this) {
+            now = new ArrayList<>(watchers.getOrDefault(folder, new ArrayList<>()));
+        }
+        for (Runnable r : now) r.run();
+    }
+
+    synchronized Set<String> watched() {
+        return new HashSet<>(watchers.keySet());
+    }
+
+    int looks() {
+        return looks.values().stream().mapToInt(i -> i).sum();
+    }
+
+    Spot spot(String path) {
+        return new Spot(this, path);
+    }
+
+    /** Folders in folders, each with some files. Returns how many files that makes. */
+    int fill(String folder, int deep, int folders, int files, long size) {
+        folder(folder);
+        int all = files;
+        synchronized (this) {
+            Node n = find(folder);
+            for (int i = 0; i < files; i++) {
+                Node f = new Node(false);
+                f.size = size;
+                n.kids.put("file " + i + ".dat", f);
+            }
+        }
+        if (deep > 0) for (int i = 0; i < folders; i++) all += fill(FilePath.join(folder, "folder " + i), deep - 1, folders, files, size);
+        return all;
+    }
+
+    // The source itself.
+
+    private void pass(String path, Stop stop) throws IOException {
+        stop.check();
+        if (closed != null) throw new SourceException(closed, closed + " at " + path);
+    }
+
+    /** Waits, but not longer than until the stop. */
+    private static void rest(long ms, Stop stop) throws IOException {
+        Object bell = new Object();
+        Runnable ring = () -> {
+            synchronized (bell) {
+                bell.notifyAll();
+            }
+        };
+        long end = System.nanoTime() + ms * 1_000_000;
+        stop.onStop(ring);
+        try {
+            synchronized (bell) {
+                for (long left; !stop.stopped() && (left = end - System.nanoTime()) > 0; ) bell.wait(left / 1_000_000, (int) (left % 1_000_000));
+            }
+        } catch (InterruptedException e) {
+            throw new AssertionError(e);
+        } finally {
+            stop.forget(ring);
+        }
+        stop.check();
+    }
+
+    private static FileItem item(String path, Node n) {
+        return new FileItem(path, n.kids != null, n.link != null, n.kids != null ? -1 : n.size, n.modified);
+    }
+
+    @Override
+    public String id() {
+        return id;
+    }
+
+    @Override
+    public Set<Can> can() {
+        return can;
+    }
+
+    @Override
+    public FileItem stat(String path, Stop stop) throws IOException {
+        pass(path, stop);
+        synchronized (this) {
+            Node n = find(path);
+            return n == null ? null : item(path, n);
+        }
+    }
+
+    @Override
+    public void list(String folder, Consumer<FileItem> out, Stop stop) throws IOException {
+        most.accumulateAndGet(atOnce.incrementAndGet(), Math::max);
+        try {
+            looks.merge(folder, 1, Integer::sum);
+            if (shut) throw new AssertionError(id + " is closed");
+            pass(folder, stop);
+            if (delay > 0) rest(delay, stop);
+            if (hangs.contains(folder)) rest(1_000_000, stop);
+            pass(folder, stop);
+            List<FileItem> all = new ArrayList<>();
+            synchronized (this) {
+                Node n = find(folder);
+                if (n == null) throw new SourceException(SourceException.Kind.NOT_FOUND, folder + " isn't there");
+                if (n.kids == null) throw new SourceException(SourceException.Kind.UNSUPPORTED, folder + " is a file");
+                if (denied.contains(folder)) throw new SourceException(SourceException.Kind.DENIED, folder + " can't be read");
+                n.kids.forEach((name, k) -> all.add(item(FilePath.join(folder, name), k)));
+            }
+            if (twice) for (FileItem i : all) out.accept(i.folder ? i : FileItem.file(i.path, 1, 1));
+            for (FileItem i : all) out.accept(i);
+        } finally {
+            atOnce.decrementAndGet();
+        }
+    }
+
+    @Override
+    public SeekableByteChannel open(String path, Stop stop) throws IOException {
+        pass(path, stop);
+        Node n;
+        synchronized (this) {
+            n = find(path);
+        }
+        if (n == null) throw new SourceException(SourceException.Kind.NOT_FOUND, path + " isn't there");
+        if (denied.contains(path)) throw new SourceException(SourceException.Kind.DENIED, path + " can't be read");
+        opened.merge(path, 1, Integer::sum);
+        return new Channel(path, n, stop);
+    }
+
+    private final class Channel implements SeekableByteChannel {
+        private final String path;
+        private final Node node;
+        private final Stop stop;
+        private long at;
+        private boolean open = true;
+
+        Channel(String path, Node node, Stop stop) {
+            this.path = path;
+            this.node = node;
+            this.stop = stop;
+        }
+
+        @Override
+        public int read(ByteBuffer to) throws IOException {
+            pass(path, stop);
+            if (at >= node.size) return -1;
+            // Never all that was asked for, as it is with a network.
+            int n = (int) Math.min(Math.min(to.remaining(), 100_000), node.size - at);
+            for (int i = 0; i < n; i++) to.put(node.bytes.at(at + i));
+            at += n;
+            bytesRead.addAndGet(n);
+            return n;
+        }
+
+        @Override
+        public long position() {
+            return at;
+        }
+
+        @Override
+        public SeekableByteChannel position(long to) {
+            at = to;
+            return this;
+        }
+
+        @Override
+        public long size() {
+            return node.size;
+        }
+
+        @Override
+        public int write(ByteBuffer from) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public SeekableByteChannel truncate(long size) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean isOpen() {
+            return open;
+        }
+
+        @Override
+        public void close() {
+            open = false;
+        }
+    }
+
+    @Override
+    public Space space(String path, Stop stop) throws IOException {
+        pass(path, stop);
+        return space;
+    }
+
+    @Override
+    public Closeable watch(String folder, Runnable changed) {
+        if (!can.contains(Can.WATCH)) return null;
+        synchronized (this) {
+            watchers.computeIfAbsent(folder, k -> new ArrayList<>()).add(changed);
+        }
+        return () -> {
+            synchronized (this) {
+                List<Runnable> all = watchers.get(folder);
+                if (all != null && all.remove(changed) && all.isEmpty()) watchers.remove(folder);
+            }
+        };
+    }
+
+    @Override
+    public String follow(String link, Stop stop) {
+        synchronized (this) {
+            Node n = find(link);
+            return n == null ? null : n.link;
+        }
+    }
+
+    @Override
+    public Spot inside() {
+        return inside;
+    }
+
+    @Override
+    public Closeable busy() {
+        busy.incrementAndGet();
+        return busy::decrementAndGet;
+    }
+
+    @Override
+    public void close() {
+        shut = true;
+    }
+
+    private static UnsupportedOperationException never() {
+        return new UnsupportedOperationException("nothing in this package changes files itself");
+    }
+
+    @Override
+    public FileSink write(String path, long size, boolean replace, Stop stop) {
+        throw never();
+    }
+
+    @Override
+    public void makeFolder(String path, Stop stop) {
+        throw never();
+    }
+
+    @Override
+    public void move(String from, String to, Stop stop) {
+        throw never();
+    }
+
+    @Override
+    public boolean copyInside(String from, String to, Stop stop) {
+        throw never();
+    }
+
+    @Override
+    public void delete(String path, Stop stop) {
+        throw never();
+    }
+
+    @Override
+    public void setTime(String path, long modified, Stop stop) {
+        throw never();
+    }
+}
