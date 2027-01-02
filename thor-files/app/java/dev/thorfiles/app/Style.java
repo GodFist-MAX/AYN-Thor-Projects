@@ -6,6 +6,7 @@ import dev.thorfiles.ui.Icon;
 import dev.thorfiles.ui.Icons;
 import dev.thorfiles.ui.Pad;
 import dev.thorfiles.ui.Skin;
+import dev.thorfiles.ui.Stage;
 import dev.thorfiles.ui.Theme;
 
 import java.util.LinkedHashMap;
@@ -14,7 +15,7 @@ import java.util.Map;
 /** The settings for colors, text size and buttons, and what they do. */
 final class Style implements SettingsPage {
     private static final String DAY = "day", NIGHT = "night", MODE = "mode", SCALE = "scale", HINTS = "hints", AB = "swap-ab", XY = "swap-xy",
-            FROM = "from", TO = "to";
+            FROM = "from", TO = "to", BARS = "bars";
     private static final int EVENING = 20 * 60, MORNING = 7 * 60;
 
     private static Prefs prefs() {
@@ -32,6 +33,7 @@ final class Style implements SettingsPage {
         Prefs p = prefs();
         Theme.Mode mode = Theme.Mode.SYSTEM;
         for (Theme.Mode m : Theme.Mode.values()) if (m.name().equals(p.text(MODE, ""))) mode = m;
+        Stage.bars(Stage.Bars.valueOf(p.text(BARS, Stage.Bars.TOP.name())));
         Theme.choose(mode, p.text(DAY, "paper"), p.text(NIGHT, "ink"), (int) p.number(FROM, EVENING), (int) p.number(TO, MORNING), p.number(SCALE, 100) / 100f);
     }
 
@@ -83,6 +85,10 @@ final class Style implements SettingsPage {
         f.choice(p, NIGHT, "ink", "Dark skin", null, Style::changed, skins(true));
         f.choice(p, DAY, "paper", "Light skin", null, Style::changed, skins(false));
         f.slide(p, SCALE, 100, 85, 160, 5, "Text size", v -> v + " %", Style::changed);
+        f.choice(p, BARS, Stage.Bars.TOP.name(), "Android's bars", "A swipe from the edge shows hidden ones.", () -> {
+            changed();
+            Show.look();
+        }, Stage.Bars.BOTH.name(), "Show both", Stage.Bars.TOP.name(), "Only the clock", Stage.Bars.NONE.name(), "Hide both");
         f.head("Buttons");
         f.toggle(p, HINTS, true, "Show what the buttons do", "The line at the bottom of the screen.", Buttons::hints);
         f.toggle(p, AB, false, "Swap A and B", null, b -> Pad.swap(b, p.is(XY, false)));

@@ -1,6 +1,7 @@
 package dev.thorfiles.nav;
 
 import android.view.View;
+import android.widget.TextView;
 
 import dev.thorfiles.app.Place;
 import dev.thorfiles.app.PlaceGroup;
@@ -11,8 +12,6 @@ import dev.thorfiles.ui.Kit;
 import dev.thorfiles.ui.Lines;
 import dev.thorfiles.ui.Menu;
 import dev.thorfiles.ui.Row;
-
-import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -133,8 +132,13 @@ final class PlaceRows extends Lines.Adapter {
         menu(i);
     }
 
+    /** The place in this row, or null. */
+    Place place(int i) {
+        return i < 0 || i >= entries.size() ? null : entries.get(i).place;
+    }
+
     boolean menu(int i) {
-        Place p = i < 0 || i >= entries.size() ? null : entries.get(i).place;
+        Place p = place(i);
         if (p == null || !p.hasMenu()) return false;
         Menu m = new Menu(p.name).note(p.note()).icon(p.icon, 0);
         p.fill(m);

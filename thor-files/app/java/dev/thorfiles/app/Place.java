@@ -41,6 +41,12 @@ public final class Place {
         return this;
     }
 
+    /** The same with what {@link Spot#save} wrote. */
+    public Place at(String saved) {
+        spot = saved;
+        return this;
+    }
+
     /** Does something else, such as opening a screen. */
     public Place run(Runnable r) {
         run = r;

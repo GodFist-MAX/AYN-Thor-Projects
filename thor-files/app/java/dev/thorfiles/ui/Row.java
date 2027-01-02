@@ -26,11 +26,12 @@ public class Row extends Drawn {
     private Bitmap picture;
     private BitmapShader shader;
     private boolean solid, marked, compact;
+    private int iconSize = 40;
     private double part = -2;
     private Runnable onIcon;
     private boolean downOnIcon;
 
-    Row(Kit k) {
+    protected Row(Kit k) {
         super(k, 10);
         title = new Words(Type.BODY.paint(k.context, 0), 2, true);
         note = new Words(Type.NOTE.paint(k.context, 0), 1, false);
@@ -123,6 +124,12 @@ public class Row extends Drawn {
     /** Less high, for long lists. */
     public Row compact(boolean b) {
         compact = b;
+        return iconSize(b ? 32 : 40);
+    }
+
+    /** How large the icon or the picture is, in dp. */
+    public Row iconSize(int dp) {
+        iconSize = dp;
         changed();
         return this;
     }
@@ -144,6 +151,11 @@ public class Row extends Drawn {
     public Row onIcon(Runnable r) {
         onIcon = r;
         return this;
+    }
+
+    /** Whether the finger came down on the icon, and a tap there means something else. */
+    boolean downOnIcon() {
+        return onIcon != null && downOnIcon;
     }
 
     public Row enabled(boolean b) {
@@ -183,7 +195,7 @@ public class Row extends Drawn {
     }
 
     private int iconBox() {
-        return icon == null && picture == null ? 0 : k.dp(compact ? 32 : 40);
+        return icon == null && picture == null ? 0 : k.dp(iconSize);
     }
 
     private int textLeft() {
@@ -226,6 +238,7 @@ public class Row extends Drawn {
         boolean usable = isEnabled();
         if (isPressed()) box(c, side, k.dp(1), w - side, getHeight() - k.dp(1), radius(), look.press);
         else if (marked) box(c, side, k.dp(1), w - side, getHeight() - k.dp(1), radius(), k.mark());
+        else drawGlow(c, side, k.dp(1), w - side, getHeight() - k.dp(1));
 
         int left = textLeft(), right = textRight(w), ib = iconBox();
         if (ib > 0) drawIcon(c, k.dp(12), (h - ib) / 2, ib);

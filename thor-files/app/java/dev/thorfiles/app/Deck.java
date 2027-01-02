@@ -237,6 +237,16 @@ public final class Deck {
         Work.main(() -> Show.screenshots(allowed));
     }
 
+    /** Builds the panes again, because a setting for them is different. */
+    public static void panesAgain() {
+        home().rebuild();
+    }
+
+    /** Ends the app on all displays. What runs in the background goes on. */
+    public static void leave() {
+        Screens.leave();
+    }
+
     // The lock of the app.
 
     /** Call this when {@link Gate#closed} has another answer than before. From any thread. */

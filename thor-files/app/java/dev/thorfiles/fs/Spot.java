@@ -30,6 +30,12 @@ public final class Spot {
         return new Spot(source, FilePath.join(path, name));
     }
 
+    /** Whether it lies in a private place, also in an archive that lies in one. Then nothing about it is written down. */
+    public boolean isPrivate() {
+        for (Spot s = this; s != null; s = s.source.inside()) if (s.source.can().contains(Can.PRIVATE)) return true;
+        return false;
+    }
+
     /** One text that {@link #parse} turns back into the spot, also after a restart. */
     public String save() {
         return save(source.id(), path);

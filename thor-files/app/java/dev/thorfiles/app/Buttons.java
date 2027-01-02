@@ -2,10 +2,12 @@ package dev.thorfiles.app;
 
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.View;
 import android.view.ViewGroup;
 
 import dev.thorfiles.ui.Hints;
 import dev.thorfiles.ui.Kit;
+import dev.thorfiles.ui.Look;
 import dev.thorfiles.ui.Pad;
 import dev.thorfiles.ui.Press;
 import dev.thorfiles.ui.Stage;
@@ -20,6 +22,7 @@ import java.util.List;
  */
 final class Buttons implements Pad.Target {
     private static boolean second, hintsOn;
+    private static Hints line;
 
     static void start() {
         hintsOn = Style.hintsOn();
@@ -57,6 +60,12 @@ final class Buttons implements Pad.Target {
     }
 
     @Override
+    public boolean repeats(Press.Key k) {
+        Screen c = current();
+        return c != null && c.repeats(k);
+    }
+
+    @Override
     public void press(Press p) {
         Stage s = Stages.front();
         if (s == null) return;
@@ -91,7 +100,8 @@ final class Buttons implements Pad.Target {
     @Override
     public void stick(float dx, float dy) {
         Stage s = Stages.front();
-        if (s != null) s.stick(dx, dy);
+        Screen c = current();
+        if (s != null && (c == null || !c.stick(dx, dy))) s.stick(dx, dy);
     }
 
     @Override
@@ -100,29 +110,26 @@ final class Buttons implements Pad.Target {
         refresh();
     }
 
-    /** Writes what the buttons do now into the line at the bottom. */
+    /** Writes what the buttons do now into the line at the bottom, or where the screen wants it. */
     static void refresh() {
         List<Stage> stages = Show.stages();
-        for (int i = 0; i < stages.size(); i++) {
-            Stage s = stages.get(i);
-            ViewGroup foot = s.foot();
-            Hints line = null;
-            for (int c = 0; c < foot.getChildCount(); c++) {
-                if (foot.getChildAt(c) instanceof Hints) line = (Hints) foot.getChildAt(c);
-            }
-            Kit k = Kit.of(s);
-            if (line != null && (line.getTag() != k.look || !hintsOn || i < stages.size() - 1)) {
-                foot.removeView(line);
-                line = null;
-            }
-            if (!hintsOn || i < stages.size() - 1) continue;
-            if (line == null) {
-                line = new Hints(k);
-                line.setTag(k.look);
-                foot.addView(line);
-            }
-            line.set(now());
+        Stage last = stages.isEmpty() ? null : stages.get(stages.size() - 1);
+        Screen shows = last == null || Show.gateUp() ? null : Show.on(last);
+        ViewGroup own = shows == null ? null : shows.hintsPlace(), place = own != null ? own : last == null ? null : last.foot();
+        if (own != null) own.setVisibility(hintsOn ? View.VISIBLE : View.GONE);
+        if (!hintsOn) place = null;
+        if (line != null && (line.getParent() != place || line.getTag() != Look.now())) {
+            if (line.getParent() != null) ((ViewGroup) line.getParent()).removeView(line);
+            line = null;
         }
+        if (place == null) return;
+        if (line == null) {
+            line = new Hints(Kit.of(last));
+            line.setTag(Look.now());
+            if (own != null) line.atEnd();
+            place.addView(line);
+        }
+        line.set(now());
     }
 
     private static List<Hints.Hint> now() {
