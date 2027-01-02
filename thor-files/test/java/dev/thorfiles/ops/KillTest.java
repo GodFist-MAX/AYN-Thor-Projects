@@ -10,6 +10,7 @@ import dev.thorfiles.fs.Sources;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -123,6 +124,20 @@ public final class KillTest {
         return all;
     }
 
+    /** Android's shared storage now and then fails to close a file that was only read. Its bytes are right all the same. */
+    private static byte[] read(Path p) throws IOException {
+        InputStream in = Files.newInputStream(p);
+        try {
+            return in.readAllBytes();
+        } finally {
+            try {
+                in.close();
+            } catch (IOException e) {
+                // See above.
+            }
+        }
+    }
+
     /** At any moment: each file is there, and what has its name is complete. */
     private void whole(Map<String, byte[]> files, String when) throws IOException {
         Map<String, Path> a = tree(src), b = tree(dst);
@@ -131,7 +146,7 @@ public final class KillTest {
             Check.that(one != null || two != null, when + ": " + f.getKey() + " is lost");
             for (Path p : new Path[] {one, two}) {
                 if (p == null) continue;
-                byte[] now = Files.readAllBytes(p);
+                byte[] now = read(p);
                 // When a file gets its name, an empty one keeps the place for a moment. The other one is whole then.
                 if (now.length == 0 && one != null && two != null) continue;
                 Check.that(Arrays.equals(f.getValue(), now), when + ": " + p + " is broken");

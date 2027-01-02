@@ -221,7 +221,7 @@ public final class Phrases {
     private static String forever(Question q, String what, boolean one) {
         switch (q.why) {
             case INTO_PRIVATE:
-                return "The files are encrypted there and checked. Then they are deleted here for good, without the trash. Flash storage can keep remains of deleted files for a while, which special tools may find.";
+                return "The files are encrypted in the vault and checked there. Then they are deleted here for good, without the trash. Flash storage can keep remains of deleted files for a while, which special tools may find.";
             case OWN_TRASH: return at(q) + " has a trash of its own, and " + what + (one ? " goes" : " go") + " there. Only " + at(q) + " itself can bring " + (one ? "it" : "them") + " back.";
             case IN_TRASH: return what + (one ? " is" : " are") + " in the trash already. Deleted there, nothing can bring " + (one ? "it" : "them") + " back.";
             case NO_TRASH: return at(q) + " has no trash. " + what + " would be gone for good, and nothing can bring " + (one ? "it" : "them") + " back.";

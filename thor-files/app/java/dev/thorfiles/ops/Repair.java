@@ -8,7 +8,6 @@ import dev.thorfiles.fs.FileSource;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.nio.channels.SeekableByteChannel;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -351,7 +350,7 @@ class Repair extends Desk {
         MessageDigest sum = sha();
         byte[] buffer = buffers.get();
         ByteBuffer to = ByteBuffer.wrap(buffer);
-        try (Halt.Call call = halt.call(); SeekableByteChannel in = s.open(path, call)) {
+        try (Halt.Call call = halt.call(); Reading in = new Reading(s, path, call)) {
             while (true) {
                 halt.rest();
                 to.clear();

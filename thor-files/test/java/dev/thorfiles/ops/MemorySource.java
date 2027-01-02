@@ -71,6 +71,8 @@ final class MemorySource implements FileSource {
      * before the first byte, and whether the place compares it itself.
      */
     boolean tellsPart = true, timesFirst, compares;
+    /** Closing a file that was only read fails, as it can in Android's shared storage. */
+    boolean badCloses;
     /** Whether its own trash says how to bring something back. */
     boolean tellsNotes = true;
     /** How many jobs keep it from locking itself, and how often a file was opened to read it. */
@@ -344,8 +346,9 @@ final class MemorySource implements FileSource {
         }
 
         @Override
-        public void close() {
+        public void close() throws IOException {
             open = false;
+            if (badCloses) throw new IOException("I/O error");
         }
     }
 

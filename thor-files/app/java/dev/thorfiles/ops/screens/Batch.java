@@ -7,7 +7,6 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import dev.thorfiles.app.Deck;
-import dev.thorfiles.app.Screen;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.FileSource;
@@ -27,8 +26,6 @@ import dev.thorfiles.ui.Lines;
 import dev.thorfiles.ui.Press;
 import dev.thorfiles.ui.Row;
 import dev.thorfiles.ui.Say;
-import dev.thorfiles.ui.Stage;
-import dev.thorfiles.ui.Stages;
 import dev.thorfiles.ui.Texts;
 import dev.thorfiles.ui.Type;
 import dev.thorfiles.ui.Work;
@@ -43,33 +40,35 @@ import java.util.Map;
 import java.util.Set;
 
 /** Gives many files new names. One display has the rules, and the other one shows what comes of them before anything happens. */
-final class Batch extends Screen {
+final class Batch extends LowScreen {
     private static final String[] PARTS = {BatchRename.NAME, BatchRename.NUMBER, BatchRename.DATE, BatchRename.TIME, BatchRename.FOLDER};
     private static final String[] PART_NAMES = {"Old name", "Number", "Date", "Time", "Folder"};
 
     private final FileSource source;
     private final List<FileItem> items;
+    private final Runnable begun;
     private final BatchRename rules = new BatchRename();
     /** Everything in the folders of the files, once it is known. */
     private Map<String, Set<String>> there = new HashMap<>();
     private BatchRename.Result result;
     private StopSwitch working, listing;
-    private boolean begun;
     private Lines list;
     private TextView sum;
     private Btn go;
     private Field pattern, find;
 
-    private Batch(FileSource held, List<FileItem> items) {
+    private Batch(FileSource held, List<FileItem> items, Runnable begun) {
         source = held;
+        this.begun = begun;
         this.items = new ArrayList<>(items);
         result = plain();
         look();
     }
 
-    static void open(FileSource source, List<FileItem> items) {
+    /** Begun runs when the names are about to change, and not when the user gives it up. */
+    static void open(FileSource source, List<FileItem> items, Runnable begun) {
         try {
-            Deck.open(new Batch(Sources.hold(source), items));
+            Deck.open(new Batch(Sources.hold(source), items, begun));
         } catch (IOException e) {
             Say.failed(e);
         }
@@ -113,6 +112,7 @@ final class Batch extends Screen {
 
     @Override
     protected void closed() {
+        super.closed();
         listing.stop();
         if (working != null) working.stop();
         Sources.release(source);
@@ -136,8 +136,7 @@ final class Batch extends Screen {
             bottom.setBackgroundColor(b.look.ground);
             Kit.fill(top, preview);
             Kit.fill(bottom, rules);
-            if (!begun) Stages.use(Stage.of(bottom)); // The rules come first.
-            begun = true;
+            down(bottom);
         } else {
             LinearLayout l = new LinearLayout(k.context);
             l.addView(preview, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
@@ -149,7 +148,7 @@ final class Batch extends Screen {
 
     @Override
     protected View first(boolean second) {
-        return second || !both() ? pattern : null;
+        return pattern;
     }
 
     private LinearLayout form(Kit k) {
@@ -247,7 +246,7 @@ final class Batch extends Screen {
         find.error(result.wrong);
         String s = result.changes == 0 ? "No name changes yet" : result.changes == items.size() ? "All names change" : Texts.number(result.changes) + " of " + Texts.number(items.size()) + " names change";
         sum.setText(result.troubles == 0 ? s : s + " · " + Texts.count(result.troubles, "name doesn't", "names don't") + " work");
-        go.label("Rename " + Texts.count(result.changes, "item", "items")).enabled(result.changes > 0);
+        go.label(result.changes == 0 ? "Rename" : "Rename " + Texts.count(result.changes, "item", "items")).enabled(result.changes > 0);
         list.changed();
         changed();
     }
@@ -255,6 +254,7 @@ final class Batch extends Screen {
     private void go() {
         if (result.changes == 0) return;
         Hub.ops().rename(source.id(), result.paths());
+        begun.run();
         close();
     }
 

@@ -9,7 +9,6 @@ import dev.thorfiles.fs.Space;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.nio.channels.SeekableByteChannel;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -464,7 +463,7 @@ class Steps extends Repair {
         o.lost = true;
         ops.writing(b, folder, 1);
         try (Halt.Call call = halt.call();
-             SeekableByteChannel in = a.open(from.path, call);
+             Reading in = new Reading(a, from.path, call);
              FileSink out = b.write(into, loose ? -1 : size, replace, call)) {
             o.lost = false;
             part(o.entry, o.b, out);

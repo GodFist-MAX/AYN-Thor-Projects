@@ -66,7 +66,7 @@ final class Acts {
         r.action(Action.onFolder("ops.new-file", "New file…", Icons.NEW_FILE).group(Action.Group.MAKE).brief("New file")
                 .when(Acts::writes).run(p -> NameBox.newFile(p.spot(), items(p))));
         r.action(Action.onFolder("ops.rename-all", "Rename all files here…", Icons.RENAME).group(Action.Group.CHANGE).brief("Rename all")
-                .when(p -> writes(p) && p.pane != null && files(p).size() > 1).run(p -> Batch.open(p.source, files(p))));
+                .when(p -> writes(p) && p.pane != null && files(p).size() > 1).run(p -> Batch.open(p.source, files(p), () -> { })));
         r.action(Action.onFolder("ops.undo", "Undo", Icons.UNDO).group(Action.Group.CHANGE).brief("Undo").button(Press.second(Press.Key.B)).key(KeyEvent.KEYCODE_Z, true)
                 .label(p -> label("Undo: ", Hub.ops().undoable())).run(p -> board.undo()));
         r.action(Action.onFolder("ops.redo", "Redo", Icons.REDO).group(Action.Group.CHANGE).brief("Redo").key(KeyEvent.KEYCODE_Y, true)
@@ -167,8 +167,7 @@ final class Acts {
         if (p.one() != null) {
             NameBox.rename(p.spot(p.one()), items(p));
         } else {
-            Batch.open(p.source, p.items);
-            unmark(p);
+            Batch.open(p.source, p.items, () -> unmark(p));
         }
     }
 

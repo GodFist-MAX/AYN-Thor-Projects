@@ -10,7 +10,6 @@ import android.widget.TextView;
 import dev.thorfiles.app.Deck;
 import dev.thorfiles.app.Pane;
 import dev.thorfiles.app.Registry;
-import dev.thorfiles.app.Screen;
 import dev.thorfiles.app.Thumbs;
 import dev.thorfiles.app.Volumes;
 import dev.thorfiles.fs.Can;
@@ -37,8 +36,6 @@ import dev.thorfiles.ui.Menu;
 import dev.thorfiles.ui.Press;
 import dev.thorfiles.ui.Row;
 import dev.thorfiles.ui.Say;
-import dev.thorfiles.ui.Stage;
-import dev.thorfiles.ui.Stages;
 import dev.thorfiles.ui.Texts;
 import dev.thorfiles.ui.Tile;
 import dev.thorfiles.ui.Type;
@@ -59,7 +56,7 @@ import java.util.Map;
 import java.util.Set;
 
 /** What was deleted and replaced, on all volumes: bring it back or delete it for good. */
-final class Bin extends Screen {
+final class Bin extends LowScreen {
     static final String ID = "ops.trash";
 
     /** The trash of one volume. */
@@ -97,7 +94,6 @@ final class Bin extends Screen {
     private LinearLayout detail;
     private Flow bar;
     private TextView sum;
-    private boolean begun;
     private Closeable watching;
     private StopSwitch weighing;
 
@@ -149,6 +145,7 @@ final class Bin extends Screen {
 
     @Override
     protected void closed() {
+        super.closed();
         if (weighing != null) weighing.stop();
         for (Place p : places) {
             p.work.stop();
@@ -283,8 +280,7 @@ final class Bin extends Screen {
             l.addView(detail, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 9));
             Kit.fill(top, l);
         }
-        if (!begun) Stages.use(Stage.of(below)); // The other display has nothing to choose from.
-        begun = true;
+        down(below);
         watching = board.watch(this::jobs);
         fill();
     }

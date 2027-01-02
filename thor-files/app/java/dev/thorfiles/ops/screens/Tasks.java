@@ -7,7 +7,6 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import dev.thorfiles.app.Deck;
-import dev.thorfiles.app.Screen;
 import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.Sources;
 import dev.thorfiles.fs.Spot;
@@ -29,8 +28,6 @@ import dev.thorfiles.ui.Menu;
 import dev.thorfiles.ui.Press;
 import dev.thorfiles.ui.Row;
 import dev.thorfiles.ui.Say;
-import dev.thorfiles.ui.Stage;
-import dev.thorfiles.ui.Stages;
 import dev.thorfiles.ui.Texts;
 import dev.thorfiles.ui.Type;
 
@@ -41,7 +38,7 @@ import java.util.Collections;
 import java.util.List;
 
 /** Every job: how far it is, what it wants to know, what came of it, and the way back. */
-final class Tasks extends Screen {
+final class Tasks extends LowScreen {
     static final String ID = "ops.jobs";
     private static Tasks shown;
     /** The job that the next one of these shows first. */
@@ -52,7 +49,7 @@ final class Tasks extends Screen {
     /** Headings and jobs. */
     private final List<Object> lines = new ArrayList<>();
     private long chosen;
-    private boolean covered, begun;
+    private boolean covered;
     private Lines list;
     private Flow bar;
     private Btn clear;
@@ -114,8 +111,7 @@ final class Tasks extends Screen {
         }
         detail = null;
         barFor = "";
-        if (!begun) Stages.use(Stage.of(below)); // The other display has nothing to choose from.
-        begun = true;
+        down(below);
         watching = board.watch(this::look);
         look();
         for (int i = 0; i < lines.size(); i++) if (lines.get(i) instanceof Job && ((Job) lines.get(i)).id == chosen) list.row(i);
@@ -132,6 +128,7 @@ final class Tasks extends Screen {
 
     @Override
     protected void closed() {
+        super.closed();
         if (shown == this) shown = null;
         board.look();
     }
@@ -481,6 +478,7 @@ final class Tasks extends Screen {
         private String after() {
             if (job.state() == Job.State.INTERRUPTED) return "The app ended, or a place went away in the middle of it. Every file is whole: either where it was, or where it should go. It can go on from here.";
             if (job.undone()) return "It was taken back.";
+            if (job.canUndo() && job.kind == Job.Kind.UNDO && !job.redo()) return "“Redo” does it again.";
             if (job.canUndo()) return job.failed() > 0 || job.state() == Job.State.STOPPED ? "What was done can be undone." : "All of it can be undone.";
             if (job.kind == Job.Kind.DELETE) return "What is gone for good can't come back.";
             if (job.kind == Job.Kind.WORK) return "";

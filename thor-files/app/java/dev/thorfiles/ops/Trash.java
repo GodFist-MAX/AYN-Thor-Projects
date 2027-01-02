@@ -10,7 +10,6 @@ import dev.thorfiles.fs.Stop;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.time.DateTimeException;
 import java.time.Instant;
@@ -130,7 +129,7 @@ public final class Trash {
     /** Reads where the items of a folder came from. An unreadable note costs only the way back, never the file. */
     private static String origin(FileSource s, FileItem note, String volume, Halt halt) {
         if (note.size > 1 << 16) return null;
-        try (Halt.Call call = halt.call(); SeekableByteChannel in = s.open(note.path, call)) {
+        try (Halt.Call call = halt.call(); Reading in = new Reading(s, note.path, call)) {
             ByteBuffer b = ByteBuffer.allocate(1 << 16);
             while (b.hasRemaining() && in.read(b) >= 0) halt.rest();
             String path = new String(b.array(), 0, b.position(), StandardCharsets.UTF_8);
