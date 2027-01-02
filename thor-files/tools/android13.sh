@@ -60,7 +60,7 @@ check() {
   done
 
   # dexdump shows where each of them stands. It leaves out annotations, and Android doesn't mind a missing class there.
-  # It writes half a million lines. The awk of macOS takes seconds for one pattern on all of them, but not for index().
+  # It writes half a million lines. Some kinds of awk take seconds for one pattern on all of them, but not for index().
   "$BT/dexdump" -d -n "$NEW"/dex/*.dex | LC_ALL=C awk '
     function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
     function quoted(line,  part) { split(line, part, "\047"); return part[2] }
