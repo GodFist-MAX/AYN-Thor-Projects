@@ -3,6 +3,7 @@ package dev.thorfiles.edit;
 import dev.thorfiles.Check;
 import dev.thorfiles.Test;
 
+import java.text.BreakIterator;
 import java.util.Random;
 
 /** In the texts here, | is the caret and ^ the other end of the selection. */
@@ -108,6 +109,13 @@ public final class TypingTest {
         Check.that(!new Typing(d, Syntax.NONE).moveLines(true), "nowhere to go");
     }
 
+    /** Before version 20, Java itself takes an emoji and the color of its skin for two characters. Android has to know better. */
+    private static boolean knowsSkinColors() {
+        BreakIterator i = BreakIterator.getCharacterInstance();
+        i.setText("\uD83D\uDC4D\uD83C\uDFFD");
+        return i.next() == 4 || System.getProperty("java.vm.name").equals("Dalvik");
+    }
+
     @Test
     public void wordsAndCharacters() {
         check("Java", "ab cd_1|", t -> t.backspace(true), "ab |");
@@ -117,7 +125,7 @@ public final class TypingTest {
         check("Java", "{\n    {\n        |a", t -> t.backspace(false), "{\n    {\n    |a");
         check("Java", "a\n|b", t -> t.backspace(false), "a|b");
         check("Java", "a|\nb", t -> t.delete(false), "a|b");
-        check("Plain text", "a\uD83D\uDC4D\uD83C\uDFFD|", t -> t.backspace(false), "a|");
+        if (knowsSkinColors()) check("Plain text", "a\uD83D\uDC4D\uD83C\uDFFD|", t -> t.backspace(false), "a|");
         check("Plain text", "a|e\u0301b", t -> t.delete(false), "a|b");
         TextDoc d = doc("foo.bar baz|", LineEnd.LF);
         Typing t = new Typing(d, Syntax.NONE);
