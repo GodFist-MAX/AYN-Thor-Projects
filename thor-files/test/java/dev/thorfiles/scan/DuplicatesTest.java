@@ -386,6 +386,9 @@ public class DuplicatesTest {
         Check.same("2, 2000: /x/a /b", marked(a, m));
         m.keepIn(a.table.find(p.id(), "/"));
         Check.same("0, 0:", marked(a, m));
+        StringBuilder folders = new StringBuilder();
+        Marks.folders(a.table, a.duplicates().results(), 10).forEach((row, many) -> folders.append(a.table.path(row)).append(' ').append(many).append(' '));
+        Check.same("/x/y 1 ", folders.toString());
 
         // The ones that stay are deleted by somebody else. Then one that would have gone stays.
         m.keepNewest();

@@ -37,12 +37,19 @@ final class Places {
         return s == null ? device() : Collections.singletonList(s);
     }
 
+    /** For a heading. */
     static String name(Collection<Spot> places) {
-        if (places.size() == 1) return name(places.iterator().next());
+        if (places.size() == 1) return places.iterator().next().name();
         return places.isEmpty() ? "Nowhere" : "Everything on this device";
     }
 
-    static String name(Spot s) {
+    /** For the end of a sentence, as the queue says it too. */
+    static String called(Collection<Spot> places) {
+        if (places.size() == 1) return called(places.iterator().next());
+        return places.isEmpty() ? "no place" : "everything on this device";
+    }
+
+    static String called(Spot s) {
         return Phrases.place(s.source.id(), s.path);
     }
 
@@ -100,7 +107,7 @@ final class Places {
         Set<Spot> whole = new LinkedHashSet<>(device());
         for (Spot s : near) whole.add(new Spot(s.source, "/"));
         near.removeAll(whole);
-        for (Spot s : near) m.add(Icons.FOLDER, name(s), () -> chosen.accept(Collections.singletonList(s)));
+        for (Spot s : near) m.add(Icons.FOLDER, s.name(), () -> chosen.accept(Collections.singletonList(s)));
         if (!near.isEmpty()) m.line();
         for (Spot s : whole) m.add(icon(s), s.source.name(), () -> chosen.accept(Collections.singletonList(s)));
         List<Spot> device = device();

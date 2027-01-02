@@ -17,6 +17,7 @@ final class HitRow extends Row {
     private final Words folder, size, time;
     private final int timeWidth, sizeWidth;
     private boolean wide;
+    private int sizeInk;
 
     HitRow(Kit k) {
         super(k);
@@ -44,6 +45,12 @@ final class HitRow extends Row {
         invalidate();
     }
 
+    /** Another ink for what stands in the place of the size. 0 for the usual one. */
+    void sizeInk(int color) {
+        sizeInk = color;
+        invalidate();
+    }
+
     private static int[] shift(Search.Find f) {
         int by = String.valueOf(f.line).length() + 2;
         return new int[]{f.from + by, f.to + by};
@@ -58,17 +65,17 @@ final class HitRow extends Row {
 
     @Override
     protected void drawEnd(Canvas c, int left, int right, int height) {
-        int room = right - left - k.dp(16);
+        int room = right - left - k.dp(16), ink = sizeInk != 0 ? sizeInk : look.dim;
         size.fit(k.dp(200));
         time.fit(k.dp(200));
         if (wide) {
-            size.draw(c, right - size.width(), (height - size.height()) / 2, look.dim);
+            size.draw(c, right - size.width(), (height - size.height()) / 2, ink);
             int at = right - Math.max(sizeWidth, (int) size.width()) - k.dp(20);
             time.draw(c, at - time.width(), (height - time.height()) / 2, look.dim);
             room = at - Math.max(timeWidth, (int) time.width()) - k.dp(20) - left;
         } else {
             float all = size.height() + time.height(), widest = Math.max(size.width(), time.width());
-            size.draw(c, right - size.width(), (height - all) / 2, look.dim);
+            size.draw(c, right - size.width(), (height - all) / 2, ink);
             time.draw(c, right - time.width(), (height - all) / 2 + size.height(), look.dim);
             room -= (int) Math.ceil(widest);
         }

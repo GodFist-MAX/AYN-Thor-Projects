@@ -41,6 +41,9 @@ public final class ScanTools {
         // In the menu of a file that no pane shows. In a pane it is in its folder already.
         r.action(Action.onItems("scan.show", "Show in its folder", Icons.FOLDER_LINES).group(Action.Group.OPEN)
                 .when(p -> p.pane == null && p.one() != null).run(p -> Deck.showItem(p.spot(p.one()))));
+        r.action(Action.onFolder("scan.usage", "What takes up space", Icons.CHART).group(Action.Group.MORE)
+                .run(p -> StorageScreen.open(Collections.singletonList(p.spot()), true)));
         r.tool(new Tool(SearchScreen.ID, "Search", "Finds files by name or content", Icons.SEARCH, SearchScreen::new));
+        r.tool(new Tool(StorageScreen.ID, "Storage", "What takes up space", Icons.CHART, StorageScreen::new));
     }
 }

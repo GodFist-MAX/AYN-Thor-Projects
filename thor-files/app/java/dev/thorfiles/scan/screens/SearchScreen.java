@@ -321,7 +321,7 @@ final class SearchScreen extends LowScreen {
         hidden.on(query.hidden());
         expression.on(query.isExpression());
         boolean goes = waits() || !wide && asks, back = of == null && lastQuery != null && query.isOpen();
-        if (back) last.label("Back to " + words(lastQuery) + " in " + Places.name(lastPlaces));
+        if (back) last.label("Back to " + words(lastQuery) + " in " + Places.called(lastPlaces));
         go.setVisibility(goes ? View.VISIBLE : View.GONE);
         last.setVisibility(back ? View.VISIBLE : View.GONE);
         start.setVisibility(goes || back ? View.VISIBLE : View.GONE);

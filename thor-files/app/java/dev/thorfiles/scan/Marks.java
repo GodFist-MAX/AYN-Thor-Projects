@@ -6,7 +6,12 @@ import dev.thorfiles.ops.Way;
 
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /** Which copies somebody wants to be rid of. One of each group always stays. All calls come from the same thread. */
 public final class Marks {
@@ -108,6 +113,35 @@ public final class Marks {
             for (int f = from; f < to; f++) if (table.isIn(in.row(f), folder)) inside.set(f - from);
             for (int f = from; f < to && !inside.isEmpty(); f++) if (!inside.get(f - from)) set(f, g);
         }
+    }
+
+    /**
+     * Folders that can be told to {@link #keepIn}: those with files of which there are others elsewhere, and for how many
+     * groups that is so. The ones with the most come first. This may take a moment, and can be asked on any thread.
+     */
+    public static Map<Integer, Integer> folders(FileTable table, Duplicates.Results in, int most) {
+        Map<Integer, Integer> all = new HashMap<>(), here = new HashMap<>();
+        for (int g = 0; g < in.groups(); g++) {
+            here.clear();
+            for (int f = in.start(g); f < in.start(g + 1); f++) {
+                for (int p = table.parent(in.row(f)); p != FileTable.NONE; p = table.parent(p)) here.merge(p, 1, Integer::sum);
+            }
+            int files = in.start(g + 1) - in.start(g);
+            here.forEach((folder, many) -> {
+                if (many < files) all.merge(folder, 1, Integer::sum);
+            });
+        }
+        // A folder that has nothing but another one says less than that one.
+        Set<Integer> around = new HashSet<>();
+        all.forEach((folder, many) -> {
+            int p = table.parent(folder);
+            if (p != FileTable.NONE && many.equals(all.get(p))) around.add(p);
+        });
+        all.keySet().removeAll(around);
+        Map<Integer, Integer> first = new LinkedHashMap<>();
+        all.entrySet().stream().sorted(Map.Entry.<Integer, Integer>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey())).limit(most)
+                .forEach(e -> first.put(e.getKey(), e.getValue()));
+        return first;
     }
 
     /** For {@link Ops#dropCopies}: each file as it was when it was compared, so that nothing goes that has changed since. */
