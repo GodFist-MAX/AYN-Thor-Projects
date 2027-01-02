@@ -1,0 +1,159 @@
+package dev.thorfiles.net;
+
+import static dev.thorfiles.Check.fails;
+import static dev.thorfiles.Check.same;
+import static dev.thorfiles.Check.that;
+
+import dev.thorfiles.Test;
+import dev.thorfiles.fs.Can;
+import dev.thorfiles.fs.FileItem;
+import dev.thorfiles.fs.SourceContract;
+import dev.thorfiles.fs.SourceException.Kind;
+import dev.thorfiles.fs.Stop;
+import java.util.Map;
+
+/** WebDAV against Apache, nginx and rclone. */
+public final class DavServersTest {
+    private static Server server(int port, Server.Safety safety, String base) {
+        Server server = Servers.server(Server.Kind.WEBDAV, port, safety);
+        server.base = base;
+        return server;
+    }
+
+    private static DavSource source(Server server) {
+        return new DavSource(server, Servers.SECRETS);
+    }
+
+    private static void all(Server server, boolean broken, NetContract.Limits limits) throws Exception {
+        if (!Servers.there(server.port)) return;
+        try (Proxy proxy = new Proxy(Servers.HOST, server.port, false)) {
+            NetContract.all(through -> source(Servers.through(server, through)), broken ? proxy : null, "", limits);
+        }
+        try (DavSource s = source(server)) {
+            NetContract.files(s, "", limits);
+            NetContract.links(s, "", limits);
+            that(s.connections() <= 6, "connections: " + s.connections());
+        }
+    }
+
+    private static NetContract.Limits noLinks() {
+        NetContract.Limits limits = new NetContract.Limits();
+        limits.noLinks = true;
+        return limits;
+    }
+
+    private static Server trusted(Server server) {
+        try (DavSource s = source(server)) {
+            Servers.asks(Question.Ask.CERTIFICATE, () -> s.stat("/", Stop.NEVER)).accept(server);
+        }
+        return server;
+    }
+
+    @Test(seconds = 900)
+    public void apache() throws Exception {
+        all(server(8081, Server.Safety.NONE, "/dav"), true, noLinks());
+    }
+
+    @Test(seconds = 900)
+    public void apacheWithDigest() throws Exception {
+        all(server(8081, Server.Safety.NONE, "/digest/"), true, noLinks());
+    }
+
+    @Test(seconds = 900)
+    public void apacheWithTls() throws Exception {
+        if (!Servers.there(8444)) return;
+        all(trusted(server(8444, Server.Safety.TLS, "/dav/")), false, noLinks());
+    }
+
+    @Test(seconds = 900)
+    public void nginx() throws Exception {
+        NetContract.Limits limits = new NetContract.Limits();
+        limits.hides = true;
+        all(server(8082, Server.Safety.NONE, "/"), true, limits);
+    }
+
+    @Test(seconds = 900)
+    public void rclone() throws Exception {
+        all(server(8083, Server.Safety.NONE, "/"), true, noLinks());
+    }
+
+    @Test(seconds = 900)
+    public void nextcloud() throws Exception {
+        if (!Servers.there(8085)) return;
+        Server server = server(8085, Server.Safety.NONE, "/remote.php/dav/files/tester");
+        try (Proxy proxy = new Proxy(Servers.HOST, 8085, false)) {
+            NetContract.all(through -> source(Servers.through(server, through)), proxy, "",
+                NetContract.Limits.names("\\", "\\"));
+        }
+        try (DavSource s = source(server)) {
+            that(!s.can().contains(Can.SET_TIME), "nobody knows yet whether it takes times");
+            NetContract.write(s, "/time.txt", new byte[] {1}, true);
+            long now = s.stat("/time.txt", Stop.NEVER).modified;
+            that(Math.abs(now - System.currentTimeMillis()) < 60_000, "the time of a new file: " + now);
+            that(s.can().contains(Can.SET_TIME), "it takes times");
+            s.setTime("/time.txt", 1_400_000_000_000L);
+            same(1_400_000_000_000L, s.stat("/time.txt", Stop.NEVER).modified, "the time");
+            s.delete("/time.txt");
+        }
+    }
+
+    @Test
+    public void aRedirectInsideTheServer() throws Exception {
+        if (!Servers.there(8081)) return;
+        try (DavSource s = source(server(8081, Server.Safety.NONE, "/moved"))) {
+            Map<String, FileItem> all = SourceContract.list(s, "/");
+            that(all.containsKey("random.bin"), "the folder behind the redirect: " + all.keySet());
+        }
+    }
+
+    @Test
+    public void noWebDavThere() throws Exception {
+        if (!Servers.there(8081)) return;
+        try (DavSource s = source(server(8081, Server.Safety.NONE, "/dav/nothing"))) {
+            fails(Kind.NOT_FOUND, () -> s.stat("/", Stop.NEVER));
+        }
+        try (DavSource s = source(server(8081, Server.Safety.NONE, "/"))) {
+            fails(Kind.UNSUPPORTED, () -> s.stat("/", Stop.NEVER));
+        }
+        if (!Servers.there(2121)) return;
+        try (DavSource s = source(server(2121, Server.Safety.NONE, "/"))) {
+            fails(Kind.UNSUPPORTED, () -> s.stat("/", Stop.NEVER));
+        }
+    }
+
+    @Test
+    public void nothingConnectsBeforeTheQuestionAboutProtection() throws Exception {
+        if (!Servers.there(8081)) return;
+        try (Proxy proxy = new Proxy(Servers.HOST, 8081, false)) {
+            Server server = Servers.through(server(8081, Server.Safety.NONE, "/dav"), proxy);
+            server.plainAccepted = false;
+            try (DavSource s = source(server)) {
+                Servers.asks(Question.Ask.UNPROTECTED, () -> s.stat("/", Stop.NEVER)).accept(server);
+                same(0, proxy.connections.get(), "connections before the yes");
+            }
+            try (DavSource s = source(server)) {
+                s.stat("/", Stop.NEVER);
+                same(1, proxy.connections.get(), "connections after the yes");
+            }
+        }
+    }
+
+    @Test
+    public void wrongAndMissingPassword() throws Exception {
+        if (!Servers.there(8081)) return;
+        for (String base : new String[] {"/dav", "/digest"}) {
+            Server server = server(8081, Server.Safety.NONE, base);
+            try (DavSource s = new DavSource(server, Servers.secrets("not this one", null, null))) {
+                Question q = Servers.asks(Question.Ask.PASSWORD, () -> s.stat("/", Stop.NEVER));
+                that(!q.getMessage().contains("not this one"), "the message has no password");
+            }
+            try (DavSource s = new DavSource(server, Servers.secrets(null, null, null))) {
+                Servers.asks(Question.Ask.PASSWORD, () -> s.stat("/", Stop.NEVER));
+            }
+            server.user = "";
+            try (DavSource s = source(server)) {
+                fails(Kind.SIGN_IN, () -> s.stat("/", Stop.NEVER));
+            }
+        }
+    }
+}
