@@ -8,6 +8,8 @@ public enum Can {
     SET_TIME,
     SPACE,
     WATCH,
+    /** Keeps deleted things in a trash of its own, see {@link FileSource#trash}. */
+    TRASH,
     /** Each look costs time or traffic, so nothing reads from it unasked: no folder sizes, no thumbnails. */
     FAR,
     /** Nothing from it may be kept outside of it, also no index, thumbnail or draft in the clear. */

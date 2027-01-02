@@ -18,6 +18,23 @@ public abstract class FileSink extends OutputStream {
      */
     public abstract void commit() throws IOException;
 
+    /** The time that the finished file gets. Called before the first byte. A source that can't do it here leaves it out. */
+    public void setTime(long modified) throws IOException {
+    }
+
+    /**
+     * Whether {@link #commit} has compared what arrived with what was sent, for example through a server's checksum.
+     * Nobody has to read the file back to check it then.
+     */
+    public boolean checked() {
+        return false;
+    }
+
+    /** The path of the unfinished file, so that it can be deleted once its place is back. Null if nobody can see it. */
+    public String part() {
+        return null;
+    }
+
     /** A new name for a file that isn't finished. It lies in the same folder as the finished one. */
     public static String partName() {
         return "." + Long.toHexString(RANDOM.nextLong()) + PART;

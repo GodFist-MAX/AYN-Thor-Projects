@@ -31,15 +31,22 @@
             </intent-filter>
         </activity>
 
-        <!-- The bottom screen. Its own task, so that it can stay there while the top screen changes. -->
+        <!-- The app on the other screen. Its own task, so that it can stay there while the first one changes. -->
         <activity
-            android:name=".app.BottomActivity"
+            android:name=".app.SecondActivity"
             android:exported="false"
             android:launchMode="singleTask"
             android:resumeWhilePausing="true"
             android:excludeFromRecents="true"
-            android:taskAffinity="dev.thorfiles.bottom"
+            android:taskAffinity="dev.thorfiles.second"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|layoutDirection|locale" />
+
+        <!-- Lets another app read the one file that the user opens with it or shares. -->
+        <provider
+            android:name=".app.Outside"
+            android:authorities="dev.thorfiles.outside"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>
