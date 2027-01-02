@@ -866,7 +866,7 @@ public final class Ops {
 
     private Job.State files(Job job) {
         keep(job);
-        try (Access access = new Access(job.order.sources)) {
+        try (Access access = new Access(job.order.sources, options)) {
             job.access(access);
             History history;
             try {
@@ -875,7 +875,7 @@ public final class Ops {
                 job.problem(Problem.Why.OTHER, 0, null, 0, null, null);
                 return Job.State.FAILED;
             }
-            Ground ground = new Ground(job, history);
+            Ground ground = new Ground(job, access, history);
             Runner runner = new Runner(job, access, ground, history, this);
             boolean again = history.started();
             Job.State end;
@@ -996,9 +996,9 @@ public final class Ops {
                 if (state.active()) return;
                 if (!job.alive) takeTurn(job);
             }
-            try (Access access = new Access(job.order.sources)) {
+            try (Access access = new Access(job.order.sources, options)) {
                 History history = History.of(job);
-                Runner runner = new Runner(job, access, new Ground(job, history), history, this);
+                Runner runner = new Runner(job, access, new Ground(job, access, history), history, this);
                 boolean over = end || job.quiet() || state.ended() || history.ended();
                 tidyUp(job, runner, history, over);
                 runner.vanished();
@@ -1035,7 +1035,7 @@ public final class Ops {
     private Job.State work(Job job) {
         job.lane = job.worked = true;
         WITHIN.set(job);
-        try (Halt.Call stop = job.halt.call(); Access access = new Access(job.order.sources)) {
+        try (Halt.Call stop = job.halt.call(); Access access = new Access(job.order.sources, options)) {
             for (int i = 0; i < access.count(); i++) access.get(i);
             job.access(access);
             keep(job);

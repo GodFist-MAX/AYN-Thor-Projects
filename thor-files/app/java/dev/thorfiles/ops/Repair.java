@@ -324,8 +324,9 @@ abstract class Repair extends Desk {
         if (modified < 0 || !s.can().contains(Can.SET_TIME)) return;
         try {
             Reach.setTime(s, path, modified, halt);
-        } catch (IOException e) {
+        } catch (IOException x) {
             halt.rest();
+            IOException e = access.judge(x, halt);
             if (Problem.blocks(Problem.why(e))) throw e;
         }
     }

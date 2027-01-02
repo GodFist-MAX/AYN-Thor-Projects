@@ -1,6 +1,8 @@
 package dev.thorfiles.ops;
 
+import dev.thorfiles.fs.Can;
 import dev.thorfiles.fs.FileSource;
+import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.Sources;
 
 import java.io.Closeable;
@@ -9,14 +11,22 @@ import java.util.List;
 
 /** A job's sources by their number. They stay open while the job works with them, and a vault among them doesn't lock itself. */
 final class Access implements Closeable {
+    /** A place that is broken but stays is watched only this often, in nanoseconds. */
+    private static final long WATCH_EVERY = 60_000_000_000L;
+
     private final List<String> ids;
+    private final Options options;
     private final FileSource[] open;
     private final Closeable[] busy;
     /** For how many reasons the job does nothing at the moment. */
     private int idle;
+    private final Object watching = new Object();
+    /** Since when the places were watched in vain, or 0. */
+    private long stayed;
 
-    Access(List<String> ids) {
+    Access(List<String> ids, Options options) {
         this.ids = ids;
+        this.options = options;
         open = new FileSource[ids.size()];
         busy = new Closeable[ids.size()];
     }
@@ -49,6 +59,48 @@ final class Access implements Closeable {
 
     int count() {
         return open.length;
+    }
+
+    /**
+     * What an error means once it is clear whether its place stays. While somebody pulls out a card, it fails in odd ways
+     * before Android knows that it is gone. That says nothing about the file, so then the place is what is missing.
+     */
+    IOException judge(Exception x, Halt halt) throws IOException {
+        IOException y = x instanceof IOException ? (IOException) x : new IOException(x.toString(), x);
+        return Problem.odd(y) && leaves(halt) ? gone(y) : y;
+    }
+
+    static IOException gone(IOException x) {
+        return new SourceException(SourceException.Kind.OFFLINE, x.getMessage(), x);
+    }
+
+    private boolean leaves(Halt halt) throws IOException {
+        synchronized (watching) {
+            if (stayed != 0 && System.nanoTime() - stayed < WATCH_EVERY) return false;
+            long end = System.nanoTime() + options.watch * 1_000_000;
+            while (there(halt, false)) {
+                if (System.nanoTime() > end) {
+                    stayed = System.nanoTime();
+                    return false;
+                }
+                halt.sleep(Math.max(1, options.firstWait / 4));
+            }
+            return true;
+        }
+    }
+
+    /** Whether all of them can be reached. A server says so by itself, so only waiting for one has to ask it. */
+    boolean there(Halt halt, boolean far) throws IOException {
+        try {
+            for (int i = 0; i < count(); i++) {
+                FileSource s = get(i);
+                if (far || !s.can().contains(Can.FAR)) Reach.stat(s, "/", halt);
+            }
+            return true;
+        } catch (IOException x) {
+            halt.rest();
+            return Problem.why(x) != Problem.Why.OFFLINE;
+        }
     }
 
     /** Asks for the sources anew the next time, because a place that was gone can come back as another object. */
