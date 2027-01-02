@@ -22,7 +22,6 @@ import dev.thorfiles.ui.Lines;
 import dev.thorfiles.ui.Password;
 import dev.thorfiles.ui.Press;
 import dev.thorfiles.ui.Say;
-import dev.thorfiles.ui.Slide;
 import dev.thorfiles.ui.Work;
 
 import java.io.IOException;
@@ -52,7 +51,7 @@ final class PdfScreen extends FileScreen {
 
     private FrameLayout stage;
     private PdfView view;
-    private Slide slide;
+    private Track slide;
     private Btn fit, before, after;
     private Lines grid;
     /** The page that is marked in the grid. */
@@ -205,8 +204,7 @@ final class PdfScreen extends FileScreen {
             view.set(pages, sizes);
             view.place(at);
         }
-        slide = low.slide("Page", 1, 2, 1, 1, v -> count == 0 ? "" : v + " of " + count, (v, done) -> view.go((int) v - 1, false));
-        slide.compact(true);
+        slide = new Track(low, "Page", null, v -> count == 0 ? "" : v + " of " + count, (v, done) -> view.go((int) v - 1, false)).range(1, 2, 1);
         before = low.iconButton(Icons.CHEVRON_UP, "Previous page", () -> turn(-1));
         after = low.iconButton(Icons.CHEVRON_DOWN, "Next page", () -> turn(1));
         fit = low.mainButton(ViewIcons.PAPER, "", this::otherFit);
@@ -256,7 +254,8 @@ final class PdfScreen extends FileScreen {
         } else {
             Kit.fill(stage, k.empty(Icons.PDF, "Opening…", null, null));
         }
-        fit.label(fit() == PdfView.Fit.WIDTH ? "Whole page" : "Page width").enabled(there);
+        boolean wide = fit() == PdfView.Fit.WIDTH;
+        fit.icon(wide ? ViewIcons.PAPER : ViewIcons.FILL).label(wide ? "Whole page" : "Page width").enabled(there);
         slide.range(1, Math.max(2, count), 1).enabled(count > 1);
         note.setText(files().size() > 1 ? "File " + (at() + 1) + " of " + files().size() : "");
         if (!there) {

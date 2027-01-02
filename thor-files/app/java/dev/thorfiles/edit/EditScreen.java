@@ -489,6 +489,7 @@ final class EditScreen extends DeskScreen {
         if (!tabs.shows(KEYS)) keys = null;
         if (!tabs.shows(OUTLINE)) outline = null;
         if (!tabs.shows(FIND)) find.gone();
+        arrange();
         changed();
     }
 
@@ -940,6 +941,12 @@ final class EditScreen extends DeskScreen {
     private boolean imeShows() {
         WindowInsets i = stage == null ? null : stage.getRootWindowInsets();
         return i != null && i.isVisible(WindowInsets.Type.ime());
+    }
+
+    /** The keys need more height than a list. */
+    @Override
+    protected double share() {
+        return tabs.shows(KEYS) ? 0.68 : super.share();
     }
 
     /** Next to Android's keyboard there is only room for the text and one row of keys. */

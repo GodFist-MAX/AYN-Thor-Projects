@@ -31,7 +31,6 @@ import dev.thorfiles.ui.Menu;
 import dev.thorfiles.ui.Press;
 import dev.thorfiles.ui.Row;
 import dev.thorfiles.ui.Say;
-import dev.thorfiles.ui.Slide;
 import dev.thorfiles.ui.Texts;
 import dev.thorfiles.ui.Type;
 import dev.thorfiles.ui.Work;
@@ -86,8 +85,10 @@ final class DocScreen extends FileScreen {
     private FrameLayout stage;
     private DocView view;
     private PickBar pick;
-    private Slide slide;
+    private Track slide;
     private Btn page, before, chapterBefore, chapterAfter, home;
+    /** The place on the label of the button that goes back. */
+    private Back goal;
     private Lines chapters;
     /** The chapter that is marked in the list. */
     private int now = -1;
@@ -231,13 +232,13 @@ final class DocScreen extends FileScreen {
         view = new DocView(k, new OfView());
         look(prefs.number(SIZE, NORMAL));
         if (doc != null) view.place(doc, pictures, row, part);
-        slide = low.slide("Place", 0, WHOLE, 1, 0, v -> doc == null ? "" : v / 10 + " %", (v, done) -> slid(v, done));
-        slide.compact(true);
+        slide = new Track(low, "Place", null, v -> doc == null ? "" : v / 10 + " %", (v, done) -> slid(v, done)).range(0, WHOLE, 1);
         chapterBefore = low.iconButton(Icons.PREVIOUS, "Previous chapter", () -> chapter(-1));
         before = low.iconButton(Icons.CHEVRON_UP, "Previous page", () -> view.page(-1));
         page = low.mainButton(Icons.CHEVRON_DOWN, "Next page", () -> view.page(1));
         chapterAfter = low.iconButton(Icons.NEXT, "Next chapter", () -> chapter(1));
-        home = low.button(Icons.UNDO, "Back to where you were", this::home);
+        home = low.button(Icons.UNDO, "Back", this::home);
+        goal = null;
         LinearLayout keys = keys(low, page, Arrays.asList(chapterBefore, before), Arrays.asList(low.iconButton(Icons.SEARCH, "Find", this::find), chapterAfter));
         desk(low, top, bottom, stage, bar(low, bottom == null, slide, keys, home, low.iconButton(Icons.MORE, "Menu", this::menu)));
         build();
@@ -309,6 +310,10 @@ final class DocScreen extends FileScreen {
         chapterAfter.enabled(c + 1 < doc.chapters.size());
         note.setText(c >= 0 ? doc.chapters.get(c).title : doc.author.isEmpty() ? item().name : doc.author);
         home.setVisibility(back.isEmpty() ? View.GONE : View.VISIBLE);
+        if (!back.isEmpty() && back.peek() != goal) {
+            goal = back.peek();
+            home.label("Back to " + Math.round(DocFind.through(weights, goal.row, goal.part) * 100) + " %");
+        }
         if (chapters != null && tabs.shows(CHAPTERS) && c != now) {
             int old = now;
             now = c;
