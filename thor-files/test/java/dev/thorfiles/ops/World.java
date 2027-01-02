@@ -185,6 +185,18 @@ final class World {
         return all;
     }
 
+    /** The same in short, for small trees: files with their content, and empty folders. */
+    String files() {
+        List<String> all = new ArrayList<>();
+        Map<String, String> tree = tree();
+        for (Map.Entry<String, String> e : tree.entrySet()) {
+            String path = e.getKey(), what = e.getValue();
+            if (!what.equals("folder")) all.add(path + "=" + what.substring(0, what.lastIndexOf(" @")));
+            else if (tree.keySet().stream().noneMatch(p -> p.startsWith(path + "/"))) all.add(path + "/");
+        }
+        return String.join(", ", all);
+    }
+
     /** What is in the trash, without where. */
     List<String> bin() {
         List<String> all = new ArrayList<>();

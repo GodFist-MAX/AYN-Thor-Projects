@@ -410,6 +410,8 @@ final class Planner {
         unchanged(i, item);
         FileSource s = access.get(i.a);
         if (!Ground.writable(s)) throw trouble(Problem.Why.DENIED);
+        if (item.folder && FilePath.isIn(i.from, i.to)) throw trouble(Problem.Why.INTO_ITSELF);
+        parents(i.b, FilePath.parent(i.to));
         // A name that is given away in this job is not a conflict.
         FileItem there = byOld.containsKey(fold(i.b, i.to)) ? null : look(i.b, i.to);
         FileItem now = from.equals(i.from) ? item : new FileItem(from, item.folder, item.link, item.size, item.modified);

@@ -43,7 +43,7 @@ final class MemorySource implements FileSource {
     private final String id;
     private final Script script;
     private final EnumSet<Can> can = EnumSet.of(Can.WRITE, Can.MOVE, Can.SET_TIME, Can.SPACE);
-    private final Node root = new Node("", true);
+    private final Node root;
     /** "a" and "A" are the same name. */
     boolean noCase;
     /** Refuses the names that an SD card refuses. */
@@ -57,6 +57,8 @@ final class MemorySource implements FileSource {
     volatile SourceException.Kind closed;
     /** Paths that can't be deleted, moved or read. */
     final Set<String> stuck = new HashSet<>(), unreadable = new HashSet<>();
+    /** Names of files that get other bytes than they were given, as on a broken card. */
+    final Set<String> broken = new HashSet<>();
     /** Folders below the root that are disks of their own. */
     final Set<String> disks = new HashSet<>();
     /** Whether volume() knows about them. A server doesn't. */
@@ -66,6 +68,14 @@ final class MemorySource implements FileSource {
     MemorySource(String id, Script script) {
         this.id = id;
         this.script = script;
+        root = new Node("", true);
+    }
+
+    /** The same storage under another name. */
+    MemorySource(String id, MemorySource other) {
+        this.id = id;
+        script = other.script;
+        root = other.root;
     }
 
     MemorySource can(Can... more) {
@@ -397,6 +407,7 @@ final class MemorySource implements FileSource {
             synchronized (MemorySource.this) {
                 take(part, node);
                 put(path, node);
+                if (broken.contains(node.name)) node.data[node.data.length / 2] ^= 1;
                 done = true;
             }
             pass();

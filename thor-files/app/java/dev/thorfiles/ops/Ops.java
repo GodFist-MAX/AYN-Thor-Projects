@@ -151,6 +151,8 @@ public final class Ops {
     public Job restore(List<Trash.Item> items) {
         List<Pick> all = new ArrayList<>();
         for (Trash.Item i : items) if (i.was != null) all.add(Pick.of(i.source, i.item.path).to(i.source, i.was));
+        // A folder comes before what was in it and was deleted earlier.
+        all.sort(Comparator.comparingInt(p -> FilePath.chain(p.to).size()));
         return add(Job.Kind.RESTORE, all);
     }
 

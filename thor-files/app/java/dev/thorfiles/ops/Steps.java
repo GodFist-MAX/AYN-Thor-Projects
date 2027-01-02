@@ -103,7 +103,7 @@ class Steps extends Repair {
         for (int tries = 1; ; tries++) {
             String to = FilePath.join(parent, name);
             FileItem there = null;
-            if (e.same()) {
+            if (itself(e, to)) {
                 to = free(e.b, to, true);
             } else if ((there = stat(b, to)) != null) {
                 Choice c = e.there ? history.choice(i, e) : null;
@@ -201,7 +201,7 @@ class Steps extends Repair {
         FileSource b = access.get(e.b);
         String to = FilePath.join(up == null ? FilePath.parent(e.to) : up.path, name);
         if (up == null) parents(e.b, FilePath.parent(to));
-        if (e.same()) return new Target(free(e.b, to, from.folder));
+        if (itself(e, to)) return new Target(free(e.b, to, from.folder));
         FileItem there = stat(b, to);
         if (there == null) return new Target(to);
         if (e.act == Entry.Act.MOVE && e.from.equalsIgnoreCase(to) && !Ground.hasExactly(b, to, halt)) return new Target(to);
@@ -219,6 +219,11 @@ class Steps extends Repair {
         Target t = new Target(free(e.b, to, from.folder));
         if (c == null) note(Problem.Why.KEPT_BOTH, e, t.path);
         return t;
+    }
+
+    /** A copy onto itself is a second copy beside it. What is in a copied folder already has another path. */
+    private static boolean itself(Entry e, String to) {
+        return e.a == e.b && to.equals(e.from);
     }
 
     /** The first name with a number that nobody has, and that no other thread is about to use. */
@@ -284,7 +289,7 @@ class Steps extends Repair {
     }
 
     /** Where nothing can go to a trash: whether replacing would destroy the very file that is to come. */
-    private boolean itself(Entry e, String to) throws IOException {
+    private boolean destroys(Entry e, String to) throws IOException {
         return fold(FilePath.name(e.from)).equals(fold(FilePath.name(to)))
                 && ground.one(access.get(e.a), FilePath.parent(e.from), access.get(e.b), FilePath.parent(to), halt);
     }
@@ -358,7 +363,7 @@ class Steps extends Repair {
         String folder = FilePath.parent(t.path);
         long size = from.link ? -1 : from.size, most = biggest(e.b, folder);
         if (most >= 0 && size > most) throw trouble(Problem.Why.TOO_BIG);
-        if (t.forever && itself(e, t.path)) {
+        if (t.forever && destroys(e, t.path)) {
             same(i, e, t.path);
             return true;
         }
@@ -544,7 +549,7 @@ class Steps extends Repair {
                 pass(i);
                 return;
             }
-            if (t.forever && itself(e, t.path) || t.swap() && !makeWay(i, e, up, t.path)) {
+            if (t.forever && destroys(e, t.path) || t.swap() && !makeWay(i, e, up, t.path)) {
                 same(i, e, t.path);
                 return;
             }
