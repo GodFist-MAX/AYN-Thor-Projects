@@ -138,7 +138,8 @@ public final class Btn extends Drawn {
             width = Math.max(least, iconSize() + sides);
             height = least;
         } else if (upright) {
-            width = Math.max(k.dp(64), Math.min(k.dp(96), (int) Math.ceil(words.whole()) + sides));
+            int wanted = Math.max(Math.min(k.dp(96), (int) Math.ceil(words.whole()) + sides), (int) Math.ceil(words.longest()) + sides);
+            width = Math.max(k.dp(64), wanted);
             if (MeasureSpec.getMode(w) == MeasureSpec.EXACTLY) width = most;
             words.fit(width - sides);
             height = Math.max(k.dp(56), (int) Math.ceil(iconSize() + gap() + words.height()) + k.dp(14));
