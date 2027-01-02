@@ -1,6 +1,9 @@
 package dev.thorfiles.fs;
 
+import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -112,6 +115,31 @@ public final class Sources {
 
     public static synchronized List<FileSource> open() {
         return new ArrayList<>(OPEN.values());
+    }
+
+    /**
+     * The open sources that keep their files on the device in this folder or anywhere below it, see
+     * {@link FileSource#keptIn}. Looks at the storage, so never on the main thread.
+     */
+    public static List<FileSource> keptIn(File folder) {
+        List<FileSource> all = new ArrayList<>();
+        for (FileSource s : open()) {
+            for (File f = s.keptIn(); f != null; f = f.getParentFile()) {
+                if (!isSame(f, folder)) continue;
+                all.add(s);
+                break;
+            }
+        }
+        return all;
+    }
+
+    /** One folder can have several paths: a card doesn't tell "A" from "a", and links lead there as well. */
+    private static boolean isSame(File a, File b) {
+        try {
+            return a.equals(b) || Files.isSameFile(a.toPath(), b.toPath());
+        } catch (IOException | InvalidPathException e) {
+            return false; // One of them isn't there.
+        }
     }
 
     /** Closes a source for good, also for those who hold it, for example because its server was removed. */

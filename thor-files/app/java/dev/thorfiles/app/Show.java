@@ -136,7 +136,7 @@ final class Show {
     private static final Runnable LATER = Show::arrange;
     /** The displays that the screens are on now, the top one first. */
     private static List<Stage> stages = new ArrayList<>();
-    private static boolean gateUp, screenshots;
+    private static boolean gateUp, gateOn, screenshots;
 
     private Show() {
     }
@@ -308,19 +308,20 @@ final class Show {
         return null;
     }
 
-    /** Nothing of this source stays, and nothing of what is inside one of its files. */
-    static void locked(String source) {
-        for (Entry e : stack()) {
-            Spot s = e.screen.spot();
-            if (s != null && lies(s, source)) close(e.screen);
-        }
+    /** The folder or file that the user is at, or null. */
+    static Spot where() {
+        Screen s = Stages.front() == null ? null : on(Stages.front());
+        if (s == null) return null;
+        return s == Deck.home() ? Deck.front().spot() : s.spot();
     }
 
-    static boolean lies(Spot s, String source) {
-        for (Spot at = s; at != null; at = at.source.inside()) {
-            if (at.source.id().equals(source)) return true;
+    /** Nothing of this source stays, and nothing of what is inside one of its files. */
+    static void locked(String source) {
+        Stages.closeIn(source);
+        for (Entry e : stack()) {
+            Spot s = e.screen.spot();
+            if (s != null && s.isIn(source)) close(e.screen);
         }
-        return false;
     }
 
     /** Looks again at who can be seen, and what that means for the displays. */
@@ -365,9 +366,8 @@ final class Show {
         Window w = a.getWindow();
         int want = (secret ? WindowManager.LayoutParams.FLAG_SECURE : 0) | (awake ? WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON : 0);
         int mask = WindowManager.LayoutParams.FLAG_SECURE | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
-        if ((w.getAttributes().flags & mask) == want) return;
-        w.setFlags(want, mask);
-        a.setRecentsScreenshotEnabled(!secret);
+        if ((w.getAttributes().flags & mask) != want) w.setFlags(want, mask);
+        a.inRecents(!secret && !gateOn);
     }
 
     /** The user wants to be able to take pictures also of private things. */
@@ -385,16 +385,20 @@ final class Show {
     /** Asks the gate whether it is closed, and puts it up or takes it away. */
     static void gate() {
         Gate g = Registry.get().gate;
-        boolean up = g != null && g.closed();
-        if (up == gateUp && (!up || covers())) return;
+        boolean up = g != null && g.closed(), on = g != null && g.isOn(), turned = on != gateOn;
+        gateOn = on;
+        if (up == gateUp && (!up || covers())) {
+            if (turned) refresh();
+            return;
+        }
         if (gateUp) dropGate();
         gateUp = up;
         Stages.locked(up);
         if (up) {
-            List<Stage> on = displays();
-            if (!on.isEmpty()) {
-                for (Stage s : on) s.covered(true);
-                g.attach(on.get(0).cover(), on.size() > 1 ? on.get(1).cover() : null);
+            List<Stage> all = displays();
+            if (!all.isEmpty()) {
+                for (Stage s : all) s.covered(true);
+                g.attach(all.get(0).cover(), all.size() > 1 ? all.get(1).cover() : null);
             }
         }
         refresh();

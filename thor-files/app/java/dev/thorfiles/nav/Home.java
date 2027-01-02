@@ -397,10 +397,9 @@ public final class Home extends Screen implements Tree.Taps {
     }
 
     private void lock(String source) {
+        if (look != null && look.shows(source)) endLook();
         for (PaneModel p : panes()) {
-            for (Tab t : p.tabs) {
-                if (t.spot() != null && t.spot().source.id().equals(source)) t.forget();
-            }
+            for (Tab t : p.tabs) t.lock(source);
         }
     }
 

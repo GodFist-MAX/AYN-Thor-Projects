@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 
 import dev.thorfiles.fs.Events;
+import dev.thorfiles.ui.Stages;
 import dev.thorfiles.ui.Theme;
 import dev.thorfiles.ui.Work;
 
@@ -27,6 +28,7 @@ public final class App extends Application {
         Core.last(Registry.get());
         Style.start(this);
         Theme.onChange(Show::look);
+        Stages.where(Show::where);
         Buttons.start();
         Events.listen(new Events.Listener() {
             @Override

@@ -331,6 +331,10 @@ public final class Stage extends FrameLayout {
         return overlays.isEmpty() ? null : overlays.get(overlays.size() - 1);
     }
 
+    List<Overlay> overlays() {
+        return new ArrayList<>(overlays);
+    }
+
     /** Makes room at the bottom for the app's own keyboard, which comes as the overlay in front. 0 when it is gone. */
     void keyboard(Overlay keys, int height) {
         column.setPadding(0, 0, 0, height);
@@ -471,13 +475,17 @@ public final class Stage extends FrameLayout {
     }
 
     private void setFocus(View v, Press.Key way) {
+        setFocus(v, way, true);
+    }
+
+    private void setFocus(View v, Press.Key way, boolean show) {
         View old = focus;
         if (old != v && old instanceof PadView) ((PadView) old).leave();
         boolean had = old != null && old.isAttachedToWindow() && ringRect(old, from);
         focus = v;
         if (v != null) {
             if (v instanceof PadView && (v != old || way != null)) ((PadView) v).enter(way, had ? inside(from, v) : null);
-            reveal(v);
+            if (show) reveal(v);
         }
         if (ringOn && had && v != null) glide(from);
         invalidate();
@@ -560,7 +568,8 @@ public final class Stage extends FrameLayout {
                 if (now) break;
             }
         }
-        if (v != null || focus != null) setFocus(v, null);
+        // Nobody sees the focus while there is no ring, so nothing may scroll for it.
+        if (v != null || focus != null) setFocus(v, null, ringOn);
     }
 
     /** Whether nothing on it can have the focus. */
