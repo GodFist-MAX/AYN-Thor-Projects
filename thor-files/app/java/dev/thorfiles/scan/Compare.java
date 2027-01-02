@@ -35,12 +35,11 @@ import java.util.function.IntPredicate;
  */
 public final class Compare implements Engine {
     private static final long REST = 200;
-    /** Cards keep times in steps of two seconds. Some servers only tell the minute. */
-    private static final long STEP = 2000, MINUTE = 60_000;
     private static final int PIECE = 1 << 17, LARGE = 4 << 20;
     /** What is known of the content of two files: somebody reads them, they are the same, they aren't, nobody can read them. */
     private static final int READS = 1, ALIKE = 2, OTHER = 3, BAD = 4;
-    private static final int STATES = 15, SHIFT = 4;
+    /** A state and its reason share a byte. */
+    private static final int STATES = 7, SHIFT = 3;
 
     public enum State {
         ONLY_LEFT, NEWER_LEFT,
@@ -61,6 +60,7 @@ public final class Compare implements Engine {
         RIGHT("The right folder can't be read."),
         LINK("This is a link. Compare by content to see whether it leads to the same."),
         SIZE("Nobody knows how large it is. Compare by content to see whether it is the same."),
+        CLOCK("The times are as far apart as after a change of the clock. Compare by content to see whether it is the same."),
         BAD("It can't be read.");
 
         final String text;
@@ -72,6 +72,11 @@ public final class Compare implements Engine {
         /** Whether nothing can be done about it here, whatever the user wants. */
         boolean isFinal() {
             return this == KIND || this == VAULT || this == LEFT || this == RIGHT;
+        }
+
+        /** Whether only a look into the files can say more. */
+        boolean isOpen() {
+            return this == LINK || this == SIZE || this == CLOCK;
         }
     }
 
@@ -99,10 +104,12 @@ public final class Compare implements Engine {
         /** A pair, or for a folder its number turned around. */
         private final int[] lines;
         private final int[] many;
+        /** So many of the unknown ones can be compared by what is in them. */
+        public final int open;
         /** How many files there are in each state, and how large they are, on the left and then on the right. */
         private final Analysis.Sum[] sums;
 
-        private Results(Compare c, String wrong, boolean runs, boolean complete, long left, Pairs pairs, byte[] states, int[] lines, int[] many, Analysis.Sum[] sums) {
+        private Results(Compare c, String wrong, boolean runs, boolean complete, long left, Pairs pairs, byte[] states, int[] lines, int[] many, int open, Analysis.Sum[] sums) {
             this.wrong = wrong;
             this.runs = runs;
             this.complete = complete;
@@ -114,6 +121,7 @@ public final class Compare implements Engine {
             this.states = states;
             this.lines = lines;
             this.many = many;
+            this.open = open;
             this.sums = sums;
         }
 
@@ -152,7 +160,7 @@ public final class Compare implements Engine {
 
         /** What there is to say about it, in words for the user, or null. */
         public String why(int line) {
-            return lines[line] < 0 ? null : WHYS[states[lines[line]] >> SHIFT].text;
+            return lines[line] < 0 ? null : Compare.why(states[lines[line]]).text;
         }
 
         /** What is in a folder that is taken as a whole. Null for a file, and if nobody has looked into it. */
@@ -191,8 +199,10 @@ public final class Compare implements Engine {
         public final List<String> extra;
         /** So many files and folders are different and stay as they are all the same, because nobody can compare them or because of a vault. */
         public final int kept;
+        /** So many files stay as they are because only what is in them can say whether they are the same, and nobody has looked. */
+        public final int open;
 
-        private Plan(List<Way> ways, Analysis.Sum sum, int folders, int replaces, String to, List<String> extra, int kept) {
+        private Plan(List<Way> ways, Analysis.Sum sum, int folders, int replaces, String to, List<String> extra, int kept, int open) {
             this.ways = ways;
             this.sum = sum;
             this.folders = folders;
@@ -200,6 +210,7 @@ public final class Compare implements Engine {
             this.to = to;
             this.extra = extra;
             this.kept = kept;
+            this.open = open;
         }
     }
 
@@ -373,8 +384,10 @@ public final class Compare implements Engine {
     private String same;
     private boolean paired, wasHidden;
     private int seen, changes;
-    /** Whether a later time says something on this side, and whether its times can be whole minutes. */
-    private final boolean[] keeps = new boolean[2], rough = new boolean[2];
+    private final Times times;
+    /** How each side keeps its times, and whether a later one says something there. */
+    private final int[] clocks = new int[2];
+    private final boolean[] keeps = new boolean[2];
 
     /**
      * With "deep", everything in the folders counts, otherwise only the files right in them. With "content", it reads files of
@@ -391,12 +404,13 @@ public final class Compare implements Engine {
         if (!deep) with.add(Index.With.TOP);
         index = new Index(Arrays.asList(left, right), with, ops, this::news);
         table = index.table;
+        times = new Times(table);
         maker = new Pairs.Maker(table, index.wholes);
         known = new Known(l -> (Known.stamp(table, l) * 31 + partners.get(l)) * 31 + Known.stamp(table, (int) partners.get(l)));
         reading = new Reading(Walker.threads(index.places()));
         index.join(reading);
         pairs = maker.make(FileTable.NONE, FileTable.NONE, true);
-        results = new Results(this, null, true, false, 0, pairs, new byte[0], new int[0], new int[ALL.length], sums(new long[4 * ALL.length]));
+        results = new Results(this, null, true, false, 0, pairs, new byte[0], new int[0], new int[ALL.length], 0, sums(new long[4 * ALL.length]));
     }
 
     private void news() {
@@ -479,6 +493,7 @@ public final class Compare implements Engine {
     public void close() {
         index.close();
         reading.close();
+        times.close();
         pulse.end(() -> { });
     }
 
@@ -487,7 +502,10 @@ public final class Compare implements Engine {
         walks = index.runs();
         int l = top(left), r = top(right);
         String wrong = wrong(l, r);
-        pair(l, r, wrong == null && l != FileTable.NONE && r != FileTable.NONE);
+        boolean any = wrong == null && l != FileTable.NONE && r != FileTable.NONE;
+        pair(l, r, any);
+        times.begin();
+        for (int side = 0; side < 2 && any; side++) clocks[side] = times.place(side == 0 ? l : r);
         byte[] states = states();
         long toRead = ask(states);
         reading.wake();
@@ -523,11 +541,7 @@ public final class Compare implements Engine {
         changes = now;
         wasHidden = all;
         pairs = maker.make(any ? l : FileTable.NONE, any ? r : FileTable.NONE, all);
-        for (int side = 0; side < 2 && any; side++) {
-            FileSource s = table.source(side == 0 ? l : r);
-            keeps[side] = !losesTimes(s);
-            rough[side] = s.can().contains(Can.FAR);
-        }
+        for (int side = 0; side < 2 && any; side++) keeps[side] = !losesTimes(table.source(side == 0 ? l : r));
         for (int i = 0; i < pairs.size(); ) {
             synchronized (this) {
                 for (int end = Math.min(pairs.size(), i + 4096); i < end; i++) {
@@ -568,6 +582,10 @@ public final class Compare implements Engine {
         return ALL[b & STATES];
     }
 
+    private static Why why(byte b) {
+        return WHYS[b >> SHIFT];
+    }
+
     private static int id(long pair) {
         return Pairs.left(pair) != FileTable.NONE ? Pairs.left(pair) : Pairs.right(pair);
     }
@@ -580,14 +598,14 @@ public final class Compare implements Engine {
         if ((f & FileTable.FOLDER) != 0) return folders(l, f, r, g);
         long a = table.size(l), b = table.size(r);
         boolean link = ((f | g) & FileTable.LINK) != 0, sized = !link && a >= 0 && b >= 0;
-        if (sized && a != b) return newer(l, r, State.DIFFERENT).ordinal();
-        if (!content) return sized ? newer(l, r, State.SAME).ordinal() : with(State.UNKNOWN, link ? Why.LINK : Why.SIZE);
+        if (sized && a != b) return newer(l, r, State.DIFFERENT);
+        if (!content) return sized ? newer(l, r, State.SAME) : with(State.UNKNOWN, link ? Why.LINK : Why.SIZE);
         if (a == 0 && sized) return State.SAME.ordinal();
         switch (known.get(l)) {
             case ALIKE:
                 return State.SAME.ordinal();
             case OTHER:
-                return newer(l, r, State.DIFFERENT).ordinal();
+                return newer(l, r, State.DIFFERENT);
             case BAD:
                 return with(State.UNKNOWN, Why.BAD);
             default:
@@ -607,12 +625,13 @@ public final class Compare implements Engine {
      * Where a place can't set times, a copy has the time when it was made. So there, a later time says nothing. But a later
      * one on the other side still means that somebody has changed that file since.
      */
-    private State newer(int l, int r, State otherwise) {
+    private int newer(int l, int r, State otherwise) {
         long a = table.time(l), b = table.time(r);
-        boolean minutes = rough[0] && a % MINUTE == 0 || rough[1] && b % MINUTE == 0;
-        if (a < 0 || b < 0 || Math.abs(a - b) <= (minutes ? MINUTE : STEP)) return otherwise;
-        if (a > b) return keeps[0] ? State.NEWER_LEFT : otherwise;
-        return keeps[1] ? State.NEWER_RIGHT : otherwise;
+        Times.Same same = times.same(clocks[0], a, clocks[1], b);
+        if (same == Times.Same.YES || !keeps[a > b ? 0 : 1]) return otherwise.ordinal();
+        // A saved game always has the same size. So if nobody has looked into it, it must not count as the same.
+        if (same == Times.Same.MAYBE) return otherwise == State.SAME ? with(State.UNKNOWN, Why.CLOCK) : otherwise.ordinal();
+        return (a > b ? State.NEWER_LEFT : State.NEWER_RIGHT).ordinal();
     }
 
     private boolean isLarge(int row) {
@@ -642,6 +661,7 @@ public final class Compare implements Engine {
         boolean[] shows = new boolean[ALL.length];
         for (State s : wanted) shows[s.ordinal()] = true;
         int[] many = new int[ALL.length];
+        int open = 0;
         long[] sums = new long[4 * ALL.length];
         Numbers lines = new Numbers();
         for (int f = 0; f < pairs.folders(); f++) {
@@ -650,6 +670,7 @@ public final class Compare implements Engine {
                 int s = states[i] & STATES;
                 long p = pairs.get(i);
                 many[s]++;
+                if (why(states[i]).isOpen()) open++;
                 add(sums, 4 * s, Pairs.left(p));
                 add(sums, 4 * s + 2, Pairs.right(p));
                 if (!shows[s]) continue;
@@ -659,7 +680,7 @@ public final class Compare implements Engine {
             }
         }
         boolean complete = paired && !runs && many[State.OPEN.ordinal()] == 0 && index.lost().isEmpty() && !table.isFull();
-        return new Results(this, wrong, wrong == null && runs, complete, runs ? toRead : 0, pairs, states, lines.ints(), many, sums(sums));
+        return new Results(this, wrong, wrong == null && runs, complete, runs ? toRead : 0, pairs, states, lines.ints(), many, open, sums(sums));
     }
 
     private void add(long[] sums, int at, int row) {
@@ -701,7 +722,8 @@ public final class Compare implements Engine {
         for (int i = 0; i < r.pairs.size(); i++) {
             State s = state(r.states[i]);
             if (s == extra) p.drop(i);
-            else if (s == State.UNKNOWN || s == State.OPEN) p.kept++;
+            else if (s == State.OPEN || why(r.states[i]).isOpen()) p.open++;
+            else if (s == State.UNKNOWN) p.kept++;
             else if (s != State.SAME) p.copy(i);
         }
         return p.plan();
@@ -713,7 +735,7 @@ public final class Compare implements Engine {
         private final List<Way> ways = new ArrayList<>();
         private final List<String> extra = new ArrayList<>();
         private long bytes, files;
-        private int folders, replaces, kept;
+        private int folders, replaces, kept, open;
 
         Planner(Results r, boolean toRight) {
             this.r = r;
@@ -731,7 +753,7 @@ public final class Compare implements Engine {
         void copy(int i) {
             int from = from(r.pairs.get(i)), to = to(r.pairs.get(i));
             if (from == FileTable.NONE || table.is(from, FileTable.GONE)) return;
-            if (WHYS[r.states[i] >> SHIFT].isFinal()) {
+            if (why(r.states[i]).isFinal()) {
                 kept++;
                 return;
             }
@@ -755,7 +777,7 @@ public final class Compare implements Engine {
         }
 
         Plan plan() {
-            return new Plan(ways, new Analysis.Sum(bytes, files), folders, replaces, (toRight ? right : left).source.id(), extra, kept);
+            return new Plan(ways, new Analysis.Sum(bytes, files), folders, replaces, (toRight ? right : left).source.id(), extra, kept, open);
         }
     }
 

@@ -7,8 +7,10 @@ import dev.thorfiles.fs.DeviceSource;
 import dev.thorfiles.fs.Events;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
+import dev.thorfiles.fs.LocalTimes;
 import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.Sources;
+import dev.thorfiles.fs.Space;
 import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.Stop;
 import dev.thorfiles.ops.Choice;
@@ -27,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.TimeZone;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.Callable;
@@ -151,6 +154,78 @@ public class CompareTest {
         c.close();
     }
 
+    /** A card with FAT32, in a place where the clock changes by an hour twice a year. */
+    static Place card(String prefix) {
+        TimeZone.setDefault(TimeZone.getTimeZone("Europe/Berlin"));
+        LocalTimes.start(new File(Check.folder(), "offsets"));
+        Place p = new Place(prefix, Can.WRITE, Can.SET_TIME, Can.SPACE);
+        p.space = new Space(10, 5, 0xFFFFFFFFL);
+        return p;
+    }
+
+    static void home(TimeZone home) {
+        TimeZone.setDefault(home);
+        LocalTimes.start(new File(Check.folder(), "offsets"));
+    }
+
+    /** It can also be a file that was changed exactly an hour later. So nobody says that it is the same, or which one is newer, before he has looked into it. */
+    @Test
+    public void afterAClockChange() throws Exception {
+        TimeZone home = TimeZone.getDefault();
+        try {
+            Place card = card("compare");
+            long then = 1_790_000_001_000L, hour = 3_600_000;
+            byte[] old = bytes(20, -1), other = bytes(20, 9);
+            long[] apart = {hour, -hour, hour - 1999, 2000, hour / 2, 2 * hour, -24 * hour};
+            // Each has a size of its own, so that the sum says which ones are in it.
+            for (int i = 0; i < apart.length; i++) {
+                a.file("/" + i, 10 + i, then, at -> old[(int) at]);
+                card.file("/" + i, 10 + i, then + apart[i], at -> old[(int) at]);
+            }
+            a.file("/played on", 20, then, at -> old[(int) at]).file("/size", 1, then).file("/unknown", 20, -1);
+            card.file("/played on", 20, then + hour, at -> other[(int) at]).file("/size", 2, then + hour).file("/unknown", 20, then);
+            for (boolean turned : new boolean[]{false, true}) {
+                Spot left = (turned ? card : a).spot("/"), right = (turned ? a : card).spot("/");
+                String later = turned ? "NEWER_LEFT " : "NEWER_RIGHT ", earlier = turned ? "NEWER_RIGHT " : "NEWER_LEFT ";
+                Compare c = compare(left, right, true, false);
+                c.show(ALL);
+                says("/: UNKNOWN 0, UNKNOWN 1, UNKNOWN 2, SAME 3, " + later + "4, " + later + "5, " + earlier + "6, UNKNOWN played on, DIFFERENT size, SAME unknown", () -> words(c));
+                Compare.Results r = c.results();
+                Check.same("The times are as far apart as after a change of the clock. Compare by content to see whether it is the same.", r.why(1));
+                Check.that(r.complete && r.open == 4, "nobody reads them on his own");
+                // None of the ways to copy puts something over such a file.
+                Check.same("2 ways, 29 in 2 and 0, 2 over others, drops [], leaves 0", plan(c.copy(r, turned, null)));
+                Check.same("1 ways, 16 in 1 and 0, 1 over others, drops [], leaves 0", plan(c.copy(r, !turned, null)));
+                for (boolean toRight : new boolean[]{false, true}) {
+                    int size = toRight == turned ? 2 : 1;
+                    Check.same("4 ways, " + (45 + size) + " in 4 and 0, 4 over others, drops [], leaves 0 and 4 to look into", plan(c.mirror(r, toRight)));
+                    // Only if the user has chosen just this one. Then the queue still asks him.
+                    Check.same("1 ways, 10 in 1 and 0, 1 over others, drops [], leaves 0", plan(c.copy(r, toRight, id -> c.table.name(id).equals("0"))));
+                }
+                c.close();
+                Compare d = compare(left, right, true, true);
+                says("/: DIFFERENT played on, DIFFERENT size", () -> words(d));
+                Check.same(8, d.results().count(State.SAME));
+                d.close();
+            }
+            // Without such a card, an hour is an hour.
+            b.file("/0", 10, then + hour);
+            Compare c = compare(false);
+            c.show(EnumSet.of(State.NEWER_RIGHT, State.UNKNOWN));
+            says("/: NEWER_RIGHT 0", () -> words(c));
+            c.close();
+            // A server that only tells the minute.
+            Place ftp = new Place("compare", Can.WRITE, Can.SET_TIME, Can.FAR);
+            ftp.file("/0", 10, (then + 2 * hour) / 60_000 * 60_000).file("/1", 11, (then - hour) / 60_000 * 60_000);
+            Compare d = compare(card.spot("/"), ftp.spot("/"), true, false);
+            d.show(EnumSet.of(State.NEWER_RIGHT, State.UNKNOWN, State.SAME));
+            says("/: UNKNOWN 0, SAME 1", () -> words(d));
+            d.close();
+        } finally {
+            home(home);
+        }
+    }
+
     private static byte[] bytes(int many, int other) {
         byte[] b = new byte[many];
         new Random(5).nextBytes(b);
@@ -249,7 +324,7 @@ public class CompareTest {
     }
 
     private static String plan(Compare.Plan p) {
-        return p.ways.size() + " ways, " + p.sum + " and " + p.folders + ", " + p.replaces + " over others, drops " + p.extra + ", leaves " + p.kept;
+        return p.ways.size() + " ways, " + p.sum + " and " + p.folders + ", " + p.replaces + " over others, drops " + p.extra + ", leaves " + p.kept + (p.open == 0 ? "" : " and " + p.open + " to look into");
     }
 
     @Test
@@ -267,24 +342,24 @@ public class CompareTest {
         for (int i = 0; i < r.size(); i++) if (Arrays.asList("older", "different", "link", "Folder").contains(c.table.name(r.id(i)))) chosen.add(r.id(i));
         Check.same("4 ways, 54 in 5 and 0, 3 over others, drops [], leaves 0", plan(c.copy(r, true, chosen::contains)));
         Check.same("3 ways, 11 in 3 and 0, 3 over others, drops [], leaves 0", plan(c.copy(r, false, chosen::contains)));
-        Check.same("6 ways, 56 in 6 and 0, 3 over others, drops [/Other, /.hidden, /extra], leaves 1", plan(c.mirror(r, true)));
-        Check.same("6 ways, 44 in 6 and 0, 3 over others, drops [/empty, /Folder, /new], leaves 1", plan(c.mirror(r, false)));
+        Check.same("6 ways, 56 in 6 and 0, 3 over others, drops [/Other, /.hidden, /extra], leaves 0 and 1 to look into", plan(c.mirror(r, true)));
+        Check.same("6 ways, 44 in 6 and 0, 3 over others, drops [/empty, /Folder, /new], leaves 0 and 1 to look into", plan(c.mirror(r, false)));
 
         // Only what shows is copied, but one side is only like the other with everything.
         c.show(EnumSet.of(State.NEWER_LEFT, State.SAME));
         says("/: NEWER_LEFT newer, SAME same", () -> words(c));
         Check.same("1 ways, 6 in 1 and 0, 1 over others, drops [], leaves 0", plan(c.copy(c.results(), true, null)));
-        Check.same("6 ways, 56 in 6 and 0, 3 over others, drops [/Other, /.hidden, /extra], leaves 1", plan(c.mirror(c.results(), true)));
+        Check.same("6 ways, 56 in 6 and 0, 3 over others, drops [/Other, /.hidden, /extra], leaves 0 and 1 to look into", plan(c.mirror(c.results(), true)));
         // Without hidden files, they stay as they are.
         c.hidden(false);
         IndexTest.await("it doesn't count", () -> c.results().count(State.ONLY_RIGHT) == 2);
-        Check.same("6 ways, 56 in 6 and 0, 3 over others, drops [/Other, /extra], leaves 1", plan(c.mirror(c.results(), true)));
+        Check.same("6 ways, 56 in 6 and 0, 3 over others, drops [/Other, /extra], leaves 0 and 1 to look into", plan(c.mirror(c.results(), true)));
         // What is gone meanwhile isn't copied.
         Compare.Results old = c.results();
         a.remove("/newer").remove("/Folder");
         Events.changed(a.id(), "/");
         IndexTest.await("it is gone", () -> c.results().count(State.ONLY_LEFT) == 2);
-        Check.same("4 ways, 20 in 3 and 0, 2 over others, drops [/Other, /extra], leaves 1", plan(c.mirror(old, true)));
+        Check.same("4 ways, 20 in 3 and 0, 2 over others, drops [/Other, /extra], leaves 0 and 1 to look into", plan(c.mirror(old, true)));
         c.close();
     }
 

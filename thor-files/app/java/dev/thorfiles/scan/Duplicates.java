@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class Duplicates {
     private static final long REST = 250, NEWS = 1 << 25;
-    /** Cards keep times in steps of two seconds. What was copied to one isn't older because of that. */
+    /** Times that are closer than that are in the order of the names. */
     private static final long STEP = 2000;
     private static final int END = 1 << 14, SMALL = 3 * END, PIECE = 1 << 18;
     /** What is known of a file: somebody looks at its ends; they are known; somebody reads all of it; all is known; nobody can read it. */
@@ -44,9 +44,11 @@ public final class Duplicates {
         public final int unread;
         /** Where each group starts, and where the last one ends. */
         private final int[] starts, rows;
+        /** In each group, how far its oldest file is from its first one. */
+        private final int[] oldest;
         private final long[] sizes, times;
 
-        private Results(boolean runs, long read, long left, int extra, long gain, int unread, int[] starts, int[] rows, long[] sizes, long[] times) {
+        private Results(boolean runs, long read, long left, int extra, long gain, int unread, int[] starts, int[] rows, int[] oldest, long[] sizes, long[] times) {
             this.runs = runs;
             this.read = read;
             this.left = left;
@@ -55,12 +57,13 @@ public final class Duplicates {
             this.unread = unread;
             this.starts = starts;
             this.rows = rows;
+            this.oldest = oldest;
             this.sizes = sizes;
             this.times = times;
         }
 
         private Results with(boolean runs, long read, long left) {
-            return new Results(runs, read, left, extra, gain, unread, starts, rows, sizes, times);
+            return new Results(runs, read, left, extra, gain, unread, starts, rows, oldest, sizes, times);
         }
 
         public int groups() {
@@ -94,11 +97,9 @@ public final class Duplicates {
             return times[file];
         }
 
-        /** The place of the oldest file of a group. */
+        /** The place of the oldest file of a group, or with the same time of the one that looks most like the original. */
         int oldest(int group) {
-            int at = starts[group + 1] - 1;
-            while (at > starts[group] && times[at - 1] / STEP == times[at] / STEP) at--;
-            return at;
+            return starts[group] + oldest[group];
         }
 
         public int group(int file) {
@@ -265,7 +266,7 @@ public final class Duplicates {
     /** How far somebody has come with a file, in bytes. */
     private final Map<Integer, Long> at = new ConcurrentHashMap<>();
     private volatile boolean started, stale = true, anew, hidden;
-    private volatile Results results = new Results(true, 0, 0, 0, 0, 0, new int[1], new int[0], new long[0], new long[0]);
+    private volatile Results results = new Results(true, 0, 0, 0, 0, 0, new int[1], new int[0], new int[0], new long[0], new long[0]);
 
     // With the lock of this object.
     private final Known known;
@@ -276,6 +277,7 @@ public final class Duplicates {
     private Jobs ends = new Jobs(new Numbers()), wholes = ends;
 
     // Only on the thread of the pulse.
+    private final Times clocks;
     private final ByName names;
     private final Ranking order = new Ranking(Integer::compare), alike = new Ranking(Integer::compare), same = new Ranking(this::real), copies;
     private boolean walked, wasHidden;
@@ -288,6 +290,7 @@ public final class Duplicates {
         table = index.table;
         this.changed = changed;
         known = new Known(table);
+        clocks = new Times(table);
         names = new ByName(table);
         copies = new Ranking(names::original);
         int threads = Walker.threads(index.places());
@@ -333,6 +336,7 @@ public final class Duplicates {
 
     void close() {
         reading.close();
+        clocks.close();
         pulse.end(() -> { });
     }
 
@@ -344,6 +348,7 @@ public final class Duplicates {
         if (stale) {
             stale = false;
             sort();
+            clocks.begin();
             Look look = new Look();
             look.all();
             synchronized (this) {
@@ -400,8 +405,8 @@ public final class Duplicates {
     /** One look at everything that is known by now: which files are the same, and which ones have to be read to know more. */
     private final class Look {
         final Numbers ends = new Numbers(), wholes = new Numbers();
-        /** The groups: how large their files are, where they start, and what is in them. */
-        private final Numbers sizes = new Numbers(), starts = new Numbers(), rows = new Numbers();
+        /** The groups: how large their files are, where they start, how far it is to the oldest one, and what is in them. */
+        private final Numbers sizes = new Numbers(), starts = new Numbers(), oldest = new Numbers(), rows = new Numbers();
         long left;
         private int unread;
 
@@ -454,9 +459,27 @@ public final class Duplicates {
             }
             if (copies.size() < 2) return;
             copies.sort();
+            int last = copies.size() - 1;
+            while (last > 0 && times.get(copies.row(last)) < 0) last--;
+            int first = original(0), old = original(last);
             sizes.add(size);
             starts.add(rows.size());
-            for (int i = 0; i < copies.size(); i++) rows.add(copies.row(i));
+            oldest.add(old == first ? 0 : old < first ? old + 1 : old);
+            rows.add(copies.row(first));
+            for (int i = 0; i < copies.size(); i++) if (i != first) rows.add(copies.row(i));
+        }
+
+        /** Of all that can be from the same moment as this one, the one that looks most like the original. */
+        private int original(int of) {
+            long time = times.get(copies.row(of));
+            int place = clocks.place(copies.row(of)), best = of;
+            for (int i = 0; i < copies.size(); i++) {
+                int row = copies.row(i);
+                long other = times.get(row);
+                if (i == of || other < 0 != time < 0 || clocks.same(place, time, clocks.place(row), other) == Times.Same.NO) continue;
+                if (names.original(row, copies.row(best)) < 0) best = i;
+            }
+            return best;
         }
 
         Results results() {
@@ -465,7 +488,7 @@ public final class Duplicates {
             Ranking most = new Ranking(Integer::compare);
             for (int g = 0; g < n; g++) most.add(-sizes.get(g) * (starts.get(g + 1) - starts.get(g) - 1), g);
             most.sort();
-            int[] start = new int[n + 1], row = new int[rows.size()];
+            int[] start = new int[n + 1], row = new int[rows.size()], old = new int[n];
             long[] size = new long[n], time = new long[row.length];
             long gain = 0;
             int to = 0;
@@ -474,13 +497,14 @@ public final class Duplicates {
                 gain -= most.key(i);
                 size[i] = sizes.get(g);
                 start[i] = to;
+                old[i] = (int) oldest.get(g);
                 for (int k = (int) starts.get(g); k < starts.get(g + 1); k++, to++) {
                     row[to] = (int) rows.get(k);
                     time[to] = times.get(row[to]);
                 }
             }
             start[n] = to;
-            return new Results(true, 0, 0, to - n, gain, unread, start, row, size, time);
+            return new Results(true, 0, 0, to - n, gain, unread, start, row, old, size, time);
         }
     }
 }

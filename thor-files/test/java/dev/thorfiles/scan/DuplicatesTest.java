@@ -26,6 +26,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.TimeZone;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -442,6 +443,29 @@ public class DuplicatesTest {
         m.keepOldest();
         Check.that(!m.is(5) && m.count() == 6, "/old.jpg stays");
         a.close();
+    }
+
+    /** On FAT32, all times move by an hour when the clock changes. A copy on a card is no newer and no older because of that. */
+    @Test
+    public void theOriginalStaysAfterAClockChange() throws Exception {
+        TimeZone home = TimeZone.getDefault();
+        try {
+            long hour = 3_600_000;
+            Place p = new Place("copies"), card = CompareTest.card("copies");
+            p.file("/photo.jpg", 1000, at(5), bytes(1)).file("/a.jpg", 1000, -1, bytes(1));
+            card.file("/photo (1).jpg", 1000, at(5) + hour, bytes(1)).file("/photo (2).jpg", 1000, at(5) - hour, bytes(1)).file("/photo (3).jpg", 1000, at(5) + hour / 2, bytes(1));
+            Analysis a = analysis(p.spot("/"), card.spot("/"));
+            ends(a);
+            Check.same("/photo.jpg /photo (1).jpg /photo (3).jpg /photo (2).jpg /a.jpg", groups(a));
+            Marks m = marks(a);
+            m.keepNewest();
+            Check.that(!m.is(0) && m.count() == 4, "the one that isn't on the card stays");
+            m.keepOldest();
+            Check.that(!m.is(0) && m.count() == 4, "it is the oldest one, too");
+            a.close();
+        } finally {
+            CompareTest.home(home);
+        }
     }
 
     @Test
