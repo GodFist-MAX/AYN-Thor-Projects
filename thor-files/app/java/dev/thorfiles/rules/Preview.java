@@ -268,7 +268,7 @@ final class Preview {
 
         @Override
         void show(Row r, Plan.Line l) {
-            if (l.item.folder) r.solidIcon(Icons.FOLDER, k.accent).title(l.item.name).note(l.why).noteInk(0).end(null);
+            if (l.item.folder) r.solidIcon(Icons.FOLDER, k.accent).title(Words.folder(Spot.save(Saved.source(rule.from), l.item.path))).note(l.why).noteInk(0).end(null);
             else show(r, l.item, l.why == null ? Words.way(rule, l) : l.why, false);
         }
 
@@ -293,6 +293,9 @@ final class Preview {
             if (l.why != null) m.head("It stays").view(k -> k.row(null, l.why, null));
             else m.head(rule.act == Rule.Act.COPY ? "A copy goes to" : "Goes to").view(k -> k.row(null, Words.place(Spot.save(Saved.source(rule.target()), l.folder)), null));
             if (l.why == null && !l.name.equals(l.item.name)) m.head("Under the name").view(k -> k.row(null, l.name, null));
+            if (l.why == null && l.old != null) {
+                m.head("In place of").view(k -> k.row(null, "The copy from before", Texts.size(l.old.size) + (l.old.modified < 0 ? "" : ", " + Texts.exactly(l.old.modified)) + ". It goes into the trash."));
+            }
             m.line().add(Icons.FOLDER, "Show in its folder", () -> owner.show(at)).show();
         }
     }

@@ -1,11 +1,13 @@
 package dev.thorfiles.rules;
 
+import dev.thorfiles.fs.Can;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.FileSource;
 import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.SourceException.Kind;
 import dev.thorfiles.fs.Space;
+import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.Stop;
 import dev.thorfiles.fs.StoppedException;
 
@@ -31,10 +33,18 @@ final class Planner {
         void at(int looked, int fit);
     }
 
-    /** A file that has changed less than a minute ago may still be on its way. */
-    private static final long FRESH = 60_000;
-    /** What browsers put behind the name of a download until it is complete. */
-    private static final List<String> UNFINISHED = Arrays.asList("crdownload", "part", "partial", "download", "opdownload");
+    private static final long DAY = 86_400_000;
+    /**
+     * For so many minutes a file must not have changed, because somebody may still be writing it. If it only gets another
+     * place, a minute will do: what comes later still reaches it. On the way to another storage that would be lost, and a
+     * recording may pause for some minutes.
+     */
+    private static final int SHORT = 1, LONG = 15;
+    /** What browsers and other programs put behind the name of a download until it is complete. */
+    private static final List<String> UNFINISHED = Arrays.asList("crdownload", "part", "partial", "download", "opdownload", "aria2", "!qb", "!ut", "bc!", "filepart", "dltmp",
+            "unfinished", "incomplete", "fdmdownload", "ytdl");
+    /** The same, but these also stay behind for good. So they only count for a day. */
+    private static final List<String> PASSING = Arrays.asList("tmp", "temp", "td");
     private static final Comparator<FileItem> ORDER = Comparator.comparing((FileItem i) -> i.name, String.CASE_INSENSITIVE_ORDER).thenComparing(i -> i.name);
 
     private final List<Rule> rules;
@@ -88,14 +98,25 @@ final class Planner {
 
     /** What is in the target, and what will be in it. */
     private final class Target {
-        private final FileSource source;
+        final FileSource source;
+        /** Folders that are a vault. */
+        final Set<String> vaults = new HashSet<>();
         private final Map<String, Map<String, FileItem>> folders = new HashMap<>();
         private final Set<String> planned = new HashSet<>();
+        private final String spot;
         private final Stop stop;
+        private boolean fine;
 
-        Target(FileSource source, Stop stop) {
+        Target(FileSource source, String spot, Stop stop) {
             this.source = source;
+            this.spot = spot;
             this.stop = stop;
+        }
+
+        /** Throws if this is a vault. Nobody has to ask for that as long as no file goes there. */
+        void check() throws IOException {
+            if (!fine && Vaults.holds(source, Saved.path(spot), stop)) throw new SourceException(Kind.UNSUPPORTED, Vaults.refuses(spot));
+            fine = true;
         }
 
         private static String low(String name) {
@@ -112,6 +133,7 @@ final class Planner {
                     source.list(folder, i -> {
                         found.put(i.name, i);
                         found.putIfAbsent("/" + low(i.name), i);
+                        if (Vaults.isKey(i)) vaults.add(folder);
                     }, stop);
                 } catch (SourceException e) {
                     // It is made when the first file goes there.
@@ -128,22 +150,42 @@ final class Planner {
             return planned.contains(FilePath.join(folder, low(name))) || find(folder, name) != null;
         }
 
+        /** The first name with a number that nothing has yet. */
+        String free(String folder, String name) throws IOException {
+            for (int n = 2; ; n++) if (!taken(folder, FilePath.numbered(name, n))) return FilePath.numbered(name, n);
+        }
+
         void plan(String folder, String name) {
             planned.add(FilePath.join(folder, low(name)));
         }
     }
 
-    /** Both sources are held by the caller. */
-    Plan plan(Rule rule, FileSource from, FileSource to, Looking looking, Stop stop) throws IOException {
+    /** Whether it is about the whole place, and not about a single file or folder in it. */
+    static boolean isAway(IOException e) {
+        Kind k = SourceException.kind(e);
+        return k == Kind.OFFLINE || k == Kind.SIGN_IN || k == Kind.LOCKED;
+    }
+
+    /** Whether files that go from one of the two places to the other are written there anew. */
+    private static boolean apart(Rule r, FileSource from, FileSource to) {
+        return from != to || !from.can().contains(Can.MOVE) || !from.volume(Saved.path(r.from)).equals(to.volume(Saved.path(r.target())));
+    }
+
+    /**
+     * Both sources are held by the caller. Trash: whether the target has one for the copies that this rule has made before.
+     */
+    Plan plan(Rule rule, FileSource from, FileSource to, Copies copies, boolean trash, Looking looking, Stop stop) throws IOException {
         Plan plan = new Plan();
         Rule.Filter filter = rule.new Filter(now);
+        int quiet = rule.moves() && apart(rule, from, to) ? LONG : SHORT;
         List<Above> above = above(rule);
         Seen mine = seen.apply(rule);
-        Target target = new Target(to, stop);
+        Target target = new Target(to, rule.target(), stop);
         String top = Saved.path(rule.from);
         boolean device = from.file("/") != null;
         Deque<String> open = new ArrayDeque<>();
-        open.push(top);
+        if (Vaults.isInside(from, top, stop)) plan.closed.add(Plan.Line.closed(top, Vaults.CLOSED));
+        else open.push(top);
         while (!open.isEmpty()) {
             stop.check();
             String folder = open.pop();
@@ -151,13 +193,17 @@ final class Planner {
             try {
                 from.list(folder, in::add, stop);
             } catch (SourceException e) {
-                if (folder.equals(top) || e.kind != Kind.DENIED && e.kind != Kind.NOT_FOUND) throw e;
+                // Everything else is only about this folder, and the rest can go on.
+                if (folder.equals(top) || isAway(e)) throw e;
                 plan.closed.add(Plan.Line.closed(folder, e.getMessage()));
                 continue;
             }
+            if (in.stream().anyMatch(Vaults::isKey)) {
+                plan.closed.add(Plan.Line.closed(folder, Vaults.CLOSED));
+                continue;
+            }
             in.sort(ORDER);
-            Set<String> names = new HashSet<>();
-            for (FileItem i : in) names.add(i.name);
+            Set<String> halves = halves(in);
             for (int n = in.size() - 1; n >= 0; n--) {
                 FileItem i = in.get(n);
                 if (!i.folder || i.hidden() || !rule.looksIn(from.id(), i.path)) continue;
@@ -167,7 +213,7 @@ final class Planner {
             for (FileItem i : in) {
                 if (i.folder || i.link || i.hidden()) continue;
                 plan.looked++;
-                if (filter.fits(i)) add(plan, rule, i, names, above, mine, from.id(), target);
+                if (filter.fits(i)) add(plan, rule, i, quiet, halves, above, mine, from.id(), target, copies, trash);
                 looking.at(plan.looked, plan.go.size() + plan.stay.size());
             }
         }
@@ -186,13 +232,15 @@ final class Planner {
         }
     }
 
-    private void add(Plan plan, Rule rule, FileItem i, Set<String> beside, List<Above> above, Seen mine, String source, Target target) throws IOException {
+    private void add(Plan plan, Rule rule, FileItem i, int quiet, Set<String> halves, List<Above> above, Seen mine, String source, Target target, Copies copies, boolean trash)
+            throws IOException {
         if (placed(rule, source, i)) {
             plan.placed++;
             return;
         }
         String folder = goal(rule, i), name = i.name, why = null;
-        boolean again = false;
+        boolean again = false, kept = false;
+        FileItem old = null;
         if (mine.has(source, i)) {
             if (!rule.moves()) {
                 plan.before++;
@@ -202,42 +250,67 @@ final class Planner {
             why = "The rule has taken it once, and it came back.";
         } else if (i.size < 0) {
             why = "Its size isn't known, so nobody could check the copy.";
-        } else if (i.modified > now - FRESH && i.modified <= now + FRESH) {
-            why = "It has changed just now and may not be complete yet.";
-        } else if (unfinished(i.name, beside)) {
+        } else if (halves.contains(i.name.toLowerCase(Locale.ROOT))) {
             why = "It looks like a download that isn't complete.";
+        } else if (Math.abs(now - i.modified) < quiet * 60_000L) {
+            why = Words.fresh(now - i.modified, quiet);
         }
         for (Above a : above) {
             if (why == null && a.wants(source, i)) why = "“" + Words.name(a.rule) + "” " + (a.rule.moves() ? "takes it first." : "copies it first.");
         }
+        if (why == null) target.check();
         if (why == null && target.taken(folder, name)) {
             FileItem there = target.find(folder, name);
-            if (!rule.moves() && there != null && same(i, there)) {
+            if (!rule.moves() && there != null && same(there, i.size, i.modified)) {
                 plan.there.add(i);
                 plan.before++;
                 return;
             }
-            if (rule.both) for (int n = 2; target.taken(folder, name = FilePath.numbered(i.name, n)); ) n++;
-            else why = there != null ? "The target has a “" + name + "” already." : "Another file with the same name goes first.";
+            String to = target.source.id(), place = FilePath.join(folder, name);
+            if (rule.both) {
+                name = target.free(folder, name);
+            } else if (there == null) {
+                why = "Another file with the same name goes first.";
+            } else if (rule.moves() || !copies.made(source, i.path, to, place)) {
+                why = "The target has a “" + name + "” already.";
+            } else {
+                old = there;
+                if (!copies.isUnchanged(to, place, there)) why = "Somebody has changed the copy from before, so that one stays.";
+                else if (!trash) why = "The copy from before can't go into a trash there, so that one stays.";
+            }
+            kept = !rule.moves() && why != null;
         }
-        if (why == null) {
-            target.plan(folder, name);
-            plan.go.add(new Plan.Line(i, folder, name, null, false));
-            plan.bytes += i.size;
-        } else {
-            plan.stay.add(new Plan.Line(i, folder, name, why, again));
+        if (why == null && target.vaults.contains(folder)) why = Vaults.refuses(Spot.save(target.source.id(), folder));
+        Plan.Line l = new Plan.Line(i, folder, name, why);
+        l.again = again;
+        l.kept = kept;
+        l.old = old;
+        if (why != null) {
+            plan.stay.add(l);
+            return;
         }
+        if (old != null) l.beside = target.free(folder, name);
+        target.plan(folder, old == null ? name : l.beside);
+        plan.go.add(l);
+        plan.bytes += i.size;
     }
 
-    private static boolean unfinished(String name, Set<String> beside) {
-        if (UNFINISHED.contains(FilePath.ending(name))) return true;
-        // Some browsers put an empty file beside it that has the real name already.
-        for (String e : UNFINISHED) if (beside.contains(name + "." + e)) return true;
-        return false;
+    /** The names, in lower case, of what isn't complete yet. */
+    private Set<String> halves(List<FileItem> in) {
+        Set<String> all = new HashSet<>();
+        for (FileItem i : in) {
+            String name = i.name.toLowerCase(Locale.ROOT), ending = FilePath.ending(i.name);
+            boolean half = UNFINISHED.contains(ending);
+            if (i.folder || !half && !(PASSING.contains(ending) && Math.abs(now - i.modified) < DAY)) continue;
+            all.add(name);
+            // Some programs put a second file beside the download, which has its real name already.
+            if (half) all.add(name.substring(0, name.length() - ending.length() - 1));
+        }
+        return all;
     }
 
     /** A copy from before. An SD card can only keep every other second. */
-    static boolean same(FileItem a, FileItem b) {
-        return !b.folder && !b.link && a.size == b.size && a.modified >= 0 && b.modified >= 0 && Math.abs(a.modified - b.modified) <= 2000;
+    static boolean same(FileItem there, long size, long modified) {
+        return !there.folder && !there.link && there.size == size && modified >= 0 && there.modified >= 0 && Math.abs(there.modified - modified) <= 2000;
     }
 }

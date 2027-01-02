@@ -8,8 +8,10 @@ import java.io.FileOutputStream;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 /** The rules, how they got on, and the log, all on the storage. */
@@ -105,6 +107,29 @@ public class StoreTest {
             w.store.remove(r.id);
             w.store.health(r.id, h);
             Check.same(0L, w.store.health(r.id).last, "nothing is kept for a rule that has gone");
+        }
+    }
+
+    /** The clock was ahead once while the rule ran. Its next time then counts from now, and only once. */
+    @Test
+    public void goesOnAfterAWrongClock() throws Exception {
+        try (World w = new World()) {
+            w.file("/A/a.txt");
+            Rule r = w.on(w.rule("/A", "/B"));
+            w.now += 90 * 24 * 60 * World.MINUTE;
+            Check.same(1, w.run(r).done);
+            Health h = w.store.health(r.id);
+            h.retry = h.last + 15 * World.MINUTE;
+            w.store.health(r.id, h);
+            w.now -= 89 * 24 * 60 * World.MINUTE;
+            long back = w.now;
+            h = w.store.health(r.id);
+            Check.same(Arrays.asList(back, back, back + 15 * World.MINUTE), Arrays.asList(h.last, h.ran, h.retry));
+            w.now += 20 * World.MINUTE;
+            Check.same(back, w.store.health(r.id).last, "it counts once");
+            w.begin();
+            Check.same(back, w.store.health(r.id).last, "also after the app starts again");
+            Check.same(back + 15 * World.MINUTE, w.store.health(r.id).due(r, w.now, ZoneOffset.UTC));
         }
     }
 
@@ -226,6 +251,52 @@ public class StoreTest {
             Check.same(Run.Entry.State.BACK, new Log(f).read(r.id).entries.get(0).state);
             Files.write(one.toPath(), before);
         }
+    }
+
+    /** A new copy arrives beside the older one. The log knows where it belongs, and what brings the old one back. */
+    @Test
+    public void knowsWhatACopyReplaces() throws Exception {
+        File f = new File(Check.folder(), "log");
+        Log log = new Log(f);
+        try (Log.Writer w = log.start(rule("a"), false, 5000)) {
+            Run.Entry e = new Run.Entry("1:a/x", "1:b/x (2)", 10, 7);
+            e.instead = "1:b/x";
+            w.plan(Collections.singletonList(e), Collections.emptyList());
+            Check.that(new Log(f).read("5000").entries.get(0).isOpen(), "nobody knows yet whether it has arrived");
+            e.state = Run.Entry.State.DONE;
+            e.trashed = "4:note\t1\n";
+            w.tell(w.run.entries);
+            e = new Log(f).read("5000").entries.get(0);
+            Check.that(e.waits() && !e.replaces(), "it isn't at its place yet");
+            Check.same(Arrays.asList("1:b/x (2)", "1:b/x", "4:note\t1\n"), Arrays.asList(e.to, e.instead, e.trashed));
+            e.to = e.instead;
+            w.tell(Collections.singletonList(e));
+            Check.that(new Log(f).read("5000").entries.get(0).replaces(), "now it is");
+            log.store(w.run, false);
+        }
+        log.forget("1:b/y");
+        Check.same("4:note\t1\n", log.read("5000").entries.get(0).trashed);
+        log.forget("1:b/x");
+        Check.same(null, log.read("5000"));
+    }
+
+    @Test
+    public void forgetsTheOldestFilesFirst() throws Exception {
+        File f = new File(Check.folder(), "table");
+        Table t = new Table(f, 2);
+        for (int i = 0; i <= 100_000; i++) t.put(i, i, -i);
+        t.put(1, 7, 8);
+        t.save();
+        t = new Table(f, 2);
+        Check.same(Arrays.asList(null, "[7, 8]", "[2, -2]", "[100000, -100000]"), Arrays.asList((Object) t.get(0), Arrays.toString(t.get(1)), Arrays.toString(t.get(2)), Arrays.toString(t.get(100_000))));
+        t.remove(2);
+        t.save();
+        Check.same(null, new Table(f, 2).get(2));
+        // The app ended while it wrote, or the file is damaged. What can be read still counts.
+        try (RandomAccessFile a = new RandomAccessFile(f, "rw")) {
+            a.setLength(30);
+        }
+        Check.same(null, new Table(f, 2).get(100_000));
     }
 
     @Test

@@ -21,13 +21,18 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
 
 /** A device with files, the app's own folder, and a simple queue, for the tests of the rules. */
 final class World implements AutoCloseable, Jobs {
@@ -51,6 +56,8 @@ final class World implements AutoCloseable, Jobs {
     Store store;
     Runner runner;
     Ear ear = (method, args) -> { };
+    /** Hears about a call once it has done its work. If this throws, only the answer is lost. */
+    Ear after = (method, args) -> { };
     /** Changes what the source says about a file. */
     UnaryOperator<FileItem> says = i -> i;
     /** What it takes for the volume of a path, or null for the source's own answer. */
@@ -72,15 +79,43 @@ final class World implements AutoCloseable, Jobs {
             Consumer<FileItem> out = (Consumer<FileItem>) args[1];
             args[1] = (Consumer<FileItem>) i -> out.accept(says.apply(i));
         }
+        Object answer;
         try {
-            return m.invoke(d, args);
+            answer = m.invoke(d, args);
         } catch (InvocationTargetException e) {
             throw e.getCause();
         }
+        after.call(m.getName(), args);
+        return answer;
+    }
+
+    /** Whether this call has to ask the place itself, so that a bad connection can get in the way. */
+    static boolean asks(String method) {
+        return Arrays.asList("list", "stat", "open", "write", "makeFolder", "move", "delete", "setTime", "space").contains(method);
+    }
+
+    /** What the app had written down when it ended. */
+    private File left;
+
+    /** To throw: the app ends here and now. What its code still writes on the way out comes too late. */
+    Dead end() {
+        left = Check.folder();
+        try (Stream<Path> all = Files.walk(app.toPath())) {
+            for (Path p : (Iterable<Path>) all::iterator) {
+                Path to = left.toPath().resolve(app.toPath().relativize(p).toString());
+                if (Files.isDirectory(p)) to.toFile().mkdirs();
+                else Files.copy(p, to);
+            }
+        } catch (IOException e) {
+            throw new AssertionError(e);
+        }
+        return new Dead();
     }
 
     /** The app starts. */
     void begin() {
+        if (left != null) app = left;
+        left = null;
         store = new Store(app, () -> now);
         runner = new Runner(store, () -> this, () -> now, () -> sees);
     }
@@ -216,6 +251,9 @@ final class World implements AutoCloseable, Jobs {
     Before before = s -> { };
     /** Whether a copy gets the time of its original. Not every service can do that. */
     boolean keepsTime = true;
+    /** Whether the device has a trash. */
+    boolean trash = true;
+    private final Map<String, Spot> was = new HashMap<>();
 
     final class Quiet implements Progress {
         long all = -1, files = -1, done, doneFiles;
@@ -267,6 +305,7 @@ final class World implements AutoCloseable, Jobs {
         if (now.size != s.item.size || now.modified != s.item.modified) return new Done(s, null, "It has changed.");
         Spot to = s.to;
         if (to == null) {
+            if (!trash) return new Done(s, null, "There is no trash in this place, so it stays.");
             to = new Spot(from, FilePath.join("/.trash", System.nanoTime() + now.name));
         }
         folder(to.source, FilePath.parent(to.path));
@@ -286,7 +325,28 @@ final class World implements AutoCloseable, Jobs {
             if (keepsTime && to.source.stat(to.path, Stop.NEVER).modified != now.modified) to.source.setTime(to.path, now.modified, Stop.NEVER);
             if (move) from.delete(now.path, Stop.NEVER);
         }
-        return new Done(s, to, null);
+        if (s.to != null) return new Done(s, to, null);
+        Done d = new Done(s, null, null);
+        d.trashed = to.path;
+        was.put(d.trashed, s.from);
+        return d;
+    }
+
+    @Override
+    public void restore(String trashed, Stop stop) throws IOException {
+        asked.add("restore " + was.get(trashed).path);
+        Spot old = was.get(trashed);
+        if (old.source.stat(trashed, Stop.NEVER) == null) throw new SourceException(SourceException.Kind.NOT_FOUND, "It isn't in the trash any more.");
+        old.source.move(trashed, old.path, Stop.NEVER);
+    }
+
+    /** What is in the trash, by its text. */
+    List<String> trash() throws IOException {
+        List<String> all = new ArrayList<>();
+        File[] files = new File(root, ".trash").listFiles();
+        for (File f : files == null ? new File[0] : files) all.add(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+        Collections.sort(all);
+        return all;
     }
 
     private static void folder(FileSource s, String path) throws IOException {

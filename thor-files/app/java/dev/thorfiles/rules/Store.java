@@ -115,14 +115,15 @@ final class Store {
         private final String id, line;
         private final int at;
         private final Health health;
-        private final byte[] seen;
+        private final byte[] seen, copies;
 
-        private Removed(String id, String line, int at, Health health, byte[] seen) {
+        private Removed(String id, String line, int at, Health health, byte[] seen, byte[] copies) {
             this.id = id;
             this.line = line;
             this.at = at;
             this.health = health;
             this.seen = seen;
+            this.copies = copies;
         }
     }
 
@@ -134,16 +135,21 @@ final class Store {
             List<String> now = new ArrayList<>(lines);
             int i = at(id);
             if (i < 0) return null;
-            File seen = seenFile(id);
-            gone = new Removed(id, now.remove(i), i, states.get(id), seen.exists() ? Files.readAllBytes(seen.toPath()) : null);
+            File seen = seenFile(id), copies = copiesFile(id);
+            gone = new Removed(id, now.remove(i), i, states.get(id), bytes(seen), bytes(copies));
             write("rules.txt", now);
             lines = now;
             states.remove(id);
             writeStates();
             seen.delete();
+            copies.delete();
         }
         changed();
         return gone;
+    }
+
+    private static byte[] bytes(File f) throws IOException {
+        return f.exists() ? Files.readAllBytes(f.toPath()) : null;
     }
 
     /** Puts a removed rule back to where it was. It still knows what it has taken, so it doesn't copy everything again. */
@@ -152,6 +158,7 @@ final class Store {
             load();
             if (at(r.id) >= 0) return;
             if (r.seen != null) NewFile.write(seenFile(r.id), r.seen);
+            if (r.copies != null) NewFile.write(copiesFile(r.id), r.copies);
             List<String> now = new ArrayList<>(lines);
             now.add(Math.min(r.at, now.size()), r.line);
             write("rules.txt", now);
@@ -176,10 +183,24 @@ final class Store {
         changed();
     }
 
+    /** As a copy, with a last time that isn't in the future. */
     synchronized Health health(String id) throws IOException {
         load();
         Health s = states.get(id);
-        return s == null ? new Health() : Health.read(Fields.read(s.write(id)));
+        if (s == null) return new Health();
+        long ahead = s.last - clock.getAsLong();
+        if (ahead > 0) {
+            // The clock was ahead at that time. The next time counts from now, once, or it would always stay as far away.
+            s.last -= ahead;
+            s.ran = Math.min(s.ran, s.last);
+            if (s.retry > 0) s.retry -= ahead;
+            try {
+                writeStates();
+            } catch (IOException e) {
+                // It holds for as long as the app runs.
+            }
+        }
+        return Health.read(Fields.read(s.write(id)));
     }
 
     void health(String id, Health s) throws IOException {
@@ -204,11 +225,19 @@ final class Store {
         return new File(folder, "seen-" + id);
     }
 
+    private File copiesFile(String id) {
+        return new File(folder, "copies-" + id);
+    }
+
     Seen seen(Rule r) {
         return new Seen(seenFile(r.id), r);
     }
 
-    /** From now on it takes files again that it has taken before. */
+    Copies copies(Rule r) {
+        return new Copies(copiesFile(r.id));
+    }
+
+    /** From now on it takes files again that it has taken before. It still knows its copies. */
     void again(String id) throws IOException {
         seenFile(id).delete();
         Health s = health(id);

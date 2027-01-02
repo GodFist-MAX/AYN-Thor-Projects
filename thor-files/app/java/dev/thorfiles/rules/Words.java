@@ -190,6 +190,12 @@ final class Words {
 
     // What it would do
 
+    /** Why a file waits that somebody may still be writing. It must not have changed for so many minutes. */
+    static String fresh(long ago, int minutes) {
+        String before = ago < 60_000 ? "just now" : Texts.count(ago / 60_000, "minute", "minutes") + " ago";
+        return "It changed " + before + ". The rule takes it once it hasn't changed for " + (minutes == 1 ? "a minute" : ago < 60_000 ? minutes + " minutes" : "" + minutes) + ".";
+    }
+
     /** "12 files would go (34 MB)" */
     static String would(Plan p) {
         return p.go.isEmpty() ? "No file would go now" : Texts.count(p.go.size(), "file", "files") + " would go (" + Texts.size(p.bytes) + ")";
@@ -218,7 +224,7 @@ final class Words {
     static String way(Rule r, Plan.Line l) {
         String from = below(Saved.path(r.from), FilePath.parent(l.item.path)), into = below(Saved.path(r.target()), l.folder);
         String to = r.act == Rule.Act.SORT ? into : folder(r.to) + (into.isEmpty() ? "" : " › " + into);
-        return (from.isEmpty() ? "→ " : from + " → ") + to + (l.name.equals(l.item.name) ? "" : " › " + l.name);
+        return (from.isEmpty() ? "→ " : from + " → ") + to + (l.name.equals(l.item.name) ? "" : " › " + l.name) + (l.old == null ? "" : ", in place of the copy from before");
     }
 
     // What it did
@@ -247,8 +253,9 @@ final class Words {
     static String back(Run r) {
         boolean copies = r.act == Rule.Act.COPY;
         String back = copies ? Texts.count(r.back, "copy is", "copies are") + " in the trash" : Texts.count(r.back, "file is", "files are") + " back";
-        int left = r.done - r.back;
-        return back + (left == 0 ? "." : ", " + Texts.number(left) + (left == 1 ? " stays." : " stay."));
+        int left = r.done - r.back, older = 0;
+        for (Run.Entry e : r.entries == null ? new ArrayList<Run.Entry>() : r.entries) if (e.isOlderBack()) older++;
+        return back + (left == 0 ? "." : ", " + Texts.number(left) + (left == 1 ? " stays." : " stay.")) + (older == 0 ? "" : older == 1 ? " The copy from before is back." : " " + Texts.number(older) + " copies from before are back.");
     }
 
     static String circle(Rule r, List<Rule> others) {
@@ -256,6 +263,34 @@ final class Words {
         names.add("“" + name(r) + "”");
         for (Rule o : others) names.add("“" + name(o) + "”");
         return and(names) + " would send the same files round in a circle.";
+    }
+
+    /** Files that a run has left where they were. In words, that is how many, and why for the first of them. */
+    static final class Left {
+        private final boolean copies;
+        private int files, changed;
+        private String name, why;
+
+        Left(Rule r) {
+            copies = !r.moves();
+        }
+
+        /** Changed: an older copy is at the target. */
+        void add(String name, String why, boolean changed) {
+            if (files++ == 0) {
+                this.name = "“" + name + "”";
+                this.why = why;
+            }
+            if (changed) this.changed++;
+        }
+
+        @Override
+        public String toString() {
+            if (files == 0) return "";
+            if (!copies) return name + " stays. " + why;
+            if (files == 1) return name + " wasn't copied. " + why;
+            return Texts.count(files, "", changed == files ? "changed files" : "files") + " weren't copied. " + name + ": " + why;
+        }
     }
 
     static String slow(String name, int files) {

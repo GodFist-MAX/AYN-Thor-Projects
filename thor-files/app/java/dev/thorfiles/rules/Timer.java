@@ -52,6 +52,12 @@ final class Timer {
         WAITS.remove(rule);
     }
 
+    /** Until when nothing starts the rule. A time further away is from a clock that was ahead. */
+    private static long waits(String rule, long now) {
+        long until = WAITS.getOrDefault(rule, 0L);
+        return until > now + QUARTER ? 0 : until;
+    }
+
     private static int number(String rule) {
         return 0x40000000 | (int) (Long.parseLong(rule, 16) & 0x3fffffff);
     }
@@ -87,7 +93,7 @@ final class Timer {
             h.last = now;
             Rules.STORE.health(r.id, h);
         }
-        long due = Math.max(h.due(r, now, ZoneId.systemDefault()), WAITS.getOrDefault(r.id, 0L));
+        long due = Math.max(h.due(r, now, ZoneId.systemDefault()), waits(r.id, now));
         boolean far = Rules.far(r);
         String plan = due + (r.when.charging ? " charging" : "") + (far ? r.when.wifi ? " wifi" : " network" : "");
         if (plan.equals(before)) return;
@@ -115,7 +121,7 @@ final class Timer {
         long now = System.currentTimeMillis();
         try {
             Rule r = Rules.STORE.rule(id);
-            if (r == null || !r.runs() || !Rules.PREFS.is(Rules.RUN, true) || WAITS.getOrDefault(id, 0L) > now) return;
+            if (r == null || !r.runs() || !Rules.PREFS.is(Rules.RUN, true) || waits(id, now) > now) return;
             if (Rules.STORE.health(id).due(r, now, ZoneId.systemDefault()) > now) return;
             WAITS.put(id, now + QUARTER);
             Run run = Rules.RUNNER.run(id, stop);

@@ -14,8 +14,16 @@ final class Run {
         final String from;
         String to;
         final long size;
-        /** Its time, as it has it at the target. */
+        /** Its time where it was, and the one that it has at the target. */
+        final long time;
         long modified;
+        /**
+         * The place of the rule's copy from before, which this one is meant for. It arrives beside it first, and once
+         * {@link #to} is the same, that is settled. "" if nothing has to make room.
+         */
+        String instead = "";
+        /** What brings the copy from before back out of the trash, or "". */
+        String trashed = "";
         State state = State.ON_ITS_WAY;
         /** Its place in the run. */
         int n;
@@ -26,7 +34,27 @@ final class Run {
             this.from = from;
             this.to = to;
             this.size = size;
-            this.modified = modified;
+            time = this.modified = modified;
+        }
+
+        /** Whether it has taken the place of an older copy. */
+        boolean replaces() {
+            return state == State.DONE && !instead.isEmpty() && instead.equals(to);
+        }
+
+        /** Whether the older copy has its place again. */
+        boolean isOlderBack() {
+            return state == State.BACK && !instead.isEmpty() && trashed.isEmpty() && why.isEmpty();
+        }
+
+        /** Whether it has arrived, but not at its place yet. */
+        boolean waits() {
+            return state == State.DONE && isOpen();
+        }
+
+        /** Whether it isn't known for sure what became of it, or something is left to do. */
+        boolean isOpen() {
+            return state == State.ON_ITS_WAY || state != State.BACK && !instead.isEmpty() && !instead.equals(to);
         }
     }
 
@@ -75,7 +103,7 @@ final class Run {
 
     /** Whether every file is still where it was. */
     boolean nothing() {
-        for (Entry e : entries) if (e.state != Entry.State.STAYED) return false;
+        for (Entry e : entries) if (e.state != Entry.State.STAYED || e.isOpen()) return false;
         return true;
     }
 

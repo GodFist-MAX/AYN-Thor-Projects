@@ -6,6 +6,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 
 import dev.thorfiles.app.Deck;
+import dev.thorfiles.app.Registry;
 import dev.thorfiles.app.Screen;
 import dev.thorfiles.app.Volumes;
 import dev.thorfiles.fs.FileItem;
@@ -369,7 +370,9 @@ final class RulesScreen extends Screen {
             photos.when.charging = true;
             photos.kinds.add(Kind.IMAGE);
             photos.kinds.add(Kind.VIDEO);
-            all.add(new Idea(photos, "Copy new photos to another place", "Such as the SD card, a server or the cloud, while the device charges"));
+            // A build without internet has neither.
+            boolean far = Registry.get().places().stream().anyMatch(g -> g.id.equals("cloud"));
+            all.add(new Idea(photos, "Copy new photos to another place", "Such as the SD card" + (far ? ", a server or the cloud" : "") + ", while the device charges"));
         }
         return all;
     }

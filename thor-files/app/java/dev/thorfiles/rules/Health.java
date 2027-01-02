@@ -16,6 +16,8 @@ final class Health {
     String why = "";
     /** Files that took longer than Android gives an app in the background, see {@link Seen#mark}. */
     String slow = "";
+    /** The run that goes on at the moment, or that ended before all of its files were where they belong. Otherwise "". */
+    String open = "";
 
     boolean isSlow(long mark) {
         return (" " + slow + " ").contains(" " + mark + " ");
@@ -28,7 +30,7 @@ final class Health {
     }
 
     String write(String id) {
-        return Fields.write(id, last, retry, ran, done, stay, why, slow);
+        return Fields.write(id, last, retry, ran, done, stay, why, slow, open);
     }
 
     static Health read(List<String> f) {
@@ -40,6 +42,7 @@ final class Health {
         h.stay = (int) Fields.number(Fields.at(f, 5), 0);
         h.why = Fields.at(f, 6);
         h.slow = Fields.at(f, 7);
+        h.open = Fields.at(f, 8);
         return h;
     }
 }

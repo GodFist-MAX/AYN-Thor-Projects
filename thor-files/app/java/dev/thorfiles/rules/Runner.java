@@ -43,6 +43,7 @@ final class Runner {
     private static final long HOUR = 3_600_000;
     /** Half of the time that Android gives an app in the background. */
     private static final long LONG = 5 * 60_000;
+    private static final String LOST = "The run ended while this file was on its way.";
 
     private final Store store;
     private final Supplier<Jobs> jobs;
@@ -78,10 +79,21 @@ final class Runner {
             // The accounts of the cloud or the shares of a server: each of them is a volume, and nothing can lie beside them.
             FileSource to = Sources.get(Saved.source(r.target()));
             if (Saved.path(r.target()).equals("/") && !to.volume("/a").equals("/")) return "“" + to.name() + "” only lists places. Choose a folder in one of them.";
+            // A server is only asked once a file is about to go there, see Planner.
+            if (!to.can().contains(Can.FAR) && isVault(to, r.target())) return Vaults.refuses(r.target());
         } catch (IOException e) {
             return e.getMessage();
         }
         return null;
+    }
+
+    private static boolean isVault(FileSource s, String spot) {
+        try {
+            return Vaults.holds(s, Saved.path(spot), Stop.NEVER);
+        } catch (IOException e) {
+            // Whoever works with the place hears what is the matter with it.
+            return false;
+        }
     }
 
     /** The other rules that would send files round in a circle with this one, if it ran by itself. Otherwise null. */
@@ -129,19 +141,23 @@ final class Runner {
         }
     }
 
-    private Plan plan(Rule r, Ends ends, Planner.Looking looking, Stop stop) throws IOException {
+    /** Asked: the user wants to know. Then the target may have got a trash since it refused a copy. */
+    private Plan plan(Rule r, Ends ends, boolean asked, Planner.Looking looking, Stop stop) throws IOException {
         String wrong = wrong(r);
         if (wrong != null) throw new SourceException(Kind.UNSUPPORTED, wrong);
         FileSource from = ends.source(r.from), to = ends.source(r.target());
         // Android would show it some of the files and hide the others.
         if ((from.file("/") != null || to.file("/") != null) && !sees.getAsBoolean()) throw new SourceException(Kind.DENIED, "The app has no permission for all files at the moment.");
-        return new Planner(store.rules(), store::seen, clock.getAsLong(), ZoneId.systemDefault()).plan(r, from, to, looking, stop);
+        long now = clock.getAsLong();
+        Copies copies = store.copies(r);
+        boolean trash = (to.can().contains(Can.TRASH) || to.can().contains(Can.MOVE)) && (asked || !copies.refuses(to.id(), now));
+        return new Planner(store.rules(), store::seen, now, ZoneId.systemDefault()).plan(r, from, to, copies, trash, looking, stop);
     }
 
     /** What the rule would do now. It doesn't have to be stored yet. */
     Plan plan(Rule r, Planner.Looking looking, Stop stop) throws IOException {
         try (Ends ends = new Ends()) {
-            return plan(r, ends, looking, stop);
+            return plan(r, ends, true, looking, stop);
         }
     }
 
@@ -179,7 +195,8 @@ final class Runner {
             try (Ends ends = new Ends()) {
                 List<Rule> circle = byHand ? null : circle(r);
                 if (circle != null) throw new SourceException(Kind.UNSUPPORTED, Words.circle(r, circle));
-                if (plan == null) plan = plan(r, ends, (looked, fit) -> { }, stop);
+                finish(r, ends, health, stop);
+                if (plan == null) plan = plan(r, ends, false, (looked, fit) -> { }, stop);
                 Run run = go(r, plan, ends, health, byHand, p, stop);
                 health.retry = 0;
                 return run;
@@ -210,13 +227,17 @@ final class Runner {
     private Run go(Rule r, Plan plan, Ends ends, Health health, boolean byHand, Jobs.Progress p, Stop stop) throws IOException {
         FileSource from = ends.source(r.from), to = ends.source(r.target());
         Seen seen = store.seen(r);
+        Copies copies = store.copies(r);
         List<Plan.Line> left = new ArrayList<>(), slow = new ArrayList<>();
-        for (Plan.Line l : plan.go) (!byHand && health.isSlow(seen.mark(from.id(), l.item)) ? slow : left).add(l);
+        for (Plan.Line l : plan.go) {
+            // What an earlier run has left half done has been finished since the preview.
+            if (!seen.has(from.id(), l.item)) (!byHand && health.isSlow(seen.mark(from.id(), l.item)) ? slow : left).add(l);
+        }
         health.slow = "";
         for (Plan.Line l : slow) health.slow += seen.mark(from.id(), l.item) + " ";
         health.stay = plan.stay.size() + slow.size();
-        health.why = slow.isEmpty() ? "" : Words.slow(slow.get(0).item.name, slow.size());
         health.ran = health.last;
+        tell(health, r, slow, Collections.emptyList(), plan);
         health.done = 0;
         for (FileItem i : plan.there) seen.add(from.id(), i);
         if (left.isEmpty()) {
@@ -225,6 +246,8 @@ final class Runner {
         }
         Log.Writer log = store.log.start(r, byHand, clock.getAsLong());
         Run run = log.run;
+        health.open = run.id;
+        store.health(r.id, health);
         try {
             long all = 0, bytes = 0, files = 0, failed = 0;
             Set<String> folders = new HashSet<>();
@@ -236,7 +259,7 @@ final class Runner {
                 List<Plan.Line> now = left.subList(i, i + n);
                 long began = clock.getAsLong();
                 try {
-                    failed = move(r, now, from, to, folders, log, seen, new Part(p, bytes, files), stop) > 0 ? 0 : failed + n;
+                    failed = move(r, now, from, to, folders, log, seen, copies, new Part(p, bytes, files), stop) > 0 ? 0 : failed + n;
                 } catch (StoppedException e) {
                     // Otherwise it would begin with this file again and again and never get through.
                     if (!byHand && n == 1 && clock.getAsLong() - began > LONG) health.slow += seen.mark(from.id(), now.get(0).item) + " ";
@@ -261,13 +284,15 @@ final class Runner {
         } finally {
             try {
                 seen.save();
+                copies.save();
                 log.close();
             } finally {
+                health.open = "";
                 for (Entry e : run.entries) {
-                    if (e.state != State.STAYED) continue;
-                    health.stay++;
-                    if (health.why.isEmpty()) health.why = "“" + Saved.name(e.from) + "” stays. " + e.why;
+                    if (e.state == State.STAYED) health.stay++;
+                    if (e.isOpen()) health.open = run.id;
                 }
+                tell(health, r, slow, run.entries, plan);
                 run.end = clock.getAsLong();
                 // What doesn't work at night doesn't fill the log. The rule itself shows it.
                 store.log.store(run, byHand);
@@ -276,10 +301,19 @@ final class Runner {
         }
     }
 
-    /** How many of them go in one step. */
+    /** What the rule's line in the list says about files that didn't go. */
+    private static void tell(Health health, Rule r, List<Plan.Line> slow, List<Entry> entries, Plan plan) {
+        Words.Left left = new Words.Left(r);
+        for (Entry e : entries) if (e.state == State.STAYED) left.add(Saved.name(e.from), e.why, !e.instead.isEmpty());
+        for (Plan.Line l : plan.stay) if (l.kept) left.add(l.item.name, l.why, l.old != null);
+        health.why = (slow.isEmpty() ? "" : Words.slow(slow.get(0).item.name, slow.size()) + " ") + left;
+        health.why = health.why.trim();
+    }
+
+    /** How many of them go in one step. What takes the place of an older copy goes alone, so that only one place at a time is empty. */
     private static int group(List<Plan.Line> all, int from) {
         int n = 0;
-        while (n < GROUP && from + n < all.size() && all.get(from + n).item.size < BIG) n++;
+        while (n < GROUP && from + n < all.size() && all.get(from + n).item.size < BIG && all.get(from + n).old == null) n++;
         return Math.max(1, n);
     }
 
@@ -317,14 +351,16 @@ final class Runner {
     }
 
     /** Returns how many of them went. */
-    private int move(Rule r, List<Plan.Line> lines, FileSource from, FileSource to, Set<String> folders, Log.Writer log, Seen seen, Jobs.Progress p, Stop stop) throws IOException {
+    private int move(Rule r, List<Plan.Line> lines, FileSource from, FileSource to, Set<String> folders, Log.Writer log, Seen seen, Copies copies, Jobs.Progress p, Stop stop)
+            throws IOException {
         List<Entry> entries = new ArrayList<>();
         List<String> missing = new ArrayList<>();
         List<Jobs.Step> steps = new ArrayList<>();
         Map<Jobs.Step, Entry> of = new IdentityHashMap<>();
         for (Plan.Line l : lines) {
-            Jobs.Step s = new Jobs.Step(new Spot(from, l.item.path), l.item, new Spot(to, l.target()));
+            Jobs.Step s = new Jobs.Step(new Spot(from, l.item.path), l.item, new Spot(to, l.old == null ? l.target() : FilePath.join(l.folder, l.beside)));
             Entry e = new Entry(s.from.save(), s.to.save(), l.item.size, l.item.modified);
+            if (l.old != null) e.instead = Spot.save(to.id(), l.target());
             missing(to, l.folder, folders, missing, stop);
             steps.add(s);
             entries.add(e);
@@ -343,47 +379,126 @@ final class Runner {
         } catch (StoppedException e) {
             stopped = e;
         }
-        Folders there = new Folders(stopped == null ? stop : soon());
-        int done = 0;
-        for (int i = 0; i < entries.size(); i++) {
-            Entry e = entries.get(i);
-            if (e.state == State.ON_ITS_WAY) settle(e, r.moves(), from, to, there);
-            if (e.state != State.DONE) continue;
-            done++;
-            seen.add(from.id(), lines.get(i).item);
+        StopSwitch late = new StopSwitch();
+        if (stopped != null) soon(late);
+        Folders there = new Folders(stopped == null ? stop : late);
+        for (Entry e : entries) {
             try {
-                FileItem now = there.find(to, Saved.path(e.to));
+                if (e.isOpen()) settle(e, r.moves(), from, to, there);
+                FileItem now = e.state == State.DONE ? there.find(to, Saved.path(e.to)) : null;
                 if (now != null) e.modified = now.modified;
             } catch (IOException x) {
-                // Then it has the time of the original, as far as anybody knows.
+                // What went has the time of the original, as far as anybody knows.
+                if (e.state == State.ON_ITS_WAY) e.why = LOST;
             }
+            if (e.state == State.DONE && !e.waits()) remember(e, !r.moves(), seen, copies);
         }
         log.tell(entries);
         if (stopped != null) throw stopped;
+        int done = 0;
+        for (Entry e : entries) {
+            if (e.waits()) {
+                end(e, new Spot(from, Saved.path(e.from)), new Spot(to, Saved.path(e.to)), new Spot(to, Saved.path(e.instead)), log, copies, stop);
+                if (e.state == State.DONE) remember(e, true, seen, copies);
+            }
+            if (e.state == State.DONE) done++;
+        }
         return done;
     }
 
-    /** Nobody has said what became of this file, so it looks where it is. */
-    private static void settle(Entry e, boolean moved, FileSource from, FileSource to, Folders there) {
+    /** The next runs have to know this file, and where its copy is. */
+    private static void remember(Entry e, boolean copy, Seen seen, Copies copies) {
+        String from = Saved.source(e.from), to = Saved.source(e.to);
+        FileItem was = FileItem.file(Saved.path(e.from), e.size, e.time);
+        seen.add(from, was);
+        if (!copy) return;
+        long mark = seen.mark(from, was), before = copies.put(from, was.path, mark, to, Saved.path(e.to), e.size, e.modified);
+        // If the file goes back to the version whose copy this one has replaced, it is copied again.
+        if (before != mark) seen.remove(before);
+    }
+
+    /** Puts a new copy in the place of the older one. After a stop there are some seconds left for that, because half of it is worse. */
+    private void end(Entry e, Spot original, Spot beside, Spot place, Log.Writer log, Copies copies, Stop stop) throws IOException {
+        StopSwitch late = new StopSwitch();
+        Runnable end = () -> soon(late);
+        stop.onStop(end);
         try {
-            FileItem now = there.find(to, Saved.path(e.to)), old = there.find(from, Saved.path(e.from));
-            if (now != null && now.size == e.size && (!moved || old == null)) {
-                e.state = State.DONE;
-                e.modified = now.modified;
-            } else if (old != null) {
-                e.state = State.STAYED;
-                e.why = "The run ended before its turn.";
-            } else {
-                e.why = "The run ended while this file was on its way.";
-            }
+            new Exchange(jobs.get(), copies, clock.getAsLong()).end(e, original, beside, place, late);
+        } catch (StoppedException x) {
+            throw x;
         } catch (IOException x) {
-            e.why = "The run ended while this file was on its way.";
+            if (Planner.isAway(x)) throw x;
+            e.why = x.getMessage();
+        } finally {
+            stop.forget(end);
+            log.tell(Collections.singletonList(e));
+        }
+    }
+
+    /** The last run ended before all files were where they belong, or the app did. Does what is left and writes down the rest. */
+    private void finish(Rule r, Ends ends, Health health, Stop stop) throws IOException {
+        Run run = health.open.isEmpty() ? null : store.log.read(health.open);
+        if (run != null) {
+            Seen seen = store.seen(r);
+            Copies copies = store.copies(r);
+            Folders there = new Folders(stop);
+            try (Log.Writer log = store.log.more(run)) {
+                for (Entry e : run.entries) {
+                    // If somebody has given the rule other places since then, the old ones may not even be there any more.
+                    if (!Saved.source(e.from).equals(Saved.source(r.from)) || !Saved.source(e.to).equals(Saved.source(r.target()))) continue;
+                    Spot from = ends.spot(e.from), to = ends.spot(e.to);
+                    if (e.isOpen()) {
+                        try {
+                            settle(e, run.act != Rule.Act.COPY, from.source, to.source, there);
+                        } catch (StoppedException x) {
+                            throw x;
+                        } catch (IOException x) {
+                            if (Planner.isAway(x)) throw x;
+                            e.why = LOST + " " + x.getMessage();
+                        }
+                        log.tell(Collections.singletonList(e));
+                    }
+                    if (e.waits()) end(e, from, to, ends.spot(e.instead), log, copies, stop);
+                    // With another target it is another rule, which hasn't taken the file yet.
+                    if (e.state == State.DONE && run.act == r.act && Saved.isIn(r.target(), e.to)) remember(e, !r.moves(), seen, copies);
+                }
+            } finally {
+                seen.save();
+                copies.save();
+                store.log.store(run, run.byHand);
+            }
+        }
+        // What didn't work now won't work the next time either.
+        health.open = "";
+    }
+
+    /** Nobody has said what became of this file, so it looks where it is. */
+    private static void settle(Entry e, boolean moved, FileSource from, FileSource to, Folders there) throws IOException {
+        if (e.state == State.DONE) return;
+        FileItem now = there.find(to, Saved.path(e.to));
+        if (e.state == State.STAYED) {
+            // When a connection breaks at the very end, the copy can be there although nobody has heard of it.
+            if (now != null && Planner.same(now, e.size, e.time)) e.state = State.DONE;
+            else e.to = e.instead;
+            return;
+        }
+        FileItem old = there.find(from, Saved.path(e.from));
+        // A file that is still at its old place hasn't moved. And something else with its size isn't a copy of it.
+        boolean ours = moved ? old == null : !to.can().contains(Can.SET_TIME) || Math.abs(now == null ? 0 : now.modified - e.time) <= 2000;
+        if (now != null && now.size == e.size && ours) {
+            e.state = State.DONE;
+            e.modified = now.modified;
+        } else if (old != null) {
+            e.state = State.STAYED;
+            e.why = "The run ended before its turn.";
+            if (!e.instead.isEmpty()) e.to = e.instead;
+        } else {
+            e.why = LOST;
         }
     }
 
     /** After a stop, there are some seconds to look at what has happened. */
-    private static Stop soon() {
-        StopSwitch s = new StopSwitch();
+    private static void soon(StopSwitch s) {
         Thread t = new Thread(() -> {
             try {
                 Thread.sleep(5000);
@@ -394,7 +509,6 @@ final class Runner {
         }, "thorfiles-rules-stop");
         t.setDaemon(true);
         t.start();
-        return s;
     }
 
     /** What is where files went to. A folder that many of them went to is read once as a whole. */
@@ -427,8 +541,8 @@ final class Runner {
     // Taking back
 
     /**
-     * Sends back what a run has moved, or puts its copies into the trash. What has changed since then stays where it is,
-     * and the rule doesn't take the files again that are back.
+     * Sends back what a run has moved, or puts its copies into the trash and brings back the older ones that they have
+     * replaced. What has changed since then stays where it is, and the rule doesn't take the files again that are back.
      */
     Run undo(String id, Jobs.Progress p, Stop stop) throws IOException {
         begin(stop);
@@ -438,19 +552,20 @@ final class Runner {
             List<Entry> all = new ArrayList<>();
             long total = 0, bytes = 0, files = 0;
             for (Entry e : run.entries) {
-                if (e.state != State.DONE && e.state != State.ON_ITS_WAY) continue;
+                if (e.state == State.STAYED || e.state == State.BACK && e.trashed.isEmpty()) continue;
                 all.add(0, e);
                 total += e.size;
             }
             p.total(total, all.size());
             Rule r = store.rule(run.rule);
             Seen seen = r == null ? null : store.seen(r);
+            Copies copies = r == null ? null : store.copies(r);
             try (Log.Writer log = store.log.more(run)) {
                 for (int i = 0; i < all.size(); i += GROUP) {
                     stop.check();
                     List<Entry> now = all.subList(i, Math.min(all.size(), i + GROUP));
                     try {
-                        back(now, run.act != Rule.Act.COPY, ends, seen, new Part(p, bytes, files), stop);
+                        back(now, run.act != Rule.Act.COPY, ends, seen, copies, new Part(p, bytes, files), stop);
                     } finally {
                         log.tell(now);
                     }
@@ -462,6 +577,7 @@ final class Runner {
             } finally {
                 try {
                     if (seen != null) seen.save();
+                    if (copies != null) copies.save();
                 } finally {
                     store.log.store(run, true);
                     store.changed();
@@ -489,22 +605,28 @@ final class Runner {
         }
     }
 
-    private void back(List<Entry> entries, boolean moved, Ends ends, Seen seen, Jobs.Progress p, Stop stop) throws IOException {
+    private void back(List<Entry> entries, boolean moved, Ends ends, Seen seen, Copies copies, Jobs.Progress p, Stop stop) throws IOException {
+        List<Entry> older = new ArrayList<>();
         List<Jobs.Step> steps = new ArrayList<>();
         Map<Jobs.Step, Entry> of = new IdentityHashMap<>();
         Folders there = new Folders(stop);
         for (Entry e : entries) {
             Spot at = ends.spot(e.to), old = ends.spot(e.from);
             if (e.state == State.ON_ITS_WAY) settle(e, moved, old.source, at.source, there);
+            if (e.state == State.BACK) older.add(e);
             if (e.state != State.DONE) continue;
             FileItem now = there.find(at.source, at.path), before = there.find(old.source, old.path);
+            // The original of a copy has to be the same version, or the copy is the only one that is left.
+            boolean here = before != null && before.size == e.size && (moved || Math.abs(before.modified - e.time) <= 2000);
             e.why = "";
             // The app may have ended before it could write this down. So the files that are back are marked here as well.
-            if (seen != null && before != null && before.size == e.size && (now == null || !moved)) seen.add(old.source.id(), before);
-            if (now == null && moved && before != null && before.size == e.size) e.state = State.BACK;
-            else if (now == null) e.why = "It isn't there any more.";
+            if (seen != null && here && (now == null || !moved)) seen.add(old.source.id(), before);
+            if (now == null && (moved ? here : !e.trashed.isEmpty())) {
+                e.state = State.BACK;
+                older.add(e);
+            } else if (now == null) e.why = "It isn't there any more.";
             else if (now.size != e.size || Math.abs(now.modified - e.modified) > 2000) e.why = "It has changed since then.";
-            else if (!moved && (before == null || before.size != e.size)) e.why = "The original has changed or gone, so this copy stays.";
+            else if (!moved && !here) e.why = "The original has changed or gone, so this copy stays.";
             else {
                 Jobs.Step s = new Jobs.Step(at, now, moved ? old : null);
                 steps.add(s);
@@ -515,13 +637,34 @@ final class Runner {
         for (Jobs.Done d : steps.isEmpty() ? Collections.<Jobs.Done>emptyList() : jobs.get().quietly(steps, true, true, p, stop)) {
             Entry e = of.get(d.step);
             if (e == null) continue;
-            if (d.why != null) {
-                e.why = d.why;
-                continue;
-            }
+            e.why = d.why == null ? "" : d.why;
+            // For a file that went into the trash there can be something to say as well.
+            if (d.at == null && d.why != null && (moved || after.find(d.step.from.source, d.step.from.path) != null)) continue;
             e.state = State.BACK;
+            older.add(e);
             FileItem now = seen == null || !moved || d.at == null ? null : after.find(d.at.source, d.at.path);
             if (now != null) seen.add(d.at.source.id(), now);
+        }
+        for (Entry e : older) if (!e.instead.isEmpty()) bringBack(e, ends.spot(e.instead), copies, stop);
+    }
+
+    /** The new copy has gone, so the one from before gets its place back. */
+    private void bringBack(Entry e, Spot place, Copies copies, Stop stop) throws IOException {
+        if (e.trashed.isEmpty()) {
+            // Only the place's own app can do it, or the app has ended before it could write down how.
+            if (place.source.stat(place.path, stop) == null) e.why = "The copy from before is still in the trash.";
+            return;
+        }
+        try {
+            jobs.get().restore(e.trashed, stop);
+            e.trashed = e.why = "";
+            FileItem back = place.source.stat(place.path, stop);
+            if (copies != null && back != null) copies.put(Saved.source(e.from), Saved.path(e.from), 0, place.source.id(), place.path, back.size, back.modified);
+        } catch (SourceException x) {
+            if (Planner.isAway(x)) throw x;
+            boolean gone = x.kind == Kind.NOT_FOUND;
+            e.why = gone ? "The copy from before isn't in the trash any more." : "The copy from before is still in the trash." + (x.kind == Kind.UNSUPPORTED ? "" : " " + x.getMessage());
+            if (gone) e.trashed = "";
         }
     }
 

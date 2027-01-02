@@ -129,11 +129,9 @@ public class RunnerTest {
             Check.same(World.list("/A/a.txt", "/A/c.txt=changed", "/B/b.txt", "/B/c.txt"), w.tree());
             Check.same("DONE /A/b.txt -> /B/b.txt: The original has changed or gone, so this copy stays.", entries(w, back).get(1));
             Check.same("1 copy is in the trash, 2 stay.", Words.back(back));
-            try (Stream<Path> trash = Files.list(new File(w.root, ".trash").toPath())) {
-                Check.same(1L, trash.count(), "it is in the trash");
-            }
+            Check.same(World.list("a.txt"), w.trash());
             w.now += 2 * World.MINUTE;
-            Check.same(0, w.plan(r).go.size(), "the copy isn't made again, and the name of the changed file is taken");
+            Check.same(World.list("/A/c.txt -> /B/c.txt"), World.go(w.plan(r)), "the copy isn't made again, but the changed file goes");
         }
     }
 
@@ -241,22 +239,10 @@ public class RunnerTest {
                 Rule r = w.rule("/A", "/B");
                 r.act = move ? Rule.Act.MOVE : Rule.Act.COPY;
                 w.on(r);
-                File copy = Check.folder();
                 w.before = s -> {
-                    if (w.asked.size() != 3) return;
-                    try (Stream<Path> all = Files.walk(w.app.toPath())) {
-                        for (Path p : (Iterable<Path>) all::iterator) {
-                            Path to = copy.toPath().resolve(w.app.toPath().relativize(p).toString());
-                            if (Files.isDirectory(p)) to.toFile().mkdirs();
-                            else Files.copy(p, to);
-                        }
-                    } catch (java.io.IOException e) {
-                        throw new AssertionError(e);
-                    }
-                    throw new World.Dead();
+                    if (w.asked.size() == 3) throw w.end();
                 };
                 Check.fails(World.Dead.class, () -> w.run(r));
-                w.app = copy;
                 w.before = s -> { };
                 w.begin();
                 Run run = w.store.log.runs().get(0);

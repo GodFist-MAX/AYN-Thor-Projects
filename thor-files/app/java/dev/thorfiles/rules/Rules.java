@@ -139,10 +139,12 @@ final class Rules {
     /** The app shows again: what the rules have done in the meantime. */
     static void tell() {
         if (!PREFS.is(TELL, true)) return;
-        long told = PREFS.number(TOLD, 0);
+        long now = System.currentTimeMillis(), last = PREFS.number(TOLD, 0), told = Math.min(last, now);
+        // The clock was ahead at that time. Runs from then are old news as well.
+        if (last > now) PREFS.put(TOLD, now);
         Work.run(stop -> {
             List<Run> all = new ArrayList<>();
-            for (Run r : STORE.log.runs()) if (!r.byHand && r.end > told) all.add(r);
+            for (Run r : STORE.log.runs()) if (!r.byHand && r.end > told && r.end <= now) all.add(r);
             return all;
         }, all -> {
             String sum = Words.sum(all);

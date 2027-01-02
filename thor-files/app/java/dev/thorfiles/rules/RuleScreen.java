@@ -58,7 +58,7 @@ final class RuleScreen extends Screen implements Preview.Owner {
     private View first;
     private TextView act, warning;
     private Row from, to;
-    private Choice by, sortBy, taken, often;
+    private Choice by, sortBy, taken, copied, often;
     private View clock, days, folds;
     private Toggle charging, wifi, on;
     private Field name;
@@ -189,7 +189,8 @@ final class RuleScreen extends Screen implements Preview.Owner {
         String[] some = Arrays.copyOfRange(NAMED, 1, NAMED.length);
         sortBy = k.choice("Into subfolders by", "", some, BY.indexOf(sort) - 1, i -> edited(() -> rule.by = sort = BY.get(i + 1)));
         taken = k.choice("If the name is taken there", null, new String[] {"The file stays", "Keep both"}, rule.both ? 1 : 0, i -> edited(() -> rule.both = i == 1));
-        return k.column(warning, k.head("What it does"), k.pad(k.column(acts), 12, 2), act, from, deep, to, by, sortBy, taken);
+        copied = k.choice("If a file has changed since", "", new String[] {"Replace the copy from before", "Keep both"}, rule.both ? 1 : 0, i -> edited(() -> rule.both = i == 1));
+        return k.column(warning, k.head("What it does"), k.pad(k.column(acts), 12, 2), act, from, deep, to, by, sortBy, taken, copied);
     }
 
     private Chips kinds(Kit k, Kind[] some) {
@@ -285,6 +286,13 @@ final class RuleScreen extends Screen implements Preview.Owner {
         by.note(suchAs(into));
         show(sortBy, sorts);
         sortBy.note(suchAs(sort));
+        boolean copies = rule.act == Rule.Act.COPY;
+        show(taken, !copies);
+        taken.set(rule.both ? 1 : 0);
+        show(copied, copies);
+        copied.set(rule.both ? 1 : 0);
+        copied.note(rule.both ? "The new copy gets a number behind its name. So does a file whose name is taken there"
+                : "The old one goes into the trash. Other files are never replaced, and neither is a copy that somebody has changed");
         show(often, rule.when.kind == Schedule.Kind.EVERY);
         show(clock, rule.when.kind == Schedule.Kind.TIME);
         show(days, rule.when.kind == Schedule.Kind.TIME);

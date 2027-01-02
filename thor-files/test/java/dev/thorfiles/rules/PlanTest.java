@@ -14,6 +14,7 @@ import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /** What a rule would do, as the preview shows it. */
 public class PlanTest {
@@ -99,13 +100,62 @@ public class PlanTest {
             w.file("/A/f.txt", "from tomorrow", -24 * 60);
             Plan p = w.plan(w.rule("/A", "/B"));
             Check.same(World.list("/A/b.txt -> /B/b.txt", "/A/f.txt -> /B/f.txt"), World.go(p));
-            Check.same(World.list("/A/a.txt: It has changed just now and may not be complete yet.", "/A/c.mp4: It looks like a download that isn't complete.",
+            Check.same(World.list("/A/a.txt: It changed just now. The rule takes it once it hasn't changed for a minute.", "/A/c.mp4: It looks like a download that isn't complete.",
                     "/A/c.mp4.part: It looks like a download that isn't complete.", "/A/d.zip.crdownload: It looks like a download that isn't complete.",
                     "/A/e.txt: The target has a “e.txt” already."), World.stay(p));
             w.now += World.MINUTE + 1;
             Check.that(World.go(w.plan(w.rule("/A", "/B"))).contains("/A/a.txt -> /B/a.txt"), "a minute later it goes");
             w.says = i -> i.name.equals("b.txt") ? FileItem.file(i.path, -1, i.modified) : i;
             Check.that(World.stay(w.plan(w.rule("/A", "/B"))).contains("/A/b.txt: Its size isn't known, so nobody could check the copy."), "such as a document of Google");
+        }
+    }
+
+    /** A recording can pause for some minutes. On the way to another storage, what comes later would be lost. */
+    @Test
+    public void waitsUntilAFileIsComplete() throws Exception {
+        try (World w = new World(); World far = new World()) {
+            w.volume = path -> path.startsWith("/Card") ? "/Card" : "/";
+            w.file("/A/a.wav", "first half", 4);
+            w.file("/A/now.wav", "first half", 0);
+            // The clock was ahead by a little when this one was written.
+            w.file("/A/soon.wav", "first half", -3);
+            Rule here = w.rule("/A", "/B"), card = w.rule("/A", "/Card/B"), other = w.rule("/A", null), copy = w.rule("/A", "/Card/B");
+            other.to = far.spot("/");
+            copy.act = Rule.Act.COPY;
+            String soon = "It changed just now. The rule takes it once it hasn't changed for ";
+            for (Rule r : new Rule[] {here, copy}) {
+                Check.same(World.list("/A/a.wav", "/A/soon.wav"), w.plan(r).go.stream().map(l -> l.item.path).collect(Collectors.toList()), "what comes later still gets there");
+                Check.same(World.list("/A/now.wav: " + soon + "a minute."), World.stay(w.plan(r)));
+            }
+            for (Rule r : new Rule[] {card, other}) {
+                Check.same(0, w.plan(r).go.size());
+                Check.same(World.list("/A/a.wav: It changed 4 minutes ago. The rule takes it once it hasn't changed for 15.", "/A/now.wav: " + soon + "15 minutes.",
+                        "/A/soon.wav: " + soon + "15 minutes."), World.stay(w.plan(r)));
+            }
+            w.now += 11 * World.MINUTE;
+            Check.same(World.list("/A/a.wav -> /Card/B/a.wav"), World.go(w.plan(card)));
+            Check.same("/A/soon.wav: It changed 8 minutes ago. The rule takes it once it hasn't changed for 15.", World.stay(w.plan(other)).get(1));
+            w.now += 7 * World.MINUTE;
+            Check.same(3, w.plan(other).go.size());
+        }
+    }
+
+    /** What browsers and other programs call a download until it is complete. Some put a second file beside it. */
+    @Test
+    public void knowsUnfinishedDownloads() throws Exception {
+        try (World w = new World()) {
+            for (String n : World.list("a.iso.crdownload", "b.iso.part", "c.iso.!qB", "d.iso.!ut", "e.iso.bc!", "f.iso", "f.iso.aria2", "g.iso.filepart", "h.iso", "h.iso.PART")) w.file("/A/" + n);
+            for (String n : World.list("i.iso.tmp", "j.iso.temp", "k.iso.td")) {
+                w.file("/A/" + n, n, 23 * 60);
+                // Nobody writes these any more, and somebody may have a rule that clears them away.
+                w.file("/A/old " + n, n, 25 * 60);
+            }
+            w.file("/A/i.iso");
+            w.file("/A/part");
+            Plan p = w.plan(w.rule("/A", "/B"));
+            Check.same(World.list("/A/i.iso -> /B/i.iso", "/A/old i.iso.tmp -> /B/old i.iso.tmp", "/A/old j.iso.temp -> /B/old j.iso.temp", "/A/old k.iso.td -> /B/old k.iso.td", "/A/part -> /B/part"), World.go(p));
+            for (String s : World.stay(p)) Check.that(s.endsWith(": It looks like a download that isn't complete."), s);
+            Check.same(13, p.stay.size());
         }
     }
 
@@ -212,18 +262,22 @@ public class PlanTest {
     public void goesOnBesideAClosedFolder() throws Exception {
         try (World w = new World()) {
             for (String n : World.list("/A/1/a.txt", "/A/2/b.txt", "/A/3/c.txt")) w.file(n);
-            w.ear = (m, args) -> {
-                if (m.equals("list") && args[0].equals("/A/2")) throw new SourceException(SourceException.Kind.DENIED, "“2” can't be opened.");
-            };
             Rule r = w.rule("/A", "/B");
             r.deep = true;
-            Plan p = w.plan(r);
-            Check.same(World.list("/A/1/a.txt -> /B/a.txt", "/A/3/c.txt -> /B/c.txt"), World.go(p));
-            Check.same(World.list("/A/2: “2” can't be opened."), World.closed(p));
-            w.ear = (m, args) -> {
-                if (m.equals("list") && args[0].equals("/A/2")) throw World.offline();
-            };
-            Check.fails(SourceException.Kind.OFFLINE, () -> w.plan(r));
+            for (SourceException.Kind kind : SourceException.Kind.values()) {
+                w.ear = (m, args) -> {
+                    if (m.equals("list") && args[0].equals("/A/2")) throw new SourceException(kind, "“2” can't be opened.");
+                };
+                if (kind == SourceException.Kind.OFFLINE || kind == SourceException.Kind.SIGN_IN || kind == SourceException.Kind.LOCKED) {
+                    Check.fails(kind, () -> w.plan(r));
+                    continue;
+                }
+                Plan p = w.plan(r);
+                Check.same(World.list("/A/1/a.txt -> /B/a.txt", "/A/3/c.txt -> /B/c.txt"), World.go(p));
+                Check.same(World.list("/A/2: “2” can't be opened."), World.closed(p));
+                Rule in = w.rule("/A/2", "/B");
+                Check.fails(kind, () -> w.plan(in));
+            }
             w.ear = (m, args) -> { };
             w.sees = false;
             Check.same("The app has no permission for all files at the moment.", Check.fails(SourceException.Kind.DENIED, () -> w.plan(r)).getMessage());
@@ -240,7 +294,7 @@ public class PlanTest {
             w.file("/B/0.TXT");
             List<String> calls = new ArrayList<>();
             w.ear = (m, args) -> {
-                if (m.equals("list") || m.equals("stat") || m.equals("space")) calls.add(m + " " + args[0]);
+                if (m.equals("list") || m.equals("space") || m.equals("stat") && !Vaults.isKey(FileItem.file((String) args[0], 1, 1))) calls.add(m + " " + args[0]);
             };
             Check.same(30, w.plan(w.rule("/A", "/B")).go.size());
             Check.same(World.list("list /A", "list /B", "stat /B/0.txt"), calls, "it asks only for the name that differs in its case");

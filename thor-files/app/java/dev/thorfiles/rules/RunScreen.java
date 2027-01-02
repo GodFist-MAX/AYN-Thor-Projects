@@ -152,7 +152,8 @@ final class RunScreen extends Screen {
         @Override
         void show(Row r, Entry e) {
             boolean warn = !e.why.isEmpty();
-            show(r, item(e), warn ? e.why : e.state == State.BACK && now.run.act != Rule.Act.COPY ? "In " + Words.up(e.from) : "→ " + Words.up(e.to), warn);
+            show(r, item(e), warn ? e.why : e.isOlderBack() ? "The copy from before is back" : e.state == State.BACK && now.run.act != Rule.Act.COPY ? "In " + Words.up(e.from)
+                    : "→ " + Words.up(e.to) + (e.replaces() ? ", in place of the copy from before" : ""), warn);
         }
 
         @Override

@@ -104,20 +104,24 @@ final class Log {
                     r = what.equals("run") && !p.isEmpty() ? Run.read(Fields.read(p.get(0))) : null;
                     if (r == null) return null;
                     r.entries = new ArrayList<>();
-                } else if (what.equals("go") && p.size() == 4) {
+                } else if (what.equals("go") && p.size() >= 4) {
                     Run.Entry e = new Run.Entry(p.get(0), p.get(1), Fields.number(p.get(2), -1), Fields.number(p.get(3), -1));
+                    e.instead = Fields.at(p, 4);
                     e.n = r.entries.size();
                     r.entries.add(e);
                 } else if (what.equals("made") && p.size() == 1) {
                     r.made.add(p.get(0));
-                } else if (p.size() == 4) {
+                } else if (p.size() >= 4) {
+                    Run.Entry.State state = Fields.one(Run.Entry.State.class, what, null);
                     int n = (int) Fields.number(p.get(0), -1);
-                    if (n < 0 || n >= r.entries.size()) continue;
+                    if (state == null || n < 0 || n >= r.entries.size()) continue;
                     Run.Entry e = r.entries.get(n);
-                    e.state = Fields.one(Run.Entry.State.class, what, e.state);
+                    e.state = state;
                     e.why = p.get(1);
                     e.to = p.get(2);
                     e.modified = Fields.number(p.get(3), e.modified);
+                    e.instead = Fields.at(p, 4);
+                    e.trashed = Fields.at(p, 5);
                 }
             }
         }
@@ -126,11 +130,11 @@ final class Log {
     }
 
     private static String planned(Run.Entry e) {
-        return line("go", e.from, e.to, e.size, e.modified);
+        return line("go", e.from, e.to, e.size, e.time, e.instead);
     }
 
     private static String told(Run.Entry e) {
-        return line(e.state, e.n, e.why, e.to, e.modified);
+        return line(e.state, e.n, e.why, e.to, e.modified, e.instead, e.trashed);
     }
 
     /** Writes down one run while it goes on, or what comes of it later. */
@@ -219,7 +223,7 @@ final class Log {
     synchronized void forget(String spot) throws IOException {
         for (Run brief : runs()) {
             Run r = read(brief.id);
-            if (r == null || !(r.entries.removeIf(e -> Saved.isIn(spot, e.from) || Saved.isIn(spot, e.to)) | r.made.removeIf(m -> Saved.isIn(spot, m)))) continue;
+            if (r == null || !(r.entries.removeIf(e -> Saved.isIn(spot, e.from) || Saved.isIn(spot, e.to) || Saved.isIn(spot, e.instead)) | r.made.removeIf(m -> Saved.isIn(spot, m)))) continue;
             if (r.entries.isEmpty()) {
                 runs.removeIf(o -> o.id.equals(r.id));
                 store();

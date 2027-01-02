@@ -15,18 +15,23 @@ final class Plan {
         /** Why it stays although it fits, or why the folder stays closed, in one sentence. Null: it goes. */
         final String why;
         /** It stays because the rule has taken it once, which the user can change. */
-        final boolean again;
+        boolean again;
+        /** It isn't copied because of what has its name at the target. So the target falls behind. */
+        boolean kept;
+        /** The rule's own copy of an older version. It makes room for this one, or is what keeps it out. */
+        FileItem old;
+        /** The name that the new copy has until the old one has made room. */
+        String beside;
 
         static Line closed(String folder, String why) {
-            return new Line(FileItem.folder(folder, -1), null, null, why, false);
+            return new Line(FileItem.folder(folder, -1), null, null, why);
         }
 
-        Line(FileItem item, String folder, String name, String why, boolean again) {
+        Line(FileItem item, String folder, String name, String why) {
             this.item = item;
             this.folder = folder;
             this.name = name;
             this.why = why;
-            this.again = again;
         }
 
         String target() {

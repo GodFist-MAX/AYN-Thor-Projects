@@ -2,6 +2,7 @@ package dev.thorfiles.app;
 
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FileSource;
+import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.Spot;
 import dev.thorfiles.fs.Stop;
 import dev.thorfiles.fs.StoppedException;
@@ -65,6 +66,8 @@ public interface Jobs {
         public final Spot at;
         /** Why nothing happened, in one sentence for the user. Null if it worked. */
         public final String why;
+        /** For a file that is in the trash now: the text with which {@link #restore} brings it back. Null if only the place's own app can do that. */
+        public String trashed;
 
         public Done(Step step, Spot at, String why) {
             this.step = step;
@@ -86,4 +89,12 @@ public interface Jobs {
      * ends well and left nothing out, the queue says nothing: the part knows best what came out of it.
      */
     void start(String title, Job job);
+
+    /**
+     * Brings a file back that {@link #quietly} has put into the trash, to where it was. The text is {@link Done#trashed}. It
+     * never replaces anything: EXISTS. If the file isn't in the trash any more: NOT_FOUND.
+     */
+    default void restore(String trashed, Stop stop) throws IOException {
+        throw new SourceException(SourceException.Kind.UNSUPPORTED, "This build can't bring anything back from the trash.");
+    }
 }
