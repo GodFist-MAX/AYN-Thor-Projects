@@ -1,0 +1,157 @@
+package dev.thorfiles.fs;
+
+import dev.thorfiles.Check;
+import dev.thorfiles.Test;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.SeekableByteChannel;
+import java.nio.file.FileSystemException;
+import java.nio.file.Files;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
+
+public class DeviceSourceTest {
+    private final File root = Check.folder();
+    private final DeviceSource s = new DeviceSource("device", "Internal storage", root, null);
+
+    @Test
+    public void keepsTheContract() throws IOException {
+        SourceContract.writing(s, "/");
+        s.makeFolder("/Download");
+        SourceContract.writing(s, "/Download");
+    }
+
+    @Test
+    public void linksAreNotFolders() throws IOException {
+        s.makeFolder("/real");
+        SourceContract.write(s, "/real/a.txt", new byte[] {1, 2}, false);
+        try {
+            Files.createSymbolicLink(new File(root, "link").toPath(), new File(root, "real").toPath());
+        } catch (FileSystemException e) {
+            return; // Android's shared storage has no links.
+        }
+        Files.createSymbolicLink(new File(root, "broken").toPath(), new File(root, "nowhere").toPath());
+        Files.createSymbolicLink(new File(root, "out").toPath(), new File("/").toPath());
+        FileItem i = s.stat("/link", Stop.NEVER);
+        Check.that(i.link && !i.folder, "a link isn't a folder");
+        Check.same("/real", s.follow("/link", Stop.NEVER));
+        Check.same(null, s.follow("/broken", Stop.NEVER));
+        Check.same(null, s.follow("/out", Stop.NEVER));
+        Check.same(4, SourceContract.list(s, "/").size());
+        s.move("/link", "/moved link");
+        s.delete("/moved link");
+        Check.same(new byte[] {1, 2}, SourceContract.read(s, "/real/a.txt"), "what the link led to");
+    }
+
+    @Test
+    public void aPulledCardIsOfflineAndNotEmpty() throws IOException {
+        File card = new File(root, "card");
+        Check.that(card.mkdir(), "card");
+        DeviceSource sd = new DeviceSource("card-1234", "SD card", card, null);
+        SourceContract.write(sd, "/a.txt", new byte[] {1}, false);
+        Check.same(null, sd.stat("/b.txt", Stop.NEVER));
+        Check.that(new File(card, "a.txt").delete() && card.delete(), "pulled");
+        Check.fails(SourceException.Kind.OFFLINE, () -> sd.stat("/a.txt", Stop.NEVER));
+        Check.fails(SourceException.Kind.OFFLINE, () -> sd.list("/", i -> { }, Stop.NEVER));
+        Check.fails(SourceException.Kind.OFFLINE, () -> sd.open("/a.txt", Stop.NEVER));
+        Check.fails(SourceException.Kind.OFFLINE, () -> sd.write("/a.txt", 1, false, Stop.NEVER));
+        Check.fails(SourceException.Kind.OFFLINE, () -> sd.space("/"));
+    }
+
+    @Test
+    public void noPathLeavesTheRoot() {
+        Check.fails(IllegalArgumentException.class, () -> s.stat("/../etc/passwd", Stop.NEVER));
+        Check.fails(IllegalArgumentException.class, () -> s.open("/a/../../etc/passwd", Stop.NEVER));
+        Check.same(null, s.pathOf(new File("/etc/passwd")));
+        Check.same("/x/y", s.pathOf(new File(root, "x/y")));
+        Check.same("/", s.pathOf(root));
+    }
+
+    @Test
+    public void namesThatDoNotFit() throws IOException {
+        Check.fails(SourceException.Kind.BAD_NAME, () -> s.makeFolder("/a\nb"));
+        Check.fails(SourceException.Kind.BAD_NAME, () -> s.write("/" + "ü".repeat(128), 1, false, Stop.NEVER));
+        for (String n : new String[] {"/12:30.txt", "/what?.txt", "/a\\b"}) {
+            try {
+                SourceContract.write(s, n, new byte[] {1}, false);
+                Check.same(new byte[] {1}, SourceContract.read(s, n));
+                s.move(n, n + ".old");
+                s.delete(n + ".old");
+            } catch (SourceException e) {
+                Check.same(SourceException.Kind.BAD_NAME, e.kind, e.getMessage()); // Android's shared storage.
+                Check.fails(SourceException.Kind.BAD_NAME, () -> s.write(n, 1, false, Stop.NEVER));
+                Check.fails(SourceException.Kind.BAD_NAME, () -> s.makeFolder(n));
+            }
+        }
+        Check.same(new String[0], root.list(), "what is left");
+    }
+
+    @Test
+    public void onlyTheCaseOfANameChanges() throws IOException {
+        byte[] data = SourceContract.bytes(500, 3);
+        SourceContract.write(s, "/photo.jpg", data, false);
+        s.move("/photo.jpg", "/Photo.JPG");
+        Check.same(new String[] {"Photo.JPG"}, root.list());
+        Check.same(data, SourceContract.read(s, "/Photo.JPG"));
+        s.makeFolder("/album");
+        s.move("/album", "/Album");
+        s.move("/Photo.JPG", "/Album/photo.jpg");
+        Check.same(new String[] {"Album"}, root.list());
+        Check.same(data, SourceContract.read(s, "/Album/photo.jpg"));
+    }
+
+    @Test
+    public void aFolderDoesNotGoIntoItself() throws IOException {
+        s.makeFolder("/a");
+        Check.fails(SourceException.Kind.UNSUPPORTED, () -> s.move("/a", "/a/b"));
+        Check.same(1, SourceContract.list(s, "/").size());
+    }
+
+    @Test
+    public void onlyOneOfManyWritersGetsTheName() throws Exception {
+        int n = 16;
+        CountDownLatch go = new CountDownLatch(1), done = new CountDownLatch(n);
+        AtomicInteger won = new AtomicInteger(), lost = new AtomicInteger();
+        for (int i = 0; i < n; i++) {
+            byte[] data = SourceContract.bytes(2000, i);
+            new Thread(() -> {
+                try (FileSink out = s.write("/same.bin", data.length, false, Stop.NEVER)) {
+                    out.write(data);
+                    go.await();
+                    out.commit();
+                    won.incrementAndGet();
+                } catch (SourceException e) {
+                    if (e.kind == SourceException.Kind.EXISTS) lost.incrementAndGet();
+                } catch (IOException | InterruptedException ignored) {
+                    // Counts as neither, which the check below finds.
+                }
+                done.countDown();
+            }).start();
+        }
+        Thread.sleep(50);
+        go.countDown();
+        done.await();
+        Check.same(1, won.get(), "writers that got the name");
+        Check.same(n - 1, lost.get(), "writers that were told");
+        Map<String, FileItem> all = SourceContract.list(s, "/");
+        Check.same(1, all.size());
+        Check.same(2000L, all.get("same.bin").size);
+    }
+
+    @Test
+    public void stopEndsReadingAndWriting() throws IOException {
+        SourceContract.write(s, "/a.bin", SourceContract.bytes(100, 1), false);
+        StopSwitch stop = new StopSwitch();
+        SeekableByteChannel in = s.open("/a.bin", stop);
+        FileSink out = s.write("/b.bin", 10, false, stop);
+        stop.stop();
+        Check.fails(StoppedException.class, () -> in.read(ByteBuffer.allocate(1)));
+        Check.fails(StoppedException.class, () -> out.write(1));
+        Check.fails(StoppedException.class, out::commit);
+        out.close();
+        Check.same(1, SourceContract.list(s, "/").size(), "files after the stop");
+    }
+}
