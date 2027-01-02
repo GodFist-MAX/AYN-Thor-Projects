@@ -182,12 +182,8 @@ final class Vaults {
         f.delete();
     }
 
-    static String appName() {
-        return Deck.context().getApplicationInfo().loadLabel(Deck.context().getPackageManager()).toString();
-    }
-
     private static String readMe() {
-        String app = appName();
+        String app = Deck.name();
         return "This folder is a vault of " + app + ", a file explorer for the AYN Thor.\n\n"
                 + "Everything in it is encrypted. To open it, go to this folder in " + app + ", choose vault.key and type the password.\n"
                 + "Nobody can open it without the password, not even the makers of the app.\n\n"

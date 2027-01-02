@@ -117,7 +117,7 @@ final class AppLock implements Gate, Life {
     public void attach(ViewGroup main, ViewGroup second) {
         // With two displays, the lower one is where the hands are. Each one has a context of its own.
         Kit k = Kit.of(main);
-        View sign = k.empty(Icons.LOCK, Vaults.appName(), "Locked", null);
+        View sign = k.empty(Icons.LOCK, Deck.name(), "Locked", null);
         main.setBackgroundColor(k.look.ground);
         if (second == null) {
             Kit.fill(main, k.scroll(k.column(sign, form(k))));
