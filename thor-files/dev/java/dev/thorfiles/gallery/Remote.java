@@ -21,7 +21,7 @@ import dev.thorfiles.ui.Work;
  * folder opens in a new tab of the pane in use. {@code --es settings look} opens a page of the settings,
  * {@code --es screens one} or {@code both} chooses the displays, {@code --es say Undone} is a message, and
  * {@code --es choose folder} or {@code file} asks for a place. Each time it answers with what is in use: the pane and
- * what is marked there, the display, and what has the focus.
+ * what is marked there, the display, and what has the focus. With {@code --ez item true} it says which row that is.
  */
 final class Remote extends BroadcastReceiver {
     static void start(Context c) {
@@ -40,7 +40,13 @@ final class Remote extends BroadcastReceiver {
         String what = i.getStringExtra("choose");
         if (what != null && what.equals("file")) Deck.saveAs("Save as", Deck.front().spot(), "new.txt", s -> Say.it(s.toString()));
         else if (what != null) Deck.chooseFolder("Copy to", null, s -> Say.it(s.toString()));
-        if (isOrderedBroadcast()) setResultData(state());
+        if (isOrderedBroadcast()) setResultData(i.hasExtra("item") ? item() : state());
+    }
+
+    /** The row with the focus in the pane in use, and its folder. */
+    private static String item() {
+        Pane p = Deck.front();
+        return p.spot() == null ? "places" : p.spot().path + ": " + (p.current() == null ? "nothing" : p.current().name);
     }
 
     private static String state() {

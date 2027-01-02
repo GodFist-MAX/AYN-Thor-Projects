@@ -20,11 +20,14 @@ public interface PadView {
         return false;
     }
 
-    /** The ring comes back after touches, which may have scrolled it out of sight. */
+    /** From now on the ring shows on it. This is the time to scroll there, because touches may have left its place out of sight. */
     default void ringShows() {
     }
 
-    /** It gets the focus. {@link Press.Key#UP} means that the user moved up to get here; null that nobody moved. */
+    /**
+     * It gets the focus. {@link Press.Key#UP} means that the user moved up to get here; null that nobody moved. Nothing may
+     * scroll here: if a finger has just come down, it would hit something else than the user saw there.
+     */
     default void enter(Press.Key way, Rect from) {
     }
 

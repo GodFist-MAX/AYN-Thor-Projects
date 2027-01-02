@@ -188,6 +188,10 @@ final class TabStrip extends Drawn implements PadView {
     @Override
     public void enter(Press.Key way, Rect from) {
         chosen = way == Press.Key.RIGHT ? 0 : front;
+    }
+
+    @Override
+    public void ringShows() {
         show(chosen);
     }
 
