@@ -97,7 +97,7 @@ final class MicrosoftStandIn extends StandIn {
         check(c, Calls.names(body));
         String path = c.path.substring("/v1.0/".length());
         if (path.equals("me/drive")) {
-            long used = 0;
+            long used = other;
             for (Item i : items.values()) used += i.data.length;
             return json(c, select(c, Json.of("id", DRIVE + user.hashCode(), "driveType", work ? "business" : "personal", "owner", Json.of("user", Json.of("displayName", "Anna Example")),
                     "quota", Json.of("total", 5_368_709_120L, "remaining", 5_368_709_120L - used))));

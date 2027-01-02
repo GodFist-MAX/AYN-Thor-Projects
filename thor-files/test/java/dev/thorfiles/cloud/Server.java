@@ -25,7 +25,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 import java.util.function.Predicate;
 
 /**
@@ -163,8 +163,8 @@ final class Server implements Closeable {
     final List<Call> calls = Collections.synchronizedList(new ArrayList<>());
     /** What only a mistake in the app or in a stand-in can cause. Tests want none of it. */
     final List<String> mistakes = Collections.synchronizedList(new ArrayList<>());
-    /** Shows each request together with its answer. */
-    volatile Consumer<String> log = s -> { };
+    /** Sees each request together with its answer, or with null if the answer gets lost. */
+    volatile BiConsumer<Call, Answer> log = (c, a) -> { };
 
     Server() throws IOException {
         this(new ServerSocket(0, 64, InetAddress.getByAddress(new byte[] {127, 0, 0, 1})));
@@ -264,14 +264,11 @@ final class Server implements Closeable {
                 Fault f = next(c);
                 boolean lost = f != null && f.trouble == Trouble.REFUSED;
                 Answer a = lost ? null : f != null && f.instead != null ? f.instead : answer(c);
-                if (c.body.length > 64 << 10) c.body = new byte[0];
-                if (lost) {
-                    log.accept(c + "\n  lost");
-                    return;
-                }
                 if (f != null && f.trouble == Trouble.BROKEN) a = new Answer(503);
-                log.accept(c + "\n  " + a.status);
-                if (f != null && f.trouble == Trouble.UNANSWERED) return;
+                if (f != null && f.trouble == Trouble.UNANSWERED) a = null;
+                log.accept(c, a);
+                if (a == null) return;
+                if (c.body.length > 64 << 10) c.body = new byte[0];
                 write(out, a, c, f != null && f.trouble == Trouble.HALF);
                 if (f != null && f.trouble == Trouble.HALF) return;
             }

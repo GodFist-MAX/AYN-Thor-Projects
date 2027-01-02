@@ -197,12 +197,16 @@ public class SourceTest {
         all((s, a, server) -> {
             List<String> used = new ArrayList<>();
             a.whenUsed(one -> used.add(one.name));
-            names(s, "/");
+            s.stat("/", Stop.NEVER);
             s.stat("/Dropbox", Stop.NEVER);
             Check.same(Collections.emptyList(), used);
             names(s, "/pCloud");
             s.stat("/Dropbox/a.txt", Stop.NEVER);
             Check.same(Arrays.asList("pCloud", "Dropbox"), used);
+            // The list of all accounts says how full each of them is.
+            used.clear();
+            names(s, "/");
+            Check.same(Arrays.asList("Google Drive", "Dropbox", "OneDrive", "pCloud"), used);
         });
     }
 }

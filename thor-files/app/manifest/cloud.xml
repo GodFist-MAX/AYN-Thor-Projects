@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- To reach the cloud services where the user signs in. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- To stay awake while the user signs in, because the browser covers the app then. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+
+    <application>
+        <!-- The browser opens it after a sign-in. Every app can, so it only believes the answer to a sign-in that is open. -->
+        <activity android:name=".cloud.BackActivity" android:exported="true" android:theme="@android:style/Theme.NoDisplay"
+            android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="dev.thorfiles" />
+            </intent-filter>
+        </activity>
+        <service android:name=".cloud.SignInService" android:exported="false" android:foregroundServiceType="dataSync" />
+    </application>
+</manifest>

@@ -90,7 +90,10 @@ public final class CloudSource implements FileSource {
         stop.check();
         if (folder.equals("/")) {
             accounts.load();
-            for (Account a : accounts.all()) out.accept(item(a));
+            for (Account a : accounts.all()) {
+                accounts.used(a);
+                out.accept(item(a));
+            }
             return;
         }
         Account a = account(folder);

@@ -207,7 +207,7 @@ final class GoogleStandIn extends StandIn {
     }
 
     private Server.Answer about(Server.Call c) throws IOException {
-        long used = 0;
+        long used = other;
         for (Item i : items.values()) used += i.data.length;
         String fields = c.fields().get("fields");
         if (fields == null) return error(400, "required", "The 'fields' parameter is required for this method.");

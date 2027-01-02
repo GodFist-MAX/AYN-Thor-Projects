@@ -616,6 +616,13 @@ final class Branch implements FileSource {
         return now;
     }
 
+    /** Whether something has changed here since the last answer of {@link #space}, or there was none. */
+    boolean spaceOld() {
+        synchronized (seen) {
+            return space == null;
+        }
+    }
+
     @Override
     public Closeable watch(String folder, Runnable changed) {
         return null;

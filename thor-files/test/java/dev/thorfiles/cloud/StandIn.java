@@ -57,6 +57,8 @@ abstract class StandIn implements Server.Player {
     /** How many bytes of a piece get kept, for a service that may take only its start. */
     int keeps = Integer.MAX_VALUE;
     String user = "anna@example.com";
+    /** What takes up room in the account and isn't a file here. */
+    long other;
 
     StandIn(Server server) throws IOException {
         this.server = server;

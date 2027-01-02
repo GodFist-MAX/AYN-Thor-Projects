@@ -36,6 +36,8 @@ bash tools/manifest.sh app/AndroidManifest.xml app/manifest/*.xml > "$OUT/Androi
 
 if [ -d app/assets ]; then cp -R app/assets/. "$OUT/assets/"; fi
 cp -R libs/out/assets/. "$OUT/assets/"
+# What the app signs in to the cloud services with. The app asks for it where this file has nothing. Git ignores it.
+if [ -f keys/cloud.properties ]; then cp keys/cloud.properties "$OUT/assets/"; fi
 "$BT/aapt2" compile --dir app/res -o "$OUT/res.zip"
 echo "$OUT/res.zip" > "$OUT/res.txt"
 while read -r folder; do
@@ -72,3 +74,5 @@ unzip -q -o "$OUT/dex.zip" 'META-INF/services/*' -d "$OUT/apk" 2>/dev/null || tr
 rm -f "$APK.idsig"
 ls -la "$APK"
 echo "version $VERSION_NAME ($VERSION_CODE)"
+# Google wants to know it before the app can sign in there.
+echo "fingerprint of its key: $(keytool -list -v -keystore "$KS" -storepass:file "$KSPASS" 2>/dev/null | sed -n 's/^.*SHA1: //p')"

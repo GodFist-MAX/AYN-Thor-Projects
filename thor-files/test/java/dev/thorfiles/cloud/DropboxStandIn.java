@@ -169,7 +169,7 @@ final class DropboxStandIn extends StandIn {
                 return new Server.Answer(200);
             case "users/get_current_account": return json(c, Json.of("account_id", "dbid:AAH4f99T0taONIb" + user.hashCode(), "email", user));
             case "users/get_space_usage": {
-                long used = 0;
+                long used = other;
                 for (Item i : items.values()) if (!i.trashed) used += i.data.length;
                 return json(c, Json.of("used", used, "allocation", Json.of(".tag", "individual", "allocated", 2_147_483_648L)));
             }

@@ -153,7 +153,7 @@ final class PCloudStandIn extends StandIn {
     private Server.Answer run(Server.Call c, String what, Map<String, String> f, String file, byte[] data) throws IOException {
         switch (what) {
             case "userinfo": {
-                long used = 0;
+                long used = other;
                 for (Item i : items.values()) used += i.data.length;
                 return json(c, Json.of("result", 0, "email", user, "userid", user.hashCode() & 0x7fffffff, "quota", 10_737_418_240L, "usedquota", used));
             }
