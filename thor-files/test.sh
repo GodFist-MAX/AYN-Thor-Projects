@@ -9,6 +9,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 ROOT=$PWD
 . tools/jdk.sh
+. tools/internet.sh
 bash tools/libs.sh
 
 DEVICE=
@@ -17,7 +18,7 @@ OUT="$ROOT/build/test${DEVICE:+-device}"
 rm -rf "$OUT"
 mkdir -p "$OUT/classes" test/files
 CP="$(cat libs/out/test.classpath)"
-find test/java -name '*.java' > "$OUT/tests.txt"
+find test/java -name '*.java' | kept > "$OUT/tests.txt"
 javac --release 17 -encoding UTF-8 -nowarn -Xlint:-options -implicit:class \
   -sourcepath app/java -classpath "$CP" -d "$OUT/classes" @"$OUT/tests.txt"
 

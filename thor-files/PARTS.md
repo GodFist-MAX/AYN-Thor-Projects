@@ -16,6 +16,7 @@ Engines import nothing from `android.*`. What needs Android sits in classes of i
 ## Build and test
 
 - `./build.sh` makes `build/thor-files.apk`.
+- `NO_INTERNET=1 ./build.sh` makes `build/thor-files-no-internet.apk`, without the parts that talk to other computers and without the permission for that. Such a part adds its packages and its name to `tools/internet.sh`, and no other part uses its classes. `NO_INTERNET=1 ./test.sh` tests what is left.
 - `./test.sh` runs all tests on a plain JVM, `./test.sh archive.Zip` only those with that in their class or method name. Code that a test uses and that imports `android.*` doesn't compile there.
 - `./test.sh --device` runs the same tests on the connected Android device, in `/sdcard`. Do that for everything that touches files, threads or ciphers: Android's shared storage refuses names with `:` or `?`, has no links, and renames in its own way.
 

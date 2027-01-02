@@ -9,6 +9,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$PWD
+. tools/internet.sh
 OUT="$ROOT/libs/out"
 mkdir -p "$OUT/files" "$OUT/aar"
 # The lists are written beside the old ones first, so that a build and a test can run at the same time.
@@ -21,7 +22,7 @@ sha() {
 }
 
 : > "$NEW/all.tsv"
-for list in "$ROOT"/libs/*.txt; do
+for list in $(find libs -maxdepth 1 -name '*.txt' | kept | sort); do
   [ -e "$list" ] || continue
   awk -F'|' -v part="$(basename "$list" .txt)" '
     /^[[:space:]]*(#|$)/ { next }
