@@ -29,6 +29,8 @@ import dev.thorfiles.ui.Menu;
 import dev.thorfiles.ui.Press;
 import dev.thorfiles.ui.Row;
 import dev.thorfiles.ui.Say;
+import dev.thorfiles.ui.Stage;
+import dev.thorfiles.ui.Stages;
 import dev.thorfiles.ui.Texts;
 import dev.thorfiles.ui.Type;
 
@@ -50,7 +52,7 @@ final class Tasks extends Screen {
     /** Headings and jobs. */
     private final List<Object> lines = new ArrayList<>();
     private long chosen;
-    private boolean covered;
+    private boolean covered, begun;
     private Lines list;
     private Flow bar;
     private Btn clear;
@@ -73,8 +75,8 @@ final class Tasks extends Screen {
         Deck.openTool(ID);
     }
 
-    /** Whether the user is looking at this job here. */
-    static boolean shows(Job j) {
+    /** Whether the user is looking at the jobs here. */
+    static boolean shows() {
         return shown != null && shown.isOpen() && !shown.covered && Deck.shows();
     }
 
@@ -112,6 +114,8 @@ final class Tasks extends Screen {
         }
         detail = null;
         barFor = "";
+        if (!begun) Stages.use(Stage.of(below)); // The other display has nothing to choose from.
+        begun = true;
         watching = board.watch(this::look);
         look();
         for (int i = 0; i < lines.size(); i++) if (lines.get(i) instanceof Job && ((Job) lines.get(i)).id == chosen) list.row(i);
@@ -129,11 +133,13 @@ final class Tasks extends Screen {
     @Override
     protected void closed() {
         if (shown == this) shown = null;
+        board.look();
     }
 
     @Override
     protected void covered(boolean now) {
         covered = now;
+        board.look();
     }
 
     @Override
@@ -384,7 +390,7 @@ final class Tasks extends Screen {
             Job j = (Job) lines.get(i);
             JobRow r = (JobRow) v;
             r.icon(Looks.icon(j), ink(k, j)).title(Phrases.title(j)).note(state(j)).noteInk(j.state() == Job.State.ASKING || j.state() == Job.State.INTERRUPTED ? k.look.warn : 0);
-            r.marked(j.id == chosen);
+            r.chosen(j.id == chosen);
             r.done(j.state().active() && j.state() != Job.State.COUNTING ? j.progress().part : -1);
         }
 
@@ -489,18 +495,22 @@ final class Tasks extends Screen {
                     : s == Job.State.STOPPED ? Icons.STOP : !s.ended() ? null : job.failed() > 0 ? Icons.WARNING : Icons.CHECK;
             boolean works = s == Job.State.RUNNING || s == Job.State.COUNTING;
             ring.set(s == Job.State.DONE && job.failed() == 0 ? 1 : s == Job.State.COUNTING || p.allItems == 0 ? -1 : p.part, works, ink(k, job), icon, word(s, p));
+            List<String> now = new ArrayList<>();
             if (s.ended() || s == Job.State.INTERRUPTED) {
-                number(0, Texts.number(p.allItems == 0 ? job.count() : p.allItems), "items");
-                number(1, p.allBytes > 0 ? Texts.size(p.allBytes) : "", p.allBytes > 0 ? "in all" : "");
-                number(2, Texts.when(job.created()), "begun");
-                number(3, job.ended() > 0 ? Texts.length(Math.max(1000, job.ended() - job.created())) : "", job.ended() > 0 ? "until the end" : "");
+                int items = p.allItems == 0 ? job.count() : p.allItems;
+                Collections.addAll(now, Texts.number(items), items == 1 ? "item" : "items");
+                if (p.allBytes > 0) Collections.addAll(now, Texts.size(p.allBytes), "in all");
+                Collections.addAll(now, Texts.when(job.created()), "begun");
+                if (job.ended() > 0) Collections.addAll(now, Texts.length(Math.max(1000, job.ended() - job.created())), "until the end");
+                numbers(now);
                 return;
             }
             boolean counting = s == Job.State.COUNTING;
-            number(0, counting ? Texts.number(p.allItems) : Texts.number(p.items) + " of " + Texts.number(p.allItems), "items");
-            number(1, p.allBytes <= 0 ? "" : counting ? Texts.size(p.allBytes) : Texts.size(p.bytes), p.allBytes <= 0 ? "" : counting ? "found so far" : "of " + Texts.size(p.allBytes));
-            number(2, p.bytesPerSecond > 0 && works ? Texts.size((long) p.bytesPerSecond) : "", p.bytesPerSecond > 0 && works ? "a second" : "");
-            number(3, p.secondsLeft >= 0 && works ? Texts.about(p.secondsLeft * 1000) : "", p.secondsLeft >= 0 && works ? "left" : "");
+            Collections.addAll(now, counting ? Texts.number(p.allItems) : Texts.number(p.items) + " of " + Texts.number(p.allItems), "items");
+            if (p.allBytes > 0) Collections.addAll(now, Texts.size(counting ? p.allBytes : p.bytes), counting ? "found so far" : "of " + Texts.size(p.allBytes));
+            if (p.bytesPerSecond > 0 && works) Collections.addAll(now, Texts.size((long) p.bytesPerSecond), "a second");
+            if (p.secondsLeft >= 0 && works) Collections.addAll(now, Texts.about(p.secondsLeft * 1000), "left");
+            numbers(now);
             graph.set(board.speeds(job));
             boolean current = works && p.current != null && !counting;
             file.setText(!current ? "" : (p.phase == Progress.Phase.CHECKING ? "Comparing “" : "“") + (p.current.startsWith("/") ? FilePath.name(p.current) : p.current) + "”");
@@ -508,9 +518,12 @@ final class Tasks extends Screen {
             if (p.currentSize > 0) fileBar.set(Math.min(1, (double) p.currentBytes / p.currentSize));
         }
 
-        private void number(int i, String value, String name) {
-            values[i].setText(value);
-            names[i].setText(name);
+        /** Values, each with its name after it. */
+        private void numbers(List<String> all) {
+            for (int i = 0; i < values.length; i++) {
+                values[i].setText(2 * i < all.size() ? all.get(2 * i) : "");
+                names[i].setText(2 * i < all.size() ? all.get(2 * i + 1) : "");
+            }
         }
 
         private String word(Job.State s, Progress.Now p) {

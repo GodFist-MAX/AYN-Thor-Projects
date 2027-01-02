@@ -43,6 +43,16 @@ final class Plan {
         if (file != null) file.delete();
     }
 
+    /** Adds up what is in it, for a job that goes on after the app has started again. */
+    void count(Progress p) throws IOException {
+        try (Reader in = new Reader()) {
+            while (in.next() != null) {
+                // The reader counts.
+            }
+            p.total(in.items, in.bytes, in.checks);
+        }
+    }
+
     private static final class Open {
         final String from, to;
         final int a, b;

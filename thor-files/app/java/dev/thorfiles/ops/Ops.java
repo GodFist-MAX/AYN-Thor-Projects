@@ -907,6 +907,7 @@ public final class Ops {
     /** Everything up to the first file that is touched: the plan, the questions, and the place in the queue. */
     private void prepare(Job job, Access access, Ground ground, History history, Runner runner) throws IOException {
         job.halt.rest();
+        if (job.plan.ready()) job.plan.count(job.progress);
         while (!job.plan.ready()) {
             job.state(Job.State.COUNTING);
             try {

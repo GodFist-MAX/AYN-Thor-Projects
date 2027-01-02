@@ -41,8 +41,9 @@ public final class BatchRename {
     private static final long PATIENCE = 2_000_000_000L;
     private static final int MOST_ENDLESS = 3;
     private static final AtomicInteger ENDLESS = new AtomicInteger();
-    private static final Pattern PARTS = Pattern.compile("\\{(name|number|date|time|folder)}");
-    private static final Pattern IN_BRACKETS = Pattern.compile("\\s*(\\([^()]*\\)|\\[[^\\[\\]]*])");
+    /** Android refuses a closing bracket of any kind that isn't escaped. */
+    private static final Pattern PARTS = Pattern.compile("\\{(name|number|date|time|folder)\\}");
+    private static final Pattern IN_BRACKETS = Pattern.compile("\\s*(\\([^()]*\\)|\\[[^\\[\\]]*\\])");
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("yyyy-MM-dd"), CLOCK = DateTimeFormatter.ofPattern("HH-mm-ss");
 
     /** The new name without its ending. */
@@ -295,7 +296,7 @@ public final class BatchRename {
                 } else {
                     if (numbered && used.contains(key(folder, name))) {
                         // Counts on from the last one, or ten thousand equal names would take for ever.
-                        int n = next.getOrDefault(key(folder, name), 2);
+                        int n = next.getOrDefault(key(folder, name), 1);
                         String free;
                         do free = Names.numbered(name, n++, item.folder);
                         while (used.contains(key(folder, free)));

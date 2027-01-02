@@ -37,6 +37,8 @@ import dev.thorfiles.ui.Menu;
 import dev.thorfiles.ui.Press;
 import dev.thorfiles.ui.Row;
 import dev.thorfiles.ui.Say;
+import dev.thorfiles.ui.Stage;
+import dev.thorfiles.ui.Stages;
 import dev.thorfiles.ui.Texts;
 import dev.thorfiles.ui.Tile;
 import dev.thorfiles.ui.Type;
@@ -89,11 +91,13 @@ final class Bin extends Screen {
     private final Set<String> marked = new HashSet<>();
     /** What a folder holds, once it is counted. */
     private final Map<String, Long> sizes = new HashMap<>();
-    private final Set<Long> running = new HashSet<>();
+    /** The jobs that had ended when the lists were read. */
+    private Set<Long> over;
     private Lines list;
     private LinearLayout detail;
     private Flow bar;
     private TextView sum;
+    private boolean begun;
     private Closeable watching;
     private StopSwitch weighing;
 
@@ -279,6 +283,8 @@ final class Bin extends Screen {
             l.addView(detail, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 9));
             Kit.fill(top, l);
         }
+        if (!begun) Stages.use(Stage.of(below)); // The other display has nothing to choose from.
+        begun = true;
         watching = board.watch(this::jobs);
         fill();
     }
@@ -296,11 +302,9 @@ final class Bin extends Screen {
     /** After a job the trash may have more or less in it than before. */
     private void jobs() {
         Set<Long> now = new HashSet<>();
-        for (Job j : board.ops().jobs()) if (!j.quiet() && j.state().active()) now.add(j.id);
-        boolean over = !now.containsAll(running);
-        running.clear();
-        running.addAll(now);
-        if (over) for (Place p : places) load(p);
+        for (Job j : board.ops().jobs()) if (!j.state().active()) now.add(j.id);
+        if (over != null && !over.containsAll(now)) for (Place p : places) load(p);
+        over = now;
     }
 
     private void show() {
@@ -353,7 +357,7 @@ final class Bin extends Screen {
         picture(t, source(i), i.item, side);
         long size = i.item.folder ? sizes.getOrDefault(key(i), -1L) : i.item.size;
         LinearLayout texts = k.column(k.text(Type.TITLE, i.item.name), k.gap(14),
-                fact(k, "Was in", i.was == null ? "Not known any more" : Phrases.place(i.source, FilePath.parent(i.was))), k.gap(10),
+                fact(k, "Was in", i.was == null ? "Not known any more" : Where.path(source(i), FilePath.parent(i.was))), k.gap(10),
                 fact(k, "Deleted", i.deleted < 0 ? "Not known any more" : Texts.when(i.deleted)), k.gap(10),
                 fact(k, "Size", size < 0 ? "Counting…" : Texts.exactSize(size)), k.gap(10),
                 fact(k, "Last changed", i.item.modified < 0 ? "Not known" : Texts.when(i.item.modified)));
@@ -437,7 +441,7 @@ final class Bin extends Screen {
         if (some.isEmpty()) return;
         Trash.Item one = some.size() == 1 ? some.get(0) : null;
         Menu m = new Menu(one != null ? one.item.name : Texts.count(some.size(), "item", "items")).icon(one != null ? Icons.of(Kind.of(one.item)) : Icons.TRASH, 0);
-        m.add(Icons.UNDO, "Bring back", this::bringBack);
+        m.add(Icons.UNDO, one != null ? "Bring back" : "Bring back " + Texts.number(some.size()), this::bringBack);
         if (one != null && !one.item.folder) m.add(Icons.EYE, "Look at it", () -> Deck.openFile(new Spot(source(one), one.item.path), one.item, Collections.singletonList(one.item)));
         m.add(Icons.CHECK_ALL, "Mark all", this::markAll);
         m.danger(Icons.TRASH, "Delete for good", Press.second(Press.Key.Y), this::delete);
@@ -533,6 +537,7 @@ final class Bin extends Screen {
         public boolean press(Press p, int i) {
             if (!p.same(Press.of(Press.Key.X))) return false;
             mark(i);
+            if (i + 1 < lines.size()) list.row(kind(i + 1) == 1 ? i + 1 : Math.min(i + 2, lines.size() - 1));
             return true;
         }
 

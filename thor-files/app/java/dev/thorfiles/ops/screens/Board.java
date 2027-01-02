@@ -109,7 +109,7 @@ final class Board implements Ops.Listener, Life {
     }
 
     /** Soon, and once for all news that come together. From any thread. */
-    private void look() {
+    void look() {
         if (coming.compareAndSet(false, true)) Work.later(0, this::lookNow);
     }
 
@@ -151,17 +151,17 @@ final class Board implements Ops.Listener, Life {
             lines++;
             if (shown == null || rank(j) < rank(shown)) shown = j;
         }
-        if (questions > 0) {
+        if (Tasks.shows() || questions == 0 && shown == null && broken.isEmpty()) {
+            if (sign != null) sign.hide();
+            sign = null;
+        } else if (questions > 0) {
             put(Icons.HELP, questions == 1 ? "1 question is waiting for you" : questions + " questions are waiting for you", -1, true, null);
         } else if (shown != null) {
             Job j = shown;
             String more = lines > 1 ? " · and " + (lines - 1) + " more" : "";
             put(Looks.icon(j), Phrases.line(j) + more, j.progress().part, j.state() == Job.State.OFFLINE, lines == 1 ? j::stop : null);
-        } else if (!broken.isEmpty()) {
+        } else {
             put(Icons.WARNING, broken.size() == 1 ? "A task was interrupted" : broken.size() + " tasks were interrupted", -1, true, null);
-        } else if (sign != null) {
-            sign.hide();
-            sign = null;
         }
     }
 
@@ -280,7 +280,7 @@ final class Board implements Ops.Listener, Life {
         String text = Phrases.end(j);
         if (text == null) return;
         boolean trouble = j.failed() > 0 || j.notes() > 0 || j.state() == Job.State.INTERRUPTED;
-        if (!trouble && (j.kind == Job.Kind.WORK || focus(j) || Tasks.shows(j))) return;
+        if (!trouble && (j.kind == Job.Kind.WORK || focus(j) || Tasks.shows())) return;
         if (!Deck.shows()) {
             if (trouble || from != null && SystemClock.elapsedRealtime() - from > LONG) Notes.over(j, text);
         } else if (trouble) {

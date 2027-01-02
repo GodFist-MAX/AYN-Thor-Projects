@@ -138,7 +138,7 @@ public final class BatchRenameTest {
     public void takenNames() throws IOException {
         BatchRename r = new BatchRename();
         r.pattern = "x";
-        Check.same("x (2).txt, x (3).txt, x (4).txt", names(r, files("a.txt", "b.txt", "c.txt"), there("a.txt", "b.txt", "c.txt", "X.txt")));
+        Check.same("x (1).txt, x (2).txt, x (3).txt", names(r, files("a.txt", "b.txt", "c.txt"), there("a.txt", "b.txt", "c.txt", "X.txt")));
         r.numbered = false;
         Check.same("x.txt, !x.txt, !x.txt", names(r, "a.txt", "b.txt", "c.txt"));
         Check.same("!x.txt, !x.txt", names(r, files("a.txt", "b.txt"), there("a.txt", "b.txt", "x.txt")));
@@ -184,7 +184,7 @@ public final class BatchRenameTest {
         there.put("/B", new HashSet<>(Collections.singletonList("2")));
         BatchRename.Result w = r.work(Arrays.asList(file("/A/1"), file("/B/2")), there, Stop.NEVER);
         Map<String, String> paths = new HashMap<>();
-        paths.put("/A/1", "/A/x (2)");
+        paths.put("/A/1", "/A/x (1)");
         paths.put("/B/2", "/B/x");
         Check.same(paths, w.paths());
     }
@@ -198,7 +198,7 @@ public final class BatchRenameTest {
         long from = System.nanoTime();
         BatchRename.Result w = r.work(files(names), there(names), Stop.NEVER);
         Check.same(10_000, w.changes);
-        Check.same("x (10000).txt", w.lines.get(9999).name);
+        Check.same("x (9999).txt", w.lines.get(9999).name);
         Check.same(10_000, new HashSet<>(w.paths().values()).size());
         Check.that(System.nanoTime() - from < 10_000_000_000L, "takes too long");
     }

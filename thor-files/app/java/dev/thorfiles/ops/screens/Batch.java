@@ -27,6 +27,8 @@ import dev.thorfiles.ui.Lines;
 import dev.thorfiles.ui.Press;
 import dev.thorfiles.ui.Row;
 import dev.thorfiles.ui.Say;
+import dev.thorfiles.ui.Stage;
+import dev.thorfiles.ui.Stages;
 import dev.thorfiles.ui.Texts;
 import dev.thorfiles.ui.Type;
 import dev.thorfiles.ui.Work;
@@ -52,6 +54,7 @@ final class Batch extends Screen {
     private Map<String, Set<String>> there = new HashMap<>();
     private BatchRename.Result result;
     private StopSwitch working, listing;
+    private boolean begun;
     private Lines list;
     private TextView sum;
     private Btn go;
@@ -133,6 +136,8 @@ final class Batch extends Screen {
             bottom.setBackgroundColor(b.look.ground);
             Kit.fill(top, preview);
             Kit.fill(bottom, rules);
+            if (!begun) Stages.use(Stage.of(bottom)); // The rules come first.
+            begun = true;
         } else {
             LinearLayout l = new LinearLayout(k.context);
             l.addView(preview, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));

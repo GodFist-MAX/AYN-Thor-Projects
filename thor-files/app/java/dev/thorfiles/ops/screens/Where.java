@@ -1,6 +1,8 @@
 package dev.thorfiles.ops.screens;
 
 import dev.thorfiles.app.Pick;
+import dev.thorfiles.fs.FilePath;
+import dev.thorfiles.fs.FileSource;
 import dev.thorfiles.fs.Spot;
 import dev.thorfiles.ops.Names;
 import dev.thorfiles.ops.Phrases;
@@ -14,6 +16,13 @@ final class Where {
     /** "“Movies”", or the name of the whole place for its top folder. */
     static String name(Spot folder) {
         return Phrases.place(folder.source.id(), folder.path);
+    }
+
+    /** "Internal storage › Pictures › Trip", where a name alone could be one of several. */
+    static String path(FileSource source, String folder) {
+        StringBuilder b = new StringBuilder(source.name());
+        for (String p : FilePath.chain(folder)) if (!p.equals("/")) b.append(" › ").append(FilePath.name(p));
+        return b.toString();
     }
 
     static String what(Pick p) {

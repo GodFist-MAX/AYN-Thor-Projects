@@ -71,14 +71,15 @@ final class ConflictBox extends Overlay {
 
         LinearLayout sides = new LinearLayout(k.context);
         sides.addView(side(k, q.coming, q.there, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
-        sides.addView(k.gap(10));
-        sides.addView(side(k, q.there, q.coming, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        LinearLayout.LayoutParams second = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
+        second.leftMargin = k.dp(10);
+        sides.addView(side(k, q.there, q.coming, false), second);
 
         LinearLayout inner = k.column(sides);
         if (q.choices.contains(Choice.REPLACE)) inner.addView(k.pad(k.text(Type.NOTE, Phrases.text(job, q), q.forever ? k.look.warn : k.look.dim), 2, 10));
         same = null;
         if (q.more > 0) {
-            same = k.toggle("The same answer for the other " + Texts.number(q.more), null, all, b -> {
+            same = k.toggle("The same answer for the other " + (q.more == 1 ? "one" : Texts.number(q.more)), null, all, b -> {
                 all = b;
                 extras();
             });
