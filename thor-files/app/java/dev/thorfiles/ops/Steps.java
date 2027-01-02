@@ -591,8 +591,9 @@ class Steps extends Repair {
         if (from != null) {
             try {
                 note = remove(e.a, from, b);
-            } catch (IOException x) {
+            } catch (IOException y) {
                 halt.rest();
+                IOException x = access.judge(y, halt);
                 if (Problem.blocks(Problem.why(x))) throw x;
                 if (stat(a, e.from) != null) {
                     tell(Problem.Why.ORIGINAL_STAYS, e, o.copy, Problem.detail(x));
@@ -647,9 +648,10 @@ class Steps extends Repair {
                 log(record(Record.Type.WILL_TRASH, i, up).from(e.a, e.from).to(e.b, to).code(Record.GIVEN));
                 try {
                     note = giveOriginal(e.a, e.from);
-                } catch (IOException x) {
+                } catch (IOException y) {
                     halt.rest();
-                    if (Problem.blocks(Problem.why(x))) throw x;
+                    IOException x = access.judge(y, halt);
+                    if (Problem.blocks(Problem.why(x)) || stat(a, e.from) == null) throw x;
                     stays = Problem.Why.ORIGINAL_STAYS;
                     detail = Problem.detail(x);
                 }
@@ -841,8 +843,9 @@ class Steps extends Repair {
                 log(new Record(Record.Type.WILL_RESTORE, i).from(e.a, e.from).to(e.b, e.to).text(note).code(e.code));
                 Reach.restore(s, note, halt);
             }
-        } catch (IOException x) {
+        } catch (IOException y) {
             halt.rest();
+            IOException x = access.judge(y, halt);
             if (e.code == Record.ITEM || Problem.blocks(Problem.why(x))) throw x;
             note = null;
         }

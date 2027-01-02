@@ -62,6 +62,7 @@ public final class GalleryPart implements Part {
         r.thumbs(new Pictures());
         if (!has("ops.OpsPart")) r.jobs(new TryJobs());
         Remote.start(Deck.context());
+        Displays.watch();
     }
 
     /** Opens everything, as what is left when nobody else can. */

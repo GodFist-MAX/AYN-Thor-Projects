@@ -14,6 +14,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -30,28 +31,21 @@ public final class KillTest {
 
     private final File home = Check.folder(), src = Check.folder(), dst = Check.folder();
     private final Random random = new Random(3);
-    private int kills;
+    private int kills, asked;
 
     /** The process that gets killed. It says when it begins and when it is done. */
     public static void main(String[] args) throws Exception {
         Ops ops = open(args);
-        Job job;
-        switch (args[3]) {
-            case "move": job = ops.move("src", Collections.singletonList("/in"), "dst", "/out"); break;
-            case "copy": job = ops.copy("src", Collections.singletonList("/in"), "dst", "/out"); break;
-            case "undo": {
-                // Without anything to undo, the last process was killed right after it had done that.
-                Job last = ops.undoable();
-                job = last == null ? ops.jobs().get(0) : ops.undo(last);
-                break;
-            }
-            case "on":
-                job = ops.jobs().get(0);
-                ops.goOn(job);
-                break;
-            default: throw new IllegalArgumentException(args[3]);
+        Job job = args.length > 4 ? ops.jobs().get(0) : null;
+        boolean lost = job != null && job.kind != Job.Kind.valueOf(args[3]);
+        if (lost) {
+            // Killed before it had written down what it was asked for. Then nothing has happened yet, and the user asks again.
+            Map<String, Path> moved = tree(new File(args[3].equals("UNDO") ? args[1] : args[2]));
+            if (!moved.isEmpty()) throw new AssertionError("nobody knows who did this: " + moved.keySet());
         }
-        System.out.println("go");
+        if (job == null || lost) job = ask(ops, args[3]);
+        else ops.goOn(job);
+        System.out.println(lost ? "asked again" : "go");
         while (job.state().active()) {
             if (job.question() != null) job.answer(job.question(), Choice.MERGE, true);
             Thread.sleep(1);
@@ -59,6 +53,15 @@ public final class KillTest {
         rest(ops);
         System.out.println(job.state() + " " + job.problems().stream().map(p -> p.why + " " + p.path + " " + p.detail).collect(Collectors.toList()));
         System.exit(0);
+    }
+
+    private static Job ask(Ops ops, String what) {
+        switch (what) {
+            case "MOVE": return ops.move("src", Collections.singletonList("/in"), "dst", "/out");
+            case "COPY": return ops.copy("src", Collections.singletonList("/in"), "dst", "/out");
+            case "UNDO": return ops.undo(ops.undoable());
+            default: throw new IllegalArgumentException(what);
+        }
     }
 
     private static Ops open(String[] args) throws InterruptedException {
@@ -79,24 +82,27 @@ public final class KillTest {
         }
     }
 
-    private Process start(String what) throws IOException {
-        List<String> command;
-        if (Lab.ANDROID) command = Arrays.asList("app_process", "/", KillTest.class.getName(), home.getPath(), src.getPath(), dst.getPath(), what);
-        else command = Arrays.asList(new File(System.getProperty("java.home"), "bin/java").getPath(), "-Xshare:auto", "-cp",
-                System.getProperty("java.class.path"), KillTest.class.getName(), home.getPath(), src.getPath(), dst.getPath(), what);
+    private Process start(String what, boolean again) throws IOException {
+        List<String> command = new ArrayList<>();
+        if (Lab.ANDROID) Collections.addAll(command, "app_process", "/");
+        else Collections.addAll(command, new File(System.getProperty("java.home"), "bin/java").getPath(), "-Xshare:auto", "-cp", System.getProperty("java.class.path"));
+        Collections.addAll(command, KillTest.class.getName(), home.getPath(), src.getPath(), dst.getPath(), what);
+        if (again) command.add("again");
         return new ProcessBuilder(command).redirectErrorStream(true).start();
     }
 
     /** Runs the work, and kills it over and over until it gets through. Returns how long the last process worked. */
     private long through(String what, long expected, Map<String, byte[]> files) throws Exception {
         for (int tries = 0; ; tries++) {
-            Process p = start(tries == 0 || what.equals("undo") && !interrupted() ? what : "on");
+            Process p = start(what, tries > 0);
             try (BufferedReader in = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
                 String line = in.readLine();
-                Check.same("go", line, what + ", try " + tries);
+                if (tries > 0 && "asked again".equals(line)) asked++;
+                else Check.same("go", line, what + ", try " + tries);
                 long began = System.nanoTime();
-                // Later tries get longer, so that it ends at some point.
-                if (expected > 0 && tries < 12 && !p.waitFor(random.nextInt((int) Math.min(expected, 4000) + 1) * (tries + 2) / 6, TimeUnit.MILLISECONDS)) {
+                // The first kill comes at once, and later tries get longer, so that it ends at some point.
+                long wait = tries == 0 ? 0 : random.nextInt((int) Math.min(expected, 4000) + 1) * (tries + 2) / 6;
+                if (expected > 0 && tries < 12 && !p.waitFor(wait, TimeUnit.MILLISECONDS)) {
                     p.destroyForcibly();
                     p.waitFor();
                     kills++;
@@ -108,11 +114,6 @@ public final class KillTest {
                 return (System.nanoTime() - began) / 1_000_000;
             }
         }
-    }
-
-    private boolean interrupted() {
-        File[] jobs = new File(home, "jobs").listFiles();
-        return jobs != null && Arrays.stream(jobs).anyMatch(j -> !new File(j, "summary").exists());
     }
 
     private static Map<String, Path> tree(File root) throws IOException {
@@ -175,23 +176,23 @@ public final class KillTest {
             Files.write(p, f.getValue());
         }
         Files.createDirectory(dst.toPath().resolve("out"));
-        long copy = through("copy", 0, files);
-        long back = through("undo", 0, files);
+        long copy = through("COPY", 0, files);
+        long back = through("UNDO", 0, files);
         same(files, tree(src), "", "copied");
         Check.same(Collections.emptyMap(), tree(dst));
         for (int round = 0; round < 3; round++) {
-            through("move", copy * 2, files);
+            through("MOVE", copy * 2, files);
             Check.same(Collections.emptyMap(), tree(src), "round " + round);
             same(files, tree(dst), "out/", "round " + round);
             whole(files, "moved");
-            through("undo", copy * 2, files);
+            through("UNDO", copy * 2, files);
             Map<String, Path> after = tree(dst);
             Check.that(after.keySet().stream().noneMatch(p -> FileSink.isPart(new File(p).getName())), "unfinished files: " + after.keySet());
             same(files, tree(src), "", "round " + round);
             Check.same(Collections.emptyMap(), after, "round " + round);
             whole(files, "moved back");
         }
-        System.out.println("killed " + kills + " times; a copy takes " + copy + " ms, taking it back " + back + " ms");
-        Check.that(kills > 5, "only " + kills + " kills came in time");
+        System.out.println("killed " + kills + " times, " + asked + " of them before anything was written down; a copy takes " + copy + " ms, taking it back " + back + " ms");
+        Check.that(kills - asked > 5, "only " + (kills - asked) + " kills came in the middle of the work");
     }
 }
