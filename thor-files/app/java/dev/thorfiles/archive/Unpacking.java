@@ -5,7 +5,6 @@ import dev.thorfiles.app.Pick;
 import dev.thorfiles.app.Registry;
 import dev.thorfiles.app.Sign;
 import dev.thorfiles.fs.Can;
-import dev.thorfiles.fs.Events;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.FileSource;
@@ -25,12 +24,15 @@ import dev.thorfiles.ui.Work;
 import java.io.Closeable;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
 
-/** Takes everything out of archives. The copying itself is the same as for all other files. */
+/** Takes files out of archives, all of them or some. The copying itself is the same as for all other files. */
 final class Unpacking {
     static final String FOLDER = "own-folder";
 
@@ -54,16 +56,48 @@ final class Unpacking {
     }
 
     static void ask(Pick p) {
-        ask(archives(p), p.other, "The other pane: ");
+        boolean inside = p.items.isEmpty();
+        ask(archives(p), inside ? "Beside the archive: " : "Here: ", p.other, "The other pane: ");
     }
 
-    /** @param there a place to offer besides the one where the archives are, or null, and what to call it */
-    static void ask(List<Spot> archives, Spot there, String called) {
-        Spot here = archives.get(0).up();
-        Menu m = new Menu(archives.size() == 1 ? archives.get(0).name() : archives.size() + " archives").icon(Icons.UNPACK, 0).note("Unpack to");
-        if (writable(here)) m.add(Icons.FOLDER, "Here: " + here.name(), () -> start(archives, here));
-        if (writable(there) && !same(here, there)) m.add(Icons.FOLDER, called + there.name(), () -> start(archives, there));
-        m.add(Icons.FOLDER_LINES, "Choose a folder…", () -> Deck.chooseFolder("Unpack to", writable(here) ? here : there, to -> start(archives, to)));
+    /**
+     * @param near what to call the folder with the archives
+     * @param there a place to offer besides that one, or null, and what to call it
+     */
+    static void ask(List<Spot> archives, String near, Spot there, String called) {
+        String title = archives.size() == 1 ? archives.get(0).name() : archives.size() + " archives";
+        where(title, "Unpack to", archives.get(0), near, there, called, to -> start(archives, to));
+    }
+
+    /** Takes out what is marked in an archive, and nothing else. */
+    static void some(Pick p) {
+        String title = p.one() == null ? Texts.count(p.items.size(), "item", "items") : p.one().name;
+        where(title, "Take out to", p.source.inside(), "Beside the archive: ", p.other, "The other pane: ", to -> Work.run(stop -> {
+            ArchiveSource a = (ArchiveSource) Sources.hold(p.source);
+            FileSource target = null;
+            boolean given = false;
+            try {
+                target = Sources.hold(to.source);
+                List<String> paths = a.inOrder(p.paths(), stop);
+                given = true;
+                copy(a, paths, target, to.path);
+            } finally {
+                if (!given) letGo(a, target);
+            }
+            return null;
+        }, x -> { }, Say::failed));
+    }
+
+    private static void where(String title, String what, Spot archive, String near, Spot there, String called, Consumer<Spot> go) {
+        // Nothing can be put into an archive. So what comes out of one in another goes beside the outer one.
+        Spot up = archive.up();
+        boolean deep = up.source instanceof ArchiveSource;
+        while (up.source instanceof ArchiveSource) up = up.source.inside().up();
+        Spot here = up;
+        Menu m = new Menu(title).icon(Icons.UNPACK, 0).note(what);
+        if (writable(here)) m.add(Icons.FOLDER, (deep ? "Beside the archive: " : near) + here.name(), () -> go.accept(here));
+        if (writable(there) && !same(here, there)) m.add(Icons.FOLDER, called + there.name(), () -> go.accept(there));
+        m.add(Icons.FOLDER_LINES, "Choose a folder…", () -> Deck.chooseFolder(what, writable(here) ? here : there, go));
         m.show();
     }
 
@@ -78,9 +112,10 @@ final class Unpacking {
     private static void start(List<Spot> archives, Spot to) {
         Sign sign = new Sign(Icons.UNPACK, null).text("Looking into " + (archives.size() == 1 ? name(archives.get(0)) : archives.size() + " archives"));
         StopSwitch work = Work.run(stop -> {
+            Set<String> taken = new HashSet<>();
             for (Spot a : archives) {
                 try {
-                    unpack(a, to, sign, stop);
+                    unpack(a, to, taken, sign, stop);
                 } catch (StoppedException e) {
                     throw e;
                 } catch (IOException e) {
@@ -103,7 +138,7 @@ final class Unpacking {
         return archive.source.can().contains(Can.PRIVATE) ? "an archive" : "“" + archive.name() + "”";
     }
 
-    private static void unpack(Spot file, Spot to, Sign sign, Stop stop) throws IOException {
+    private static void unpack(Spot file, Spot to, Set<String> taken, Sign sign, Stop stop) throws IOException {
         ArchiveSource a = (ArchiveSource) Sources.hold(ArchiveSource.id(file));
         FileSource target = null;
         boolean given = false;
@@ -119,18 +154,22 @@ final class Unpacking {
                 return;
             }
             boolean own = top.size() > 1 && Inside.prefs().is(FOLDER, true);
-            String into = own ? folder(target, to.path, Formats.stem(a.name()), stop) : to.path;
+            String into = own ? folder(target, to.path, Formats.stem(a.name()), taken, stop) : to.path;
             List<String> paths = new ArrayList<>();
             for (FileItem i : top) paths.add(i.path);
-            FileSource t = target;
             given = true;
-            Work.main(() -> {
-                Registry.get().jobs().copy(a, paths, t, into);
-                letGo(a, t);
-            });
+            copy(a, paths, target, into);
         } finally {
             if (!given) letGo(a, target);
         }
+    }
+
+    /** The queue holds both places itself as soon as it has them. */
+    private static void copy(ArchiveSource a, List<String> paths, FileSource to, String into) {
+        Work.main(() -> {
+            Registry.get().jobs().copy(a, paths, to, into);
+            letGo(a, to);
+        });
     }
 
     /** Closing an archive can take a moment. */
@@ -166,17 +205,18 @@ final class Unpacking {
         return new ArrayList<>(last.values());
     }
 
-    /** A new folder for what comes out. */
-    private static String folder(FileSource target, String in, String name, Stop stop) throws IOException {
+    /**
+     * A new folder for what comes out. The queue makes it with the first file, and takes it away again when that is undone.
+     *
+     * @param taken the folders that the other archives get, in small letters, because not every storage tells "A" from "a"
+     */
+    private static String folder(FileSource target, String in, String name, Set<String> taken, Stop stop) throws IOException {
         // Not every card and server takes the name that the archive has somewhere else.
         String safe = name.replaceAll("[\\\\:*?\"<>|]", "_").replaceAll("[. ]+$", "");
         if (safe.isEmpty()) safe = "Unpacked";
         for (int n = 1; ; n++) {
             String path = FilePath.join(in, Names.fit(n == 1 ? safe : safe + " (" + n + ")"));
-            if (Deck.ask(target, () -> target.stat(path, stop), stop) != null) continue;
-            target.makeFolder(path, stop);
-            Events.changed(target.id(), in);
-            return path;
+            if (Deck.ask(target, () -> target.stat(path, stop), stop) == null && taken.add(path.toLowerCase(Locale.ROOT))) return path;
         }
     }
 }

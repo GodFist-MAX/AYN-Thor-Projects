@@ -103,6 +103,9 @@ public final class AboutTest {
         t.add('2', "link", "z.txt", new byte[0]);
         Check.same(paths, MemorySource.archive(z.bytes(), "a.zip").files(Stop.NEVER));
         Check.same(paths, MemorySource.archive(gz(t.bytes()), "a.tar.gz").files(Stop.NEVER), "without the link");
+        List<String> marked = Arrays.asList("/a", "/b", "/gone.txt", "/z.txt"), wanted = Arrays.asList("/z.txt", "/b", "/a", "/gone.txt");
+        Check.same(wanted, MemorySource.archive(z.bytes(), "a.zip").inOrder(marked, Stop.NEVER));
+        Check.same(wanted, MemorySource.archive(gz(t.bytes()), "a.tar.gz").inOrder(marked, Stop.NEVER));
     }
 
     @Test

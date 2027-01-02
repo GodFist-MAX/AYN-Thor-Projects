@@ -309,7 +309,7 @@ final class ArchivePage extends Screen {
 
     private void unpack() {
         Pane p = Deck.front();
-        Unpacking.ask(Collections.singletonList(file), p == null ? null : p.spot(), "Where you were: ");
+        Unpacking.ask(Collections.singletonList(file), "Beside the archive: ", p == null ? null : p.spot(), "Where you were: ");
     }
 
     private void test() {

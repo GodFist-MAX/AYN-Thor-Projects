@@ -24,8 +24,10 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
@@ -579,6 +581,21 @@ public final class ArchiveSource implements FileSource, Notes {
         List<String> paths = new ArrayList<>();
         for (Tree.Node n : all) paths.add(Tree.path(n));
         return paths;
+    }
+
+    /** These files and folders, in the order in which they are read the fastest. */
+    List<String> inOrder(List<String> paths, Stop stop) throws IOException {
+        Reader r = listed(stop).reader;
+        Map<String, Long> places = new HashMap<>();
+        for (String p : paths) {
+            Tree.Node n = r.tree.find(p);
+            long first = Long.MAX_VALUE;
+            if (n != null) for (Tree.Node x : r.tree.files(n)) first = Math.min(first, r.order(x));
+            places.put(p, first);
+        }
+        List<String> all = new ArrayList<>(paths);
+        all.sort(Comparator.comparing(places::get));
+        return all;
     }
 
     /** What ended the list before its end, or null. */

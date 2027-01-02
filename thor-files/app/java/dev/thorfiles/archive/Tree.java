@@ -194,11 +194,20 @@ final class Tree {
         return i;
     }
 
-    /** All files below the top folder, with links but without folders. */
-    synchronized List<Node> files() {
+    /** All files, with links but without folders. */
+    List<Node> files() {
+        return files(root);
+    }
+
+    /** The same for what is in this folder, or the file itself. */
+    synchronized List<Node> files(Node from) {
         List<Node> all = new ArrayList<>();
+        if (from.kids == null) {
+            all.add(from);
+            return all;
+        }
         ArrayDeque<Node> folders = new ArrayDeque<>();
-        folders.add(root);
+        folders.add(from);
         while (!folders.isEmpty()) {
             for (Node n : folders.poll().kids.all) {
                 if (n == null) continue;
