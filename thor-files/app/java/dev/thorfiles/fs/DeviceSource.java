@@ -136,6 +136,7 @@ public final class DeviceSource implements FileSource {
                 try {
                     item = item(base + p.getFileName(), p);
                 } catch (NoSuchFileException e) {
+                    online();
                     continue; // Deleted while the folder was being read.
                 } catch (FileSystemException e) {
                     item = new FileItem(base + p.getFileName(), false, false, -1, -1);
