@@ -2,6 +2,7 @@ package dev.thorfiles.vault;
 
 import dev.thorfiles.Check;
 import dev.thorfiles.Test;
+import dev.thorfiles.fs.FileSink;
 import dev.thorfiles.fs.SourceContract;
 import dev.thorfiles.fs.SourceException.Kind;
 import dev.thorfiles.fs.Stop;
@@ -64,7 +65,7 @@ public class CheckupTest {
     @Test
     public void aFileThatOnlyMissedItsLastStep() throws Exception {
         byte[] data = SourceContract.bytes(100_000, 1);
-        vault.makeFolder("/f");
+        vault.makeFolder("/f", Stop.NEVER);
         disk.set(newName(), take(place(() -> TamperTest.write(vault, "/f/film.mp4", data))));
         again();
         Check.same(0, TamperTest.names(vault, "/f").size());
@@ -106,9 +107,9 @@ public class CheckupTest {
 
     @Test
     public void itsFolderIsGone() throws Exception {
-        vault.makeFolder("/f");
+        vault.makeFolder("/f", Stop.NEVER);
         byte[] file = take(place(() -> TamperTest.write(vault, "/f/a.txt", new byte[] {1})));
-        vault.delete("/f");
+        vault.delete("/f", Stop.NEVER);
         disk.set(newName(), file);
         again();
         Check.same(1, Checkup.tidy(vault, Stop.NEVER));
@@ -160,7 +161,7 @@ public class CheckupTest {
     @Test
     public void aFileThatIsBeingWritten() throws Exception {
         again();
-        try (dev.thorfiles.fs.FileSink out = vault.write("/a", 3, false, Stop.NEVER)) {
+        try (FileSink out = vault.write("/a", 3, false, Stop.NEVER)) {
             out.write(new byte[3]);
             Check.same(0, Checkup.tidy(vault, Stop.NEVER));
             Check.that(check().whole(), "a check doesn't mind it either");
@@ -172,11 +173,11 @@ public class CheckupTest {
     // A folder in two places, as a card can leave it
 
     private String twice() throws Exception {
-        vault.makeFolder("/a");
-        vault.makeFolder("/b");
-        String old = place(() -> vault.makeFolder("/a/x"));
+        vault.makeFolder("/a", Stop.NEVER);
+        vault.makeFolder("/b", Stop.NEVER);
+        String old = place(() -> vault.makeFolder("/a/x", Stop.NEVER));
         TamperTest.write(vault, "/a/x/file", new byte[] {1});
-        String now = place(() -> vault.move("/a/x", "/b/x"));
+        String now = place(() -> vault.move("/a/x", "/b/x", Stop.NEVER));
         disk.set(old, disk.get(now));
         again();
         return old;
@@ -188,10 +189,10 @@ public class CheckupTest {
         Check.same(0, TamperTest.names(vault, "/a").size());
         Check.same(null, vault.stat("/a/x", Stop.NEVER));
         Check.fails(Kind.NOT_FOUND, () -> vault.list("/a/x", i -> { }, Stop.NEVER));
-        Check.fails(Kind.NOT_FOUND, () -> vault.delete("/a/x"));
+        Check.fails(Kind.NOT_FOUND, () -> vault.delete("/a/x", Stop.NEVER));
         Check.same(new byte[] {1}, TamperTest.read(vault, "/b/x/file"));
         FakeDisk before = disk.afterKill();
-        vault.makeFolder("/a/x");
+        vault.makeFolder("/a/x", Stop.NEVER);
         Check.same(0, TamperTest.names(vault, "/a/x").size());
         Check.same(new byte[] {1}, TamperTest.read(vault, "/b/x/file"));
         vault = Vault.open(before, vault.master(), vault.keyFile());
@@ -204,11 +205,11 @@ public class CheckupTest {
     @Test
     public void theOldPlaceOfAFolderNeverComesBack() throws Exception {
         for (Check.Body b : Arrays.<Check.Body>asList(
-                () -> vault.move("/b/x", "/c"),
-                () -> vault.setTime("/b/x", 5),
+                () -> vault.move("/b/x", "/c", Stop.NEVER),
+                () -> vault.setTime("/b/x", 5, Stop.NEVER),
                 () -> {
-                    vault.delete("/b/x/file");
-                    vault.delete("/b/x");
+                    vault.delete("/b/x/file", Stop.NEVER);
+                    vault.delete("/b/x", Stop.NEVER);
                 },
                 () -> {
                     Checkup.Result r = check();
@@ -222,7 +223,7 @@ public class CheckupTest {
             Check.that(!disk.files().contains(old), "it is gone");
             for (int i = 0; i < 40; i++) Check.that(!disk.afterPowerCut(new Random(i)).files().contains(old), "and stays gone");
             for (String n : new String[] {"/c/file", "/c", "/b/x/file", "/b/x", "/a", "/b"}) {
-                if (vault.stat(n, Stop.NEVER) != null) vault.delete(n);
+                if (vault.stat(n, Stop.NEVER) != null) vault.delete(n, Stop.NEVER);
             }
         }
     }
@@ -231,7 +232,7 @@ public class CheckupTest {
 
     @Test
     public void aWholeVault() throws Exception {
-        vault.makeFolder("/a");
+        vault.makeFolder("/a", Stop.NEVER);
         TamperTest.write(vault, "/a/1", new byte[70_000]);
         TamperTest.write(vault, "/2", new byte[0]);
         long[] last = new long[2];
@@ -252,7 +253,7 @@ public class CheckupTest {
 
     @Test
     public void damagedLabelsAreWrittenAgain() throws Exception {
-        String a = place(() -> TamperTest.write(vault, "/a", new byte[] {1})), f = place(() -> vault.makeFolder("/f"));
+        String a = place(() -> TamperTest.write(vault, "/a", new byte[] {1})), f = place(() -> vault.makeFolder("/f", Stop.NEVER));
         for (String p : new String[] {a, f}) {
             for (int at : new int[] {100, 5000}) {
                 byte[] b = disk.get(p);
@@ -272,7 +273,7 @@ public class CheckupTest {
 
     @Test
     public void damagedContentsAreNamed() throws Exception {
-        vault.makeFolder("/f");
+        vault.makeFolder("/f", Stop.NEVER);
         TamperTest.write(vault, "/f/good", SourceContract.bytes(200_000, 1));
         String p = place(() -> TamperTest.write(vault, "/f/bad", SourceContract.bytes(200_000, 2)));
         String q = place(() -> TamperTest.write(vault, "/cut", SourceContract.bytes(10, 2)));
@@ -307,10 +308,10 @@ public class CheckupTest {
 
     @Test
     public void thingsInAWrongPlaceGoBack() throws Exception {
-        vault.makeFolder("/a");
-        vault.makeFolder("/b");
+        vault.makeFolder("/a", Stop.NEVER);
+        vault.makeFolder("/b", Stop.NEVER);
         String x = place(() -> TamperTest.write(vault, "/a/x", new byte[] {1})), y = place(() -> TamperTest.write(vault, "/b/y", new byte[] {2}));
-        String f = place(() -> vault.makeFolder("/b/f"));
+        String f = place(() -> vault.makeFolder("/b/f", Stop.NEVER));
         TamperTest.write(vault, "/b/f/z", new byte[] {3});
         // Somebody mixed up the names of two files and put a folder's file into another one.
         byte[] bx = take(x), by = take(y), bf = take(f);
@@ -333,8 +334,8 @@ public class CheckupTest {
 
     @Test
     public void foldersThatNobodyLeadsTo() throws Exception {
-        String a = place(() -> vault.makeFolder("/a"));
-        vault.makeFolder("/a/b");
+        String a = place(() -> vault.makeFolder("/a", Stop.NEVER));
+        vault.makeFolder("/a/b", Stop.NEVER);
         TamperTest.write(vault, "/a/b/x", new byte[] {1});
         TamperTest.write(vault, "/a/y", new byte[] {2});
         disk.remove(a);
@@ -349,13 +350,13 @@ public class CheckupTest {
 
     @Test
     public void foldersOnlyInsideEachOther() throws Exception {
-        String x = place(() -> vault.makeFolder("/x")), y = place(() -> vault.makeFolder("/y"));
+        String x = place(() -> vault.makeFolder("/x", Stop.NEVER)), y = place(() -> vault.makeFolder("/y", Stop.NEVER));
         TamperTest.write(vault, "/x/1", new byte[] {1});
         TamperTest.write(vault, "/y/2", new byte[] {2});
-        String yInX = place(() -> vault.move("/y", "/x/y"));
+        String yInX = place(() -> vault.move("/y", "/x/y", Stop.NEVER));
         byte[] old = disk.get(yInX);
-        vault.move("/x/y", "/y");
-        String xInY = place(() -> vault.move("/x", "/y/x"));
+        vault.move("/x/y", "/y", Stop.NEVER);
+        String xInY = place(() -> vault.move("/x", "/y/x", Stop.NEVER));
         disk.set(yInX, old);
         disk.remove(y);
         again();
@@ -372,11 +373,11 @@ public class CheckupTest {
 
     @Test
     public void aFolderWhoseContentsAreGone() throws Exception {
-        vault.makeFolder("/a");
-        vault.makeFolder("/a/b");
+        vault.makeFolder("/a", Stop.NEVER);
+        vault.makeFolder("/a/b", Stop.NEVER);
         TamperTest.write(vault, "/a/b/x", new byte[] {1});
         Set<String> before = disk.folders();
-        vault.makeFolder("/c");
+        vault.makeFolder("/c", Stop.NEVER);
         Set<String> c = new TreeSet<>(disk.folders());
         c.removeAll(before);
         disk.remove(c.iterator().next());
@@ -384,7 +385,7 @@ public class CheckupTest {
         Check.fails(Kind.DAMAGED, () -> TamperTest.names(vault, "/c"));
         TamperTest.write(vault, "/c/new", new byte[] {1});
         Check.same(Arrays.asList("new"), TamperTest.names(vault, "/c"), "something can go in at once");
-        vault.delete("/c/new");
+        vault.delete("/c/new", Stop.NEVER);
         disk.remove(c.iterator().next());
         Checkup.Result r = check();
         Check.same(Arrays.asList("/c"), r.gone);

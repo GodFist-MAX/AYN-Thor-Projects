@@ -3,6 +3,7 @@ package dev.thorfiles.vault;
 import dev.thorfiles.Check;
 import dev.thorfiles.Test;
 import dev.thorfiles.fs.SourceException.Kind;
+import dev.thorfiles.fs.Stop;
 
 import java.io.IOException;
 import java.util.Arrays;
@@ -187,8 +188,8 @@ public class KeyFilesTest {
         opens(d, PASSWORD, null);
         Check.that(!Arrays.equals(d.get(Vault.KEY), d.get(Vault.COPY)), "nothing was written");
         Vault v = Vault.open(d, PASSWORD, null);
-        Check.fails(Kind.DENIED, () -> v.makeFolder("/x"));
-        Checkup.Result r = Checkup.run(v, (p, n, of) -> { }, dev.thorfiles.fs.Stop.NEVER);
+        Check.fails(Kind.DENIED, () -> v.makeFolder("/x", Stop.NEVER));
+        Checkup.Result r = Checkup.run(v, (p, n, of) -> { }, Stop.NEVER);
         Check.that(r.stuck != null && !r.whole() && r.damaged.isEmpty(), "the check says that it can't repair: " + r.stuck);
     }
 }

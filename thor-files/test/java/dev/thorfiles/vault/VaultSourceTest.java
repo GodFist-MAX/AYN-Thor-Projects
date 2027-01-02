@@ -3,8 +3,10 @@ package dev.thorfiles.vault;
 import dev.thorfiles.Check;
 import dev.thorfiles.Test;
 import dev.thorfiles.fs.Can;
+import dev.thorfiles.fs.Events;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FileSink;
+import dev.thorfiles.fs.Note;
 import dev.thorfiles.fs.SourceContract;
 import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.SourceException.Kind;
@@ -26,6 +28,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -52,8 +55,8 @@ public class VaultSourceTest {
     @Test
     public void keepsTheContract() throws IOException {
         SourceContract.writing(s, "/");
-        s.makeFolder("/Photos");
-        s.makeFolder("/Photos/2026");
+        s.makeFolder("/Photos", Stop.NEVER);
+        s.makeFolder("/Photos/2026", Stop.NEVER);
         SourceContract.writing(s, "/Photos/2026");
         Check.same("My vault", s.name());
         Check.that(s.can().contains(Can.PRIVATE), "private");
@@ -62,13 +65,14 @@ public class VaultSourceTest {
     @Test
     public void everythingIsThereAfterLockingAndOpening() throws IOException {
         byte[] data = SourceContract.bytes(200_000, 5);
-        s.makeFolder("/Papers");
+        s.makeFolder("/Papers", Stop.NEVER);
         SourceContract.write(s, "/Papers/contract.pdf", data, false);
-        s.setTime("/Papers/contract.pdf", 1_234_567_890_123L);
+        s.setTime("/Papers/contract.pdf", 1_234_567_890_123L, Stop.NEVER);
         s.lock();
         for (Check.Body b : Arrays.<Check.Body>asList(() -> s.stat("/", Stop.NEVER), () -> s.list("/", i -> { }, Stop.NEVER),
-                () -> s.open("/Papers/contract.pdf", Stop.NEVER), () -> s.write("/x", 1, false, Stop.NEVER), () -> s.makeFolder("/x"),
-                () -> s.move("/Papers", "/x"), () -> s.delete("/Papers"), () -> s.setTime("/Papers", 1), () -> s.space("/"))) {
+                () -> s.open("/Papers/contract.pdf", Stop.NEVER), () -> s.write("/x", 1, false, Stop.NEVER),
+                () -> s.makeFolder("/x", Stop.NEVER), () -> s.move("/Papers", "/x", Stop.NEVER), () -> s.delete("/Papers", Stop.NEVER),
+                () -> s.setTime("/Papers", 1, Stop.NEVER), () -> s.space("/", Stop.NEVER))) {
             Check.fails(Kind.LOCKED, b);
         }
         Check.that(!s.unlock("three blue otter".toCharArray(), null), "a wrong password");
@@ -83,8 +87,8 @@ public class VaultSourceTest {
     @Test
     public void opensSomewhereElse() throws IOException {
         byte[] data = SourceContract.bytes(70_000, 6);
-        s.makeFolder("/a");
-        s.makeFolder("/a/empty");
+        s.makeFolder("/a", Stop.NEVER);
+        s.makeFolder("/a/empty", Stop.NEVER);
         SourceContract.write(s, "/a/b.bin", data, false);
         s.lock();
         File other = new File(Check.folder(), "Copied");
@@ -112,9 +116,9 @@ public class VaultSourceTest {
         byte[] line = text.getBytes(StandardCharsets.UTF_8);
         byte[] data = new byte[line.length * 3000];
         for (int i = 0; i < data.length; i++) data[i] = line[i % line.length];
-        s.makeFolder("/Secret island");
+        s.makeFolder("/Secret island", Stop.NEVER);
         SourceContract.write(s, "/Secret island/treasure map.txt", data, false);
-        s.move("/Secret island/treasure map.txt", "/Secret island/old map.txt");
+        s.move("/Secret island/treasure map.txt", "/Secret island/old map.txt", Stop.NEVER);
         s.lock();
         List<File> all = new ArrayList<>();
         collect(folder, all);
@@ -142,36 +146,36 @@ public class VaultSourceTest {
         byte[] data = {1, 2, 3};
         for (String n : names) SourceContract.write(s, "/" + n, data, false);
         Check.same(new HashSet<>(Arrays.asList(names)), SourceContract.list(s, "/").keySet());
-        s.makeFolder("/f");
+        s.makeFolder("/f", Stop.NEVER);
         for (String n : names) {
-            s.move("/" + n, "/f/" + n);
+            s.move("/" + n, "/f/" + n, Stop.NEVER);
             Check.same(data, SourceContract.read(s, "/f/" + n));
         }
-        Check.fails(Kind.BAD_NAME, () -> s.makeFolder("/" + "x".repeat(1025)));
+        Check.fails(Kind.BAD_NAME, () -> s.makeFolder("/" + "x".repeat(1025), Stop.NEVER));
         Check.fails(Kind.BAD_NAME, () -> s.write("/" + "ü".repeat(513), 1, false, Stop.NEVER));
-        Check.fails(Kind.BAD_NAME, () -> s.move("/f", "/half \ud83e"));
+        Check.fails(Kind.BAD_NAME, () -> s.move("/f", "/half \ud83e", Stop.NEVER));
         Check.fails(IllegalArgumentException.class, () -> s.stat("/../x", Stop.NEVER));
         Check.same(1, SourceContract.list(s, "/").size());
     }
 
     @Test
     public void foldersMoveWithWhatIsInThem() throws IOException {
-        s.makeFolder("/a");
-        s.makeFolder("/a/b");
-        s.makeFolder("/c");
+        s.makeFolder("/a", Stop.NEVER);
+        s.makeFolder("/a/b", Stop.NEVER);
+        s.makeFolder("/c", Stop.NEVER);
         SourceContract.write(s, "/a/b/f", new byte[] {7}, false);
-        Check.fails(Kind.UNSUPPORTED, () -> s.move("/a", "/a/b/a"));
-        Check.fails(Kind.UNSUPPORTED, () -> s.move("/a", "/a/x"));
-        s.move("/a", "/c/a");
+        Check.fails(Kind.UNSUPPORTED, () -> s.move("/a", "/a/b/a", Stop.NEVER));
+        Check.fails(Kind.UNSUPPORTED, () -> s.move("/a", "/a/x", Stop.NEVER));
+        s.move("/a", "/c/a", Stop.NEVER);
         Check.same(null, s.stat("/a/b/f", Stop.NEVER));
         Check.same(new byte[] {7}, SourceContract.read(s, "/c/a/b/f"));
-        s.move("/c/a/b", "/b");
+        s.move("/c/a/b", "/b", Stop.NEVER);
         Check.same(new byte[] {7}, SourceContract.read(s, "/b/f"));
         Check.same(0, SourceContract.list(s, "/c/a").size());
-        s.makeFolder("/a");
+        s.makeFolder("/a", Stop.NEVER);
         Check.same(0, SourceContract.list(s, "/a").size(), "a new folder with an old name");
-        Check.fails(Kind.DENIED, () -> s.move("/", "/x"));
-        Check.fails(Kind.DENIED, () -> s.delete("/"));
+        Check.fails(Kind.DENIED, () -> s.move("/", "/x", Stop.NEVER));
+        Check.fails(Kind.DENIED, () -> s.delete("/", Stop.NEVER));
         Check.fails(Kind.UNSUPPORTED, () -> s.open("/a", Stop.NEVER));
         Check.fails(Kind.UNSUPPORTED, () -> s.open("/", Stop.NEVER));
         Check.fails(Kind.NOT_FOUND, () -> s.list("/b/f", i -> { }, Stop.NEVER));
@@ -196,7 +200,7 @@ public class VaultSourceTest {
     @Test(seconds = 300)
     public void tenThousandFiles() throws IOException {
         int n = 10_000;
-        s.makeFolder("/many");
+        s.makeFolder("/many", Stop.NEVER);
         long t0 = System.nanoTime();
         for (int i = 0; i < n; i++) SourceContract.write(s, "/many/" + i, new byte[0], false);
         long t1 = System.nanoTime();
@@ -247,7 +251,7 @@ public class VaultSourceTest {
     public void manyThingsAtOnceAndThenTheLock() throws Exception {
         byte[] data = SourceContract.bytes(300_000, 9);
         for (int i = 0; i < 6; i++) {
-            s.makeFolder("/" + i);
+            s.makeFolder("/" + i, Stop.NEVER);
             SourceContract.write(s, "/" + i + "/f", data, false);
         }
         AtomicReference<Throwable> wrong = new AtomicReference<>();
@@ -258,13 +262,13 @@ public class VaultSourceTest {
             Thread w = new Thread(() -> {
                 try {
                     for (int i = 0; ; i++) {
-                        s.move(at + "/f", at + "/g" + i);
+                        s.move(at + "/f", at + "/g" + i, Stop.NEVER);
                         Check.same(data, SourceContract.read(s, at + "/g" + i));
                         SourceContract.write(s, at + "/h", data, true);
-                        s.setTime(at + "/h", i);
+                        s.setTime(at + "/h", i, Stop.NEVER);
                         Check.same(new HashSet<>(Arrays.asList("g" + i, "h")), SourceContract.list(s, at).keySet());
-                        s.move(at + "/g" + i, at + "/f");
-                        s.delete(at + "/h");
+                        s.move(at + "/g" + i, at + "/f", Stop.NEVER);
+                        s.delete(at + "/h", Stop.NEVER);
                         rounds.incrementAndGet();
                     }
                 } catch (SourceException e) {
@@ -329,23 +333,140 @@ public class VaultSourceTest {
 
     @Test
     public void tellsAboutChanges() throws IOException {
-        s.makeFolder("/a");
+        s.makeFolder("/a", Stop.NEVER);
         AtomicInteger top = new AtomicInteger(), a = new AtomicInteger();
         Closeable w = s.watch("/", top::incrementAndGet);
         s.watch("/a", a::incrementAndGet);
         SourceContract.write(s, "/a/x", new byte[3], false);
         Check.same("0 1", top + " " + a);
-        s.move("/a/x", "/x");
+        s.move("/a/x", "/x", Stop.NEVER);
         Check.same("1 2", top + " " + a);
-        s.move("/x", "/y");
-        s.setTime("/y", 5);
-        s.delete("/y");
+        s.move("/x", "/y", Stop.NEVER);
+        s.setTime("/y", 5, Stop.NEVER);
+        s.delete("/y", Stop.NEVER);
         Check.same("4 2", top + " " + a);
         w.close();
-        s.makeFolder("/b");
+        s.makeFolder("/b", Stop.NEVER);
         Check.same("4 2", top + " " + a);
         s.lock();
-        Check.same("4 3", top + " " + a);
+        Check.that(s.unlock(PASSWORD, null), "opens again");
+        Check.same("4 3", top + " " + a, "its files are back");
+    }
+
+    /** Each lock is told once, and only if there was something to lock. */
+    private List<String> locks() {
+        List<String> all = new CopyOnWriteArrayList<>();
+        Events.listen(new Events.Listener() {
+            @Override
+            public void locked(String source) {
+                all.add(source + (s.isUnlocked() ? " open" : " locked"));
+            }
+        });
+        return all;
+    }
+
+    @Test
+    public void tellsWhenItIsLocked() {
+        List<String> told = locks();
+        s.lock();
+        s.lock();
+        s.lockSoon();
+        s.close();
+        Check.same(Arrays.asList("vault-1 locked"), told);
+    }
+
+    /** A vault that locks itself waits for a long copy. The user's own lock doesn't. */
+    @Test
+    public void staysOpenForLongWork() throws IOException {
+        List<String> told = locks();
+        Closeable one = s.busy(), two = s.busy();
+        s.lockSoon();
+        one.close();
+        one.close();
+        Check.that(s.isUnlocked(), "two.close() is still to come");
+        SourceContract.write(s, "/a", new byte[3], false);
+        two.close();
+        Check.that(!s.isUnlocked(), "the last one is done");
+        Check.same(1, told.size());
+
+        Check.that(s.unlock(PASSWORD, null), "opens again");
+        Closeable three = s.busy();
+        s.lockSoon();
+        s.stay();
+        three.close();
+        Check.that(s.isUnlocked(), "the user came back in time");
+        s.lockSoon();
+        Check.that(!s.isUnlocked(), "nothing to wait for");
+
+        Check.that(s.unlock(PASSWORD, null), "opens again");
+        Closeable four = s.busy();
+        s.lock();
+        Check.fails(Kind.LOCKED, () -> s.stat("/a", Stop.NEVER));
+        // What was locked by hand and opened again doesn't lock itself because of the work from before.
+        Check.that(s.unlock(PASSWORD, null), "opens again");
+        four.close();
+        Check.that(s.isUnlocked(), "still open");
+    }
+
+    @Test
+    public void saysWhatCannotBeRead() throws IOException {
+        AtomicInteger changed = new AtomicInteger(), checks = new AtomicInteger();
+        VaultSource s = new VaultSource("vault-1", folder, v -> checks.incrementAndGet());
+        Check.that(s.unlock(PASSWORD, null), "the password");
+        Closeable listening = s.onNote(changed::incrementAndGet);
+        s.makeFolder("/a", Stop.NEVER);
+        List<File> before = new ArrayList<>();
+        collect(folder, before);
+        SourceContract.write(s, "/a/x", new byte[3], false);
+        SourceContract.write(s, "/a/y", new byte[3], false);
+        List<File> files = new ArrayList<>();
+        collect(folder, files);
+        files.removeAll(before);
+        Check.same(2, files.size());
+        Check.same(2, SourceContract.list(s, "/a").size());
+        Check.same(null, s.note("/a"));
+        Check.same(0, changed.get());
+        for (int i = 0; i < 2; i++) {
+            Files.write(files.get(i).toPath(), new byte[9000]);
+            Check.same(1 - i, SourceContract.list(s, "/a").size());
+            SourceContract.list(s, "/a");
+            Check.same(i + 1, changed.get(), "told once");
+        }
+        Check.same(null, s.note("/"));
+        Note n = s.note("/a");
+        Check.that(n.warning && n.text.startsWith("2 items"), n.text);
+        n.run.run();
+        Check.same(1, checks.get());
+        for (File f : files) Files.delete(f.toPath());
+        SourceContract.list(s, "/a");
+        Check.same(null, s.note("/a"));
+        Check.same(3, changed.get());
+        listening.close();
+    }
+
+    @Test
+    public void filesKeepTheirTime() throws IOException {
+        try (FileSink out = s.write("/a", 3, false, Stop.NEVER)) {
+            out.setTime(1_234_567_890_123L);
+            out.write(new byte[3]);
+            out.commit();
+        }
+        Check.same(1_234_567_890_123L, s.stat("/a", Stop.NEVER).modified);
+        long now = System.currentTimeMillis();
+        SourceContract.write(s, "/b", new byte[3], false);
+        Check.that(Math.abs(s.stat("/b", Stop.NEVER).modified - now) < 5000, "without one it is the present");
+    }
+
+    @Test
+    public void stopsBeforeAChange() throws IOException {
+        SourceContract.write(s, "/a", new byte[3], false);
+        StopSwitch stop = new StopSwitch();
+        stop.stop();
+        for (Check.Body b : Arrays.<Check.Body>asList(() -> s.makeFolder("/b", stop), () -> s.move("/a", "/b", stop),
+                () -> s.delete("/a", stop), () -> s.setTime("/a", 1, stop), () -> s.space("/", stop))) {
+            Check.fails(StoppedException.class, b);
+        }
+        Check.same(Collections.singleton("a"), SourceContract.list(s, "/").keySet());
     }
 
     @Test
@@ -357,7 +478,7 @@ public class VaultSourceTest {
         Check.fails(Kind.OFFLINE, () -> s.list("/", i -> { }, Stop.NEVER));
         Check.fails(Kind.OFFLINE, () -> s.open("/a", Stop.NEVER));
         Check.fails(Kind.OFFLINE, () -> s.write("/b", 1, false, Stop.NEVER));
-        Check.fails(Kind.OFFLINE, () -> s.delete("/a"));
+        Check.fails(Kind.OFFLINE, () -> s.delete("/a", Stop.NEVER));
         s.lock();
         Check.fails(Kind.OFFLINE, () -> s.unlock(PASSWORD, null));
         Check.that(away.renameTo(folder), "back");

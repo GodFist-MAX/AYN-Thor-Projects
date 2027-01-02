@@ -11,6 +11,7 @@ import org.bouncycastle.crypto.generators.Argon2BytesGenerator;
 import org.bouncycastle.crypto.params.Argon2Parameters;
 
 import java.io.ByteArrayOutputStream;
+import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
@@ -142,7 +143,7 @@ public class KnownAnswersTest {
             Id id = Id.random();
             byte[] plain = SourceContract.bytes(size, size);
             try (Disk.Handle h = d.open("f", Disk.Mode.NEW)) {
-                java.io.OutputStream out = new Contents(contentKey).writer(h, id);
+                OutputStream out = new Contents(contentKey).writer(h, id);
                 // In uneven steps, as it comes from a slow source.
                 for (int at = 0, step = 1; at < size; at += step, step = step * 3 + 1) out.write(plain, at, Math.min(step, size - at));
                 out.close();
@@ -193,7 +194,7 @@ public class KnownAnswersTest {
         // VAULT.md: the keys are HKDF of the master key, and a name on the storage is the start of an HMAC.
         FakeDisk d = new FakeDisk();
         Vault v = Vault.create(d, "a password".toCharArray(), new Password.Cost(8192, 1, 1), "");
-        v.makeFolder("/Ünder");
+        v.makeFolder("/Ünder", Stop.NEVER);
         byte[] master = v.master(), vault = v.keyFile().vault;
         byte[] names = Hkdf.computeHkdf("HmacSha256", master, vault, ascii("thor-files vault 1 names"), 32);
         byte[] first = Hkdf.computeHkdf("HmacSha256", master, vault, ascii("thor-files vault 1 first folder"), 16);

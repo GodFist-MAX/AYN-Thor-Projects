@@ -79,7 +79,7 @@ public class TamperTest {
     @Test(seconds = 200)
     public void everySingleByteCounts() throws Exception {
         byte[] data = SourceContract.bytes(2000, 1);
-        vault.makeFolder("/folder");
+        vault.makeFolder("/folder", Stop.NEVER);
         String place = place(() -> write(vault, "/folder/file", data));
         byte[] good = disk.get(place);
         Check.same(8192 + 40 + 2000 + 16, good.length);
@@ -112,7 +112,7 @@ public class TamperTest {
 
     @Test
     public void everySingleByteOfAFolderCounts() throws Exception {
-        String place = place(() -> vault.makeFolder("/folder"));
+        String place = place(() -> vault.makeFolder("/folder", Stop.NEVER));
         write(vault, "/folder/file", new byte[] {5});
         byte[] good = disk.get(place);
         for (int i = 0; i < 4096; i++) {
@@ -234,8 +234,8 @@ public class TamperTest {
     @Test
     public void filesInEachOthersPlace() throws Exception {
         byte[] one = SourceContract.bytes(500, 1), two = SourceContract.bytes(500, 2);
-        vault.makeFolder("/a");
-        vault.makeFolder("/b");
+        vault.makeFolder("/a", Stop.NEVER);
+        vault.makeFolder("/b", Stop.NEVER);
         String x = place(() -> write(vault, "/a/x", one)), y = place(() -> write(vault, "/a/y", two)), z = place(() -> write(vault, "/b/x", two));
         byte[] fx = disk.get(x), fy = disk.get(y), fz = disk.get(z);
 
@@ -261,7 +261,7 @@ public class TamperTest {
 
     @Test
     public void foldersInEachOthersPlace() throws Exception {
-        String a = place(() -> vault.makeFolder("/private")), b = place(() -> vault.makeFolder("/to send"));
+        String a = place(() -> vault.makeFolder("/private", Stop.NEVER)), b = place(() -> vault.makeFolder("/to send", Stop.NEVER));
         write(vault, "/private/x", new byte[] {1});
         write(vault, "/to send/y", new byte[] {2});
         byte[] fa = disk.get(a), fb = disk.get(b);
@@ -289,12 +289,12 @@ public class TamperTest {
     /** Folders that are inside each other can only come from old copies. Whoever walks through them must get to an end. */
     @Test
     public void foldersInsideEachOther() throws Exception {
-        String xTop = place(() -> vault.makeFolder("/x")), yTop = place(() -> vault.makeFolder("/y"));
+        String xTop = place(() -> vault.makeFolder("/x", Stop.NEVER)), yTop = place(() -> vault.makeFolder("/y", Stop.NEVER));
         byte[] x0 = disk.get(xTop);
-        String yInX = place(() -> vault.move("/y", "/x/y"));
+        String yInX = place(() -> vault.move("/y", "/x/y", Stop.NEVER));
         byte[] y1 = disk.get(yInX);
-        vault.move("/x/y", "/y");
-        String xInY = place(() -> vault.move("/x", "/y/x"));
+        vault.move("/x/y", "/y", Stop.NEVER);
+        String xInY = place(() -> vault.move("/x", "/y/x", Stop.NEVER));
         disk.set(yInX, y1);
         disk.set(xTop, x0);
         Vault again = Vault.open(disk, vault.master(), vault.keyFile());
@@ -315,7 +315,7 @@ public class TamperTest {
         write(vault, "/file", new byte[] {2});
         disk.set(place, old);
         Check.same(new byte[] {1}, read(vault, "/file"));
-        vault.move("/file", "/new name");
+        vault.move("/file", "/new name", Stop.NEVER);
         String now = disk.files().stream().filter(f -> f.startsWith("data/")).findFirst().get();
         byte[] moved = disk.get(now);
         disk.remove(now);
@@ -340,7 +340,7 @@ public class TamperTest {
 
     @Test
     public void filesThatAreNotTheVaultsAreLeftAlone() throws Exception {
-        vault.makeFolder("/f");
+        vault.makeFolder("/f", Stop.NEVER);
         write(vault, "/f/a", new byte[] {1});
         String dir = null;
         for (String f : disk.files()) {

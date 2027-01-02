@@ -38,9 +38,9 @@ public class CrashTest {
     public CrashTest() throws IOException {
         FakeDisk d = new FakeDisk();
         Vault v = Vault.create(d, OLD, PasswordTest.QUICK, "");
-        v.makeFolder("/a");
-        v.makeFolder("/a/sub");
-        v.makeFolder("/b");
+        v.makeFolder("/a", Stop.NEVER);
+        v.makeFolder("/a/sub", Stop.NEVER);
+        v.makeFolder("/b", Stop.NEVER);
         file(v, "/a/one", 300, 1);
         file(v, "/a/two", 150_000, 2);
         file(v, "/a/sub/deep", 50, 3);
@@ -53,7 +53,11 @@ public class CrashTest {
     /** With a date of its own, so that a lost one is noticed. */
     private static void file(Vault v, String path, int size, int seed) throws IOException {
         TamperTest.write(v, path, SourceContract.bytes(size, seed));
-        v.setTime(path, seed);
+        v.setTime(path, seed, Stop.NEVER);
+    }
+
+    private static void move(Vault v, String from, String to) throws IOException {
+        v.move(from, to, Stop.NEVER);
     }
 
     /** All paths, with what each of them is. */
@@ -187,38 +191,39 @@ public class CrashTest {
 
     @Test(seconds = 300)
     public void newPlaces() throws IOException {
-        survives("another name", true, v -> v.move("/a/one", "/a/uno"));
-        survives("another folder", true, v -> v.move("/a/two", "/b/two"));
-        survives("another name for a folder", true, v -> v.move("/a", "/c"));
-        survives("another folder for a folder", true, v -> v.move("/a", "/b/a"));
-        survives("one folder up", true, v -> v.move("/a/sub", "/sub"));
+        survives("another name", true, v -> move(v, "/a/one", "/a/uno"));
+        survives("another folder", true, v -> move(v, "/a/two", "/b/two"));
+        survives("another name for a folder", true, v -> move(v, "/a", "/c"));
+        survives("another folder for a folder", true, v -> move(v, "/a", "/b/a"));
+        survives("one folder up", true, v -> move(v, "/a/sub", "/sub"));
         // The label that isn't in use fits the new place already, with an older count.
         survives("back to an earlier place", true, v -> {
-            v.move("/a/one", "/b/uno");
-            v.setTime("/b/uno", 70);
-            v.move("/b/uno", "/a/one");
-            v.move("/a/one", "/b/uno");
-        }, v -> v.move("/b/uno", "/a/one"));
+            move(v, "/a/one", "/b/uno");
+            v.setTime("/b/uno", 70, Stop.NEVER);
+            move(v, "/b/uno", "/a/one");
+            move(v, "/a/one", "/b/uno");
+        }, v -> move(v, "/b/uno", "/a/one"));
     }
 
     @Test(seconds = 300)
     public void foldersAndDates() throws IOException {
-        survives("a new folder", true, v -> v.makeFolder("/b/new"));
-        survives("another date", true, v -> v.setTime("/a/two", 77));
-        survives("another date after another name", true, v -> v.move("/a/two", "/b/two"), v -> v.setTime("/b/two", 77));
+        survives("a new folder", true, v -> v.makeFolder("/b/new", Stop.NEVER));
+        survives("another date", true, v -> v.setTime("/a/two", 77, Stop.NEVER));
+        survives("another date after another name", true, v -> move(v, "/a/two", "/b/two"), v -> v.setTime("/b/two", 77, Stop.NEVER));
     }
 
     /** Nobody waits until a deleted file is gone for good, so a power cut can bring it back. */
     @Test(seconds = 300)
     public void deleting() throws IOException {
-        survives("a deleted file", false, v -> v.delete("/a/one"));
-        survives("a deleted folder", true, v -> v.delete("/b"));
+        survives("a deleted file", false, v -> v.delete("/a/one", Stop.NEVER));
+        survives("a deleted folder", true, v -> v.delete("/b", Stop.NEVER));
     }
 
     /** A card can lose a while later that a finished file's first name was taken away. The file must not come back by it. */
     @Test(seconds = 300)
     public void theFirstNameOfAFileStaysGone() throws IOException {
-        for (Act act : new Act[] {v -> v.move("/b/x", "/y"), v -> v.delete("/b/x"), v -> TamperTest.write(v, "/b/x", new byte[2])}) {
+        Act[] acts = {v -> move(v, "/b/x", "/y"), v -> v.delete("/b/x", Stop.NEVER), v -> TamperTest.write(v, "/b/x", new byte[2])};
+        for (Act act : acts) {
             FakeDisk d = base.afterKill(true);
             Vault v = Vault.open(d, master, known);
             TamperTest.write(v, "/b/x", new byte[1]);
@@ -372,13 +377,13 @@ public class CrashTest {
             if (now.containsKey(to)) return now;
             then.put(to, "folder");
             log.add("new folder " + to);
-            act = x -> x.makeFolder(to);
+            act = x -> x.makeFolder(to, Stop.NEVER);
         } else if (what == 2) {
             String from = some(files, r);
             if (now.containsKey(to)) return now;
             then.put(to, then.remove(from));
             log.add("move " + from + " " + to);
-            act = x -> x.move(from, to);
+            act = x -> x.move(from, to, Stop.NEVER);
         } else if (what == 3) {
             String from = some(folders, r);
             if (from.equals("/") || now.containsKey(to) || (to + "/").startsWith(from + "/")) return now;
@@ -388,25 +393,25 @@ public class CrashTest {
                 then.put(to + path.substring(from.length()), is);
             });
             log.add("move " + from + " " + to);
-            act = x -> x.move(from, to);
+            act = x -> x.move(from, to, Stop.NEVER);
         } else if (what == 4) {
             String path = some(files, r);
             // Until somebody waits for the folder, a power cut brings it back.
             deleted.add(then.remove(path));
             log.add("delete " + path + " = " + now.get(path));
-            act = x -> x.delete(path);
+            act = x -> x.delete(path, Stop.NEVER);
         } else if (what == 5) {
             String path = some(folders, r);
             if (path.equals("/") || now.keySet().stream().anyMatch(p -> p.startsWith(path + "/"))) return now;
             then.remove(path);
             log.add("delete " + path + " = " + now.get(path));
-            act = x -> x.delete(path);
+            act = x -> x.delete(path, Stop.NEVER);
         } else {
             String path = some(files, r), is = now.get(path);
             int date = next[0]++;
             then.put(path, is.substring(0, is.lastIndexOf(' ') + 1) + date);
             log.add("date " + path + " = " + date);
-            act = x -> x.setTime(path, date);
+            act = x -> x.setTime(path, date, Stop.NEVER);
         }
         try {
             act.on(v);

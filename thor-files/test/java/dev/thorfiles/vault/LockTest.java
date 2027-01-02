@@ -5,6 +5,7 @@ import dev.thorfiles.Test;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FileSink;
 import dev.thorfiles.fs.SourceContract;
+import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.SourceException.Kind;
 import dev.thorfiles.fs.Stop;
 import dev.thorfiles.fs.StopSwitch;
@@ -25,7 +26,7 @@ public class LockTest {
     private final byte[] data = SourceContract.bytes(200_000, 1);
 
     public LockTest() throws IOException {
-        vault.makeFolder("/f");
+        vault.makeFolder("/f", Stop.NEVER);
         TamperTest.write(vault, "/f/a", data);
     }
 
@@ -37,8 +38,9 @@ public class LockTest {
         int steps = disk.steps();
         for (Check.Body b : Arrays.<Check.Body>asList(
                 () -> vault.stat("/f/a", Stop.NEVER), () -> vault.list("/f", i -> { }, Stop.NEVER), () -> vault.open("/f/a", Stop.NEVER),
-                () -> vault.write("/f/b", 1, false, Stop.NEVER), () -> vault.makeFolder("/g"), () -> vault.move("/f", "/g"),
-                () -> vault.delete("/f/a"), () -> vault.setTime("/f/a", 1), vault::master,
+                () -> vault.write("/f/b", 1, false, Stop.NEVER), () -> vault.makeFolder("/g", Stop.NEVER),
+                () -> vault.move("/f", "/g", Stop.NEVER), () -> vault.delete("/f/a", Stop.NEVER),
+                () -> vault.setTime("/f/a", 1, Stop.NEVER), vault::master,
                 () -> vault.changePassword("x".toCharArray(), PasswordTest.QUICK), () -> Checkup.run(vault, (p, n, of) -> { }, Stop.NEVER))) {
             Check.fails(Kind.LOCKED, b);
         }
@@ -97,7 +99,7 @@ public class LockTest {
             while (two.read(b) > 0) Thread.sleep(1);
             Check.same(data, b.array(), "it was faster than the lock");
         } catch (IOException e) {
-            Check.same(Kind.LOCKED, ((dev.thorfiles.fs.SourceException) e).kind);
+            Check.same(Kind.LOCKED, ((SourceException) e).kind);
         } catch (InterruptedException e) {
             throw new IllegalStateException(e);
         }

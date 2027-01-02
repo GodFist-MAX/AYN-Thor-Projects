@@ -398,7 +398,7 @@ final class Vault implements Closeable {
     }
 
     /**
-     * For before something leaves its place. If its name in "new" came back later, it would look like a file that only
+     * For before a file is deleted or replaced. If its name in "new" came back later, it would look like a file that only
      * missed its last step.
      */
     private void settle() throws IOException {
@@ -409,11 +409,11 @@ final class Vault implements Closeable {
     private final class Sink extends FileSink {
         private final String path, name, temp = newName();
         private final Id folder, id = Id.random();
-        private final long size, started = System.currentTimeMillis();
+        private final long size;
         private final boolean replace;
         private final Held file;
         private final OutputStream sealed;
-        private long written;
+        private long written, modified = System.currentTimeMillis();
         private boolean broken, done;
 
         Sink(String path, Id folder, long size, boolean replace, Stop stop) throws IOException {
@@ -429,6 +429,11 @@ final class Vault implements Closeable {
                 close();
                 throw e;
             }
+        }
+
+        @Override
+        public void setTime(long time) {
+            modified = time;
         }
 
         @Override
@@ -459,7 +464,7 @@ final class Vault implements Closeable {
                         + (size < 0 ? "?" : size) + " bytes.");
             }
             sealed.close();
-            byte[] label = with(looking, () -> new Label(false, 1, started, id, folder, name).seal(labelKey));
+            byte[] label = with(looking, () -> new Label(false, 1, modified, id, folder, name).seal(labelKey));
             file.write(ByteBuffer.wrap(label), 0);
             file.write(ByteBuffer.wrap(label), Label.SIZE);
             file.sync();
@@ -483,7 +488,8 @@ final class Vault implements Closeable {
         }
     }
 
-    void makeFolder(String path) throws IOException {
+    void makeFolder(String path, Stop stop) throws IOException {
+        stop.check();
         if (path.equals("/")) throw exists(path);
         with(changing, () -> {
             Id in = folder(FilePath.parent(path));
@@ -522,7 +528,8 @@ final class Vault implements Closeable {
         }
     }
 
-    void move(String from, String to) throws IOException {
+    void move(String from, String to, Stop stop) throws IOException {
+        stop.check();
         if (from.equals("/")) throw new SourceException(Kind.DENIED, "The vault itself can't be moved from inside.");
         if (from.equals(to)) return;
         if (to.equals("/")) throw exists(to);
@@ -548,7 +555,6 @@ final class Vault implements Closeable {
     /** Writes the label that isn't in use for the new place, then moves the file there. Until then the old one counts. */
     void rename(String from, Labels l, Label label, Id folder, String name) throws IOException {
         String to = place(folder, name);
-        settle();
         label(from, new Label(label.isFolder, l.count() + 1, label.modified, label.id, folder, name), l.unused(label));
         disk.move(from, to);
         folders.remove(from);
@@ -556,7 +562,8 @@ final class Vault implements Closeable {
         if (!parent(from).equals(parent(to))) disk.sync(parent(from));
     }
 
-    void delete(String path) throws IOException {
+    void delete(String path, Stop stop) throws IOException {
+        stop.check();
         if (path.equals("/")) throw new SourceException(Kind.DENIED, "The vault itself can't be deleted from inside.");
         with(changing, () -> {
             String place = place(path);
@@ -581,7 +588,8 @@ final class Vault implements Closeable {
         });
     }
 
-    void setTime(String path, long modified) throws IOException {
+    void setTime(String path, long modified, Stop stop) throws IOException {
+        stop.check();
         if (path.equals("/")) return;
         with(changing, () -> {
             String place = place(path);
