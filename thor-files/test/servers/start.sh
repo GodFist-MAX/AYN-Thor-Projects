@@ -250,7 +250,9 @@ DAV='Alias /dav/ /data/
     Require all granted
   </Directory>
   DavMinTimeout 60
-  LimitXMLRequestBody 0'
+  LimitXMLRequestBody 0
+  # Newer versions stop at 1 GB by themselves.
+  LimitRequestBody 0'
 cat > /etc/apache2/sites-enabled/dav.conf <<CONF
 ServerName $HOST
 DavLockDB /var/lock/apache2/DavLock

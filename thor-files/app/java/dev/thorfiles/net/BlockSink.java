@@ -1,6 +1,8 @@
 package dev.thorfiles.net;
 
 import dev.thorfiles.fs.FileSink;
+import dev.thorfiles.fs.SourceException;
+import dev.thorfiles.fs.SourceException.Kind;
 import dev.thorfiles.fs.Stop;
 import java.io.Closeable;
 import java.io.IOException;
@@ -64,6 +66,8 @@ final class BlockSink extends FileSink {
     private long confirmed;
     private long time = -1;
     private boolean ended;
+    /** The last break of the connection. */
+    private IOException broke;
 
     /**
      * @param size how much will come, or -1
@@ -129,7 +133,6 @@ final class BlockSink extends FileSink {
 
     /** Sends what waits, and goes on when at most this many pieces are unconfirmed. */
     private void settle(int leave, boolean finish) throws IOException {
-        IOException broke = null;
         for (int tries = 0;;) {
             stop.check();
             try {
@@ -142,14 +145,13 @@ final class BlockSink extends FileSink {
                     confirmed = s.at + s.length;
                     free.add(s.bytes);
                     tries = 0;
-                    broke = null;
                 }
                 if (finish) door.finish(feed, count, time);
                 return;
             } catch (IOException e) {
                 IOException known = door.explain(e);
                 // Not every server lets an upload go on in the middle. The break is the reason then.
-                if (!Wire.lost(known)) throw broke != null ? broke : known;
+                if (!Wire.lost(known)) throw broke != null && SourceException.kind(known) == Kind.UNSUPPORTED ? broke : known;
                 if (++tries >= TRIES) throw known;
                 broke = known;
                 for (Sent s : sent) {
