@@ -119,6 +119,13 @@ public abstract class Screen {
     protected void covered(boolean now) {
     }
 
+    /**
+     * Which of its two containers can be seen from now on. The others lie under a screen that uses only one display. Without
+     * a second container, it is false for that.
+     */
+    protected void seen(boolean first, boolean second) {
+    }
+
     /** It is gone for good, and its views are too. Stop what still runs, and keep nothing from a source that was locked. */
     protected void closed() {
     }

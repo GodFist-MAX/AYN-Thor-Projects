@@ -23,6 +23,8 @@ public class Row extends Drawn {
     private Bitmap picture;
     private BitmapShader shader;
     private boolean solid, marked, compact;
+    /** The height was given, as in a list, and doesn't follow the texts. */
+    private boolean fixed;
     private int iconSize = 40;
     private double part = -2;
 
@@ -207,13 +209,13 @@ public class Row extends Drawn {
     @Override
     protected void onMeasure(int w, int h) {
         int width = MeasureSpec.getMode(w) == MeasureSpec.UNSPECIFIED ? k.dp(320) : MeasureSpec.getSize(w);
-        boolean fixed = MeasureSpec.getMode(h) == MeasureSpec.EXACTLY;
+        fixed = MeasureSpec.getMode(h) == MeasureSpec.EXACTLY;
         title.most(fixed ? 2 : 6);
-        note.most(fixed ? 1 : 12);
         if (fixed) {
             setMeasuredDimension(width, MeasureSpec.getSize(h));
             return;
         }
+        note.most(12);
         int room = textRight(width) - textLeft();
         title.fit(room);
         note.fit(room);
@@ -235,9 +237,10 @@ public class Row extends Drawn {
 
         int room = Math.max(1, right - left);
         title.fit(room);
-        // A name of two lines and its second line have to share the height of a normal row.
-        note.fit(room);
         float bar = part >= 0 ? k.dp(11) : 0;
+        // A name of two lines leaves room for one more. After a short name, the note can have two.
+        if (fixed) note.most(title.height() + 2 * note.lineHeight() + bar <= h ? 2 : 1);
+        note.fit(room);
         float all = title.height() + note.height() + bar, y = (h - all) / 2;
         title.draw(c, left, y, usable ? look.text : look.dim);
         y += title.height();
