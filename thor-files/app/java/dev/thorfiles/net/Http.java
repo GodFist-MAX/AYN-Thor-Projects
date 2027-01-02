@@ -229,7 +229,7 @@ final class Http implements Pool.Maker<Http.Line>, Closeable {
     private final Server server;
     private final Logins logins;
     private final boolean safe;
-    private final Pool<Line> pool = new Pool<>(6, this);
+    final Pool<Line> pool = new Pool<>(6, this);
     private final SecureRandom random = new SecureRandom();
     /** Whether the server tells before an upload that it wants the file. */
     private volatile boolean tells = true;
@@ -590,7 +590,7 @@ final class Http implements Pool.Maker<Http.Line>, Closeable {
     /** @param size -1: not known, then the body goes out in chunks */
     Upload upload(Request r, long size, Stop stop) throws IOException {
         for (int n = 0;; n++) {
-            Line line = pool.take(stop);
+            Line line = pool.takeToWrite(stop);
             boolean old = line.used;
             Upload up = new Upload(line, r.method, size, stop);
             boolean good = false;
@@ -676,6 +676,7 @@ final class Http implements Pool.Maker<Http.Line>, Closeable {
                 line.out.write(b, from, length);
                 if (size < 0) line.out.write("\r\n".getBytes(StandardCharsets.US_ASCII));
                 count += length;
+                pool.moved();
             } catch (IOException e) {
                 why();
                 throw Wire.explain(server, e, stop);

@@ -90,6 +90,7 @@ final class NetContract {
             c.times();
             c.anywhere();
             c.together();
+            c.inside();
             c.stopping();
             if (proxy != null) {
                 c.broken();
@@ -105,6 +106,18 @@ final class NetContract {
                 if (good) throw e;
             }
             c.s.close();
+        }
+    }
+
+    /** @param inside whether the server takes two connections, which a copy inside it needs */
+    static void fewConnections(FileSource s, boolean inside) throws Exception {
+        NetContract c = new NetContract(through -> s, null, "", new Limits());
+        s.makeFolder(c.top, Stop.NEVER);
+        try {
+            c.together();
+            if (inside) c.inside();
+        } finally {
+            clear(s, c.top, c.limits);
         }
     }
 
@@ -249,6 +262,57 @@ final class NetContract {
         }
         for (Thread t : threads) t.join();
         if (bad.get() != null) throw new AssertionError(bad.get());
+    }
+
+    /**
+     * Copies inside a server, several at a time, as if it couldn't do that by itself. Each one reads and writes at once
+     * and looks something up meanwhile. Where a server takes few connections, they must not wait for each other.
+     */
+    private void inside() throws Exception {
+        String from = top + "/inside", to = top + "/copies";
+        byte[] small = SourceContract.bytes(200_000, 10), big = SourceContract.bytes(20_000_000, 11);
+        s.makeFolder(from, Stop.NEVER);
+        s.makeFolder(to, Stop.NEVER);
+        write(s, from + "/big", big, false);
+        for (int i = 0; i < 12; i++) write(s, from + "/" + i, small, false);
+        List<Thread> threads = new ArrayList<>();
+        AtomicReference<Throwable> bad = new AtomicReference<>();
+        long start = System.nanoTime();
+        for (int i = 0; i < 5; i++) {
+            int first = i;
+            Thread t = new Thread(() -> {
+                try {
+                    if (first == 4) copy(from + "/big", to + "/big");
+                    else for (int n = first; n < 12; n += 4) copy(from + "/" + n, to + "/" + n);
+                } catch (Throwable e) {
+                    bad.set(e);
+                }
+            });
+            t.start();
+            threads.add(t);
+        }
+        for (Thread t : threads) t.join();
+        if (bad.get() != null) throw new AssertionError(bad.get());
+        long took = (System.nanoTime() - start) / 1_000_000;
+        that(took < 20_000, "The copies took " + took + " ms");
+        that(Arrays.equals(big, SourceContract.read(s, to + "/big")), "the big copy");
+        for (int i = 0; i < 12; i++) that(Arrays.equals(small, SourceContract.read(s, to + "/" + i)), "copy " + i);
+    }
+
+    private void copy(String from, String to) throws IOException {
+        ByteBuffer b = ByteBuffer.allocate(64 * 1024);
+        try (SeekableByteChannel in = s.open(from, Stop.NEVER)) {
+            // The one starts to read before it writes, the other the other way round.
+            if (from.hashCode() % 2 == 0) in.read(b);
+            try (FileSink out = s.write(to, in.size(), false, Stop.NEVER)) {
+                do {
+                    out.write(b.array(), 0, b.position());
+                    b.clear();
+                } while (in.read(b) >= 0);
+                that(s.stat(from, Stop.NEVER) != null, "the original");
+                out.commit();
+            }
+        }
     }
 
     private void times() throws IOException {

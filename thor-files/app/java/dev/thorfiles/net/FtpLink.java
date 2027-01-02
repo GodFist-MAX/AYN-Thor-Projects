@@ -59,6 +59,7 @@ final class FtpLink implements Closeable {
     private static final int LINES = 2_000;
     private static final Pattern EPSV = Pattern.compile("\\((.)\\1\\1(\\d{1,5})\\1\\)");
     private static final Pattern PASV = Pattern.compile("\\d+,\\d+,\\d+,\\d+,(\\d{1,3}),(\\d{1,3})");
+    private static final Pattern TOO_MANY = Pattern.compile("(too many|maximum number of( allowed)?) (connections|clients|users|hosts|sessions)", Pattern.CASE_INSENSITIVE);
 
     private final Server server;
     private final FtpSource owner;
@@ -135,7 +136,7 @@ final class FtpLink implements Closeable {
         open = true;
         Reply r = reply();
         while (r.code >= 100 && r.code < 200) r = reply();
-        if (r.code == 421) throw new Pool.Full("The server takes no more connections at the moment.");
+        if (r.code == 421) throw new Pool.Full();
         if (!r.good()) throw new SourceException(Kind.OFFLINE, "The server refused the connection: " + r.words());
     }
 
@@ -148,7 +149,8 @@ final class FtpLink implements Closeable {
             r = ask("USER anonymous");
             if (r.code == 331) r = ask("PASS anonymous@example.com");
         }
-        if (r.code == 421) throw new Pool.Full("The server takes no more connections at the moment.");
+        // ProFTPD counts the connections of an account, and says so only now. A password that works elsewhere is right.
+        if (r.code == 421 || !r.good() && (TOO_MANY.matcher(r.text).find() || owner.signedIn())) throw new Pool.Full();
         if (!r.good()) {
             if (server.hasAccount()) throw Question.password(server, true);
             throw new SourceException(Kind.SIGN_IN, "This server lets nobody in without an account.");

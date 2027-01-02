@@ -93,6 +93,11 @@ public final class FtpSource extends NetSource implements Pool.Maker<FtpLink> {
         return link.alive();
     }
 
+    /** Whether another connection is signed in, so that the password is right. */
+    boolean signedIn() {
+        return pool.some();
+    }
+
     /** @param again the call changes nothing, so that it can run once more if the connection breaks */
     private <T> T with(Stop stop, boolean again, Job<T> job) throws IOException {
         for (int n = 0;; n++) {
@@ -356,14 +361,16 @@ public final class FtpSource extends NetSource implements Pool.Maker<FtpLink> {
         String p = clean(path);
         FileItem first = with(stop, true, link -> content(link, p));
         return new StreamChannel(new StreamChannel.Feed() {
+            private boolean begun;
+
             @Override
             public StreamChannel.Part from(long position, boolean jumped) throws IOException {
                 FtpLink link = pool.take(stop);
                 boolean done = false;
                 try (Wire.Hold hold = new Wire.Hold(stop, link::cut)) {
-                    if (jumped && !NetSource.same(first, content(link, p))) throw changed(p);
+                    if ((begun || jumped) && !NetSource.same(first, content(link, p))) throw changed(p);
                     Socket data = link.transfer(position, "RETR", p);
-                    done = true;
+                    begun = done = true;
                     return new Download(link, data.getInputStream(), position, first.size);
                 } finally {
                     if (!done) back(link);
@@ -379,7 +386,7 @@ public final class FtpSource extends NetSource implements Pool.Maker<FtpLink> {
             public IOException explain(IOException e) {
                 return FtpSource.this.explain(e, stop);
             }
-        }, first.size, stop);
+        }, pool, first.size, stop);
     }
 
     private final class Download extends StreamChannel.Part {
@@ -416,7 +423,7 @@ public final class FtpSource extends NetSource implements Pool.Maker<FtpLink> {
         String p = clean(path);
         FileItem there = stat(p, stop);
         if (there != null && (!replace || there.folder)) throw exists(p);
-        FtpLink link = pool.take(stop);
+        FtpLink link = pool.takeToWrite(stop);
         boolean done = false;
         try (Wire.Hold hold = new Wire.Hold(stop, link::cut)) {
             String part = FilePath.join(FilePath.parent(p), FileSink.partName());
@@ -474,6 +481,7 @@ public final class FtpSource extends NetSource implements Pool.Maker<FtpLink> {
             try {
                 out.write(b, from, length);
                 count += length;
+                pool.moved();
             } catch (IOException e) {
                 throw why(e);
             } finally {

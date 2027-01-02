@@ -11,9 +11,9 @@ import java.nio.channels.ClosedChannelException;
 import java.nio.channels.NonWritableChannelException;
 import java.nio.channels.SeekableByteChannel;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Reads a file of a server that only sends streams (FTP, HTTP) as if it were a local file. Goes on with the same
@@ -23,7 +23,8 @@ import java.util.concurrent.TimeoutException;
 final class StreamChannel implements SeekableByteChannel {
     interface Feed {
         /**
-         * Starts to send at this position. It may end before the file does; then the next part is asked for.
+         * Starts to send at this position. It may end before the file does; then the next part is asked for. Fails if the
+         * file isn't the one any more that the first part came from.
          *
          * @param jumped the reader came from somewhere else, so it may not want much
          */
@@ -61,11 +62,17 @@ final class StreamChannel implements SeekableByteChannel {
     private static final int BUFFER = 64 * 1024;
     /** Reading this much and throwing it away is faster than starting again. */
     private static final int SKIP = 256 * 1024;
+    /** A reader that does nothing for so long gives its connection back. */
     private static final int REST = 10_000;
+    /** The same when somebody else waits for one. */
+    private static final int SHORT_REST = 100;
+    /** And a busy one goes on over the next free connection after this time. */
+    private static final int TURN = 500;
     private static final int LEAVE = 200;
     private static final int TRIES = 4;
 
     private final Feed feed;
+    private final Pool<?> pool;
     private final Stop stop;
     private final Wire.Hold hold;
     private final long size;
@@ -75,14 +82,17 @@ final class StreamChannel implements SeekableByteChannel {
     private long position;
     private volatile Part part;
     private long partAt;
+    private long partSince;
     private long lastEnd;
-    private ScheduledFuture<?> rest;
+    private final AtomicBoolean watched = new AtomicBoolean();
+    private volatile long lastRead;
     private volatile boolean reading;
     private volatile boolean closed;
 
     /** @param size -1 if the server doesn't say */
-    StreamChannel(Feed feed, long size, Stop stop) {
+    StreamChannel(Feed feed, Pool<?> pool, long size, Stop stop) {
         this.feed = feed;
+        this.pool = pool;
         this.size = size;
         this.stop = stop;
         hold = new Wire.Hold(stop, this::cut);
@@ -96,7 +106,6 @@ final class StreamChannel implements SeekableByteChannel {
         int ready = buffered(to);
         if (ready > 0) return ready;
         int tries = 0;
-        if (rest != null) rest.cancel(false);
         reading = true;
         try {
             while (true) {
@@ -113,8 +122,10 @@ final class StreamChannel implements SeekableByteChannel {
                 }
             }
         } finally {
+            lastRead = System.nanoTime();
             reading = false;
-            if (part != null) rest = Pool.CLOCK.schedule(this::rest, REST, TimeUnit.MILLISECONDS);
+            pool.moved();
+            if (part != null && pool.wanted() && lastRead - partSince > TURN * 1_000_000L) leave();
         }
     }
 
@@ -133,7 +144,9 @@ final class StreamChannel implements SeekableByteChannel {
         if (part == null) {
             Part p = feed.from(position, position != lastEnd);
             partAt = p.start;
+            partSince = System.nanoTime();
             part = p;
+            watch();
             if (closed || stop.stopped()) {
                 leave();
                 throw new ClosedChannelException();
@@ -197,8 +210,25 @@ final class StreamChannel implements SeekableByteChannel {
         }
     }
 
+    private void watch() {
+        if (watched.compareAndSet(false, true)) Pool.CLOCK.schedule(this::look, SHORT_REST, TimeUnit.MILLISECONDS);
+    }
+
+    /** Runs on the clock, which must not wait for a read that is going on. */
+    private void look() {
+        watched.set(false);
+        if (part == null) return;
+        if (!rested()) watch();
+        else Wire.WORK.execute(this::rest);
+    }
+
+    private boolean rested() {
+        return !reading && (System.nanoTime() - lastRead) / 1_000_000 >= (pool.wanted() ? SHORT_REST : REST);
+    }
+
     private synchronized void rest() {
-        leave();
+        if (rested()) leave();
+        else if (part != null) watch();
     }
 
     private void cut() {

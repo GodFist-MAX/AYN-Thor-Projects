@@ -30,8 +30,8 @@ if [ "${1:-}" = stop ]; then
 fi
 docker build -q -t "$NAME" . >/dev/null
 docker run -d --name "$NAME" --cap-add SYS_NICE --cap-add DAC_READ_SEARCH --cap-add SYS_PTRACE \
-  -p 2121-2123:2121-2123 -p 2131-2134:2131-2134 -p 2141:2141 -p 2222-2225:2222-2225 -p 4445-4449:4445-4449 \
-  -p 8081-8083:8081-8083 -p 8444:8444 -p 30000-30139:30000-30139 "$NAME" >/dev/null
+  -p 2121-2125:2121-2125 -p 2131-2135:2131-2135 -p 2141:2141 -p 2222-2225:2222-2225 -p 4445-4449:4445-4449 \
+  -p 8081-8083:8081-8083 -p 8444:8444 -p 30000-30169:30000-30169 "$NAME" >/dev/null
 for i in $(seq 60); do
   if docker logs "$NAME" 2>&1 | grep -q '^ready$'; then echo "The test servers run."; exit 0; fi
   sleep 1

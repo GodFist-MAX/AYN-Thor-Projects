@@ -36,7 +36,7 @@ if [ ! -f server.pem ]; then
   chmod 600 server.key server.pem
 fi
 
-# --- FTP: vsftpd on 2121 (plain), 2122 (TLS), 2123 (TLS from the start)
+# --- FTP: vsftpd on 2121 (plain), 2122 (TLS), 2123 (TLS from the start), 2124 and 2125 (only two connections, only one)
 vsftpd_conf() {
   cat > "/etc/vsftpd-$1.conf" <<CONF
 listen=YES
@@ -53,7 +53,7 @@ pam_service_name=vsftpd
 pasv_min_port=$2
 pasv_max_port=$3
 seccomp_sandbox=NO
-max_per_ip=0
+max_per_ip=${5:-0}
 $4
 CONF
   vsftpd "/etc/vsftpd-$1.conf" &
@@ -63,8 +63,10 @@ vsftpd_conf 2121 30000 30019 ""
 vsftpd_conf 2122 30020 30039 "$TLS"
 vsftpd_conf 2123 30040 30059 "$TLS
 implicit_ssl=YES"
+vsftpd_conf 2124 30142 30150 "" 2
+vsftpd_conf 2125 30151 30159 "" 1
 
-# --- FTP: ProFTPD on 2131 (plain), 2132 (TLS), 2133 (only TLS 1.3)
+# --- FTP: ProFTPD on 2131 (plain), 2132 (TLS), 2133 (only TLS 1.3), 2135 (the same with two connections at most)
 /opt/proftpd/usr/sbin/ftpasswd --help >/dev/null 2>&1 || true
 HASH=$(openssl passwd -6 "$PASS")
 HASH2=$(openssl passwd -6 "$ANNA")
@@ -107,6 +109,9 @@ proftpd_conf 2132 30080 30099 "$PTLS
 TLSProtocol TLSv1.2 TLSv1.3"
 proftpd_conf 2133 30100 30119 "$PTLS
 TLSProtocol TLSv1.3"
+proftpd_conf 2135 30160 30169 "$PTLS
+TLSProtocol TLSv1.3
+MaxClientsPerUser 2"
 
 # --- FTP: Pure-FTPd on 2141 (TLS possible)
 mkdir -p /etc/pure-ftpd

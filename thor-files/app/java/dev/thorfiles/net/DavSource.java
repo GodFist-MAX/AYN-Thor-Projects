@@ -253,7 +253,7 @@ public final class DavSource extends NetSource {
         DavAnswer.Entry e = entry(p, ASK, stop);
         if (e == null) throw missing(p);
         if (e.folder) throw isFolder(p);
-        return new StreamChannel(new Reader(p, item(p, e), stop), e.size, stop);
+        return new StreamChannel(new Reader(p, item(p, e), stop), http.pool, e.size, stop);
     }
 
     private final class Reader implements StreamChannel.Feed {
@@ -261,6 +261,7 @@ public final class DavSource extends NetSource {
         private final FileItem first;
         private final Stop stop;
         private String tag;
+        private boolean begun;
         private long step = -1;
 
         Reader(String path, FileItem first, Stop stop) {
@@ -271,6 +272,7 @@ public final class DavSource extends NetSource {
 
         @Override
         public StreamChannel.Part from(long position, boolean jumped) throws IOException {
+            if (begun) same();
             if (jumped && first.size > 0) step = STEP;
             else if (step > 0) step = Math.min(MOST, step * 2);
             long end = step > 0 ? Math.min(first.size, position + step) : first.size;
@@ -280,7 +282,7 @@ public final class DavSource extends NetSource {
             boolean good = false;
             try {
                 StreamChannel.Part part = part(a, position, end);
-                good = true;
+                begun = good = true;
                 return part;
             } finally {
                 if (!good) a.close();

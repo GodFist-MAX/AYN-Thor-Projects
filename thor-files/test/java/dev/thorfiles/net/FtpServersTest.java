@@ -9,7 +9,10 @@ import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.SourceContract;
 import dev.thorfiles.fs.SourceException.Kind;
 import dev.thorfiles.fs.Stop;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 /** FTP with and without TLS, against vsftpd, ProFTPD and Pure-FTPd. */
 public final class FtpServersTest {
@@ -101,6 +104,16 @@ public final class FtpServersTest {
         tls(2141, Server.Safety.TLS, NetContract.Limits.names("\\", "\\"));
     }
 
+    @Test(seconds = 120)
+    public void fewConnections() throws Exception {
+        for (int port : new int[] {2124, 2125, 2135}) {
+            if (!Servers.there(port)) return;
+            try (FtpSource s = source(port == 2135 ? trusted(port, Server.Safety.TLS) : server(port, Server.Safety.NONE))) {
+                NetContract.fewConnections(s, port != 2125);
+            }
+        }
+    }
+
     @Test
     public void nothingConnectsBeforeTheQuestionAboutProtection() throws Exception {
         if (!Servers.there(2121)) return;
@@ -136,6 +149,19 @@ public final class FtpServersTest {
         }
         try (FtpSource s = new FtpSource(server, Servers.logins(null, null, null))) {
             Servers.asks(Question.Ask.PASSWORD, () -> s.stat("/", Stop.NEVER));
+        }
+    }
+
+    /** None of them may take the others for a sign that the password is right and the server only full. */
+    @Test
+    public void aWrongPasswordFromSeveralSidesAtOnce() throws Exception {
+        if (!Servers.there(2121)) return;
+        try (FtpSource s = new FtpSource(server(2121, Server.Safety.NONE), Servers.logins("not this one", null, null))) {
+            List<CompletableFuture<Void>> all = new ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                all.add(CompletableFuture.runAsync(() -> Servers.asks(Question.Ask.PASSWORD, () -> s.stat("/", Stop.NEVER))));
+            }
+            for (CompletableFuture<Void> f : all) f.get();
         }
     }
 
