@@ -127,6 +127,8 @@ final class Typeset {
 
     private static final float[] HEADS = {1.7f, 1.42f, 1.24f, 1.12f, 1, 0.95f};
     private static final int MOST_MEASURED = 150, DEEPEST = 6;
+    /** The height of a line, in sizes of its letters. */
+    private static final float LINE = 1.17f;
 
     private final Doc doc;
     private final Pictures pictures;
@@ -172,9 +174,11 @@ final class Typeset {
 
     /** The room between two blocks. */
     private float gap(Doc.Block before, Doc.Block b) {
-        if (b.joint != null) return b.kind == Doc.Kind.TABLE || b.kind == Doc.Kind.CODE ? 0 : em * (leading - 1);
+        // The last line of a text has nothing of the room that lies between its lines.
+        float more = before.kind == Doc.Kind.TEXT ? LINE * (leading - 1) : 0;
+        if (b.joint != null) return b.kind == Doc.Kind.TABLE || b.kind == Doc.Kind.CODE ? 0 : em * more;
         boolean items = b.marker != null && (before.marker != null || before.indent > b.indent);
-        return em * Math.max(below(before), items ? 0.3f : above(b));
+        return em * (more + Math.max(below(before), items ? 0.15f : above(b)));
     }
 
     private static float above(Doc.Block b) {
@@ -189,7 +193,7 @@ final class Typeset {
             case RULE:
                 return 0.8f;
             case TEXT:
-                return 0.65f;
+                return 0.5f;
             default:
                 throw new IllegalArgumentException("kind " + b.kind);
         }
@@ -333,7 +337,7 @@ final class Typeset {
     }
 
     private void color(Spannable s, Doc.Block b) {
-        Syntax syntax = Languages.byWord(b.language);
+        Syntax syntax = b.language == null ? null : Languages.byWord(b.language);
         if (syntax == null) return;
         Syntax.State state = b.joint == null ? null : before(b, syntax);
         Tokens out = new Tokens();
@@ -451,7 +455,9 @@ final class Typeset {
         }
         float[] s = size(b.picture, b.width, b.height, w, highest);
         if (s == null) s = new float[] {Math.min(w, em * 14), em * 7};
-        float left = b.align == Doc.Align.CENTER ? x + (w - s[0]) / 2 : b.align == Doc.Align.END ? x + w - s[0] : x;
+        // A large one that stands for itself looks lost at the side.
+        boolean middle = b.align == Doc.Align.CENTER || b.align == Doc.Align.START && b.indent == 0 && b.quotes == 0 && s[0] > width * 0.4f;
+        float left = middle ? x + (w - s[0]) / 2 : b.align == Doc.Align.END ? x + w - s[0] : x;
         r.pictures.add(new Picture(b.picture, new RectF(left, y, left + s[0], y + s[1])));
         return s[1];
     }

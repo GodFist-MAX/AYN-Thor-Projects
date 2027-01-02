@@ -45,6 +45,9 @@ public final class DocView extends RollView {
 
         /** The user wants to do something with what is marked. */
         void choose();
+
+        /** The next chapter, or the one before. False if there are none. */
+        boolean chapter(int way);
     }
 
     /** A place between two letters. */
@@ -115,16 +118,19 @@ public final class DocView extends RollView {
         paper = new Paper(Paper.Kind.APP, k.look);
     }
 
-    void set(Doc d, DocPictures p) {
-        boolean same = doc != null;
-        float part = same && type != null ? part() : wantedPart;
-        int row = same && type != null ? top() : wantedRow;
+    /** Shows a document from a place in it on. */
+    void place(Doc d, DocPictures p, int row, float part) {
         doc = d;
         pictures = p;
         hits.clear();
         now = null;
         clear();
         anew(row, part);
+    }
+
+    /** Call it after {@link #place(int, float)}. */
+    void shown() {
+        moved();
     }
 
     void look(Paper.Kind kind, Typeset.Letters letters, float sp, float leading, boolean narrow) {
@@ -226,7 +232,24 @@ public final class DocView extends RollView {
             if (a < z) mark(c, p, a, z, paper.picked);
         }
         List<DocFind.Hit> found = hits.get(p.block);
-        if (found != null) for (DocFind.Hit h : found) mark(c, p, h.from, Math.min(h.to, n), h == now ? paper.now : paper.found);
+        if (found != null) for (DocFind.Hit h : found) found(c, p, h.from, Math.min(h.to, n), h == now);
+    }
+
+    private void found(Canvas c, Typeset.Piece p, int a, int z, boolean now) {
+        mark(c, p, a, z, now ? paper.now : paper.found);
+        fill.setColor(paper.under);
+        RectF at = new RectF();
+        for (int line = p.text.getLineForOffset(a); line < p.text.getLineCount() && p.text.getLineStart(line) < z; line++) {
+            part(p, line, a, z, at);
+            c.drawRect(at.left, at.bottom - k.dp(now ? 2.5f : 1), at.right, at.bottom, fill);
+        }
+    }
+
+    /** Where the letters from a to z are in this line. */
+    private static void part(Typeset.Piece p, int line, int a, int z, RectF out) {
+        int end = p.text.getLineVisibleEnd(line), from = Math.max(a, p.text.getLineStart(line)), to = Math.min(z, end);
+        float one = p.text.getPrimaryHorizontal(from), two = to == end && to < p.text.getText().length() ? p.text.getLineRight(line) : p.text.getPrimaryHorizontal(to);
+        out.set(p.x + Math.min(one, two), p.y + p.text.getLineTop(line), p.x + Math.max(one, two), p.y + p.text.getLineBottom(line));
     }
 
     private void mark(Canvas c, Typeset.Piece p, int a, int z, int color) {
@@ -556,9 +579,7 @@ public final class DocView extends RollView {
             for (int i = 0; i < s.length; i += 5) {
                 if (s[i + 4] < 0 || (s[i + 2] & Doc.PICTURE) != 0) continue;
                 for (int line = p.text.getLineForOffset(s[i]); line < p.text.getLineCount() && p.text.getLineStart(line) < s[i + 1]; line++) {
-                    int a = Math.max(s[i], p.text.getLineStart(line)), z = Math.min(s[i + 1], p.text.getLineVisibleEnd(line));
-                    float one = p.text.getPrimaryHorizontal(a), two = z == p.text.getLineVisibleEnd(line) && z < p.text.getText().length() ? p.text.getLineRight(line) : p.text.getPrimaryHorizontal(z);
-                    at.set(p.x + Math.min(one, two), p.y + p.text.getLineTop(line), p.x + Math.max(one, two), p.y + p.text.getLineBottom(line));
+                    part(p, line, s[i], s[i + 1], at);
                     double d = Math.hypot(x < at.left ? at.left - x : Math.max(0, x - at.right), y < at.top ? at.top - y : Math.max(0, y - at.bottom));
                     if (d >= near) continue;
                     near = d;
@@ -686,7 +707,7 @@ public final class DocView extends RollView {
                 return true;
             case UP:
             case DOWN:
-                if (!marking()) return super.press(p);
+                if (!marking()) return p.second && host.chapter(p.key == Press.Key.UP ? -1 : 1) || super.press(p);
                 return step(p.key == Press.Key.UP ? -1 : 1, p.second);
             case LEFT:
             case RIGHT:
@@ -699,8 +720,28 @@ public final class DocView extends RollView {
         }
     }
 
-    /** Turns to the next page, or back. The last line stays in sight as the first one. */
+    /** Turns to the next page, or back. What was cut off at the edge is whole then. */
     void page(int way) {
-        glide(way * (getHeight() - Math.min(getHeight() * 0.2f, k.dp(sp * 2))));
+        if (type == null) return;
+        arrive();
+        float h = getHeight(), rim = k.dp(10), edge = way > 0 ? h : 0, cut = edge;
+        for (int i = top(); i < count(); i++) {
+            float y = y(i);
+            if (y >= h || way < 0 && y >= 0) break;
+            Typeset.Row r = box(i);
+            for (Typeset.Piece p : r.pieces) {
+                float up = y + p.y, low = up + p.text.getHeight();
+                if (up >= edge || low <= edge) continue;
+                int line = p.text.getLineForVertical((int) (edge - up));
+                cut = way > 0 ? Math.min(cut, up + p.text.getLineTop(line)) : Math.max(cut, up + p.text.getLineBottom(line));
+            }
+            for (Typeset.Picture p : r.pictures) {
+                if (y + p.at.top >= edge || y + p.at.bottom <= edge) continue;
+                cut = way > 0 ? Math.min(cut, y + p.at.top) : Math.max(cut, y + p.at.bottom);
+            }
+        }
+        // Something that is nearly as high as the page would keep it from going on.
+        if (Math.abs(cut - edge) > h * 0.6f) cut = edge;
+        glide(way > 0 ? cut - rim : cut - h + rim);
     }
 }

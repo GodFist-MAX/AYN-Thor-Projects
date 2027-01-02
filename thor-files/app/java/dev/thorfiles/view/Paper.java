@@ -16,6 +16,8 @@ public final class Paper {
     public final boolean night;
     /** Surfaces: the page; code and frames; the top of a table; what was found, and the one of it that is shown; what is selected. */
     public final int ground, code, head, found, now, picked;
+    /** The line under what was found. Yellow alone hardly shows on warm paper. */
+    public final int under;
     /** Inks: normal text, notes and points in front of items, links. */
     public final int text, dim, link;
     /** Thin lines, and bars that have to be seen. */
@@ -31,8 +33,9 @@ public final class Paper {
         int ink = kind == Kind.APP ? look.text : kind == Kind.WHITE ? 0xFF1A1A1A : kind == Kind.WARM ? 0xFF33291A : kind == Kind.DARK ? 0xFFDEDEDE : 0xFFCCCCCC;
         code = Colors.mix(ground, ink, 0.06);
         head = Colors.mix(ground, ink, 0.1);
-        found = Colors.mix(ground, YELLOW, night ? 0.2 : 0.5);
-        now = Colors.mix(ground, ORANGE, night ? 0.38 : 0.6);
+        found = Colors.mix(ground, YELLOW, night ? 0.26 : 0.5);
+        now = Colors.mix(ground, ORANGE, night ? 0.4 : 0.6);
+        under = Colors.readable(ORANGE, Colors.SHAPE, ground, found, now);
         picked = Colors.mix(ground, Colors.readable(look.a, ground, Colors.SHAPE), night ? 0.3 : 0.22);
         text = ink(ink);
         dim = ink(Colors.mix(ink, ground, 0.35));

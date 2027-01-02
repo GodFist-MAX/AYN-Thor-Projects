@@ -215,6 +215,14 @@ public abstract class RollView extends View implements PadView {
         return true;
     }
 
+    /** Ends a soft movement at the place where it was going to. */
+    protected final void arrive() {
+        if (flying.isFinished()) return;
+        int left = flying.getFinalY() - flown;
+        flying.forceFinished(true);
+        roll(left);
+    }
+
     public final boolean atStart() {
         return top == 0 && shift <= 0;
     }
