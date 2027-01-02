@@ -343,6 +343,24 @@ public final class EditFileTest {
         g.close(false);
     }
 
+    /** Otherwise an old text would show in place of the one that is in the file now. */
+    @Test
+    public void whatWasUndoneAgainIsNoDraft() throws Exception {
+        put("/a.txt", "small");
+        EditFile f = open("/a.txt");
+        f.doc.replace(0, 5, "little", TextDoc.Kind.OTHER);
+        f.doc.undo();
+        f.keep();
+        // The app is ended here. Nobody closes anything.
+        File copy = new File(root.toFile(), "after");
+        copy(drafts, copy);
+        for (EditFile.Left l : EditFile.left(copy, keys.copy())) Check.same(null, EditFile.restore(source, l, Stop.NEVER));
+        Draft.settle();
+        String[] rest = copy.list();
+        Check.that(rest == null || rest.length == 0, "nothing stays behind");
+        f.close(false);
+    }
+
     @Test
     public void nothingReadableIsInADraft() throws Exception {
         put("/secret-name.txt", "a secret diary entry".repeat(50));

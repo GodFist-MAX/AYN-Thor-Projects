@@ -190,8 +190,8 @@ final class EditScreen extends DeskScreen {
             try {
                 f.held = s == null ? null : s.hold();
                 EditFile.Left old = l != null ? l : as != null ? null : before(s);
-                f.file = old != null ? EditFile.restore(f.held == null ? null : f.held.source, old, stop)
-                        : EditFile.open(f.held.source, s.path, Drafts.folder(), Drafts.KEYS, as, Keep.GUESS, (done, total, soFar) -> Work.main(() -> part(mine, done, total, soFar)), stop);
+                if (old != null) f.file = EditFile.restore(f.held == null ? null : f.held.source, old, stop);
+                if (f.file == null) f.file = EditFile.open(f.held.source, s.path, Drafts.folder(), Drafts.KEYS, as, Keep.GUESS, (done, total, soFar) -> Work.main(() -> part(mine, done, total, soFar)), stop);
                 if (f.held != null && f.file.size() >= 0) f.place = Keep.places().get(s, f.file.size());
             } catch (IOException | RuntimeException | Error e) {
                 if (f.held != null) f.held.release();
@@ -261,7 +261,7 @@ final class EditScreen extends DeskScreen {
         notText = e instanceof EditFile.NotText;
         tooLarge = e instanceof EditFile.TooLarge;
         problem = notText ? "Its bytes aren't letters in any encoding." : e instanceof EditFile.TooLarge && ((EditFile.TooLarge) e).always
-                ? "It is larger than " + Texts.size(EditFile.LARGEST) + ". Its bytes can be looked at." : tooLarge ? "There isn't enough free space on this device to work with it." : Say.why(e);
+                ? "It is larger than " + Texts.size(EditFile.LARGEST) + "." : tooLarge ? "There isn't enough free space on this device to work with it." : Say.why(e);
         build();
     }
 

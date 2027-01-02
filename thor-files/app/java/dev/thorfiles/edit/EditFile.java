@@ -223,12 +223,20 @@ public final class EditFile {
         return out;
     }
 
-    /** Brings the unsaved text back, with the steps to undo. */
+    /**
+     * Brings the unsaved text back, with the steps to undo. Null if every step was undone already, so that the file
+     * itself is what to open. Without a source, which means that the file can't be reached, the text comes back anyway.
+     */
     public static EditFile restore(FileSource source, Left left, Stop stop) throws IOException {
         Draft draft = Draft.reopen(left.folder, left.keys);
         boolean fine = false;
         try {
             TextDoc doc = draft.restore(stop);
+            if (source != null && !doc.unsaved()) {
+                draft.delete();
+                fine = true;
+                return null;
+            }
             EditFile f = new EditFile(source, doc, draft.loaded(), draft, true);
             fine = true;
             return f;
