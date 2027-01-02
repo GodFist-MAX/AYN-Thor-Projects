@@ -3,7 +3,6 @@ package dev.thorfiles.ops;
 import dev.thorfiles.fs.Can;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FilePath;
-import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.Space;
 import dev.thorfiles.fs.StoppedException;
 
@@ -19,16 +18,12 @@ final class Runner extends Steps {
     private static final long SMALL_FAR = 4 << 20, SMALL_HERE = 256 << 10;
     /** After so many failures in a row, something bigger is wrong. */
     private static final int STREAK = 25;
-    /** A place that is broken but stays is watched only this often, in nanoseconds. */
-    private static final long WATCH_EVERY = 60_000_000_000L;
 
     /** One thread at a time deals with what stops them all. The others notice by this number that it is solved. */
     private final Object trouble = new Object();
     private volatile int solved;
     private Choice full, locked;
     private int streak, patience = STREAK;
-    /** Since when a place was watched in vain, or 0. */
-    private long stayed;
     private long small = SMALL_HERE;
 
     Runner(Job job, Access access, Ground ground, History history, Ops ops) {
@@ -129,7 +124,7 @@ final class Runner extends Steps {
 
     private boolean tried(int i, Entry e, OpenFolder up, Step step) throws IOException {
         IOException reason = null;
-        boolean clean = history.begun(i);
+        boolean clean = history.begun(i), dirty = false;
         while (true) {
             int seen = solved;
             boolean cleaning = false;
@@ -155,16 +150,22 @@ final class Runner extends Steps {
                 return true;
             } catch (IOException | RuntimeException x) {
                 if (x instanceof StoppedException || halt.stopped()) throw new StoppedException();
-                IOException y = x instanceof IOException ? (IOException) x : new IOException(x.toString(), x);
-                if (Problem.odd(y) && leaves(seen)) y = new SourceException(SourceException.Kind.OFFLINE, y.getMessage(), y);
+                IOException y = access.judge(x, halt);
+                // Another thread has seen that it was gone, and has waited until it was back.
+                if (Problem.odd(y) && solved != seen) y = Access.gone(y);
                 clean = true;
                 history.open(i).refused = !Problem.unknown(y);
                 if (Problem.blocks(Problem.why(y)) && solve(y, e, seen)) continue;
                 if (reason == null) reason = y;
-                if (cleaning) break;
+                if (cleaning) {
+                    dirty = true;
+                    break;
+                }
             }
         }
-        log(new Record(Record.Type.FAILED, i).last());
+        // What can't be cleaned up now stays open, so that the end of the job, the next start or the place's return does it.
+        Record failed = new Record(Record.Type.FAILED, i);
+        log(dirty ? failed : failed.last());
         String to = e.to == null ? null : up == null ? e.to : FilePath.join(up.path, FilePath.name(e.to));
         tell(Problem.why(reason), e, to, Problem.detail(reason));
         failed(Problem.why(reason));
@@ -196,6 +197,7 @@ final class Runner extends Steps {
     /** For what stops the work before it begins. Returns normally when it is worth another try. */
     void solve(IOException x) throws IOException {
         if (x instanceof StoppedException || halt.stopped()) throw new StoppedException();
+        x = access.judge(x, halt);
         Problem.Why why = Problem.why(x);
         if (why == Problem.Why.NO_SPACE || !Problem.blocks(why) || !solve(x, null, solved)) throw x;
     }
@@ -229,40 +231,13 @@ final class Runner extends Steps {
                 halt.rest();
                 wait = Math.min(wait * 2, 60_000);
                 access.close();
-            } while (!there());
+            } while (!access.there(halt, true));
         } finally {
             access.idle(false);
         }
         progress.restart();
         job.state(before);
         ops.enter(job);
-    }
-
-    /** Whether one of the places goes away right after it failed. What happened before that says nothing about the file then. */
-    private boolean leaves(int seen) throws IOException {
-        synchronized (trouble) {
-            if (solved != seen) return true;
-            if (stayed != 0 && System.nanoTime() - stayed < WATCH_EVERY) return false;
-            long end = System.nanoTime() + ops.options.watch * 1_000_000;
-            while (there()) {
-                if (System.nanoTime() > end) {
-                    stayed = System.nanoTime();
-                    return false;
-                }
-                halt.sleep(Math.max(1, ops.options.watch / 20));
-            }
-            return true;
-        }
-    }
-
-    private boolean there() throws IOException {
-        try {
-            for (int i = 0; i < access.count(); i++) stat(access.get(i), "/");
-            return true;
-        } catch (IOException x) {
-            halt.rest();
-            return Problem.why(x) != Problem.Why.OFFLINE;
-        }
     }
 
     private boolean unlock(IOException x, Entry e) throws IOException {

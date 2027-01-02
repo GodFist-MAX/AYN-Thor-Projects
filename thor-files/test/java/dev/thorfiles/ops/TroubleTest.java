@@ -4,6 +4,7 @@ import dev.thorfiles.Check;
 import dev.thorfiles.Test;
 import dev.thorfiles.fs.SourceException;
 
+import java.io.IOException;
 import java.util.function.Function;
 
 /**
@@ -165,6 +166,96 @@ public final class TroubleTest {
         away(Cases.deleteForGood());
         away(Cases.newFolder());
         away(Cases.newFile());
+    }
+
+    // A card that fails in odd ways for a moment, before Android knows that somebody has pulled it
+
+    /** What the device makes of it: a fault, no idea, and after the first error Linux lets a card only be read. */
+    private static final IOException[] ODD = {
+            new SourceException(SourceException.Kind.DAMAGED, "a fault"), new IOException("something else"),
+            new SourceException(SourceException.Kind.DENIED, "it can only be read", new IOException("/storage/x: Read-only file system"))};
+
+    private static void failing(Cases.Case c, boolean first, int point, int way) throws Exception {
+        String when = when(c, (first ? "the first" : "the second") + " place fails and goes away", point, way);
+        World w = c.world();
+        MemorySource s = first ? w.a : w.b;
+        w.ops.options.watch = 20_000;
+        w.script.at(point, () -> s.fault = ODD[way]);
+        w.script.at(point + 1 + 5 * way, () -> s.offline = s.fault != null);
+        Job job = c.start(w);
+        w.until(() -> job.state() == Job.State.OFFLINE || !job.alive);
+        s.fault = null;
+        s.offline = false;
+        w.ops.poke();
+        w.rest();
+        c.whole(w, when);
+        Check.same(Job.State.DONE, job.state(), when + World.story(w));
+        Check.same(0, job.failed(), when + World.story(w));
+        c.as(c.after, w, when);
+        if (c.canUndo) c.takeBack(w, when + " and undo");
+        w.close();
+    }
+
+    @Test(seconds = 300)
+    public void failingCard() throws Exception {
+        for (Cases.Case c : Cases.all()) {
+            boolean both = c.name.contains("another") || c.name.equals("copy") || c.name.equals("copy over old files");
+            Lab.each(c.points * ODD.length, i -> {
+                failing(c, true, i / ODD.length + 1, i % ODD.length);
+                if (both) failing(c, false, i / ODD.length + 1, i % ODD.length);
+            });
+        }
+    }
+
+    /** It only goes away after the job has given up. What is left half done is cleaned up as soon as the card is back. */
+    private static void failingLonger(Cases.Case c, boolean first, int point) throws Exception {
+        String when = when(c, (first ? "the first" : "the second") + " place fails until the job is over", point, 0);
+        World w = c.world();
+        MemorySource s = first ? w.a : w.b;
+        w.script.at(point, () -> s.fault = ODD[0]);
+        Job job = w.finish(c.start(w));
+        s.offline = true;
+        w.ops.poke();
+        w.rest();
+        s.fault = null;
+        s.offline = false;
+        w.ops.poke();
+        w.rest();
+        c.whole(w, when);
+        Check.that(job.state().ended(), when + World.story(w));
+        if (c.canUndo) c.takeBack(w, when + " and undo");
+        w.close();
+    }
+
+    @Test(seconds = 300)
+    public void brokenCard() throws Exception {
+        for (Cases.Case c : Cases.all()) {
+            boolean both = c.name.contains("another") || c.name.equals("copy") || c.name.equals("copy over old files");
+            Lab.each(c.points, i -> {
+                failingLonger(c, true, i + 1);
+                if (both) failingLonger(c, false, i + 1);
+            });
+        }
+    }
+
+    /** A card with a few bad files is watched once, not for each of them. */
+    @Test
+    public void badFilesDontTakeLong() throws Exception {
+        World w = new World();
+        w.ops.options.watch = 200;
+        w.a.bad = SourceException.Kind.DAMAGED;
+        for (int i = 0; i < 12; i++) {
+            w.a.file("/in/" + i, "content " + i, 1000);
+            if (i % 2 == 0) w.a.unreadable.add("/in/" + i);
+        }
+        w.b.folder("/out");
+        long start = System.nanoTime();
+        Job job = w.finish(w.ops.copy(w.a.id(), Cases.list("/in"), w.b.id(), "/out"));
+        long ms = (System.nanoTime() - start) / 1_000_000;
+        Check.same(Job.State.DONE, job.state(), World.story(w));
+        Check.same(6, job.failed(), World.story(w));
+        Check.that(ms >= 200 && ms < 900, "six bad files took " + ms + " ms");
+        w.close();
     }
 
     // A place that is locked in the middle of the work

@@ -111,9 +111,9 @@ public final class Problem {
         return why == Why.OFFLINE || why == Why.LOCKED || why == Why.SIGN_IN;
     }
 
-    /** Whether the call may still have done its work: its answer got lost, or a stop came first. */
+    /** Whether the call may still have done its work: its answer got lost, a stop came first, or something broke halfway. */
     static boolean unknown(Throwable x) {
-        return x instanceof StoppedException || away(why(x));
+        return x instanceof StoppedException || away(why(x)) || odd(x) && why(x) != Why.UNSUPPORTED;
     }
 
     /** What a card answers while somebody pulls it out, before the place knows that it is gone. A broken one says the same. */

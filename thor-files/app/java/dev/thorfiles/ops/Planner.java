@@ -98,9 +98,10 @@ final class Planner {
             step.plan(i);
         } catch (IOException | RuntimeException e) {
             halt.rest();
-            Problem.Why why = Problem.why(e);
-            if (Problem.blocks(why)) throw (IOException) e;
-            job.problem(why, i.a, i.from == null ? i.to : i.from, i.b, i.to == null ? null : i.target(), Problem.detail(e));
+            IOException x = access.judge(e, halt);
+            Problem.Why why = Problem.why(x);
+            if (Problem.blocks(why)) throw x;
+            job.problem(why, i.a, i.from == null ? i.to : i.from, i.b, i.to == null ? null : i.target(), Problem.detail(x));
         }
     }
 
@@ -296,8 +297,9 @@ final class Planner {
         try {
             if (depth == DEEPEST) throw trouble(Problem.Why.TOO_DEEP);
             kids = kids(s, item.path);
-        } catch (IOException | RuntimeException x) {
+        } catch (IOException | RuntimeException y) {
             halt.rest();
+            IOException x = access.judge(y, halt);
             Problem.Why why = Problem.why(x);
             if (root || Problem.blocks(why)) throw x;
             job.problem(why, a, item.path, b, to, Problem.detail(x));
