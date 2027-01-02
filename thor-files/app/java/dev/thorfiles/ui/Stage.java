@@ -1,0 +1,591 @@
+package dev.thorfiles.ui;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Insets;
+import android.graphics.Outline;
+import android.graphics.Paint;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.os.SystemClock;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewParent;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.animation.DecelerateInterpolator;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
+
+/**
+ * The root view of one display. From back to front it holds the screen's own views with a strip above and one below
+ * them, a cover over all of that for the lock of the app, {@link Overlay}s, a short message, and the ring around what
+ * has the focus.
+ *
+ * <p>The focus is the app's own and not Android's, because Android has one for each window and hides it after a touch.
+ * Every view that can be clicked can have it, and every {@link PadView}.
+ */
+public final class Stage extends FrameLayout {
+    private static final long GLIDE = 110;
+
+    /** Whether this is the top display. */
+    public final boolean top;
+    private final LinearLayout column, head, foot;
+    private final FrameLayout body, cover, layers, messages;
+    private final List<Overlay> overlays = new ArrayList<>();
+    private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG), edgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final DecelerateInterpolator ease = new DecelerateInterpolator(1.6f);
+    private final Outline outline = new Outline();
+    private final Rect rect = new Rect(), from = new Rect();
+    private final RectF ring = new RectF(), glideFrom = new RectF(), drawn = new RectF();
+    private final float density;
+    private View focus;
+    private boolean ringOn, fullScreen;
+    private long glideStart;
+    private Runnable onFocus;
+    private Supplier<View> first;
+
+    public Stage(Context c, boolean top) {
+        super(c);
+        this.top = top;
+        density = getResources().getDisplayMetrics().density;
+        column = upright();
+        addView(column, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        head = upright();
+        body = new FrameLayout(c);
+        foot = upright();
+        column.addView(head, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        column.addView(body, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
+        column.addView(foot, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        cover = layer();
+        cover.setVisibility(GONE);
+        layers = layer();
+        messages = layer();
+        messages.setClickable(false);
+        setFocusable(true);
+        setFocusableInTouchMode(true);
+        setDescendantFocusability(FOCUS_BEFORE_DESCENDANTS);
+        setDefaultFocusHighlightEnabled(false);
+        setMotionEventSplittingEnabled(false);
+        ringPaint.setStyle(Paint.Style.STROKE);
+        edgePaint.setStyle(Paint.Style.STROKE);
+        look();
+    }
+
+    private LinearLayout upright() {
+        LinearLayout l = new LinearLayout(getContext());
+        l.setOrientation(LinearLayout.VERTICAL);
+        return l;
+    }
+
+    private FrameLayout layer() {
+        FrameLayout f = new FrameLayout(getContext());
+        addView(f, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        return f;
+    }
+
+    /** Where the screens put their views. */
+    public ViewGroup body() {
+        return body;
+    }
+
+    /** The strip above the screens. */
+    public ViewGroup head() {
+        return head;
+    }
+
+    /** The strip below the screens. */
+    public ViewGroup foot() {
+        return foot;
+    }
+
+    /** Lies over everything except overlays. While it is {@link #covered}, nothing behind it can be used. */
+    public ViewGroup cover() {
+        return cover;
+    }
+
+    public void covered(boolean on) {
+        if (on == (cover.getVisibility() == VISIBLE)) return;
+        cover.setVisibility(on ? VISIBLE : GONE);
+        column.setVisibility(on ? INVISIBLE : VISIBLE);
+        setFocus(null, null);
+    }
+
+    private int dp(double v) {
+        return (int) Math.round(v * density);
+    }
+
+    // The look.
+
+    /** Takes the current colors, and builds the overlays again with them. */
+    public void look() {
+        Look l = Look.now();
+        setBackgroundColor(l.bar);
+        body.setBackgroundColor(l.ground);
+        cover.setBackgroundColor(l.ground);
+        ringPaint.setColor(l.ring);
+        ringPaint.setStrokeWidth(dp(2.5));
+        edgePaint.setColor(l.ringEdge);
+        edgePaint.setStrokeWidth(dp(5));
+        bars();
+        for (Overlay o : new ArrayList<>(overlays)) {
+            if (o.moves()) o.again();
+            else o.close();
+        }
+        invalidate();
+    }
+
+    /** Over the whole display, without Android's bars, for pictures and video. */
+    public void fullScreen(boolean on) {
+        fullScreen = on;
+        bars();
+        requestApplyInsets();
+    }
+
+    private void bars() {
+        WindowInsetsController bars = getWindowInsetsController();
+        if (bars == null) return;
+        int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        bars.setSystemBarsAppearance(Look.now().night || fullScreen ? 0 : light, light);
+        bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        if (fullScreen) bars.hide(WindowInsets.Type.systemBars());
+        else bars.show(WindowInsets.Type.systemBars());
+    }
+
+    @Override
+    public WindowInsets onApplyWindowInsets(WindowInsets insets) {
+        int types = WindowInsets.Type.ime();
+        if (!fullScreen) types |= WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout();
+        Insets i = insets.getInsets(types);
+        setPadding(i.left, i.top, i.right, i.bottom);
+        return WindowInsets.CONSUMED;
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        bars();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        Stages.out(this);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean has) {
+        super.onWindowFocusChanged(has);
+        Stages.windowFocus(this, has);
+    }
+
+    // Overlays and messages.
+
+    void add(Overlay o) {
+        overlays.add(o);
+        o.put(this, focus);
+        setFocus(o.start(), null);
+    }
+
+    void remove(Overlay o, View before) {
+        if (!overlays.remove(o)) return;
+        setFocus(before != null && before.isAttachedToWindow() ? before : null, null);
+    }
+
+    ViewGroup layers() {
+        return layers;
+    }
+
+    /** The overlay in front, or null. */
+    public Overlay front() {
+        return overlays.isEmpty() ? null : overlays.get(overlays.size() - 1);
+    }
+
+    /** Makes room at the bottom for the app's own keyboard, which comes as the overlay in front. 0 when it is gone. */
+    void keyboard(Overlay keys, int height) {
+        column.setPadding(0, 0, 0, height);
+        cover.setPadding(0, 0, 0, height);
+        for (Overlay o : overlays) {
+            if (o != keys) o.holder().setPadding(0, 0, 0, height);
+        }
+    }
+
+    /** Takes the overlays off that the filter names, so that they can show elsewhere or later. */
+    List<Overlay> takeOverlays(Predicate<Overlay> which) {
+        List<Overlay> all = new ArrayList<>();
+        for (Overlay o : new ArrayList<>(overlays)) {
+            if (!which.test(o)) continue;
+            if (!o.moves()) {
+                o.close();
+                continue;
+            }
+            o.lift();
+            overlays.remove(o);
+            all.add(o);
+        }
+        return all;
+    }
+
+    /** Shows one short message at the bottom, in place of the one before. Null takes it away. */
+    void message(View v) {
+        messages.removeAllViews();
+        if (v == null) return;
+        LayoutParams p = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        p.setMargins(dp(16), dp(16), dp(16), dp(72));
+        messages.addView(v, p);
+        v.setTranslationY(dp(16));
+        v.setAlpha(0);
+        v.animate().translationY(0).alpha(1).setDuration(140).start();
+    }
+
+    // Focus.
+
+    /** Tells that the focus went somewhere else. */
+    public void onFocus(Runnable r) {
+        onFocus = r;
+    }
+
+    /** Asked for what has the focus when nothing has it. Null or nothing that shows leaves it to the stage. */
+    public void first(Supplier<View> s) {
+        first = s;
+    }
+
+    /** What has the focus, or null. */
+    public View focus() {
+        return focus;
+    }
+
+    public boolean ringShows() {
+        return ringOn;
+    }
+
+    /** Gives a view the focus. The ring shows once the user presses a button. */
+    public void focus(View v) {
+        setFocus(v, null);
+    }
+
+    void showRing(boolean on) {
+        if (ringOn == on) return;
+        ringOn = on;
+        glideStart = 0;
+        invalidate();
+        if (onFocus != null) onFocus.run();
+    }
+
+    private void setFocus(View v, Press.Key way) {
+        View old = focus;
+        if (old != v && old instanceof PadView) ((PadView) old).leave();
+        boolean had = old != null && old.isAttachedToWindow() && ringRect(old, from);
+        focus = v;
+        if (v != null) {
+            if (v instanceof PadView && (v != old || way != null)) ((PadView) v).enter(way, had ? inside(from, v) : null);
+            reveal(v);
+        }
+        if (ringOn && had && v != null) glide(from);
+        invalidate();
+        if (onFocus != null) onFocus.run();
+    }
+
+    /** A {@link PadView} calls this when the ring moves inside of it. */
+    public void ringMoves(Rect before, View view) {
+        if (focus != view) return;
+        if (before != null && ringOn) {
+            from.set(before);
+            offsetDescendantRectToMyCoords(view, from);
+            glide(from);
+        }
+        invalidate();
+        if (onFocus != null) onFocus.run();
+    }
+
+    private void glide(Rect start) {
+        if (glideStart != 0 && SystemClock.uptimeMillis() - glideStart < GLIDE) glideFrom.set(drawn);
+        else glideFrom.set(start);
+        glideStart = SystemClock.uptimeMillis();
+    }
+
+    private Rect inside(Rect mine, View v) {
+        Rect r = new Rect(mine);
+        offsetRectIntoDescendantCoords(v, r);
+        return r;
+    }
+
+    private void reveal(View v) {
+        if (!(v instanceof PadView) || !((PadView) v).ring(rect)) v.getDrawingRect(rect);
+        rect.inset(0, -dp(14));
+        v.requestRectangleOnScreen(rect, false);
+    }
+
+    /** Whether anything with the focus can still be seen. Views come and go without telling. */
+    private boolean usable(View v) {
+        if (v == null || !v.isShown() || !v.isEnabled() || !v.isAttachedToWindow()) return false;
+        for (ViewParent p = v.getParent(); p != null; p = p.getParent()) {
+            if (p == root() || p == messages && front() == null) return true;
+        }
+        return false;
+    }
+
+    private ViewGroup root() {
+        Overlay o = front();
+        return o != null ? o.holder() : cover.getVisibility() == VISIBLE ? cover : column;
+    }
+
+    /** Puts the focus on the first thing there is if it got lost. */
+    public void ensureFocus() {
+        if (usable(focus)) return;
+        Overlay o = front();
+        View v = o != null ? o.start() : first == null || cover.getVisibility() == VISIBLE ? null : first.get();
+        if (!usable(v)) {
+            v = null;
+            for (View c : candidates()) {
+                boolean now = c instanceof PadView && ((PadView) c).comesFirst();
+                if (v == null || now) v = c;
+                if (now) break;
+            }
+        }
+        if (v != null || focus != null) setFocus(v, null);
+    }
+
+    private List<View> candidates() {
+        List<View> all = new ArrayList<>();
+        collect(root(), all);
+        if (front() == null) collect(messages, all);
+        return all;
+    }
+
+    private void collect(View v, List<View> out) {
+        if (v.getVisibility() != VISIBLE || v.getWidth() == 0 || v.getHeight() == 0 || !v.isEnabled()) return;
+        if (v instanceof PadView && ((PadView) v).takesFocus()) {
+            out.add(v);
+            return;
+        }
+        if (v.isClickable() && v != root()) out.add(v);
+        if (!(v instanceof ViewGroup)) return;
+        ViewGroup g = (ViewGroup) v;
+        for (int i = 0; i < g.getChildCount(); i++) collect(g.getChildAt(i), out);
+    }
+
+    /** The rectangle of the ring around the view, in the stage's coordinates. */
+    private boolean ringRect(View v, Rect out) {
+        if (!(v instanceof PadView) || !((PadView) v).ring(out)) v.getDrawingRect(out);
+        for (ViewParent p = v.getParent(); p != this; p = p.getParent()) {
+            if (p == null) return false;
+        }
+        offsetDescendantRectToMyCoords(v, out);
+        return true;
+    }
+
+    private View next(Press.Key way) {
+        Rect r = new Rect(), c = new Rect();
+        if (focus == null || !ringRect(focus, r)) return null;
+        View best = null;
+        double least = Double.MAX_VALUE;
+        for (View v : candidates()) {
+            if (v == focus) continue;
+            v.getDrawingRect(c);
+            offsetDescendantRectToMyCoords(v, c);
+            double s = score(r, c, way);
+            if (s < least) {
+                least = s;
+                best = v;
+            }
+        }
+        return best;
+    }
+
+    /** How far it is from one rectangle to the other in this direction; endless if it lies elsewhere. */
+    static double score(Rect r, Rect c, Press.Key way) {
+        boolean upright = way == Press.Key.UP || way == Press.Key.DOWN;
+        boolean back = way == Press.Key.UP || way == Press.Key.LEFT;
+        int near = upright ? r.top : r.left, far = upright ? r.bottom : r.right;
+        int cNear = upright ? c.top : c.left, cFar = upright ? c.bottom : c.right;
+        boolean there = back ? cNear < near && cFar < far && (cFar <= near || cNear + cFar < near + far)
+                : cFar > far && cNear > near && (cNear >= far || cNear + cFar > near + far);
+        if (!there) return Double.MAX_VALUE;
+        int gap = Math.max(0, back ? near - cFar : cNear - far);
+        int a = upright ? r.left : r.top, b = upright ? r.right : r.bottom;
+        int ca = upright ? c.left : c.top, cb = upright ? c.right : c.bottom;
+        int aside = Math.max(0, Math.max(ca - b, a - cb));
+        // Sideways only to what is beside it, or a press at the end of a row would jump to another corner.
+        if (!upright && aside > (b - a) / 2) return Double.MAX_VALUE;
+        return gap + aside * 2.5 + Math.abs((ca + cb) - (a + b)) * 0.06;
+    }
+
+    // The controller.
+
+    /**
+     * Gives the press to what has the focus, then to the views around it. What they leave moves the focus, presses the
+     * view or closes the overlay in front. False if nothing here used it.
+     */
+    public boolean press(Press p) {
+        boolean hidden = !ringOn;
+        ensureFocus();
+        showRing(true);
+        // Nobody can know where the focus is after a touch, so the first press only shows it.
+        if (hidden && !p.second && (p.key.isWay() || p.key == Press.Key.A)) return true;
+        Overlay o = front();
+        if (o != null && o.press(p)) return true;
+        for (View v = focus; v != null && v != this; v = v.getParent() instanceof View ? (View) v.getParent() : null) {
+            if (v instanceof PadView && ((PadView) v).press(p)) return true;
+        }
+        if (p.second) return false;
+        if (p.key.isWay()) return move(p);
+        if (p.key == Press.Key.A && focus != null) {
+            click(focus);
+            return true;
+        }
+        if (p.key == Press.Key.B && o != null) {
+            o.cancel();
+            return true;
+        }
+        return false;
+    }
+
+    private boolean move(Press p) {
+        View next = next(p.key);
+        if (p.key == Press.Key.UP || p.key == Press.Key.DOWN) {
+            // A long text between two buttons gets read before the focus jumps over it.
+            int step = (p.key == Press.Key.UP ? -1 : 1) * dp(120);
+            View s = scroller(focus, step);
+            if (s != null && (next == null || !near(next))) {
+                s.scrollBy(0, step);
+                return true;
+            }
+        }
+        if (next == null) return false;
+        setFocus(next, p.key);
+        return true;
+    }
+
+    private boolean near(View v) {
+        Rect r = new Rect();
+        return v.getGlobalVisibleRect(r) && r.height() >= Math.min(v.getHeight(), dp(24));
+    }
+
+    private static View scroller(View v, int dy) {
+        for (ViewParent p = v == null ? null : v.getParent(); p instanceof View; p = p.getParent()) {
+            if (((View) p).canScrollVertically(dy)) return (View) p;
+        }
+        return null;
+    }
+
+    private static void click(View v) {
+        v.setPressed(true);
+        v.postDelayed(() -> v.setPressed(false), 90);
+        v.performClick();
+    }
+
+    /** The right stick. */
+    public void stick(float dx, float dy) {
+        ensureFocus();
+        for (View v = focus; v != null && v != this; v = v.getParent() instanceof View ? (View) v.getParent() : null) {
+            if (v instanceof PadView && ((PadView) v).scroll(dx, dy)) return;
+            if (dy != 0 && v.canScrollVertically(dy > 0 ? 1 : -1)) {
+                v.scrollBy(0, Math.round(dy));
+                return;
+            }
+            if (dx != 0 && v.canScrollHorizontally(dx > 0 ? 1 : -1)) {
+                v.scrollBy(Math.round(dx), 0);
+                return;
+            }
+        }
+    }
+
+    /** What the A button does now, in words, or null. */
+    public String hint() {
+        if (focus == null) return null;
+        String h = focus instanceof PadView ? ((PadView) focus).hint() : null;
+        if (h != null) return h;
+        CharSequence d = focus.getContentDescription();
+        return d == null ? null : d.toString();
+    }
+
+    @Override
+    public boolean dispatchKeyEventPreIme(KeyEvent e) {
+        return Stages.pad().key(e, true) || super.dispatchKeyEventPreIme(e);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        // A letter on a keyboard goes into the field that has the ring.
+        if (focus instanceof Field && usable(focus)) ((Field) focus).letter(e);
+        if (Stages.pad().key(e, false)) return true;
+        return super.dispatchKeyEvent(e);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent e) {
+        return Stages.pad().motion(e) || super.dispatchGenericMotionEvent(e);
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent e) {
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            Stages.use(this);
+            showRing(false);
+            View at = at((int) e.getX(), (int) e.getY());
+            if (at != null && at != focus) setFocus(at, null);
+        }
+        return super.dispatchTouchEvent(e);
+    }
+
+    private View at(int x, int y) {
+        View best = null;
+        Rect r = new Rect();
+        for (View v : candidates()) {
+            v.getDrawingRect(r);
+            offsetDescendantRectToMyCoords(v, r);
+            if (r.contains(x, y)) best = v;
+        }
+        return best;
+    }
+
+    @Override
+    protected void dispatchDraw(Canvas c) {
+        super.dispatchDraw(c);
+        if (!ringOn) return;
+        if (!usable(focus)) {
+            // Views were built again or went away. The next frame finds the focus a new place.
+            post(this::ensureFocus);
+            return;
+        }
+        // A list keeps the focus while its rows are on the way, but there is nothing to show it on.
+        if (focus instanceof PadView && !((PadView) focus).takesFocus() || !ringRect(focus, rect)) return;
+        ring.set(rect);
+        float in = dp(2.5) / 2f + dp(1);
+        ring.inset(in, in);
+        float t = glideStart == 0 ? 1 : (SystemClock.uptimeMillis() - glideStart) / (float) GLIDE;
+        if (t < 1) {
+            float k = ease.getInterpolation(t);
+            drawn.set(mix(glideFrom.left, ring.left, k), mix(glideFrom.top, ring.top, k), mix(glideFrom.right, ring.right, k), mix(glideFrom.bottom, ring.bottom, k));
+            postInvalidateOnAnimation();
+        } else {
+            drawn.set(ring);
+        }
+        float radius = radius(focus);
+        c.drawRoundRect(drawn, radius, radius, edgePaint);
+        c.drawRoundRect(drawn, radius, radius, ringPaint);
+    }
+
+    private static float mix(float a, float b, float k) {
+        return a + (b - a) * k;
+    }
+
+    private float radius(View v) {
+        if (!(v instanceof PadView) && v.getOutlineProvider() != null) {
+            outline.setEmpty();
+            v.getOutlineProvider().getOutline(v, outline);
+            float r = outline.getRadius();
+            if (r > 0) return Math.max(dp(4), r - dp(1));
+        }
+        return dp(9);
+    }
+}

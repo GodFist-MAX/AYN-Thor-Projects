@@ -1,0 +1,275 @@
+package dev.thorfiles.nav;
+
+import dev.thorfiles.app.Deck;
+import dev.thorfiles.fs.Events;
+import dev.thorfiles.fs.FileItem;
+import dev.thorfiles.fs.FileSink;
+import dev.thorfiles.fs.FileSource;
+import dev.thorfiles.fs.Note;
+import dev.thorfiles.fs.Notes;
+import dev.thorfiles.fs.Sources;
+import dev.thorfiles.fs.Spot;
+import dev.thorfiles.fs.Stop;
+import dev.thorfiles.fs.StopSwitch;
+import dev.thorfiles.ui.Work;
+
+import java.io.Closeable;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Predicate;
+
+/**
+ * What is in one folder: read and sorted in the background, and kept up to date for as long as it is open. What is there
+ * already can be used while more arrives. Its methods are for the main thread.
+ */
+final class Listing {
+    /** How often new files show up while a folder is read, and the least time between two looks at a folder that changes. */
+    private static final long STEP = 150, QUIET = 400;
+
+    final Spot folder;
+    private final Runnable changed;
+    private final Runnable again = this::readAgain;
+    private final Events.Listener events = new Events.Listener() {
+        @Override
+        public void changed(String source, String in) {
+            if (source.equals(folder.source.id()) && in.equals(folder.path)) Work.main(Listing.this::soon);
+        }
+    };
+    private FileSource source;
+    private Collection<FileItem> all = Collections.emptyList();
+    private List<FileItem> shown = Collections.emptyList();
+    private Order order;
+    private Predicate<FileItem> filter;
+    private boolean loading, loaded, open, waiting;
+    private int version;
+    private Exception problem;
+    private StopSwitch reading, sorting;
+    private Closeable watch, heard, notes;
+    private long lastRead;
+
+    /** Changed runs on the main thread whenever there is something new to show. */
+    Listing(Spot folder, Order order, Predicate<FileItem> filter, Runnable changed) {
+        this.folder = folder;
+        this.order = order;
+        this.filter = filter;
+        this.changed = changed;
+    }
+
+    void open() {
+        if (open) return;
+        open = true;
+        heard = Events.listen(events);
+        read();
+    }
+
+    void close() {
+        if (!open) return;
+        open = false;
+        Work.never(again);
+        if (reading != null) reading.stop();
+        if (sorting != null) sorting.stop();
+        shut(heard);
+        shut(watch);
+        shut(notes);
+        heard = watch = notes = null;
+        if (source != null) {
+            FileSource s = source;
+            source = null;
+            // Closing an archive can take a moment.
+            Work.run(() -> Sources.release(s));
+        }
+    }
+
+    private static void shut(Closeable c) {
+        if (c == null) return;
+        try {
+            c.close();
+        } catch (IOException ignored) {
+            // Nothing depends on it.
+        }
+    }
+
+    // Reading.
+
+    private void soon() {
+        if (!open) return;
+        if (loading) {
+            waiting = true;
+            return;
+        }
+        Work.never(again);
+        Work.later(Math.max(60, lastRead + QUIET - System.currentTimeMillis()), again);
+    }
+
+    private void readAgain() {
+        if (open) read();
+    }
+
+    void refresh() {
+        if (reading != null) reading.stop();
+        read();
+    }
+
+    private void read() {
+        loading = true;
+        waiting = false;
+        lastRead = System.currentTimeMillis();
+        boolean first = !loaded;
+        Order by = order;
+        Predicate<FileItem> keep = filter;
+        reading = Work.run(stop -> {
+            FileSource s = source;
+            if (s == null) {
+                s = Sources.hold(folder.source);
+                FileSource held = s;
+                Work.main(() -> {
+                    if (open && source == null) source = held;
+                    else Work.run(() -> Sources.release(held));
+                });
+            }
+            FileSource from = s;
+            if (first) start(from, stop);
+            Map<String, FileItem> found = new LinkedHashMap<>();
+            long[] next = {System.currentTimeMillis() + STEP};
+            Deck.ask(from, () -> {
+                found.clear();
+                from.list(folder.path, i -> {
+                    if (FileSink.isPart(i.name)) return;
+                    found.put(i.path, i);
+                    if (!first || System.currentTimeMillis() < next[0]) return;
+                    // Each look costs as much as sorting what is there, so they get rarer while it grows.
+                    List<FileItem> now = new ArrayList<>(found.values()), sorted = sorted(now, by, keep);
+                    next[0] = System.currentTimeMillis() + STEP + found.size() / 20;
+                    Work.main(() -> {
+                        if (!stop.stopped()) show(now, sorted);
+                    });
+                }, stop);
+                return null;
+            }, stop);
+            List<FileItem> end = new ArrayList<>(found.values());
+            return new Object[] {end, sorted(end, by, keep), by, keep};
+        }, result -> {
+            loading = false;
+            loaded = true;
+            problem = null;
+            @SuppressWarnings("unchecked")
+            List<FileItem> end = (List<FileItem>) result[0], sorted = (List<FileItem>) result[1];
+            show(end, sorted);
+            if (result[2] != order || result[3] != filter) sort();
+            if (waiting) soon();
+        }, e -> {
+            loading = false;
+            problem = e;
+            all = shown = Collections.emptyList();
+            version++;
+            changed.run();
+            if (waiting) soon();
+        });
+        if (first) changed.run();
+    }
+
+    /** Before the first look, so that no change gets lost between them. */
+    private void start(FileSource from, Stop stop) {
+        Closeable w = null, n = null;
+        try {
+            w = from.watch(folder.path, () -> Work.main(this::soon));
+        } catch (IOException e) {
+            // Then it is up to the other parts to say what has changed.
+        }
+        if (from instanceof Notes) n = ((Notes) from).onNote(() -> Work.main(changed));
+        Closeable watching = w, noting = n;
+        Work.main(() -> {
+            if (stop.stopped() || !open) {
+                shut(watching);
+                shut(noting);
+                return;
+            }
+            shut(watch);
+            shut(notes);
+            watch = watching;
+            notes = noting;
+        });
+    }
+
+    private void show(Collection<FileItem> now, List<FileItem> sorted) {
+        boolean same = loaded && sorted.equals(shown);
+        all = now;
+        if (!same) {
+            shown = sorted;
+            version++;
+        }
+        changed.run();
+    }
+
+    // Sorting.
+
+    private static List<FileItem> sorted(Collection<FileItem> all, Order order, Predicate<FileItem> filter) {
+        List<FileItem> keep = new ArrayList<>(all.size());
+        for (FileItem i : all) if (filter.test(i)) keep.add(i);
+        return order.sort(keep);
+    }
+
+    void view(Order o, Predicate<FileItem> f) {
+        order = o;
+        filter = f;
+        if (loaded) sort();
+    }
+
+    private void sort() {
+        if (sorting != null) sorting.stop();
+        Collection<FileItem> now = all;
+        Order by = order;
+        Predicate<FileItem> keep = filter;
+        sorting = Work.run(stop -> sorted(now, by, keep), list -> {
+            // A newer reading has sorted its own.
+            if (all != now) return;
+            shown = list;
+            version++;
+            changed.run();
+        }, e -> { });
+    }
+
+    // What is known.
+
+    List<FileItem> shown() {
+        return shown;
+    }
+
+    /** How many there are, with those that the filter leaves out. */
+    int count() {
+        return all.size();
+    }
+
+    /** Different when {@link #shown} is. */
+    int version() {
+        return version;
+    }
+
+    boolean loading() {
+        return loading;
+    }
+
+    boolean loaded() {
+        return loaded;
+    }
+
+    /** Why it can't be read, or null. */
+    Exception problem() {
+        return problem;
+    }
+
+    /** What the source wants to say about this folder, or null. */
+    Note note() {
+        return source instanceof Notes ? ((Notes) source).note(folder.path) : null;
+    }
+
+    /** The source that is held, or the one that it was opened with. */
+    FileSource source() {
+        return source == null ? folder.source : source;
+    }
+}
