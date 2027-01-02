@@ -39,7 +39,23 @@ public final class Rope implements CharSequence {
             return text();
         }
 
+        /** Whether some of its bytes can't be read, and show as \uFFFD. */
+        boolean broken() {
+            return false;
+        }
+
         abstract Leaf part(int from, int to);
+
+        /** For taking many pieces out of it. */
+        Pieces pieces() {
+            return this::part;
+        }
+    }
+
+    /** Takes pieces out of a part of the text. Each one lies behind the one before, so all of them together take one way through it. */
+    interface Pieces {
+        /** The piece as text that was typed if it is saved as the same bytes that way, and else as a part of the file. */
+        Leaf next(int from, int to);
     }
 
     /** Text that was typed, pasted or changed. */
@@ -209,6 +225,18 @@ public final class Rope implements CharSequence {
         StringBuilder out = new StringBuilder(to - from);
         append(out, from, to);
         return out.toString();
+    }
+
+    /** Whether bytes that can't be read are among these characters. They would be other bytes if they were typed anew. */
+    boolean unreadable(int from, int to) {
+        check(from, to);
+        Walk walk = new Walk(this, from);
+        for (Leaf l = walk.next(); l != null && walk.at < to; l = walk.next()) {
+            if (!l.broken()) continue;
+            int i = l.once().indexOf('\uFFFD', Math.max(0, from - walk.at));
+            if (i >= 0 && walk.at + i < to) return true;
+        }
+        return false;
     }
 
     void append(StringBuilder out, int from, int to) {
