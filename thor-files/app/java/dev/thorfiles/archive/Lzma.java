@@ -151,6 +151,11 @@ final class Lzma extends Decoder {
     }
 
     @Override
+    long weight() {
+        return Math.min(since, ring.length);
+    }
+
+    @Override
     long at() {
         return at;
     }
@@ -228,8 +233,15 @@ final class Lzma extends Decoder {
 
     /** The dictionary takes memory only as it fills up, because an archive can claim any size for it. */
     private void grow() throws IOException {
+        int size = (int) Math.min(dictionary, pos * 2L);
         try {
-            ring = Arrays.copyOf(ring, (int) Math.min(dictionary, pos * 2L));
+            ring = Arrays.copyOf(ring, size);
+            return;
+        } catch (OutOfMemoryError e) {
+            Packed.free();
+        }
+        try {
+            ring = Arrays.copyOf(ring, size);
         } catch (OutOfMemoryError e) {
             throw Fail.unsupported("Unpacking this takes " + (dictionary >> 20) + " MB of memory, more than an app gets on this device.");
         }

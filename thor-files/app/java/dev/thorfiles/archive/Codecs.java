@@ -46,6 +46,73 @@ final class Codecs {
         };
     }
 
+    /** Bytes that aren't packed at all, for a filter on top of them. */
+    static Decoder.Codec plain(Bytes bytes) {
+        return over(bytes, 1 << 20, in -> new Plain(in, 0), (in, m) -> new Plain(in, m.at));
+    }
+
+    private static final class Plain extends Decoder {
+        private final Feed in;
+        private long at;
+
+        Plain(Feed in, long at) throws IOException {
+            this.in = in;
+            this.at = at;
+            in.seek(at);
+        }
+
+        @Override
+        int read(byte[] b, int off, int len) throws IOException {
+            int n = in.read(b, off, len);
+            if (n > 0) at += n;
+            return n;
+        }
+
+        @Override
+        long at() {
+            return at;
+        }
+
+        @Override
+        Mark mark() {
+            return new Mark(at) {
+                @Override
+                int cost() {
+                    return 24;
+                }
+            };
+        }
+    }
+
+    /** A filter over another codec. */
+    static Decoder.Codec filter(Decoder.Codec below, int kind, byte[] properties) {
+        return new Decoder.Codec() {
+            @Override
+            public Decoder start(Stop stop) throws IOException {
+                return open(below.start(stop), null);
+            }
+
+            @Override
+            public Decoder resume(Decoder.Mark mark, Stop stop) throws IOException {
+                return open(below.resume(((Filters.Mark) mark).below, stop), mark);
+            }
+
+            private Decoder open(Decoder d, Decoder.Mark m) throws IOException {
+                try {
+                    return Filters.undo(d, kind, properties, m);
+                } catch (IOException | RuntimeException | Error e) {
+                    d.close();
+                    throw e;
+                }
+            }
+
+            @Override
+            public long gap() {
+                return below.gap();
+            }
+        };
+    }
+
     static Decoder.Codec inflate(Bytes packed, boolean wide) {
         return over(packed, 1 << 20, in -> new Inflate(in, wide), (in, m) -> new Inflate(in, wide, (Inflate.Mark) m));
     }
@@ -92,8 +159,23 @@ final class Codecs {
         }
 
         @Override
+        long taken() {
+            return in.position();
+        }
+
+        @Override
         Mark mark() throws IOException {
             return inner.mark();
+        }
+
+        @Override
+        long weight() {
+            return inner.weight();
+        }
+
+        @Override
+        Sure sure() {
+            return inner.sure();
         }
 
         @Override

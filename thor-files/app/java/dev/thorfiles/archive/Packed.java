@@ -1,12 +1,16 @@
 package dev.thorfiles.archive;
 
+import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.Stop;
 
 import java.io.Closeable;
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 /**
  * One compressed stream that any number of readers can read from any position. Unpacking runs only forward, so it
@@ -14,6 +18,8 @@ import java.util.List;
  */
 final class Packed implements Closeable {
     private static final int SKIP = 64 << 10;
+    /** All of them, for when memory runs out. */
+    private static final Set<Packed> ALL = Collections.newSetFromMap(new WeakHashMap<>());
 
     private final Decoder.Codec codec;
     private final int budget;
@@ -26,6 +32,13 @@ final class Packed implements Closeable {
     private boolean closed;
     /** How fast it unpacks, in bytes per second, or 0 if it isn't known yet. */
     private volatile double speed;
+    /** The size of everything that comes out, once somebody has come to the end, or -1. */
+    private volatile long length = -1;
+    /** How many packed bytes the one who got the furthest has taken. */
+    private volatile long taken;
+    /** Up to here, checksums have vouched for everything. */
+    private long sure;
+    private volatile boolean damaged;
 
     private static final class Idle {
         final Decoder decoder;
@@ -37,25 +50,84 @@ final class Packed implements Closeable {
         }
     }
 
-    /** Told how far a long way to a place is, in unpacked bytes. */
+    /** Told how far a long way to a place is, in unpacked bytes. All is -1 if the way goes to an end that nobody knows. */
     interface Way {
         void on(long done, long all);
     }
 
-    /** The marks take about as much memory as the budget says, at most. */
+    /**
+     * The marks take about as much memory as the budget says, at most. Idle decoders keep the archive open, so whoever
+     * allows any has to close this.
+     */
     Packed(Decoder.Codec codec, int budget, int mostIdle) {
         this.codec = codec;
         this.budget = budget;
         this.mostIdle = mostIdle;
         gap = codec.gap();
+        synchronized (ALL) {
+            ALL.add(this);
+        }
     }
 
+    /** Lets go of everything that only makes the next look faster. */
+    static void free() {
+        List<Packed> all;
+        synchronized (ALL) {
+            all = new ArrayList<>(ALL);
+        }
+        for (Packed p : all) {
+            List<Idle> idle;
+            synchronized (p) {
+                idle = new ArrayList<>(p.idle);
+                p.idle.clear();
+                if (!p.marks.isEmpty()) p.thin();
+            }
+            for (Idle i : idle) {
+                try {
+                    i.decoder.close();
+                } catch (IOException ignored) {
+                    // Nobody reads from it any more.
+                }
+            }
+        }
+    }
+
+    /** The size of everything that comes out if the format says it or somebody has come to the end, else -1. */
     long size(Stop stop) throws IOException {
-        return codec.size(stop);
+        if (length < 0) length = codec.size(stop);
+        return length;
+    }
+
+    /** The same, but goes to the end for it. Still -1 if that takes more than these nanoseconds; the next call goes on from there. */
+    long measure(Stop stop, Way way, long most) throws IOException {
+        if (size(stop) >= 0) return length;
+        try (Reader in = reader(stop, way)) {
+            in.toEnd(most);
+        }
+        return length;
+    }
+
+    /** How many packed bytes were read, as far as anybody has come. */
+    long taken() {
+        return taken;
     }
 
     double speed() {
         return speed;
+    }
+
+    /** Whether something in the stream is wrong. One that is only cut off is right up to there. */
+    boolean damaged() {
+        return damaged;
+    }
+
+    /** Whether checksums have vouched for everything before this place. */
+    synchronized boolean sure(long to) {
+        return to <= sure;
+    }
+
+    private synchronized void sure(Decoder.Sure s) {
+        if (s != null && s.from >= 0 && s.from <= sure) sure = Math.max(sure, s.to);
     }
 
     /** How many bytes have to be unpacked and thrown away before the ones at this place come. */
@@ -88,6 +160,7 @@ final class Packed implements Closeable {
         synchronized (this) {
             if (closed || at - last < gap) return last + gap;
         }
+        if (d.weight() > budget) return at + gap;
         Decoder.Mark m;
         try {
             m = d.mark();
@@ -157,20 +230,48 @@ final class Packed implements Closeable {
         int read(long at, byte[] b, int off, int len) throws IOException {
             if (len <= 0) return 0;
             try {
-                if ((decoder == null || decoder.at() != at) && !go(at)) return -1;
-                int n = decoder.read(b, off, len);
-                if (decoder.at() >= nextMark) nextMark = remember(decoder, stop);
-                return n;
+                if ((decoder == null || decoder.at() != at) && !go(at, Long.MAX_VALUE)) return -1;
+                return next(b, off, len);
             } catch (IOException | RuntimeException | Error e) {
-                // After a fault or a stop, the decoder is of no use to anybody.
-                if (decoder != null) decoder.close();
-                decoder = null;
+                drop(e);
                 throw e;
             }
         }
 
-        /** False if the stream ends before the place. */
-        private boolean go(long to) throws IOException {
+        private void toEnd(long most) throws IOException {
+            try {
+                go(Long.MAX_VALUE, most);
+            } catch (IOException | RuntimeException | Error e) {
+                drop(e);
+                throw e;
+            }
+        }
+
+        /** After a fault or a stop, the decoder is of no use to anybody. */
+        private void drop(Throwable e) throws IOException {
+            if (e instanceof SourceException && ((SourceException) e).kind == SourceException.Kind.DAMAGED && !(e instanceof Fail.Cut && !codec.ends())) damaged = true;
+            Decoder d = decoder;
+            decoder = null;
+            if (d == null) return;
+            sure(d.sure());
+            d.close();
+        }
+
+        private int next(byte[] b, int off, int len) throws IOException {
+            int n = decoder.read(b, off, len);
+            long at = decoder.at();
+            if (n < 0) length = at;
+            if (at >= nextMark || n < 0) {
+                taken = Math.max(taken, decoder.taken());
+                sure(decoder.sure());
+                nextMark = remember(decoder, stop);
+            }
+            return n;
+        }
+
+        /** False if the stream ends before the place, or if the way there takes more than these nanoseconds. */
+        private boolean go(long to, long most) throws IOException {
+            if (length >= 0 && to >= length) return false;
             long here = decoder != null && decoder.at() <= to ? decoder.at() : -1;
             if (here < 0 || to - here > SKIP) {
                 Idle i = idle(to, here);
@@ -189,21 +290,20 @@ final class Packed implements Closeable {
                     here = decoder.at();
                 }
             }
-            long all = to - here, began = System.nanoTime(), told = began;
-            if (skipped == null && all > 0) skipped = new byte[SKIP];
+            long all = to == Long.MAX_VALUE ? -1 : to - here, began = System.nanoTime(), told = began;
+            if (skipped == null && all != 0) skipped = new byte[SKIP];
             while (decoder.at() < to) {
                 stop.check();
-                int n = decoder.read(skipped, 0, (int) Math.min(SKIP, to - decoder.at()));
-                if (n < 0) return false;
-                if (decoder.at() >= nextMark) nextMark = remember(decoder, stop);
+                if (next(skipped, 0, (int) Math.min(SKIP, to - decoder.at())) < 0) return false;
                 long now = System.nanoTime();
                 if (way != null && now - told > 100_000_000) {
                     way.on(decoder.at() - here, all);
                     told = now;
                 }
+                if (now - began > most) return false;
             }
-            long took = System.nanoTime() - began;
-            if (all > 1 << 20 && took > 0) learn(all * 1e9 / took);
+            long took = System.nanoTime() - began, done = decoder.at() - here;
+            if (done > 1 << 20 && took > 0) learn(done * 1e9 / took);
             return true;
         }
 
@@ -221,6 +321,7 @@ final class Packed implements Closeable {
             Relay r = relay;
             decoder = null;
             relay = null;
+            sure(d.sure());
             Idle out = new Idle(d, r);
             synchronized (Packed.this) {
                 if (!closed && mostIdle > 0 && !r.stopped()) {

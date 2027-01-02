@@ -33,9 +33,11 @@ final class Feed implements Closeable {
     Feed(SeekableByteChannel channel, Stop stop) throws IOException {
         this.channel = channel;
         this.stop = stop;
-        size = channel.size();
+        long n = channel.size();
+        size = n < 0 ? Long.MAX_VALUE : n;
     }
 
+    /** As large as can be if only the end of the data tells. */
     long size() {
         return size;
     }

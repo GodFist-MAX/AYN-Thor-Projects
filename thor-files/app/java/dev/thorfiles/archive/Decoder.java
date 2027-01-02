@@ -13,9 +13,38 @@ abstract class Decoder implements Closeable {
     /** How many bytes came out before the next one, counted from the start of the stream. */
     abstract long at();
 
+    /** How many packed bytes it has taken, or 0 if it doesn't know. */
+    long taken() {
+        return 0;
+    }
+
     /** All that it takes to go on from here another time, or null if this decoder can't. */
     Mark mark() throws IOException {
         return null;
+    }
+
+    /** About how many bytes a mark would take right now. */
+    long weight() {
+        return 0;
+    }
+
+    /** What checksums have vouched for since this decoder started, or null if it knows none. */
+    Sure sure() {
+        return null;
+    }
+
+    /** A stretch of unpacked bytes whose checksums were right. */
+    static final class Sure {
+        /** -1 until something starts that has a checksum. */
+        long from = -1, to = -1;
+
+        void starts(long at) {
+            if (from < 0) from = to = at;
+        }
+
+        void ends(long at) {
+            if (from >= 0) to = at;
+        }
     }
 
     @Override
@@ -51,6 +80,11 @@ abstract class Decoder implements Closeable {
         /** The size of all unpacked bytes, or -1 if the format doesn't say. */
         default long size(Stop stop) throws IOException {
             return -1;
+        }
+
+        /** Whether the end of the packed bytes is known to be there. If they seem to be too few, they are damaged then. */
+        default boolean ends() {
+            return false;
         }
 
         /** How many unpacked bytes should lie between two marks at least, because of what one costs. */

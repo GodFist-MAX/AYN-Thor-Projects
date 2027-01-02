@@ -36,6 +36,7 @@ final class Bunzip extends Decoder {
     /** Where the current block starts, in packed bits and in unpacked bytes. */
     private long blockBit, blockAt;
     private int allBefore;
+    private final Sure sure = new Sure();
     private boolean done;
 
     /** Starts at the head of a stream. */
@@ -89,6 +90,11 @@ final class Bunzip extends Decoder {
     @Override
     long at() {
         return at;
+    }
+
+    @Override
+    Sure sure() {
+        return sure;
     }
 
     private boolean head() throws IOException {
@@ -164,7 +170,9 @@ final class Bunzip extends Decoder {
         if (checks) {
             if (~sum != wanted) throw Fail.damaged("This file is damaged: a checksum is wrong.");
             checks = false;
+            sure.ends(at);
         }
+        sure.starts(at);
         while (true) {
             blockBit = in.position() * 8 - count;
             blockAt = at;

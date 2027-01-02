@@ -25,7 +25,10 @@ final class Xz extends Decoder {
     private long blockFrom, blockAt, dataFrom, packed, unpacked;
     /** Blocks since the stream's start, to compare with its index. -1 after starting in the middle. */
     private long blocks, blockBytes, packedBytes;
-    private boolean plain, done;
+    private boolean done;
+    /** Where to go on in the block that is opened next, or null for its start. */
+    private Decoder.Mark inside;
+    private final Sure sure = new Sure();
     private IOException broken;
 
     /** Starts at the head of a stream. */
@@ -41,20 +44,20 @@ final class Xz extends Decoder {
         blocks = -1;
         in.seek(m.from);
         if (m.inner == null) return;
+        inside = m.inner;
         block();
-        block.close();
-        block = new Lzma(in, m.inner);
         sum = null;
+        sure.from = -1;
         at = m.at;
     }
 
     static final class Mark extends Decoder.Mark {
         final long from, block;
         final int kind;
-        final Lzma.Mark inner;
+        final Decoder.Mark inner;
 
         /** A place inside a block, or its start if inner is null. */
-        Mark(long from, long block, int kind, Lzma.Mark inner) {
+        Mark(long from, long block, int kind, Decoder.Mark inner) {
             super(inner == null ? block : block + inner.at);
             this.from = from;
             this.block = block;
@@ -76,13 +79,23 @@ final class Xz extends Decoder {
     Mark mark() throws IOException {
         if (done || broken != null) return null;
         if (block == null) return new Mark(in.position(), at, kind, null);
-        Decoder.Mark inner = plain ? block.mark() : null;
-        return inner == null ? null : new Mark(blockFrom, blockAt, kind, (Lzma.Mark) inner);
+        Decoder.Mark inner = block.mark();
+        return inner == null ? null : new Mark(blockFrom, blockAt, kind, inner);
+    }
+
+    @Override
+    long weight() {
+        return block == null ? 0 : block.weight();
     }
 
     @Override
     long at() {
         return at;
+    }
+
+    @Override
+    Sure sure() {
+        return sure;
     }
 
     @Override
@@ -156,9 +169,13 @@ final class Xz extends Decoder {
         byte[] last = properties[filters - 1];
         if (ids[filters - 1] != 0x21 || last.length != 1) throw Fail.unsupported("This .xz file was packed with an unknown method.");
         dataFrom = in.position();
-        block = Lzma.two(in, dictionary(last[0]));
-        for (int i = filters - 2; i >= 0; i--) block = Filters.undo(block, ids[i], properties[i]);
-        plain = filters == 1;
+        Decoder.Mark[] marks = new Decoder.Mark[filters];
+        marks[0] = inside;
+        for (int i = 1; i < filters && inside != null; i++) marks[i] = ((Filters.Mark) marks[i - 1]).below;
+        inside = null;
+        Decoder.Mark m = marks[filters - 1];
+        block = m == null ? Lzma.two(in, dictionary(last[0])) : new Lzma(in, (Lzma.Mark) m);
+        for (int i = filters - 2; i >= 0; i--) block = Filters.undo(block, ids[i], properties[i], marks[i]);
         blockAt = at;
         sum = switch (kind) {
             case 1 -> Sum.crc32();
@@ -166,6 +183,7 @@ final class Xz extends Decoder {
             case 10 -> Sum.sha256();
             default -> null;
         };
+        if (sum != null) sure.starts(at);
         return true;
     }
 
@@ -182,7 +200,10 @@ final class Xz extends Decoder {
         for (long n = size; (n & 3) != 0; n++) if (in.u8() != 0) throw damaged();
         byte[] wanted = new byte[SUM_SIZES[kind]];
         in.full(wanted, 0, wanted.length);
-        if (sum != null && !Arrays.equals(sum.value(), wanted)) throw Fail.damaged("This file is damaged: its checksum is wrong.");
+        if (sum != null) {
+            if (!Arrays.equals(sum.value(), wanted)) throw Fail.damaged("This file is damaged: its checksum is wrong.");
+            sure.ends(at);
+        }
         block.close();
         block = null;
         if (blocks >= 0) {
@@ -399,6 +420,12 @@ final class Xz extends Decoder {
         @Override
         public Decoder resume(Decoder.Mark mark, Stop stop) throws IOException {
             return all.resume(mark, stop);
+        }
+
+        /** The index at the end was read only if it is whole. */
+        @Override
+        public synchronized boolean ends() {
+            return blocks != null;
         }
 
         @Override

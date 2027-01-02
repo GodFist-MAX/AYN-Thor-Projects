@@ -11,9 +11,15 @@ final class Fail {
         return new SourceException(SourceException.Kind.DAMAGED, what);
     }
 
-    /** The data ends before it should. */
+    /** The data ends before it should. What came until then is all right. */
+    static final class Cut extends SourceException {
+        private Cut() {
+            super(Kind.DAMAGED, "This file is cut off: its end is missing.");
+        }
+    }
+
     static SourceException cut() {
-        return new SourceException(SourceException.Kind.DAMAGED, "This file is cut off: its end is missing.");
+        return new Cut();
     }
 
     static SourceException unsupported(String what) {

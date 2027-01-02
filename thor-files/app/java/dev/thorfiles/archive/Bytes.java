@@ -8,20 +8,27 @@ import java.nio.channels.SeekableByteChannel;
 
 /** Bytes that can be read as often as needed, also by several readers at once: a file, a split one, a piece of either. */
 interface Bytes {
+    /** -1 if only reading to the end tells. The channel says the same. */
     long size();
 
     SeekableByteChannel open(Stop stop) throws IOException;
 
     default Feed feed(Stop stop) throws IOException {
-        return new Feed(open(stop), stop);
+        SeekableByteChannel in = open(stop);
+        try {
+            return new Feed(in, stop);
+        } catch (IOException | RuntimeException | Error e) {
+            in.close();
+            throw e;
+        }
     }
 
     /** A piece of these bytes. */
     default Bytes piece(long from, long size) throws IOException {
         if (from < 0 || size < 0) throw Fail.damaged("This archive is damaged: it points to a place outside itself.");
         // What lies behind the end is found missing when it's read, so a cut file still gives what it has.
-        long there = Math.max(0, Math.min(size, size() - from));
-        return new Piece(this, from, there);
+        long all = size();
+        return new Piece(this, from, all < 0 ? size : Math.max(0, Math.min(size, all - from)));
     }
 
     final class Piece implements Bytes {

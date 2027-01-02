@@ -12,6 +12,7 @@ final class Gunzip extends Decoder {
     private long start;
     /** Null while going on from a mark, where the sum of what came before isn't known. */
     private CRC32 sum = new CRC32();
+    private final Sure sure = new Sure();
     private boolean done;
     private IOException broken;
 
@@ -20,6 +21,7 @@ final class Gunzip extends Decoder {
         this.in = in;
         head(in);
         piece = new Inflate(in, false);
+        sure.starts(0);
     }
 
     Gunzip(Feed in, Mark m) throws IOException {
@@ -91,10 +93,20 @@ final class Gunzip extends Decoder {
     }
 
     @Override
+    Sure sure() {
+        return sure;
+    }
+
+    @Override
     int read(byte[] b, int off, int len) throws IOException {
         if (broken != null) throw broken;
         while (!done) {
-            int n = piece.read(b, off, len);
+            int n;
+            try {
+                n = piece.read(b, off, len);
+            } catch (Fail.Cut e) {
+                throw broken = whole() ? Fail.damaged("This file is damaged: its packed data makes no sense.") : e;
+            }
             if (n >= 0) {
                 if (sum != null) sum.update(b, off, n);
                 return n;
@@ -109,6 +121,14 @@ final class Gunzip extends Decoder {
         return -1;
     }
 
+    /** Whether the end of the file is there. Its last four bytes are the size of what was packed then: about what came out, or one that a .tar can have. */
+    private boolean whole() throws IOException {
+        if (in.size() < 18 || in.size() == Long.MAX_VALUE) return false;
+        in.seek(in.size() - 4);
+        long size = in.u32();
+        return size > 0 && size % 512 == 0 || Math.abs(size - (piece.at() & 0xFFFFFFFFL)) < (64 << 10) + piece.at() / 20;
+    }
+
     /** Checks the piece that has just ended and looks for another one. */
     private void finish() throws IOException {
         piece.giveBack();
@@ -116,6 +136,7 @@ final class Gunzip extends Decoder {
         if (sum != null && sum.getValue() != wanted || (piece.at() & 0xFFFFFFFFL) != size) {
             throw Fail.damaged("This file is damaged: its checksum is wrong.");
         }
+        if (sum != null) sure.ends(at());
         while (in.need(1) > 0 && in.buf[in.pos] == 0) in.pos++;
         // Anything else behind the last piece isn't part of the file. gzip skips it as well.
         if (in.need(3) < 3 || (in.buf[in.pos] & 0xFF) != 0x1F || (in.buf[in.pos + 1] & 0xFF) != 0x8B || in.buf[in.pos + 2] != 8) {
@@ -126,5 +147,6 @@ final class Gunzip extends Decoder {
         head(in);
         piece.again();
         sum = new CRC32();
+        sure.starts(start);
     }
 }
