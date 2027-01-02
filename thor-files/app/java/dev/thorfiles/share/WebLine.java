@@ -381,17 +381,17 @@ final class WebLine implements Runnable {
 
     private void zip(String path) throws IOException {
         FileItem f = folder.folder(path, line.from, line.stop);
-        zip(folder.list(f, null, line.stop), path.equals("/") ? folder.name() : f.name);
+        zip(f, folder.list(f, null, line.stop), path.equals("/") ? folder.name() : f.name);
     }
 
-    private void zip(List<FileItem> items, String name) throws IOException {
+    private void zip(FileItem from, List<FileItem> items, String name) throws IOException {
         List<FileItem> files = new ArrayList<>();
         List<ZipOut.Entry> entries = new ArrayList<>();
         for (FileItem i : items) gather(i, "", files, entries);
         long size = ZipOut.size(entries);
         head(200, "application/zip", size, "Content-Disposition", disposition(true, name + ".zip"));
         if (r.method.equals("HEAD")) return;
-        Transfer t = sharing.begin(guest, "", name + ".zip", false, size);
+        Transfer t = sharing.begin(guest, from.path, name + ".zip", false, size);
         boolean done = false;
         try {
             t.done = 0;
@@ -457,7 +457,7 @@ final class WebLine implements Runnable {
         Transfer t = null;
         boolean done = false;
         try {
-            t = sharing.begin(guest, u.path, FilePath.name(u.path), true, size);
+            t = sharing.begin(guest, u.full, FilePath.name(u.full), true, size);
             byte[] b = new byte[BLOCK];
             for (int n; (n = in.read(b, 0, b.length)) >= 0;) {
                 moved();
@@ -499,7 +499,7 @@ final class WebLine implements Runnable {
                     return;
                 }
                 if (!chosen.isEmpty()) {
-                    zip(chosen, chosen.size() == 1 ? chosen.get(0).name : path.equals("/") ? folder.name() : f.name);
+                    zip(f, chosen, chosen.size() == 1 ? chosen.get(0).name : path.equals("/") ? folder.name() : f.name);
                     return;
                 }
                 guest.say("That isn't there any more.", true);

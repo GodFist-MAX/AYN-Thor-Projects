@@ -2,4 +2,23 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- To reach the servers that the user adds, and to share a folder over Wi-Fi while the user has that turned on. -->
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- To tell the Wi-Fi from mobile data and a VPN, so that a shared folder is only open to the local network. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- To go on sharing a folder while another app is in front. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+
+    <!-- To show that a folder is shared, with a button that stops it. Asked for before the first time. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- To keep the device awake while a folder is shared, or downloads would stop when its screen goes dark. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <application>
+        <service
+            android:name=".share.ShareService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+    </application>
 </manifest>

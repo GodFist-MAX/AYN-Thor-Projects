@@ -530,7 +530,7 @@ final class FtpLine implements Runnable {
         Transfer t = null;
         boolean[] done = {false};
         try {
-            Transfer now = t = sharing.begin(guest, u.path, FilePath.name(u.path), true, -1);
+            Transfer now = t = sharing.begin(guest, u.full, FilePath.name(u.full), true, -1);
             data(s -> {
                 InputStream in = s.getInputStream();
                 byte[] b = new byte[BLOCK];

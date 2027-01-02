@@ -31,6 +31,7 @@ final class AboutPage implements SettingsPage {
     static {
         why(Manifest.permission.MANAGE_EXTERNAL_STORAGE, "All files", "To show, copy, move and change them.");
         why(Manifest.permission.INTERNET, "Internet", "For servers and accounts that you add, and to share a folder.");
+        why(Manifest.permission.ACCESS_NETWORK_STATE, "See the networks", "So that a shared folder is open to the local network alone.");
         why(Manifest.permission.REQUEST_INSTALL_PACKAGES, "Install apps", "From files that you open. Android asks you.");
         why(Manifest.permission.REQUEST_DELETE_PACKAGES, "Uninstall apps", "When you choose that. Android asks you.");
         why(Manifest.permission.QUERY_ALL_PACKAGES, "See the installed apps", "To list them, and to compare them with app files.");

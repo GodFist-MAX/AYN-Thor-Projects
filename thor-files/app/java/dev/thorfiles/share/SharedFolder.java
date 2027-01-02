@@ -139,7 +139,8 @@ final class SharedFolder {
     final class Upload implements Closeable {
         /** The guest's path, with the name that it really gets. */
         final String path;
-        private final String full;
+        /** The path in the source. */
+        final String full;
         private final FileSink sink;
         /** Null if it replaces a file that didn't come from this guest. */
         private final InetAddress who;

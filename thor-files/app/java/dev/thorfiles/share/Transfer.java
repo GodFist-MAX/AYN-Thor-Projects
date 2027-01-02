@@ -9,6 +9,7 @@ public final class Transfer {
     public final String name;
     /** From the guest to this device. */
     public final boolean in;
+    /** The path in the source, and for a ZIP the folder whose files are in it. */
     final String path;
     volatile long size, done, when = System.currentTimeMillis();
     volatile State state = State.RUNNING;

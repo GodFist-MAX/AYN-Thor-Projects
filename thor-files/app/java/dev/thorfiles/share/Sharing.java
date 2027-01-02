@@ -390,11 +390,12 @@ public final class Sharing {
         }
     }
 
-    /** What runs and what was last, the newest first. */
+    /** What runs and what was last. What began or ended last comes first. */
     public List<Transfer> transfers() {
         synchronized (transfers) {
             List<Transfer> all = new ArrayList<>(transfers);
             Collections.reverse(all);
+            all.sort((a, b) -> Long.compare(b.when, a.when));
             return all;
         }
     }
