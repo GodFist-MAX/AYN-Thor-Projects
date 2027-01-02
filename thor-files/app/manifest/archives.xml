@@ -14,9 +14,11 @@
             android:exported="false"
             android:process=":large" />
 
+        <!-- Both are off for now: nothing makes a source for content: addresses yet, so a file from another app couldn't be opened. -->
         <activity-alias
             android:name=".apk.OpenApp"
             android:targetActivity=".app.MainActivity"
+            android:enabled="false"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -33,6 +35,7 @@
         <activity-alias
             android:name=".archive.OpenArchive"
             android:targetActivity=".app.MainActivity"
+            android:enabled="false"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
