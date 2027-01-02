@@ -4,6 +4,8 @@ import android.Manifest;
 import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.PermissionInfo;
+import android.view.View;
 
 import dev.thorfiles.ui.Ask;
 import dev.thorfiles.ui.Icon;
@@ -85,11 +87,25 @@ final class AboutPage implements SettingsPage {
             if (!asked.contains(permission) || permission.equals(Manifest.permission.MANAGE_EXTERNAL_STORAGE)) continue;
             f.view(f.k.row(Icons.CHECK, WHY.get(permission)[0], WHY.get(permission)[1]));
         }
+        for (String permission : asked) {
+            if (!WHY.containsKey(permission) && !permission.startsWith(c.getPackageName())) f.view(inAndroidsWords(f, c.getPackageManager(), permission));
+        }
 
         List<String[]> libraries = libraries(c);
         if (libraries.isEmpty()) return;
         f.head("Libraries in it").text("Thanks to the people who wrote them and let others use them.");
         for (String[] l : libraries) f.link(Icons.CODE, l[0] + " " + l[1], l[2], () -> license(c, l));
+    }
+
+    /** No permission stays unsaid, not even one that somebody forgot to explain above. */
+    private static View inAndroidsWords(Form f, PackageManager m, String permission) {
+        try {
+            PermissionInfo i = m.getPermissionInfo(permission, 0);
+            CharSequence what = i.loadDescription(m);
+            return f.k.row(Icons.CHECK, i.loadLabel(m).toString(), what == null ? permission : what.toString());
+        } catch (PackageManager.NameNotFoundException e) {
+            return f.k.row(Icons.CHECK, permission, null);
+        }
     }
 
     /** Each with its name, version, license and the file of its text. */
