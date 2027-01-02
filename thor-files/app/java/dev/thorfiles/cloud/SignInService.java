@@ -46,7 +46,12 @@ public final class SignInService extends Service {
         PendingIntent back = PendingIntent.getActivity(this, 0, new Intent(Intent.ACTION_VIEW, Uri.parse(BackActivity.DONE), this, BackActivity.class), PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(this, CHANNEL).setSmallIcon(sign()).setContentTitle("Waiting for the browser")
                 .setContentText(i.getStringExtra(AT) + " asks there whether this app may see your files.").setContentIntent(back).setOngoing(true).build();
-        startForeground(NUMBER, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+        try {
+            startForeground(NUMBER, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+        } catch (IllegalStateException e) {
+            // The browser covers the app already, and then Android doesn't allow it any more.
+            stopSelf();
+        }
         return START_NOT_STICKY;
     }
 
