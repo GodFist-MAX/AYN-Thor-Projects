@@ -7,6 +7,8 @@ import android.widget.LinearLayout;
 
 import dev.thorfiles.app.Deck;
 import dev.thorfiles.app.Screen;
+import dev.thorfiles.fs.FileItem;
+import dev.thorfiles.fs.FileSource;
 import dev.thorfiles.fs.Spot;
 import dev.thorfiles.rules.Run.Entry;
 import dev.thorfiles.rules.Run.Entry.State;
@@ -14,7 +16,6 @@ import dev.thorfiles.ui.Btn;
 import dev.thorfiles.ui.Hints;
 import dev.thorfiles.ui.Icons;
 import dev.thorfiles.ui.Kit;
-import dev.thorfiles.ui.Lines;
 import dev.thorfiles.ui.Menu;
 import dev.thorfiles.ui.Press;
 import dev.thorfiles.ui.Row;
@@ -101,7 +102,7 @@ final class RunScreen extends Screen {
             return;
         }
         Kit.fill(left, k.scroll(result(k)));
-        Kit.fill(right, new Lines(p, new Files(p)));
+        Kit.fill(right, new Files(p).list());
     }
 
     @Override
@@ -117,25 +118,29 @@ final class RunScreen extends Screen {
 
     private View result(Kit k) {
         Run r = now.run;
-        LinearLayout l = k.pad(k.column(k.row(Rules.icon(r.act), Words.done(r), Texts.exactly(r.start) + "\n" + (r.byHand ? "You have started it." : "It was its time."))), 6, 10);
+        LinearLayout l = k.pad(k.column(k.row(Rules.icon(r.act), Words.done(r), Texts.exactly(r.start) + "\n" + (r.byHand ? "You started it yourself." : "It ran automatically."))), 6, 10);
         if (!r.why.isEmpty()) l.addView(k.pad(k.text(Type.BODY, r.why, k.look.warn), 14, 8));
-        undo = k.mainButton(Icons.UNDO, "Take it back", () -> Rules.undo(r));
-        undo.setVisibility(r.done > r.back ? View.VISIBLE : View.GONE);
-        LinearLayout buttons = k.column(k.flow(undo));
-        LinearLayout ways = k.column(k.gap(8));
-        if (now.rule != null) {
-            ways.addView(k.link(Icons.RULES, "Open the rule", Words.action(now.rule), () -> Deck.open(new RuleScreen(now.rule, true, false))));
-            String to = now.rule.target();
-            if (!to.isEmpty()) ways.addView(k.link(Icons.FOLDER, "Show the folder", Words.place(to), () -> Work.run(stop -> Spot.parse(to), Deck::show, Say::failed)));
+        boolean there = r.done > r.back;
+        if (there) {
+            undo = k.mainButton(Icons.UNDO, "Take it back", () -> Rules.undo(r));
+            l.addView(k.pad(k.column(k.flow(undo)), 14, 8));
         }
-        l.addView(k.pad(buttons, 14, 8));
-        l.addView(ways);
+        if (now.rule != null) {
+            l.addView(k.link(Icons.RULES, "Open the rule", Words.action(now.rule), () -> Deck.open(new RuleScreen(now.rule, true, false))));
+            String at = there ? now.rule.target() : now.rule.from;
+            if (!at.isEmpty()) l.addView(k.link(Icons.FOLDER, "Show the folder", Words.place(at), () -> Work.run(stop -> Spot.parse(at), Deck::show, Say::failed)));
+        }
         return l;
     }
 
     private final class Files extends Groups<Entry> {
+        private final FileSource from, to;
+
         Files(Kit k) {
             super(k);
+            // A rule has two places, so all files of a run have the same ones.
+            from = now.run.entries.isEmpty() ? null : source(now.run.entries.get(0).from);
+            to = now.run.entries.isEmpty() ? null : source(now.run.entries.get(0).to);
             List<Entry> lost = new ArrayList<>(), stayed = new ArrayList<>(), done = new ArrayList<>(), back = new ArrayList<>();
             for (Entry e : now.run.entries) (e.state == State.ON_ITS_WAY ? lost : e.state == State.STAYED ? stayed : e.state == State.DONE ? done : back).add(e);
             add("On their way when it ended", lost);
@@ -147,24 +152,41 @@ final class RunScreen extends Screen {
         @Override
         void show(Row r, Entry e) {
             boolean warn = !e.why.isEmpty();
-            show(k, r, Saved.name(e.from), warn ? e.why : e.state == State.BACK && now.run.act != Rule.Act.COPY ? "In " + Words.up(e.from) : "→ " + Words.up(e.to), e.size, warn);
+            show(r, item(e), warn ? e.why : e.state == State.BACK && now.run.act != Rule.Act.COPY ? "In " + Words.up(e.from) : "→ " + Words.up(e.to), warn);
+        }
+
+        @Override
+        FileItem item(Entry e) {
+            return FileItem.file(Saved.path(at(e)), e.size, e.modified);
+        }
+
+        @Override
+        FileSource source(Entry e) {
+            return e.state == State.DONE ? to : from;
+        }
+
+        /** A file that was moved lies at its target, and after an undo where it came from. The original of a copy never went away. */
+        private String at(Entry e) {
+            return e.state == State.DONE ? e.to : e.from;
         }
 
         @Override
         void open(Entry e) {
-            // A file that was moved lies at its target, and after an undo where it came from. The original of a copy never went away.
-            String at = e.state == State.DONE ? e.to : e.from;
             Menu m = new Menu(Saved.name(e.from)).note(Texts.size(e.size)).icon(Rules.icon(now.run.act), 0);
             m.head("From").view(k -> k.row(null, Words.up(e.from), null)).head("To").view(k -> k.row(null, Words.up(e.to), null));
             if (!Saved.name(e.to).equals(Saved.name(e.from))) m.head("Under the name").view(k -> k.row(null, Saved.name(e.to), null));
             if (!e.why.isEmpty()) m.head("Why").view(k -> k.row(null, e.why, null));
-            m.line().add(Icons.FOLDER, "Show in its folder", () -> Rules.show(at)).show();
+            m.line().add(Icons.FOLDER, "Show in its folder", () -> Rules.show(at(e))).show();
         }
     }
 
     @Override
     protected boolean press(Press p) {
-        if (!p.is(Press.Key.X) || undo == null || undo.getVisibility() != View.VISIBLE) return false;
+        if (narrow && Halves.turns(p)) {
+            turn(!files);
+            return true;
+        }
+        if (!p.is(Press.Key.X) || undo == null) return false;
         Rules.undo(now.run);
         return true;
     }
@@ -185,7 +207,8 @@ final class RunScreen extends Screen {
     protected List<Hints.Hint> hints(boolean second) {
         if (second) return new ArrayList<>();
         List<Hints.Hint> all = Hints.of("B", "Back");
-        if (undo != null && undo.getVisibility() == View.VISIBLE) all.addAll(0, Hints.of("X", "Take it back"));
+        if (undo != null) all.addAll(0, Hints.of("X", "Take it back"));
+        if (narrow) all.addAll(Hints.of("R1", files ? "Result" : "Files"));
         return all;
     }
 }

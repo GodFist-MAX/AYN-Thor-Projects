@@ -9,6 +9,7 @@ import dev.thorfiles.app.Deck;
 import dev.thorfiles.app.Screen;
 import dev.thorfiles.fs.Kind;
 import dev.thorfiles.fs.Spot;
+import dev.thorfiles.ui.Amount;
 import dev.thorfiles.ui.Ask;
 import dev.thorfiles.ui.Btn;
 import dev.thorfiles.ui.Chips;
@@ -30,6 +31,7 @@ import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.LongConsumer;
 
 /** A rule to read and to change on one display, and on the other what it would do now. */
 final class RuleScreen extends Screen implements Preview.Owner {
@@ -71,6 +73,7 @@ final class RuleScreen extends Screen implements Preview.Owner {
         before = rule.write();
         if (rule.act == Rule.Act.SORT) sort = rule.by;
         else into = rule.by;
+        allKinds = !rule.endings.isEmpty();
         for (Kind k : OTHERS) allKinds |= rule.kinds.contains(k);
         preview = new Preview(this);
         if (stored) Work.run(stop -> Rules.STORE.health(rule.id).why, s -> {
@@ -142,6 +145,7 @@ final class RuleScreen extends Screen implements Preview.Owner {
     @Override
     protected void detach() {
         preview.gone();
+        allKinds = folds.getVisibility() == View.VISIBLE;
         save = null;
         first = null;
     }
@@ -181,7 +185,7 @@ final class RuleScreen extends Screen implements Preview.Owner {
         from = k.link(Icons.FOLDER, "Looks in", "", () -> Deck.chooseFolder("Where should the rule look?", spot(rule.from), s -> edited(() -> rule.from = s.save())));
         first = from;
         Toggle deep = k.toggle("Its subfolders too", null, rule.deep, b -> edited(() -> rule.deep = b));
-        to = k.link(Icons.FOLDER, "Files go to", "", () -> Deck.chooseFolder("Where should the files go?", spot(rule.to.isEmpty() ? rule.from : rule.to), s -> edited(() -> rule.to = s.save())));
+        to = k.link(Icons.FOLDER, "Files go to", "", () -> Deck.chooseFolder("Where should the files go?", spot(rule.to), s -> edited(() -> rule.to = s.save())));
         by = k.choice("Into subfolders by", "", NAMED, BY.indexOf(into), i -> edited(() -> rule.by = into = BY.get(i)));
         String[] some = Arrays.copyOfRange(NAMED, 1, NAMED.length);
         sortBy = k.choice("Into subfolders by", "", some, BY.indexOf(sort) - 1, i -> edited(() -> rule.by = sort = BY.get(i + 1)));
@@ -204,16 +208,21 @@ final class RuleScreen extends Screen implements Preview.Owner {
         return k.field(label, text).hint(hint).onChange(s -> edited(() -> changed.accept(s)));
     }
 
+    private View amount(Kit k, String label, long bytes, LongConsumer changed) {
+        Amount a = k.amount(label, bytes, n -> edited(() -> changed.accept(n)));
+        a.field().hint("Any");
+        return a;
+    }
+
     private View which(Kit k) {
-        folds = k.pad(k.column(kinds(k, OTHERS)), 0, 4);
+        folds = k.pad(k.column(kinds(k, OTHERS), k.gap(8), field(k, "Files with these endings too", rule.endings, "Such as cbz, tar.gz", s -> rule.endings = s)), 0, 4);
         String[] ages = new String[OLD.length];
         for (int i = 0; i < ages.length; i++) ages[i] = i == 0 ? "At any time" : "More than " + Texts.count(OLD[i], "day", "days") + " ago";
         return k.column(k.head("Which files"), note(k, "All of this has to fit. What you leave empty doesn't matter."),
                 k.pad(k.column(kinds(k, USUAL), k.fold("More types", allKinds, folds)), 12, 2),
-                pair(k, field(k, "Name", rule.names, "IMG_*; *screenshot*", s -> rule.names = s), field(k, "But not", rule.except, "*-edited.*", s -> rule.except = s)),
-                note(k, "* stands for any letters and ? for one. Put a semicolon between two names."),
-                pair(k, k.amount("At least this size", rule.least, n -> edited(() -> rule.least = n)), k.amount("At most", rule.most, n -> edited(() -> rule.most = n))),
-                k.pad(k.column(field(k, "Files with these endings too", rule.endings, "cbz, tar.gz", s -> rule.endings = s)), 10, 6),
+                pair(k, field(k, "Name", rule.names, "Such as IMG_*; *screenshot*", s -> rule.names = s), field(k, "But not", rule.except, "Such as *-edited.*", s -> rule.except = s)),
+                note(k, "* stands for any characters and ? for one. Put a semicolon between two names."),
+                pair(k, amount(k, "At least this size", rule.least, n -> rule.least = n), amount(k, "At most", rule.most, n -> rule.most = n)),
                 k.choice("Last changed", null, ages, at(OLD, rule.days), i -> edited(() -> rule.days = OLD[i])));
     }
 
@@ -290,6 +299,8 @@ final class RuleScreen extends Screen implements Preview.Owner {
     }
 
     private void edited(Runnable change) {
+        // From now on the focus stays in the form.
+        run = false;
         change.run();
         show();
         preview.edited();
@@ -320,7 +331,7 @@ final class RuleScreen extends Screen implements Preview.Owner {
         saving = true;
         Rule r = rule.copy();
         String[] no = {null};
-        Work.run(stop -> (no[0] = Rules.save(r)) == null ? Rules.stored(r) : null, text -> {
+        Work.run(stop -> (no[0] = Rules.save(r)) == null ? "Saved. " + Rules.stored(r) : null, text -> {
             saving = false;
             if (no[0] != null) {
                 Say.it(no[0]);
@@ -360,6 +371,10 @@ final class RuleScreen extends Screen implements Preview.Owner {
 
     @Override
     protected boolean press(Press p) {
+        if (narrow && Halves.turns(p)) {
+            turn(!showFiles);
+            return true;
+        }
         if (!p.is(Press.Key.X) || isStored()) return false;
         keep();
         return true;
@@ -373,6 +388,8 @@ final class RuleScreen extends Screen implements Preview.Owner {
     @Override
     protected List<Hints.Hint> hints(boolean second) {
         if (second) return Hints.of();
-        return isStored() ? Hints.of("B", "Back") : Hints.of("X", "Save", "B", "Back");
+        List<Hints.Hint> all = isStored() ? Hints.of("B", "Back") : Hints.of("X", "Save", "B", "Back");
+        if (narrow) all.addAll(Hints.of("R1", showFiles ? "Rule" : "Preview"));
+        return all;
     }
 }

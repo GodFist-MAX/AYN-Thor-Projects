@@ -6,6 +6,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import dev.thorfiles.app.Deck;
+import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FileSource;
 import dev.thorfiles.fs.SourceException;
 import dev.thorfiles.fs.Spot;
@@ -15,7 +16,6 @@ import dev.thorfiles.fs.StoppedException;
 import dev.thorfiles.ui.Btn;
 import dev.thorfiles.ui.Icons;
 import dev.thorfiles.ui.Kit;
-import dev.thorfiles.ui.Lines;
 import dev.thorfiles.ui.Menu;
 import dev.thorfiles.ui.Row;
 import dev.thorfiles.ui.Say;
@@ -226,7 +226,7 @@ final class Preview {
             top.addView(k.flow(main, more));
         }
         LinearLayout all = k.column(top, k.rule());
-        all.addView(k.growDown(new Lines(k, new Files(k, r, p))));
+        all.addView(k.growDown(new Files(k, r, p).list()));
         return all;
     }
 
@@ -255,10 +255,12 @@ final class Preview {
 
     private final class Files extends Groups<Plan.Line> {
         private final Rule rule;
+        private final FileSource source;
 
         Files(Kit k, Rule rule, Plan p) {
             super(k);
             this.rule = rule;
+            source = source(rule.from);
             add("These go: " + Texts.number(p.go.size()), p.go);
             add("These stay: " + Texts.number(p.stay.size()), p.stay);
             add("Folders that stay closed: " + Texts.number(p.closed.size()), p.closed);
@@ -267,7 +269,17 @@ final class Preview {
         @Override
         void show(Row r, Plan.Line l) {
             if (l.item.folder) r.solidIcon(Icons.FOLDER, k.accent).title(l.item.name).note(l.why).noteInk(0).end(null);
-            else show(k, r, l.item.name, l.why == null ? Words.way(rule, l) : l.why, l.item.size, false);
+            else show(r, l.item, l.why == null ? Words.way(rule, l) : l.why, false);
+        }
+
+        @Override
+        FileItem item(Plan.Line l) {
+            return l.item;
+        }
+
+        @Override
+        FileSource source(Plan.Line l) {
+            return source;
         }
 
         @Override

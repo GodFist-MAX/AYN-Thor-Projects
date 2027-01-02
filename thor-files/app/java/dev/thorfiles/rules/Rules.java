@@ -84,6 +84,8 @@ final class Rules {
     static String save(Rule r) throws IOException {
         String no = RUNNER.no(r);
         if (no != null) return no;
+        // The form doesn't show this choice for folders on the device.
+        if (r.when.wifi && !far(r)) r.when.wifi = false;
         Timer.fresh(r.id);
         STORE.save(r);
         return null;
@@ -91,11 +93,11 @@ final class Rules {
 
     /** What the user hears about a rule that was just stored: when it runs. Not on the main thread. */
     static String stored(Rule r) throws IOException {
-        if (r.when.kind == Schedule.Kind.HAND) return "Saved. It runs when you start it.";
-        if (!r.on) return "Saved. It is switched off.";
-        if (!PREFS.is(RUN, true)) return "Saved. At the moment, no rule runs by itself.";
+        if (r.when.kind == Schedule.Kind.HAND) return "It runs when you start it.";
+        if (!r.on) return "It is switched off.";
+        if (!PREFS.is(RUN, true)) return "At the moment, no rule runs automatically.";
         long now = System.currentTimeMillis();
-        return "Saved. Next run: " + Words.next(STORE.health(r.id).due(r, now, ZoneId.systemDefault()), now) + ".";
+        return "Next run: " + Words.next(STORE.health(r.id).due(r, now, ZoneId.systemDefault()), now) + ".";
     }
 
     /** Leaves all screens and shows a file where it lies. */

@@ -25,7 +25,7 @@ public final class RuleService extends JobService {
             } finally {
                 Timer.RUNNING.remove(id);
                 // First the next time and then the end, because Android can end the app right after that.
-                Timer.planNow();
+                Timer.planNow(id);
                 jobFinished(p, false);
             }
         });

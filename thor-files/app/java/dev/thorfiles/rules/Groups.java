@@ -1,15 +1,22 @@
 package dev.thorfiles.rules;
 
+import android.graphics.Bitmap;
 import android.view.View;
 import android.widget.TextView;
 
+import dev.thorfiles.app.Thumbs;
+import dev.thorfiles.fs.FileItem;
+import dev.thorfiles.fs.FileSource;
 import dev.thorfiles.fs.Kind;
+import dev.thorfiles.fs.Sources;
 import dev.thorfiles.ui.Icons;
 import dev.thorfiles.ui.Kit;
 import dev.thorfiles.ui.Lines;
 import dev.thorfiles.ui.Row;
 import dev.thorfiles.ui.Texts;
+import dev.thorfiles.ui.Type;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -21,14 +28,14 @@ abstract class Groups<T> extends Lines.Adapter {
     /** A heading as its text, or a T. */
     private final List<Object> rows = new ArrayList<>();
     private final List<Boolean> heads = new ArrayList<>();
+    private Lines list;
 
     Groups(Kit k) {
         this.k = k;
     }
 
-    void clear() {
-        rows.clear();
-        heads.clear();
+    Lines list() {
+        return list = new Lines(k, this);
     }
 
     void add(String head, List<T> files) {
@@ -41,14 +48,29 @@ abstract class Groups<T> extends Lines.Adapter {
         }
     }
 
+    /** Fills the row, mostly with {@link #show(Row, FileItem, String, boolean)}. */
     abstract void show(Row r, T file);
+
+    /** The file as it is now, and where, for its small picture. */
+    abstract FileItem item(T file);
+
+    abstract FileSource source(T file);
 
     abstract void open(T file);
 
     /** A file with what happens to it. */
-    static void show(Kit k, Row r, String name, String note, long size, boolean warn) {
-        Kind kind = Kind.of(name);
-        r.icon(Icons.of(kind), k.look.kind(kind)).title(name).note(note).noteInk(warn ? k.look.warn : 0).end(Texts.size(size));
+    final void show(Row r, FileItem file, String note, boolean warn) {
+        Kind kind = Kind.of(file);
+        r.icon(Icons.of(kind), k.look.kind(kind)).title(file.name).note(note).noteInk(warn ? k.look.warn : 0).end(Texts.size(file.size));
+    }
+
+    /** The source of a saved spot, or null if it isn't there any more. */
+    static FileSource source(String spot) {
+        try {
+            return Sources.get(Saved.source(spot));
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     @SuppressWarnings("unchecked") // Only add() puts anything in.
@@ -73,7 +95,7 @@ abstract class Groups<T> extends Lines.Adapter {
 
     @Override
     public int height(int kind, int width) {
-        return kind == HEAD ? k.dp(40) : Row.height(k, false);
+        return kind == HEAD ? Math.round(Type.HEAD.size(k.context) * 1.35f) + k.dp(22) : Row.height(k, false);
     }
 
     @Override
@@ -83,8 +105,14 @@ abstract class Groups<T> extends Lines.Adapter {
 
     @Override
     public void bind(View v, int i) {
-        if (heads.get(i)) ((TextView) v).setText((String) rows.get(i));
-        else show((Row) v, file(i));
+        if (heads.get(i)) {
+            ((TextView) v).setText((String) rows.get(i));
+            return;
+        }
+        show((Row) v, file(i));
+        FileSource s = source(file(i));
+        Bitmap b = s == null ? null : Thumbs.get(s, item(file(i)), k.dp(40), () -> list.changed(i));
+        if (b != null) ((Row) v).picture(b);
     }
 
     @Override

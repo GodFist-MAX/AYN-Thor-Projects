@@ -110,18 +110,54 @@ final class Store {
         changed();
     }
 
-    void remove(String id) throws IOException {
+    /** A rule that was removed, with all that belongs to it. */
+    static final class Removed {
+        private final String id, line;
+        private final int at;
+        private final Health health;
+        private final byte[] seen;
+
+        private Removed(String id, String line, int at, Health health, byte[] seen) {
+            this.id = id;
+            this.line = line;
+            this.at = at;
+            this.health = health;
+            this.seen = seen;
+        }
+    }
+
+    /** What comes back is for {@link #back}. Null if there is no such rule. */
+    Removed remove(String id) throws IOException {
+        Removed gone;
         synchronized (this) {
             load();
             List<String> now = new ArrayList<>(lines);
             int i = at(id);
-            if (i < 0) return;
-            now.remove(i);
+            if (i < 0) return null;
+            File seen = seenFile(id);
+            gone = new Removed(id, now.remove(i), i, states.get(id), seen.exists() ? Files.readAllBytes(seen.toPath()) : null);
             write("rules.txt", now);
             lines = now;
             states.remove(id);
             writeStates();
-            seenFile(id).delete();
+            seen.delete();
+        }
+        changed();
+        return gone;
+    }
+
+    /** Puts a removed rule back to where it was. It still knows what it has taken, so it doesn't copy everything again. */
+    void back(Removed r) throws IOException {
+        synchronized (this) {
+            load();
+            if (at(r.id) >= 0) return;
+            if (r.seen != null) NewFile.write(seenFile(r.id), r.seen);
+            List<String> now = new ArrayList<>(lines);
+            now.add(Math.min(r.at, now.size()), r.line);
+            write("rules.txt", now);
+            lines = now;
+            if (r.health != null) states.put(r.id, r.health);
+            writeStates();
         }
         changed();
     }

@@ -26,7 +26,7 @@ public final class RulesPart implements Part {
 
     @Override
     public void register(Registry r) {
-        r.tool(new Tool(TOOL, "Rules", "Sort, copy and move files by themselves", Icons.RULES, state -> new RulesScreen()));
+        r.tool(new Tool(TOOL, "Rules", "Sort, move and copy files automatically", Icons.RULES, state -> new RulesScreen()));
         r.action(Action.onFolder("rules.folder", "Rules for this folder", Icons.RULES).brief("Rules").group(Action.Group.MORE)
                 .when(p -> !p.can(Can.PRIVATE) && p.can(Can.WRITE) && p.source.inside() == null).run(RulesPart::folder));
         r.settings(new RulesPage());

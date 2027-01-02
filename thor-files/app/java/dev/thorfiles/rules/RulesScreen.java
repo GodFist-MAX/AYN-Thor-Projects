@@ -59,6 +59,7 @@ final class RulesScreen extends Screen {
     private LinearLayout column;
     private View off;
     private Lines runs;
+    private Btn add;
 
     RulesScreen() {
         Rules.STORE.watch(watch);
@@ -111,7 +112,7 @@ final class RulesScreen extends Screen {
         narrow = Halves.narrow(top, bottom);
         left = new FrameLayout(k.context);
         right = new FrameLayout(k.context);
-        Btn add = k.mainButton(Icons.PLUS, "New rule", this::add);
+        add = k.mainButton(Icons.PLUS, "New rule", this::add);
         View first = narrow ? Halves.of(k, "Rules", left, k.button(Icons.LIST, "What they did", () -> turn(true)), add) : Halves.of(k, "Rules", left, add);
         Kit p = k.pane(true);
         View second = narrow ? Halves.of(p, "What they did", right, p.button(Icons.RULES, "Rules", () -> turn(false))) : Halves.of(p, "What they did", right);
@@ -138,16 +139,18 @@ final class RulesScreen extends Screen {
         Line had = focused();
         int at = lines.indexOf(had);
         lines.clear();
+        // Without any rule, the button stands in the middle.
+        add.setVisibility(now.rules.isEmpty() ? View.GONE : View.VISIBLE);
         if (now.rules.isEmpty()) {
             Kit.fill(left, k.scroll(k.empty(Icons.RULES, "No rules yet", "A rule sorts, copies or moves files by their type, size, name and age: at its time, or when you run it. "
-                    + "Before that, it shows you every file that would go.", k.button(Icons.PLUS, "New rule", this::add))));
+                    + "Before that, it shows you every file that would go.", k.mainButton(Icons.PLUS, "New rule", this::add))));
             return;
         }
-        off = k.pad(k.card(k.pad(k.column(k.text(Type.BODY, "No rule runs by itself now.", k.look.warn), k.gap(8), k.flow(k.button("Switch them on", () -> {
+        off = k.pad(k.line(k.grow(k.text(Type.BODY, "No rule runs automatically now.", k.look.warn)), k.gap(12), k.button("Switch them on", () -> {
             Rules.PREFS.put(Rules.RUN, true);
             Timer.plan();
             show();
-        }))), 10, 6)), 6, 6);
+        }), k.gap(8)), 14, 6);
         column = k.pad(k.column(off), 6, 8);
         for (Rule r : now.rules) {
             Line l = new Line(k, r);
@@ -271,7 +274,7 @@ final class RulesScreen extends Screen {
         int at = ids(now.rules).indexOf(r.id);
         Menu m = new Menu(Words.name(r)).note(Words.action(r)).icon(Rules.icon(r.act), 0);
         if (hand) m.add(Icons.PLAY, "See what it would do, and run it", Press.of(Press.Key.X), () -> flip(r));
-        else m.add(Icons.PLAY, "See what it would do, and run it", () -> Deck.open(new RuleScreen(r, true, true))).check("Runs by itself", r.on, () -> flip(r));
+        else m.add(Icons.PLAY, "See what it would do, and run it", () -> Deck.open(new RuleScreen(r, true, true))).check("Runs automatically", r.on, () -> flip(r));
         m.line().add(Icons.EDIT, "Change", () -> Deck.open(new RuleScreen(r, true, false))).add(Icons.COPY, "Make a copy", () -> {
             Rule twin = r.twin();
             if (!twin.name.isEmpty()) twin.name += " 2";
@@ -292,13 +295,16 @@ final class RulesScreen extends Screen {
 
     private void delete(Rule r) {
         new Ask("Delete this rule?").icon(Icons.TRASH).text("“" + Words.name(r) + "” won't run any more. The files stay where they are, and the log can still take back what it did.")
-                .danger("Delete it", () -> Work.run(stop -> {
-                    Rules.STORE.remove(r.id);
-                    return null;
-                }, x -> Say.it("The rule is deleted.", "Undo", () -> Work.run(stop -> {
-                    Rules.STORE.save(r);
-                    return null;
-                }, y -> { }, Say::failed)), Say::failed)).cancel("Keep it").show();
+                .danger("Delete it", () -> Work.run(stop -> Rules.STORE.remove(r.id), gone -> {
+                    if (gone != null) Say.it("The rule is deleted.", "Undo", () -> back(gone));
+                }, Say::failed)).cancel("Keep it").show();
+    }
+
+    private static void back(Store.Removed gone) {
+        Work.run(stop -> {
+            Rules.STORE.back(gone);
+            return null;
+        }, x -> { }, Say::failed);
     }
 
     /** Switches a rule on or off. One without a schedule shows what it would do instead. */
@@ -331,7 +337,7 @@ final class RulesScreen extends Screen {
 
     private void add() {
         Work.run(RulesScreen::ideas, ideas -> {
-            Menu m = new Menu("New rule").icon(Icons.RULES, 0).add(Icons.PLUS, "Empty", () -> open(Rules.fresh("")));
+            Menu m = new Menu("New rule").icon(Icons.RULES, 0).add(Icons.PLUS, "An empty rule", () -> open(Rules.fresh("")));
             if (!ideas.isEmpty()) m.head("Or begin with one of these");
             for (Idea i : ideas) m.view(k -> k.row(Rules.icon(i.rule.act), i.name, i.note).run(() -> {
                 m.close();
@@ -397,6 +403,10 @@ final class RulesScreen extends Screen {
 
     @Override
     protected boolean press(Press p) {
+        if (narrow && Halves.turns(p)) {
+            turn(!log);
+            return true;
+        }
         Line l = focused();
         if (l == null || !p.is(Press.Key.X) && !p.is(Press.Key.Y)) return false;
         if (p.key == Press.Key.X) flip(l.rule);
@@ -426,6 +436,7 @@ final class RulesScreen extends Screen {
         if (second) return new ArrayList<>();
         Line l = focused();
         List<Hints.Hint> all = Hints.of("B", "Back");
+        if (narrow) all.addAll(Hints.of("R1", log ? "Rules" : "What they did"));
         if (l != null) all.addAll(0, Hints.of("X", l.rule.when.kind == Schedule.Kind.HAND ? "Run" : l.rule.on ? "Switch off" : "Switch on", "Y", "Menu"));
         else if (runs != null && runs.row() >= 0 && Stages.front() != null && Stages.front().focus() == runs) all.addAll(0, Hints.of("Y", "Menu"));
         return all;

@@ -27,7 +27,7 @@ final class RulesPage implements SettingsPage {
 
     @Override
     public String note() {
-        return "Whether they run by themselves, and their log";
+        return "Whether they run automatically, and their log";
     }
 
     @Override
@@ -37,7 +37,7 @@ final class RulesPage implements SettingsPage {
 
     @Override
     public void build(Form f) {
-        f.toggle(Rules.PREFS, Rules.RUN, true, "Rules run by themselves", "One switch for all of them. You can always run a rule yourself.", on -> Timer.plan());
+        f.toggle(Rules.PREFS, Rules.RUN, true, "Run rules automatically", "One switch for all of them. You can always run a rule yourself.", on -> Timer.plan());
         f.toggle(Rules.PREFS, Rules.TELL, true, "Say what they did", "A short message when a rule has run, or when you come back to the app");
         f.link(Icons.RULES, "All rules", "Make new ones, and see what each of them did", () -> Deck.openTool(RulesPart.TOOL));
         f.link(Icons.TRASH, "Clear the log", "After that, nothing of it can be taken back", RulesPage::clear);

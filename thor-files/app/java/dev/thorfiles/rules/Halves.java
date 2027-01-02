@@ -6,6 +6,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import dev.thorfiles.ui.Kit;
+import dev.thorfiles.ui.Press;
 import dev.thorfiles.ui.Stage;
 import dev.thorfiles.ui.Stages;
 import dev.thorfiles.ui.Type;
@@ -54,6 +55,11 @@ final class Halves {
         bar.setMinimumHeight(k.dp(54));
         bar.setPadding(k.dp(18), k.dp(5), k.dp(10), k.dp(5));
         return k.column(bar, k.growDown(content));
+    }
+
+    /** L1 or R1, which lead to the other half where only one of them fits. */
+    static boolean turns(Press p) {
+        return p.is(Press.Key.L1) || p.is(Press.Key.R1);
     }
 
     /** Gives the focus to a view on either display, and with it the buttons. */

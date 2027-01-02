@@ -43,7 +43,7 @@ final class Timer {
     static void plan() {
         if (ASKED.compareAndSet(false, true)) Work.run(() -> {
             ASKED.set(false);
-            planNow();
+            planNow(0);
         });
     }
 
@@ -56,13 +56,17 @@ final class Timer {
         return 0x40000000 | (int) (Long.parseLong(rule, 16) & 0x3fffffff);
     }
 
-    static synchronized void planNow() {
+    /**
+     * Ending is the job that is about to end, or 0. It counts as gone, also if its time is still the same: when the clock
+     * was set back, a job comes before the time that it was planned for.
+     */
+    static synchronized void planNow(int ending) {
         Context c = Deck.context();
         JobScheduler jobs = c.getSystemService(JobScheduler.class);
         ComponentName service = new ComponentName(c, RuleService.class);
         try {
             Map<Integer, String> there = new HashMap<>();
-            for (JobInfo j : jobs.getAllPendingJobs()) if (j.getService().equals(service)) there.put(j.getId(), j.getExtras().getString(PLAN, ""));
+            for (JobInfo j : jobs.getAllPendingJobs()) if (j.getService().equals(service)) there.put(j.getId(), j.getId() == ending ? "" : j.getExtras().getString(PLAN, ""));
             List<Rule> rules = Rules.PREFS.is(Rules.RUN, true) ? Rules.STORE.rules() : Collections.emptyList();
             for (Rule r : rules) {
                 if (!r.runs()) continue;

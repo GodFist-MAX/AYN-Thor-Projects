@@ -122,6 +122,39 @@ public class StoreTest {
         }
     }
 
+    /** Deleted by mistake: after the undo, it goes on as if nothing had happened. */
+    @Test
+    public void bringsBackADeletedRule() throws Exception {
+        try (World w = new World()) {
+            w.file("/A/a.txt");
+            Rule first = rule("first"), r = w.rule("/A", "/B"), last = rule("last");
+            r.name = "copies";
+            r.act = Rule.Act.COPY;
+            w.store.save(first);
+            w.on(r);
+            w.store.save(last);
+            w.run(r);
+            Check.same(World.list("/A/a.txt", "/B/a.txt"), w.tree());
+            Check.that(new File(w.root, "B/a.txt").delete(), "the user deletes the copy");
+            long ran = w.store.health(r.id).last;
+            Store.Removed gone = w.store.remove(r.id);
+            Check.same(World.list("first", "last"), names(w.store));
+            Check.same(null, w.store.remove(r.id));
+            w.store.back(gone);
+            w.store.back(gone);
+            w.begin();
+            Check.same(World.list("first", "copies", "last"), names(w.store));
+            Check.same(ran, w.store.health(r.id).last);
+            w.run(w.store.rule(r.id));
+            Check.same(World.list("/A/a.txt"), w.tree(), "it doesn't copy the same file again");
+
+            gone = w.store.remove(last.id);
+            w.store.remove(first.id);
+            w.store.back(gone);
+            Check.same(World.list("copies", "last"), names(w.store), "at the end, because there are fewer now");
+        }
+    }
+
     private static Run run(Log log, Rule r, long now, int files) throws Exception {
         try (Log.Writer w = log.start(r, false, now)) {
             List<Run.Entry> all = new ArrayList<>();
