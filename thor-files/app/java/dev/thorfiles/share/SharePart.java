@@ -16,6 +16,7 @@ public final class SharePart implements Part {
 
     @Override
     public void register(Registry r) {
+        Shares.listen();
         r.tool(new Tool(TOOL, "Wi-Fi sharing", "A folder for other devices near by", Icons.WIFI, state -> new ShareScreen()));
         r.action(Action.onFolder("share.folder", "Share this folder over Wi-Fi", Icons.WIFI).group(Action.Group.SHARE).brief("Wi-Fi")
             .when(p -> Shares.fits(p.source)).run(p -> open(p.spot())));

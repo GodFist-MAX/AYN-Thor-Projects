@@ -2,6 +2,8 @@ package dev.thorfiles.net;
 
 import dev.thorfiles.app.Prefs;
 import dev.thorfiles.app.Secrets;
+import dev.thorfiles.fs.Events;
+import dev.thorfiles.fs.FilePath;
 import dev.thorfiles.fs.FileSource;
 import dev.thorfiles.fs.Sources;
 import dev.thorfiles.ui.Work;
@@ -47,7 +49,9 @@ final class ServerStore {
             order.add(s.id);
             PREFS.put(ORDER, String.join(" ", order));
         }
-        PREFS.put(SERVER + s.id, s.write());
+        synchronized (PREFS) {
+            PREFS.put(SERVER + s.id, s.write());
+        }
         ServerSource source = open(s.id);
         if (source != null) source.use(s);
         PLACES.changed();
@@ -55,11 +59,31 @@ final class ServerStore {
 
     /** Writes down where it opens, which changes nothing for its source. */
     static void opensAt(String id, String folder) {
-        Server s = find(id);
-        if (s == null) return;
-        s.start = folder;
-        PREFS.put(SERVER + id, s.write());
+        synchronized (PREFS) {
+            Server s = find(id);
+            if (s == null) return;
+            s.start = folder;
+            PREFS.put(SERVER + id, s.write());
+        }
         PLACES.changed();
+    }
+
+    /** A server still opens the same folder after that got another path in the app. */
+    static void listen() {
+        Events.listen(new Events.Listener() {
+            @Override
+            public void moved(String source, String from, String toSource, String to) {
+                Server s = find(source);
+                if (s == null || !FilePath.isIn(from, s.start)) return;
+                opensAt(source, source.equals(toSource) ? to + s.start.substring(from.length()) : "");
+            }
+
+            @Override
+            public void forget(String source, String path) {
+                Server s = find(source);
+                if (s != null && FilePath.isIn(path, s.start)) opensAt(source, "");
+            }
+        });
     }
 
     /** With its password and its key. Everything that still runs on it ends. */

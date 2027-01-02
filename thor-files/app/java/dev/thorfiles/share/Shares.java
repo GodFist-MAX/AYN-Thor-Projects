@@ -8,6 +8,7 @@ import dev.thorfiles.app.Prefs;
 import dev.thorfiles.app.Secrets;
 import dev.thorfiles.app.Sign;
 import dev.thorfiles.fs.Can;
+import dev.thorfiles.fs.Events;
 import dev.thorfiles.fs.FileSource;
 import dev.thorfiles.fs.Sources;
 import dev.thorfiles.fs.Spot;
@@ -85,6 +86,35 @@ final class Shares {
     static void folder(Spot s) {
         PREFS.put("folder", s.save());
         why = null;
+    }
+
+    /** The chosen folder stays the chosen one when it gets another path. */
+    static void listen() {
+        Events.listen(new Events.Listener() {
+            @Override
+            public void moved(String source, String from, String toSource, String to) {
+                String saved = PREFS.text("folder", ""), now = Spot.moved(saved, source, from, toSource, to);
+                if (!now.equals(saved)) follow(now);
+            }
+
+            @Override
+            public void forget(String source, String path) {
+                String saved = PREFS.text("folder", ""), gone = Spot.save(source, path);
+                if (saved.equals(gone) || saved.startsWith(gone + "/")) PREFS.remove("folder");
+            }
+        });
+    }
+
+    private static void follow(String saved) {
+        try {
+            if (fits(Spot.parse(saved).source)) {
+                PREFS.put("folder", saved);
+                return;
+            }
+        } catch (IOException e) {
+            // It went where nothing can be shared from.
+        }
+        PREFS.remove("folder");
     }
 
     static Rights rights() {

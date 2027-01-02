@@ -4,6 +4,7 @@ import android.Manifest;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
+import android.graphics.Rect;
 import android.graphics.drawable.StateListDrawable;
 import android.os.SystemClock;
 import android.provider.Settings;
@@ -65,6 +66,8 @@ final class ShareScreen extends Screen {
 
     /** The form or the lists, what stays below it, and what stands on the other display. */
     private FrameLayout main, foot, about;
+    /** What is below "More" in the form. */
+    private LinearLayout rest;
     private TextView state;
     /** What the right stick moves: the steps beside the picture, or else the form or the lists. */
     private ScrollView beside, around;
@@ -190,7 +193,11 @@ final class ShareScreen extends Screen {
             Shares.encrypted(), b -> change(() -> Shares.PREFS.put("encrypted", b))));
 
         l.addView(k.gap(4));
-        l.addView(k.line(k.flatButton(more ? Icons.CHEVRON_UP : Icons.CHEVRON_DOWN, "More", () -> change(() -> more = !more))));
+        rest = k.column();
+        l.addView(k.line(k.flatButton(more ? Icons.CHEVRON_UP : Icons.CHEVRON_DOWN, "More", () -> {
+            change(() -> more = !more);
+            if (more) rest.post(() -> rest.requestRectangleOnScreen(new Rect(0, 0, rest.getWidth(), rest.getHeight() + k.dp(8))));
+        })));
         if (more) {
             String[] times = new String[MINUTES.length];
             int chosen = 1;
@@ -198,10 +205,11 @@ final class ShareScreen extends Screen {
                 times[i] = Texts.about(MINUTES[i] * 60_000L);
                 if (MINUTES[i] == Shares.minutes()) chosen = i;
             }
-            l.addView(k.choice("Ends without use after", null, times, chosen, i -> change(() -> Shares.PREFS.put("minutes", MINUTES[i]))));
-            l.addView(k.toggle("Hidden files", "Those with a dot before the name", Shares.hidden(), b -> change(() -> Shares.PREFS.put("hidden", b))));
-            l.addView(k.toggle("The same code each time", "For devices that remember it", Shares.sameCode(), b -> change(() -> Shares.sameCode(b))));
+            rest.addView(k.choice("Ends without use after", null, times, chosen, i -> change(() -> Shares.PREFS.put("minutes", MINUTES[i]))));
+            rest.addView(k.toggle("Hidden files", "Those with a dot before the name", Shares.hidden(), b -> change(() -> Shares.PREFS.put("hidden", b))));
+            rest.addView(k.toggle("The same code each time", "For devices that remember it", Shares.sameCode(), b -> change(() -> Shares.sameCode(b))));
         }
+        l.addView(rest);
         Kit.fill(main, l);
     }
 

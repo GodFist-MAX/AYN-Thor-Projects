@@ -8,6 +8,7 @@ import java.util.Locale;
 public final class NetPart implements Part {
     @Override
     public void register(Registry r) {
+        ServerStore.listen();
         r.places(ServerStore.PLACES);
         ServerQuestions questions = new ServerQuestions();
         for (Server.Kind kind : Server.Kind.values()) {

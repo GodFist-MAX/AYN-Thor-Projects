@@ -66,6 +66,8 @@ final class ServerScreen extends Screen {
 
     private double width;
     private FrameLayout form, foot, about;
+    /** What is below "More". */
+    private LinearLayout rest;
     private Field address, port, user, domain, folder;
     private Password password, keyPassword;
     private Row keyRow;
@@ -171,7 +173,7 @@ final class ServerScreen extends Screen {
         boolean web = kind == Server.Kind.WEBDAV;
         address = k.field(web ? "Web address" : "Computer", draft.address)
             .kind(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS).mono()
-            .hint(web ? "https://cloud.example.com/remote.php/dav" : "nas.local or 192.168.1.20")
+            .hint(web ? slim() ? "https://example.com/dav" : "https://cloud.example.com/remote.php/dav" : slim() ? "192.168.1.20" : "nas.local or 192.168.1.20")
             .onChange(this::addressTyped).onDone(this::addressDone);
         port = k.field("Port", draft.port).number().onChange(s -> typed(() -> draft.port = s));
         if (web) {
@@ -187,10 +189,10 @@ final class ServerScreen extends Screen {
         user = k.field("User name", draft.user).onChange(s -> typed(() -> draft.user = s));
         password = k.password("Password");
         password.hint(typed != null || draft.password != null ? "Typed already" : old != null && StoredLogins.has(old.passwordName())
-            ? "Stored, type to change it" : "Empty: the app asks").onChange(s -> typed(null));
+            ? "Stored" : "Empty: the app asks").onChange(s -> typed(null));
         keyPassword = k.password("Password of the key");
         keyPassword.hint(typedKey != null ? "Typed already" : old != null && StoredLogins.has(old.keyPasswordName())
-            ? "Stored, type to change it" : "Empty: the app asks").onChange(s -> typed(null));
+            ? "Stored" : "Empty: the app asks").onChange(s -> typed(null));
         if (kind == Server.Kind.SFTP) {
             l.addView(k.choice("Sign in with", null, new String[] {"Password", "SSH key"}, byKey ? 1 : 0, i -> change(() -> draft.useKey = i == 1)));
             l.addView(k.gap(6));
@@ -208,19 +210,21 @@ final class ServerScreen extends Screen {
             showKey(false);
             l.addView(k.gap(12));
         }
-        Field name = k.field("Name in the list", draft.name).hint("Empty: the computer's name").onChange(s -> typed(() -> draft.name = s));
+        Field name = k.field("Name in the list", draft.name).hint("Empty: the address").onChange(s -> typed(() -> draft.name = s));
         folder = k.field(kind == Server.Kind.SMB ? "Share or folder to open" : "Folder to open", draft.folder).mono()
             .onChange(s -> typed(() -> draft.folder = s));
         l.addView(pair(k, name, folder));
 
         l.addView(k.gap(4));
-        LinearLayout fold = k.line(k.flatButton(more ? Icons.CHEVRON_UP : Icons.CHEVRON_DOWN, "More", () -> {
+        rest = k.column();
+        l.addView(k.line(k.flatButton(more ? Icons.CHEVRON_UP : Icons.CHEVRON_DOWN, "More", () -> {
             more = !more;
             formAgain();
-        }));
-        l.addView(fold);
+            if (more) reveal(rest);
+        })));
         domain = null;
-        if (more) fillMore(k, l);
+        if (more) fillMore(k);
+        l.addView(rest);
         Kit.fill(form, l);
         hints();
     }
@@ -235,8 +239,8 @@ final class ServerScreen extends Screen {
         }
         boolean web = draft.kind == Server.Kind.WEBDAV, smb = draft.kind == Server.Kind.SMB;
         port.hint(Integer.toString(a != null && a.port != 0 ? a.port : standard()));
-        user.hint(a != null && !a.user.isEmpty() ? a.user : smb ? "Empty: as a guest" : draft.kind == Server.Kind.SFTP ? "" : "Empty: without an account");
-        folder.hint(a != null && !web && a.path.length() > 1 ? a.path : smb ? "Empty: all shares" : web ? "Empty: all folders" : "Empty: your own folder");
+        user.hint(a != null && !a.user.isEmpty() ? a.user : smb ? "Empty: as a guest" : draft.kind == Server.Kind.SFTP ? "" : "Empty: no account");
+        folder.hint(a != null && !web && a.path.length() > 1 ? a.path : smb ? "Empty: all shares" : web ? "Empty: all folders" : "Empty: home folder");
     }
 
     /** An address such as sftp://nas says itself what it is. The form follows while the user types on. */
@@ -280,14 +284,14 @@ final class ServerScreen extends Screen {
         addressDone();
     }
 
-    private void fillMore(Kit k, LinearLayout l) {
+    private void fillMore(Kit k) {
         Server.Kind kind = draft.kind;
         Server old = draft.server();
         if (kind == Server.Kind.SMB) {
             domain = k.field("Domain", draft.domain).hint("Only in networks of companies").onChange(s -> typed(() -> draft.domain = s));
-            l.addView(domain);
-            l.addView(k.gap(6));
-            l.addView(k.toggle("Only with encryption", "Refuses servers that can't encrypt everything", draft.encrypt,
+            rest.addView(domain);
+            rest.addView(k.gap(6));
+            rest.addView(k.toggle("Only with encryption", "Refuses servers that can't encrypt everything", draft.encrypt,
                 b -> typed(() -> draft.encrypt = b)));
         }
         if (kind == Server.Kind.FTP) {
@@ -297,11 +301,11 @@ final class ServerScreen extends Screen {
                 names[i] = CHARSETS[i][1];
                 if (CHARSETS[i][0].equalsIgnoreCase(draft.charset)) chosen = i;
             }
-            l.addView(k.choice("Character set", "For old servers that show wrong letters", names, chosen, i -> typed(() -> draft.charset = CHARSETS[i][0])));
+            rest.addView(k.choice("Character set", "For old servers that show wrong letters", names, chosen, i -> typed(() -> draft.charset = CHARSETS[i][0])));
         }
-        l.addView(k.toggle("Keep the password", "In the app, encrypted. Otherwise only until the app ends", keep, b -> typed(() -> keep = b)));
+        rest.addView(k.toggle("Keep the password", "In the app, encrypted. Otherwise only until the app ends", keep, b -> typed(() -> keep = b)));
         if (old != null && !(old.hostKey + old.certificate).isEmpty()) {
-            l.addView(k.toggle(kind == Server.Kind.SFTP ? "Forget the server's key" : "Forget the server's certificate",
+            rest.addView(k.toggle(kind == Server.Kind.SFTP ? "Forget the server's key" : "Forget the server's certificate",
                 "Then the app asks again at the next contact", draft.forget, b -> typed(() -> draft.forget = b)));
         }
     }
@@ -317,7 +321,12 @@ final class ServerScreen extends Screen {
     }
 
     private LinearLayout pair(Kit k, View a, View b) {
-        return width < 440 ? k.column(a, k.gap(12), b) : beside(k, k.grow(a), k.grow(b));
+        return slim() ? k.column(a, k.gap(12), b) : beside(k, k.grow(a), k.grow(b));
+    }
+
+    /** As wide as a phone. */
+    private boolean slim() {
+        return width < 440;
     }
 
     /** What the typing changes doesn't build the form again. */
@@ -678,7 +687,13 @@ final class ServerScreen extends Screen {
             Stages.use(s);
             s.focus(v);
         }
-        v.post(() -> v.requestRectangleOnScreen(new Rect(0, 0, v.getWidth(), v.getHeight())));
+        reveal(v);
+    }
+
+    /** With a little room around it, because a row at the very edge takes its first tap only for coming into view. */
+    private static void reveal(View v) {
+        int room = Kit.of(v).dp(8);
+        v.post(() -> v.requestRectangleOnScreen(new Rect(0, -room, v.getWidth(), v.getHeight() + room)));
     }
 
     // The buttons.
