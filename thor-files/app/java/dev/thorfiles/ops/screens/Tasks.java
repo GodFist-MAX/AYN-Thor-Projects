@@ -1,9 +1,10 @@
 package dev.thorfiles.ops.screens;
 
-import android.view.Gravity;
+import android.graphics.Paint;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import dev.thorfiles.app.Deck;
@@ -25,6 +26,7 @@ import dev.thorfiles.ui.Icons;
 import dev.thorfiles.ui.Kit;
 import dev.thorfiles.ui.Lines;
 import dev.thorfiles.ui.Menu;
+import dev.thorfiles.ui.PadView;
 import dev.thorfiles.ui.Press;
 import dev.thorfiles.ui.Row;
 import dev.thorfiles.ui.Say;
@@ -57,6 +59,8 @@ final class Tasks extends LowScreen {
     private Detail detail;
     private Closeable watching;
     private String barFor = "";
+
+    private static final String INTERRUPTED = "Interrupted. Nothing is lost";
 
     Tasks(Board board) {
         this.board = board;
@@ -92,22 +96,25 @@ final class Tasks extends LowScreen {
             chosen = ((Job) lines.get(i)).id;
             look();
         });
-        clear = b.flatButton(Icons.CLOSE, "Clear the list", this::clear);
+        clear = b.flatButton(null, "Clear", this::clear);
+        clear.setContentDescription("Clear the list");
         TextView title = b.text(Type.TITLE, "Tasks");
         bar = b.flow();
         b.pad(bar, 12, 8);
         place = k.column();
-        LinearLayout below = b.column(b.pad(b.line(b.grow(title), clear), 14, 6), b.growDown(list), bar);
+        LinearLayout below = b.column(b.pad(b.line(b.grow(title), clear), 14, 6), b.growDown(list));
         top.setBackgroundColor(k.look.ground);
         if (bottom != null) {
             bottom.setBackgroundColor(b.look.ground);
+            below.addView(bar);
             Kit.fill(top, place);
             Kit.fill(bottom, below);
         } else {
             LinearLayout l = new LinearLayout(k.context);
             l.addView(below, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 10));
             l.addView(place, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 11));
-            Kit.fill(top, l);
+            // The buttons have the whole width, so that they don't take the room from the list.
+            Kit.fill(top, k.column(k.growDown(l), bar));
         }
         detail = null;
         barFor = "";
@@ -195,10 +202,13 @@ final class Tasks extends LowScreen {
                     new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         } else {
             for (Deed d : deeds(j)) bar.addView(d.main ? k.mainButton(d.icon, d.label, d.run) : k.button(d.icon, d.label, d.run));
+            int at = detail != null && detail.job == j ? detail.scroll.getScrollY() : 0;
             detail = new Detail(Kit.of(place), j);
             place.removeAllViews();
             place.addView(detail.view, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             detail.update();
+            ScrollView scroll = detail.scroll;
+            if (at > 0) scroll.post(() -> scroll.scrollTo(0, at));
         }
         bar.setVisibility(bar.getChildCount() == 0 ? View.GONE : View.VISIBLE);
         changed();
@@ -314,7 +324,7 @@ final class Tasks extends LowScreen {
     private static String state(Job j) {
         if (j.stopping()) return "Stopping";
         Progress.Now p = j.progress();
-        String part = p.part < 0 ? "" : Math.round(Math.floor(p.part * 100)) + "%";
+        String part = p.part < 0 ? "" : percent(p.part);
         switch (j.state()) {
             case QUEUED: return "Waits for an earlier task with the same files";
             case COUNTING: return p.allItems == 0 ? "Counting" : "Counting: " + Texts.count(p.allItems, "item", "items");
@@ -323,7 +333,7 @@ final class Tasks extends LowScreen {
             case RUNNING: return (part.isEmpty() ? "Running" : part) + (p.secondsLeft < 0 ? "" : " · " + Texts.about(p.secondsLeft * 1000) + " left");
             case PAUSED: return part.isEmpty() ? "Paused" : "Paused at " + part;
             case OFFLINE: return "A place is gone. Waits for it";
-            case INTERRUPTED: return "Interrupted. Nothing is lost";
+            case INTERRUPTED: return INTERRUPTED;
             default:
                 String s = Texts.when(j.ended());
                 if (j.state() == Job.State.STOPPED) s = "Stopped · " + s;
@@ -331,6 +341,11 @@ final class Tasks extends LowScreen {
                 if (j.failed() > 0) return s + " · " + Texts.count(j.failed(), "problem", "problems") + (j.retried() ? ", tried again" : "");
                 return j.notes() > 0 ? s + " · " + Texts.count(j.notes(), "note", "notes") : s;
         }
+    }
+
+    /** Only what is really over is 100 %. */
+    private static String percent(double part) {
+        return Math.round(Math.floor(part * 100)) + "%";
     }
 
     private static int ink(Kit k, Job j) {
@@ -361,7 +376,11 @@ final class Tasks extends LowScreen {
 
         @Override
         public int height(int kind, int width) {
-            return kind == 0 ? k.dp(38) : Row.height(k, false) + k.dp(6);
+            if (kind == 0) return Looks.headHeight(k);
+            // Where this doesn't fit into one line, there is room for two.
+            Paint note = Type.NOTE.paint(k.context, 0);
+            boolean narrow = note.measureText(INTERRUPTED) > width - k.dp(12 + 40 + 12 + 14);
+            return Row.height(k, false) + k.dp(6) + (narrow ? Math.round(Type.NOTE.size(k.context) * 1.3f) : 0);
         }
 
         @Override
@@ -416,55 +435,113 @@ final class Tasks extends LowScreen {
     // One of them.
 
     private final class Detail {
+        /** More problems than these are only counted. */
+        private static final int ROWS = 100;
         private final Kit k;
         private final Job job;
         final View view;
+        private final ScrollView scroll;
+        /** With both displays, there is room for a ring. With one, a line and a bar say the same. */
         private final Ring ring;
+        private final TextView state;
+        private final Bar stateBar;
         private final Graph graph;
+        private final View[] numbers = new View[4];
         private final TextView[] values = new TextView[4], names = new TextView[4];
-        private final TextView title, file;
+        private final LongText title, file;
         private final Bar fileBar;
 
         Detail(Kit k, Job j) {
             this.k = k;
             job = j;
-            ring = new Ring(k);
-            graph = new Graph(k);
-            title = k.text(Type.TITLE, "");
-            title.setMaxLines(3);
-            file = k.text(Type.BODY, "");
-            fileBar = k.bar(0);
-            LinearLayout numbers = new LinearLayout(k.context);
-            for (int i = 0; i < values.length; i++) {
-                values[i] = k.text(Type.TITLE, "");
-                names[i] = k.text(Type.NOTE, "", k.look.dim);
-                numbers.addView(k.column(values[i], k.gap(2), names[i]), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            boolean wide = Deck.onBoth(), large = wide ? Looks.large(k) : Looks.scale(k) > 1.05f, runs = !j.state().ended() && j.state() != Job.State.INTERRUPTED;
+            ring = wide ? new Ring(k) : null;
+            state = wide ? null : k.text(Type.TITLE, "");
+            stateBar = wide ? null : k.bar(0);
+            title = new LongText(k, Type.TITLE, large ? 2 : 3, k.look.text);
+            graph = runs && wide ? new Graph(k) : null;
+            file = runs ? new LongText(k, Type.BODY, large ? 1 : 2, k.look.text).steady() : null;
+            fileBar = runs ? k.bar(0) : null;
+
+            int space = large && !wide ? 8 : 16;
+            LinearLayout l = k.column(), now = k.column();
+            if (!wide) {
+                l.addView(state);
+                l.addView(k.gap(8));
+                l.addView(stateBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, k.dp(8)));
+                l.addView(k.gap(space));
             }
-            boolean runs = !j.state().ended() && j.state() != Job.State.INTERRUPTED;
-            LinearLayout right = k.column(title, k.gap(6), way(), k.gap(18), numbers, k.gap(16));
+            l.addView(title);
+            if (graph != null) {
+                now.addView(k.growDown(graph));
+                now.addView(k.gap(14));
+            }
             if (runs) {
-                right.addView(graph, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, k.dp(104)));
-                right.addView(k.gap(14));
-                right.addView(file);
-                right.addView(k.gap(8));
-                right.addView(fileBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, k.dp(6)));
+                now.addView(fileBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, k.dp(6)));
+                now.addView(k.gap(8));
+                now.addView(file);
             } else {
-                right.addView(k.text(Type.BODY, after(), k.look.dim));
+                now.addView(k.text(Type.BODY, after(), k.look.dim));
             }
-            List<Problem> problems = j.problems();
-            if (!problems.isEmpty()) {
-                right.addView(k.gap(8));
-                right.addView(new Lines(k, new Problems(k, problems)), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+            if (graph != null) k.growDown(now);
+            // One display hasn't room for all of it, so what counts comes first.
+            View numbers = numbers(wide), way = way(), problems = problems();
+            View[] order = wide ? new View[] {way, numbers, now, problems} : problems != null ? new View[] {now, problems, numbers, way} : new View[] {numbers, now, way};
+            for (View v : order) {
+                if (v == null) continue;
+                l.addView(k.gap(v == way ? 6 : v == problems ? 8 : space));
+                if (v.getLayoutParams() == null) v.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                l.addView(v);
             }
-            boolean wide = Deck.onBoth();
-            LinearLayout l = new LinearLayout(k.context);
-            l.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-            l.setGravity(wide ? Gravity.NO_GRAVITY : Gravity.CENTER_HORIZONTAL);
-            k.pad(l, wide ? 28 : 16, wide ? 26 : 10);
-            l.addView(ring, new LinearLayout.LayoutParams(k.dp(wide ? 216 : 150), k.dp(wide ? 216 : 150)));
-            l.addView(k.gap(wide ? 32 : 10));
-            l.addView(right, wide ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1) : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-            view = l;
+            l.setPadding(k.dp(wide ? 18 : 16), k.dp(wide ? 26 : 10), k.dp(wide ? 28 : 16), k.dp(wide ? 20 : 8));
+            scroll = k.scroll(l);
+            if (!wide) {
+                view = scroll;
+                return;
+            }
+            LinearLayout both = new LinearLayout(k.context);
+            LinearLayout.LayoutParams round = new LinearLayout.LayoutParams(k.dp(216), k.dp(216));
+            round.setMargins(k.dp(28), k.dp(26), k.dp(14), 0);
+            both.addView(ring, round);
+            both.addView(scroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+            view = both;
+        }
+
+        /** In one row or in two. Where there is no room for that, each number has a line of its own, with its name behind it. */
+        private View numbers(boolean wide) {
+            Paint paint = Type.TITLE.paint(k.context, 0);
+            // The list beside it has the other 10 of 21 parts, and there are 16 dp at each side.
+            int half = (k.dp(k.context.getResources().getConfiguration().screenWidthDp) * 11 / 21 - k.dp(32 + 8)) / 2;
+            boolean lines = !wide && paint.measureText("88 seconds") > half;
+            int least = wide ? (int) Math.ceil(paint.measureText("888.8 MB")) + k.dp(12) : half;
+            ViewGroup all = lines ? k.column() : k.flow();
+            for (int i = 0; i < values.length; i++) {
+                values[i] = k.text(lines ? Type.BODY : Type.TITLE, "");
+                names[i] = k.text(lines ? Type.BODY : Type.NOTE, "", k.look.dim);
+                numbers[i] = lines ? k.line(values[i], k.gap(6), names[i]) : k.column(values[i], names[i]);
+                if (!lines) {
+                    names[i].setPadding(0, k.dp(2), 0, 0);
+                    numbers[i].setMinimumWidth(least);
+                }
+                all.addView(numbers[i]);
+            }
+            return all;
+        }
+
+        /** Null without any. */
+        private View problems() {
+            List<Problem> some = job.problems();
+            if (some.isEmpty()) return null;
+            LinearLayout l = k.column();
+            int shown = Math.min(ROWS, some.size());
+            for (int i = 0; i < shown; i++) l.addView(new ProblemRow(k, some.get(i)));
+            int more = job.failed() + job.notes() - shown;
+            if (more > 0) l.addView(k.pad(k.text(Type.NOTE, "And " + Texts.number(more) + " more", k.look.dim), 12, 10));
+            // Rows bring room of their own at their sides.
+            LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            at.setMargins(-k.dp(12), 0, -k.dp(12), 0);
+            l.setLayoutParams(at);
+            return l;
         }
 
         /** From where to where. */
@@ -472,7 +549,7 @@ final class Tasks extends LowScreen {
             String from = job.fromSource() == null || job.first() == null || FilePath.parent(job.first()) == null ? null : Phrases.place(job.fromSource(), FilePath.parent(job.first()));
             String to = job.toFolder() == null ? null : Phrases.place(job.toSource(), job.toFolder());
             String s = job.secret() ? "With a private place, so nothing of it is written down" : from != null && to != null && !from.equals(to) ? from + "  →  " + to : from != null ? "In " + from : to != null ? "In " + to : "";
-            return k.text(Type.BODY, s, k.look.dim);
+            return new LongText(k, Type.BODY, 2, k.look.dim).set(s);
         }
 
         /** What is worth saying once it is over. */
@@ -488,12 +565,14 @@ final class Tasks extends LowScreen {
 
         void update() {
             Progress.Now p = job.progress();
-            title.setText(Phrases.title(job));
+            title.set(Phrases.title(job));
             Job.State s = job.state();
             Icon icon = s == Job.State.ASKING ? Icons.HELP : s == Job.State.PAUSED ? Icons.PAUSE : s == Job.State.OFFLINE ? Icons.PLUG : s == Job.State.INTERRUPTED ? Icons.WARNING
                     : s == Job.State.STOPPED ? Icons.STOP : !s.ended() ? null : job.failed() > 0 ? Icons.WARNING : Icons.CHECK;
             boolean works = s == Job.State.RUNNING || s == Job.State.COUNTING;
-            ring.set(s == Job.State.DONE && job.failed() == 0 ? 1 : s == Job.State.COUNTING || p.allItems == 0 ? -1 : p.part, works, ink(k, job), icon, word(s, p));
+            double part = s == Job.State.DONE && job.failed() == 0 ? 1 : s == Job.State.COUNTING || p.allItems == 0 ? -1 : p.part;
+            if (ring != null) ring.set(part, works, ink(k, job), icon, word(s, p));
+            else state(part, works, s.ended() ? "" : part < 0 ? "" : percent(part), word(s, p));
             List<String> now = new ArrayList<>();
             if (s.ended() || s == Job.State.INTERRUPTED) {
                 int items = p.allItems == 0 ? job.count() : p.allItems;
@@ -501,7 +580,7 @@ final class Tasks extends LowScreen {
                 if (p.allBytes > 0) Collections.addAll(now, Texts.size(p.allBytes), "in all");
                 Collections.addAll(now, Texts.when(job.created()), "begun");
                 if (job.ended() > 0) Collections.addAll(now, Texts.length(Math.max(1000, job.ended() - job.created())), "until the end");
-                numbers(now);
+                show(now);
                 return;
             }
             boolean counting = s == Job.State.COUNTING;
@@ -509,19 +588,30 @@ final class Tasks extends LowScreen {
             if (p.allBytes > 0) Collections.addAll(now, Texts.size(counting ? p.allBytes : p.bytes), counting ? "found so far" : "of " + Texts.size(p.allBytes));
             if (p.bytesPerSecond > 0 && works) Collections.addAll(now, Texts.size((long) p.bytesPerSecond), "a second");
             if (p.secondsLeft >= 0 && works) Collections.addAll(now, Texts.about(p.secondsLeft * 1000), "left");
-            numbers(now);
-            graph.set(board.speeds(job));
+            show(now);
+            if (graph != null) graph.set(board.speeds(job));
             boolean current = works && p.current != null && !counting;
-            file.setText(!current ? "" : (p.phase == Progress.Phase.CHECKING ? "Comparing “" : "“") + (p.current.startsWith("/") ? FilePath.name(p.current) : p.current) + "”");
+            file.set(!current ? "" : (p.phase == Progress.Phase.CHECKING ? "Comparing “" : "“") + (p.current.startsWith("/") ? FilePath.name(p.current) : p.current) + "”");
             fileBar.setVisibility(current && p.currentSize > 0 ? View.VISIBLE : View.INVISIBLE);
             if (p.currentSize > 0) fileBar.set(Math.min(1, (double) p.currentBytes / p.currentSize));
         }
 
+        private void state(double part, boolean works, String percent, String word) {
+            String all = percent.isEmpty() ? word : word.isEmpty() ? percent : percent + " · " + word;
+            state.setText(all.isEmpty() ? "" : Character.toUpperCase(all.charAt(0)) + all.substring(1));
+            state.setTextColor(ink(k, job));
+            // Without an end in sight, the light in the bar only runs while something happens.
+            stateBar.color(ink(k, job)).set(part < 0 && !works ? 0 : part);
+        }
+
         /** Values, each with its name after it. */
-        private void numbers(List<String> all) {
+        private void show(List<String> all) {
             for (int i = 0; i < values.length; i++) {
-                values[i].setText(2 * i < all.size() ? all.get(2 * i) : "");
-                names[i].setText(2 * i < all.size() ? all.get(2 * i + 1) : "");
+                boolean there = 2 * i < all.size();
+                numbers[i].setVisibility(there ? View.VISIBLE : View.GONE);
+                if (!there) continue;
+                values[i].setText(all.get(2 * i));
+                names[i].setText(all.get(2 * i + 1));
             }
         }
 
@@ -543,48 +633,27 @@ final class Tasks extends LowScreen {
         }
     }
 
-    private static final class Problems extends Lines.Adapter {
-        private final Kit k;
-        private final List<Problem> all;
-
-        Problems(Kit k, List<Problem> all) {
-            this.k = k;
-            this.all = all;
+    /** What didn't work out with one item, or is worth knowing about it. */
+    private static final class ProblemRow extends Row implements PadView {
+        ProblemRow(Kit k, Problem p) {
+            super(k);
+            String name = p.path == null ? "The whole task" : FilePath.name(p.path);
+            Icon icon = p.why.note() ? Icons.INFO : Icons.WARNING;
+            icon(icon, p.why.note() ? k.accent : k.look.warn).title(name).note(Phrases.why(p)).run(() -> {
+                Ask a = new Ask(name).icon(icon).text(Phrases.why(p));
+                if (p.path != null) a.mono(p.path);
+                if (p.to != null) a.text("It should have gone to:").mono(p.to);
+                a.cancel("Close").show();
+            });
         }
 
         @Override
-        public int count() {
-            return all.size();
+        public boolean press(Press p) {
+            return false;
         }
 
         @Override
-        public int height(int kind, int width) {
-            return Row.height(k, false);
-        }
-
-        @Override
-        public View make(Kit kit, int kind) {
-            return k.row(Icons.WARNING, "", null);
-        }
-
-        @Override
-        public void bind(View v, int i) {
-            Problem p = all.get(i);
-            ((Row) v).icon(p.why.note() ? Icons.INFO : Icons.WARNING, p.why.note() ? k.accent : k.look.warn)
-                    .title(p.path == null ? "The whole task" : FilePath.name(p.path)).note(Phrases.why(p));
-        }
-
-        @Override
-        public void click(int i) {
-            Problem p = all.get(i);
-            Ask a = new Ask(p.path == null ? "The whole task" : FilePath.name(p.path)).icon(p.why.note() ? Icons.INFO : Icons.WARNING).text(Phrases.why(p));
-            if (p.path != null) a.mono(p.path);
-            if (p.to != null) a.text("It should have gone to:").mono(p.to);
-            a.cancel("Close").show();
-        }
-
-        @Override
-        public String hint(int i) {
+        public String hint() {
             return "Read it all";
         }
     }

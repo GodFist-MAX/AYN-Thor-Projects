@@ -39,6 +39,8 @@ import java.util.Map;
 final class ConflictBox extends Overlay {
     /** Whoever presses a button at the moment in which this comes up has meant something else. */
     private static final long CALM = 350;
+    /** In dp: its width if there is room, the room at its sides, and the picture with the gap beside it. */
+    private static final int WIDE = 720, EDGE = 18, BETWEEN = 10, INSET = 10, PICTURE = 72;
 
     private final Board board;
     private final Job job;
@@ -57,14 +59,20 @@ final class ConflictBox extends Overlay {
     @Override
     protected FrameLayout.LayoutParams place(Kit k, int width, int height) {
         FrameLayout.LayoutParams p = super.place(k, width, height);
-        p.width = Math.min(k.dp(720), width - k.dp(24));
+        p.width = width(k, width);
         return p;
+    }
+
+    /** Larger text gets a wider box. */
+    private static int width(Kit k, int display) {
+        return Math.min(Math.round(k.dp(WIDE) * Looks.scale(k)), display - k.dp(24));
     }
 
     @Override
     protected View make(Kit k) {
         if (since == 0) since = SystemClock.uptimeMillis();
-        TextView title = k.text(Type.TITLE, Phrases.title(q));
+        boolean large = Looks.large(k);
+        LongText title = new LongText(k, Type.TITLE, large ? 2 : 3, k.look.text).set(Phrases.title(q));
         title.setAccessibilityHeading(true);
         String where = "In " + Phrases.place(q.there.source, FilePath.parent(q.there.item.path));
         TextView note = k.text(Type.NOTE, q.more == 0 ? where : where + " · " + Texts.number(q.more) + " more like this", k.look.dim);
@@ -72,29 +80,42 @@ final class ConflictBox extends Overlay {
         LinearLayout sides = new LinearLayout(k.context);
         sides.addView(side(k, q.coming, q.there, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
         LinearLayout.LayoutParams second = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
-        second.leftMargin = k.dp(10);
+        second.leftMargin = k.dp(BETWEEN);
         sides.addView(side(k, q.there, q.coming, false), second);
 
         LinearLayout inner = k.column(sides);
-        if (q.choices.contains(Choice.REPLACE)) inner.addView(k.pad(k.text(Type.NOTE, Phrases.text(job, q), q.forever ? k.look.warn : k.look.dim), 2, 10));
+        TextView replaced = k.text(Type.NOTE, Phrases.text(job, q), q.forever ? k.look.warn : k.look.dim);
+        boolean replaces = q.choices.contains(Choice.REPLACE);
+        if (replaces && !q.forever) inner.addView(k.pad(replaced, 2, 10));
+
+        LinearLayout l = k.column(title);
+        // Each side says its folder too.
+        if (!large) {
+            l.addView(k.gap(3));
+            l.addView(note);
+        }
+        l.addView(k.gap(12));
+        l.setBackground(k.box(k.look.menu, 18));
+        l.setClipToOutline(true);
+        l.setElevation(k.dp(8));
+        k.pad(l, EDGE, 16);
+        l.addView(k.scroll(inner), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        // Nobody should have to scroll to find these two.
         same = null;
         if (q.more > 0) {
-            same = k.toggle("The same answer for the other " + (q.more == 1 ? "one" : Texts.number(q.more)), null, all, b -> {
+            same = k.toggle("The same for the other " + (q.more == 1 ? "one" : Texts.number(q.more)), null, all, b -> {
                 all = b;
                 extras();
             });
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             p.setMargins(-k.dp(12), 0, -k.dp(12), 0);
-            inner.addView(same, p);
+            l.addView(same, p);
         }
-
-        LinearLayout l = k.column(title, k.gap(3), note, k.gap(12));
-        l.setBackground(k.box(k.look.menu, 18));
-        l.setClipToOutline(true);
-        l.setElevation(k.dp(8));
-        k.pad(l, 18, 16);
-        l.addView(k.scroll(inner), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-        l.addView(k.gap(10));
+        l.addView(k.gap(large ? 4 : 10));
+        if (replaces && q.forever) {
+            l.addView(k.pad(replaced, 2, 0));
+            l.addView(k.gap(10));
+        }
         l.addView(buttons(k));
         return l;
     }
@@ -105,24 +126,28 @@ final class ConflictBox extends Overlay {
         // Two sizes or times that look the same and aren't are written out.
         boolean closeSize = sizes && i.size != o.size && Texts.size(i.size).equals(Texts.size(o.size));
         boolean closeTime = i.modified != o.modified && Texts.when(i.modified).equals(Texts.when(o.modified));
-        String size = i.folder ? "Folder" : closeSize ? Texts.exactSize(i.size) : Texts.size(i.size);
+        String size = i.folder ? "Folder" : Texts.size(i.size), exact = Texts.number(i.size) + " bytes";
         String time = i.modified < 0 ? "No date" : closeTime ? Texts.exactly(i.modified) : Texts.when(i.modified);
 
         LinearLayout texts = k.column(
                 k.text(Type.HEAD, comes ? "New" : "There now", comes ? k.accent : k.look.dim), k.gap(4),
-                fact(k, size, bigger ? "bigger" : sizes && i.size == o.size ? "same size" : null, bigger),
-                fact(k, time, newer ? "newer" : i.modified >= 0 && i.modified == o.modified ? "same date" : null, newer), k.gap(2),
+                fact(k, size, bigger ? "bigger" : sizes && i.size == o.size ? "same size" : null, bigger, closeSize ? exact : null),
+                fact(k, time, newer ? "newer" : i.modified >= 0 && i.modified == o.modified ? "same date" : null, newer, null), k.gap(2),
                 k.text(Type.NOTE, Phrases.place(s.source, FilePath.parent(i.path)), k.look.dim));
-        LinearLayout l = k.line(picture(k, s), k.gap(12), k.grow(texts));
+        int room = (width(k, k.dp(k.context.getResources().getConfiguration().screenWidthDp)) - k.dp(2 * EDGE + BETWEEN)) / 2 - k.dp(2 * INSET + PICTURE + 10);
+        // Where the number of bytes has no room beside the picture, the picture goes below.
+        boolean beside = Type.NOTE.paint(k.context, 0).measureText("8,888,888,888 bytes") <= room;
+        LinearLayout l = beside ? k.line(picture(k, s), k.gap(10), k.grow(texts)) : k.column(texts, k.gap(8), picture(k, s));
         l.setGravity(Gravity.TOP);
         l.setBackground(k.box(k.fill, 14));
-        k.pad(l, 10, 10);
+        k.pad(l, INSET, INSET);
         return l;
     }
 
-    private static View fact(Kit k, String text, String word, boolean good) {
+    private static View fact(Kit k, String text, String word, boolean good, String exact) {
         Flow f = k.flow(k.text(Type.BODY, text));
         if (word != null) f.addView(k.text(Type.NOTE, word, good ? k.look.good : k.look.dim));
+        if (exact != null) f.addView(k.text(Type.NOTE, exact, k.look.dim));
         return f;
     }
 
@@ -132,9 +157,9 @@ final class ConflictBox extends Overlay {
         Icon icon = Icons.of(kind);
         if (kind == Kind.FOLDER) t.solidIcon(icon, k.look.kind(kind));
         else t.icon(icon, k.look.kind(kind));
-        t.setLayoutParams(new LinearLayout.LayoutParams(k.dp(84), k.dp(80)));
+        t.setLayoutParams(new LinearLayout.LayoutParams(k.dp(PICTURE), k.dp(PICTURE)));
         try {
-            show(t, Sources.get(s.source), s.item, k.dp(84));
+            show(t, Sources.get(s.source), s.item, k.dp(PICTURE));
         } catch (IOException e) {
             // It keeps its icon.
         }
@@ -148,6 +173,7 @@ final class ConflictBox extends Overlay {
 
     private View buttons(Kit k) {
         Flow f = k.flow();
+        boolean large = Looks.large(k);
         buttons.clear();
         for (Choice c : q.choices) {
             Runnable run = () -> answer(c);
@@ -157,8 +183,8 @@ final class ConflictBox extends Overlay {
                 case MERGE: b = k.mainButton(null, "Put them together", run); break;
                 case REPLACE: b = q.forever ? k.dangerButton(null, "Replace", run) : k.button("Replace", run); break;
                 case SKIP: b = k.button("Skip", run); break;
-                case NEWER: b = k.button("Replace older ones", run); break;
-                case DIFFERENT: b = k.button("Replace different ones", run); break;
+                case NEWER: b = k.button(large ? "Replace older" : "Replace older ones", run); break;
+                case DIFFERENT: b = k.button(large ? "Replace different" : "Replace different ones", run); break;
                 case STOP: b = k.flatButton(null, "Stop", run); break;
                 default: continue;
             }

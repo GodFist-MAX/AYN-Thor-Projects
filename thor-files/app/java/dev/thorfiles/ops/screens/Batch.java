@@ -129,19 +129,19 @@ final class Batch extends LowScreen {
 
         go = b.mainButton(Icons.RENAME, "", this::go);
         LinearLayout bar = b.pad(b.line(b.grow(b.gap(0)), b.button("Cancel", this::close), b.gap(8), go), 14, 10);
-        ScrollView form = b.scroll(b.pad(form(b), 14, 6));
-        LinearLayout rules = b.column(b.growDown(form), bar);
+        ScrollView form = b.scroll(b.pad(form(b, bottom != null), 14, 6));
         top.setBackgroundColor(k.look.ground);
         if (bottom != null) {
             bottom.setBackgroundColor(b.look.ground);
             Kit.fill(top, preview);
-            Kit.fill(bottom, rules);
+            Kit.fill(bottom, b.column(b.growDown(form), bar));
             down(bottom);
         } else {
             LinearLayout l = new LinearLayout(k.context);
             l.addView(preview, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
-            l.addView(rules, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
-            Kit.fill(top, l);
+            l.addView(form, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+            // Half the width is too narrow for the buttons with large text.
+            Kit.fill(top, k.column(k.growDown(l), bar));
         }
         show();
     }
@@ -151,7 +151,7 @@ final class Batch extends LowScreen {
         return pattern;
     }
 
-    private LinearLayout form(Kit k) {
+    private LinearLayout form(Kit k, boolean wide) {
         pattern = k.field("New name", rules.pattern).onChange(s -> {
             rules.pattern = s;
             work();
@@ -176,7 +176,7 @@ final class Batch extends LowScreen {
         Letters[] letters = Letters.values();
         return k.column(
                 pattern, k.gap(8), parts, k.gap(14),
-                k.line(k.grow(find), k.gap(10), k.grow(replace)), k.gap(6),
+                wide ? k.line(k.grow(find), k.gap(10), k.grow(replace)) : k.column(find, k.gap(8), replace), k.gap(wide ? 6 : 10),
                 k.card(k.choice("Letters", null, new String[] {"As they are", "all small", "ALL CAPITALS", "Every Word", "First letter"}, rules.letters.ordinal(), i -> {
                             rules.letters = letters[i];
                             work();

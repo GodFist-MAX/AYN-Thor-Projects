@@ -46,7 +46,7 @@ final class Graph extends Drawn {
 
     @Override
     protected void onMeasure(int w, int h) {
-        setMeasuredDimension(resolveSize(k.dp(300), w), resolveSize(k.dp(96), h));
+        setMeasuredDimension(resolveSize(k.dp(300), w), resolveSize(k.dp(50) + Math.round(top.lineHeight()), h));
     }
 
     @Override
