@@ -68,6 +68,7 @@ Ids (`"archive.pack"`, `"view.image"`) never change, because settings and tool b
 - Views, screens, overlays, `Deck` and the registry belong to the main thread. Where a comment says "from any thread", it means it.
 - `Work.run(stop -> …, result -> …, error -> …)` does something in the background and comes back to the main thread. It returns a switch that stops it. `Say::failed` is a good third argument: it shows the sentence of a `SourceException` and nothing for `StoppedException`.
 - `Deck.ask(source, () -> source.list(…), stop)` in the background makes a call to a source and, if the source is locked or signed out, asks the user and makes it again.
+- An `Opener` gets a file that can be read: for a file in an archive that needs a password, the app has asked for it before `open` is called, and also before another app gets the file. Neighbours in `Opening.around` can still be locked when an archive has more than one password.
 
 ## Storage
 

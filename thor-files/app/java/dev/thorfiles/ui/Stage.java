@@ -222,12 +222,16 @@ public final class Stage extends FrameLayout {
     private boolean follow() {
         ensureFocus();
         if (ringOn && focus != null && ringRect(focus, rect) && !rect.equals(drawnAt)) invalidate();
-        boolean now = inSight();
-        if (now != wasInSight) {
-            wasInSight = now;
-            if (onFocus != null) post(onFocus);
+        if (inSight() != wasInSight) {
+            wasInSight = !wasInSight;
+            post(this::tell);
         }
         return true;
+    }
+
+    private void tell() {
+        wasInSight = inSight();
+        if (onFocus != null) onFocus.run();
     }
 
     private boolean inSight() {
@@ -270,7 +274,7 @@ public final class Stage extends FrameLayout {
         focus = best;
         if (best instanceof PadView) ((PadView) best).enter(null, null);
         invalidate();
-        if (onFocus != null) onFocus.run();
+        tell();
     }
 
     @Override
@@ -431,7 +435,7 @@ public final class Stage extends FrameLayout {
         if (on && focus instanceof PadView && usable(focus)) ((PadView) focus).ringShows();
         glideStart = 0;
         invalidate();
-        if (onFocus != null) onFocus.run();
+        tell();
     }
 
     private void setFocus(View v, Press.Key way) {
@@ -445,7 +449,7 @@ public final class Stage extends FrameLayout {
         }
         if (ringOn && had && v != null) glide(from);
         invalidate();
-        if (onFocus != null) onFocus.run();
+        tell();
     }
 
     /** The stage that a view is on, or null. */
@@ -469,7 +473,7 @@ public final class Stage extends FrameLayout {
             glide(from);
         }
         invalidate();
-        if (onFocus != null) onFocus.run();
+        tell();
     }
 
     private void glide(Rect start) {

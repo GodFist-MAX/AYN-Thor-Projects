@@ -48,6 +48,12 @@ public final class Password extends Field {
         return edit.length() == 0;
     }
 
+    /** Nobody finds a mistake between dots. What gets typed now takes the place of all of it. */
+    @Override
+    void typeAgain() {
+        if (isWrong() && !shown) selectAll();
+    }
+
     /** Empties the field and writes over what was in it. */
     public void wipe() {
         Editable e = edit.getText();
