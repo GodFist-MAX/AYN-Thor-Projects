@@ -25,6 +25,8 @@
                 <data android:mimeType="application/vnd.android.package-archive" />
                 <data android:mimeType="application/vnd.apkm" />
                 <data android:mimeType="application/xapk-package-archive" />
+                <!-- What browsers call an .apks, .xapk or .apkm that they have downloaded. -->
+                <data android:mimeType="application/octet-stream" />
             </intent-filter>
         </activity-alias>
 
