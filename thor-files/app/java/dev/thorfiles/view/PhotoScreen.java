@@ -29,6 +29,8 @@ import dev.thorfiles.ui.Lines;
 import dev.thorfiles.ui.Press;
 import dev.thorfiles.ui.Say;
 import dev.thorfiles.ui.Slide;
+import dev.thorfiles.ui.Stage;
+import dev.thorfiles.ui.Stages;
 import dev.thorfiles.ui.Texts;
 import dev.thorfiles.ui.Type;
 import dev.thorfiles.ui.Work;
@@ -464,6 +466,11 @@ final class PhotoScreen extends FileScreen implements PhotoView.Host {
         keepOn(on);
         Work.never(shows);
         skipped = 0;
+        if (view != null) {
+            view.shows = on;
+            if (on) Stage.of(view).focus(view);
+            if (on) Stages.use(Stage.of(view));
+        }
         if (on) rest(photo(0));
         if (one()) bars(!on);
         else arrange();
@@ -520,7 +527,7 @@ final class PhotoScreen extends FileScreen implements PhotoView.Host {
     @Override
     protected List<Hints.Hint> hints(boolean second) {
         if (second) return Hints.of("L1/R1", "Smaller, larger", "X", "Turn", "A", "Slide show");
-        if (show) return Hints.of("A", "End the slide show");
+        if (show) return Collections.emptyList();
         Photo p = photo(0);
         if (p == null || p.problem != null) return hintsWith("L1/R1", "Before, next", "Y", "Menu");
         String x = view != null && view.moves() ? view.paused() ? "Go on" : "Pause" : label;

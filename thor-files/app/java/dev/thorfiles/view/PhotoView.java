@@ -57,6 +57,8 @@ final class PhotoView extends PanView {
     private Photo old;
     private float clear = 1;
     private boolean paused;
+    /** Whether one picture after the other shows by itself. */
+    boolean shows;
 
     PhotoView(Kit k, Host host) {
         super(k);
@@ -451,7 +453,7 @@ final class PhotoView extends PanView {
 
     @Override
     public String hint() {
-        return whole() ? "Larger" : zoom < fit() ? "Enlarge" : "Whole picture";
+        return shows ? "End the slide show" : whole() ? "Larger" : zoom < fit() ? "Enlarge" : "Whole picture";
     }
 
     @Override
