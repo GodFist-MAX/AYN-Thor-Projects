@@ -1,0 +1,182 @@
+package dev.thorfiles.rules;
+
+import dev.thorfiles.fs.NewFile;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.LongSupplier;
+
+/** The rules in their order, how they got on, and what they have done. All of it is in one of the app's own folders. */
+final class Store {
+    final Log log;
+    private final File folder;
+    private final LongSupplier clock;
+    private final List<Runnable> watchers = new CopyOnWriteArrayList<>();
+    /** Null until somebody asks. A line that this version can't read stays as it is. */
+    private List<String> lines;
+    private Map<String, Health> states;
+
+    Store(File folder, LongSupplier clock) {
+        this.folder = folder;
+        this.clock = clock;
+        log = new Log(new File(folder, "log"));
+    }
+
+    /** Calls back, on any thread, when a rule, how it got on or the log has changed. */
+    void watch(Runnable changed) {
+        watchers.add(changed);
+    }
+
+    void unwatch(Runnable changed) {
+        watchers.remove(changed);
+    }
+
+    void changed() {
+        for (Runnable w : watchers) w.run();
+    }
+
+    private void load() throws IOException {
+        if (lines != null) return;
+        List<String> all = read("rules.txt");
+        Map<String, Health> how = new HashMap<>();
+        for (String line : read("states.txt")) {
+            List<String> f = Fields.read(line);
+            how.put(f.get(0), Health.read(f));
+        }
+        states = how;
+        lines = all;
+    }
+
+    private List<String> read(String name) throws IOException {
+        File f = new File(folder, name);
+        List<String> all = new ArrayList<>();
+        if (f.exists()) for (String line : Files.readAllLines(f.toPath(), StandardCharsets.UTF_8)) if (!line.isEmpty()) all.add(line);
+        return all;
+    }
+
+    private void write(String name, List<String> all) throws IOException {
+        NewFile.write(new File(folder, name), (String.join("\n", all) + "\n").getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** All of them, each as a copy. */
+    synchronized List<Rule> rules() throws IOException {
+        load();
+        List<Rule> all = new ArrayList<>();
+        for (String line : lines) {
+            Rule r = Rule.read(line);
+            if (r != null) all.add(r);
+        }
+        return all;
+    }
+
+    /** Null if it isn't there any more. */
+    Rule rule(String id) throws IOException {
+        for (Rule r : rules()) if (r.id.equals(id)) return r;
+        return null;
+    }
+
+    private int at(String id) {
+        for (int i = 0; i < lines.size(); i++) if (lines.get(i).startsWith("id=" + id + "\t")) return i;
+        return -1;
+    }
+
+    /** Stores a new one at the end, or a changed one where it was. */
+    void save(Rule r) throws IOException {
+        synchronized (this) {
+            load();
+            int i = at(r.id);
+            Rule old = i < 0 ? null : Rule.read(lines.get(i));
+            List<String> now = new ArrayList<>(lines);
+            if (i < 0) now.add(r.write());
+            else now.set(i, r.write());
+            write("rules.txt", now);
+            lines = now;
+            // Its time starts when it is switched on, so that nothing happens at once.
+            if (r.runs() && (old == null || !old.runs() || !old.when.write().equals(r.when.write()))) {
+                Health s = health(r.id);
+                s.last = clock.getAsLong();
+                s.retry = 0;
+                health(r.id, s);
+                return;
+            }
+        }
+        changed();
+    }
+
+    void remove(String id) throws IOException {
+        synchronized (this) {
+            load();
+            List<String> now = new ArrayList<>(lines);
+            int i = at(id);
+            if (i < 0) return;
+            now.remove(i);
+            write("rules.txt", now);
+            lines = now;
+            states.remove(id);
+            writeStates();
+            seenFile(id).delete();
+        }
+        changed();
+    }
+
+    /** To another place in the order. */
+    void move(String id, int to) throws IOException {
+        synchronized (this) {
+            load();
+            int i = at(id);
+            if (i < 0 || to < 0 || to >= lines.size()) return;
+            List<String> now = new ArrayList<>(lines);
+            now.add(to, now.remove(i));
+            write("rules.txt", now);
+            lines = now;
+        }
+        changed();
+    }
+
+    synchronized Health health(String id) throws IOException {
+        load();
+        Health s = states.get(id);
+        return s == null ? new Health() : Health.read(Fields.read(s.write(id)));
+    }
+
+    void health(String id, Health s) throws IOException {
+        synchronized (this) {
+            load();
+            if (at(id) < 0) return;
+            states.put(id, s);
+            writeStates();
+        }
+        changed();
+    }
+
+    private void writeStates() throws IOException {
+        List<String> all = new ArrayList<>();
+        for (Map.Entry<String, Health> e : states.entrySet()) all.add(e.getValue().write(e.getKey()));
+        write("states.txt", all);
+    }
+
+    // What a rule has taken
+
+    private File seenFile(String id) {
+        return new File(folder, "seen-" + id);
+    }
+
+    Seen seen(Rule r) {
+        return new Seen(seenFile(r.id), r);
+    }
+
+    /** From now on it takes files again that it has taken before. */
+    void again(String id) throws IOException {
+        seenFile(id).delete();
+        Health s = health(id);
+        s.slow = "";
+        health(id, s);
+    }
+}

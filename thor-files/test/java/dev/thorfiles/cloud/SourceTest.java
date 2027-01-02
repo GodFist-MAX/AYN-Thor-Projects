@@ -90,6 +90,15 @@ public class SourceTest {
                 for (Account other : a.all()) if (other.signedIn()) names(s, "/" + other.name);
             }
         });
+        // A new token comes, and the service doesn't take that one either.
+        all((s, a, server) -> {
+            for (Account one : a.all()) {
+                if (one.service == PCloud.SERVICE) continue;
+                server.answer(one.service == Dropbox.SERVICE ? "/files/list_folder" : one.service == OneDrive.SERVICE ? "/v1.0/me" : "/drive/v3/files", new Server.Answer(401), 2);
+                SourceException e = Check.fails(Kind.SIGN_IN, () -> names(s, "/" + one.name));
+                Check.same(one, ((SignInException) e).account);
+            }
+        });
     }
 
     @Test

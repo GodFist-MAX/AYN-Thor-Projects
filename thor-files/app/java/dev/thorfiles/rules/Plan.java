@@ -1,0 +1,43 @@
+package dev.thorfiles.rules;
+
+import dev.thorfiles.fs.FileItem;
+import dev.thorfiles.fs.FilePath;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** What a rule would do right now. */
+final class Plan {
+    static final class Line {
+        final FileItem item;
+        /** Where it goes, and under which name. */
+        final String folder, name;
+        /** Why it stays although it fits, in one sentence. Null: it goes. */
+        final String why;
+        /** It stays because the rule has taken it once, which the user can change. */
+        final boolean again;
+
+        Line(FileItem item, String folder, String name, String why, boolean again) {
+            this.item = item;
+            this.folder = folder;
+            this.name = name;
+            this.why = why;
+            this.again = again;
+        }
+
+        String target() {
+            return FilePath.join(folder, name);
+        }
+    }
+
+    final List<Line> go = new ArrayList<>(), stay = new ArrayList<>();
+    /** Files that are at the target already, from an earlier copy of somebody else. A copying rule needs no second one. */
+    final List<FileItem> there = new ArrayList<>();
+    /** Folders that nobody could look into, each with the reason. */
+    final List<String> closed = new ArrayList<>();
+    /** How many files there were in all, how many of them were copied before, and how many are where they belong. */
+    int looked, before, placed;
+    long bytes;
+    /** The room at the target, or -1 if that isn't known or if the files stay on their volume. */
+    long free = -1;
+}
