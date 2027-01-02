@@ -193,7 +193,7 @@ final class Tar extends Reader {
     }
 
     private static IOException cut() {
-        return Fail.damaged("This archive is cut off. What came before that is here.");
+        return Fail.cut("This archive is cut off. What came before that is here.");
     }
 
     private boolean end(Feed in) throws IOException {

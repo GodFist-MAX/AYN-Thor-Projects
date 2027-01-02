@@ -62,6 +62,7 @@ cp big/0.bin "$OUT/big-0.bin"; cp big/1.bin "$OUT/big-1.bin"; cp big/2.bin "$OUT
 
 rm -f "$OUT"/album* "$OUT"/big.* "$OUT"/calls.7z "$OUT"/holes*
 zip -qry "$OUT/album.zip" album
+zip -q -fz "$OUT/album-large.zip" album/story.txt album/noise.bin
 zip -qr -P secret "$OUT/album-old-lock.zip" album/story.txt album/noise.bin "album/read me.txt" album/empty.txt
 7z a -bd -tzip -mem=AES256 -psecret "$OUT/album-aes.zip" album/story.txt album/noise.bin "album/read me.txt" album/empty.txt > /dev/null
 7z a -bd -tzip -mem=AES128 -mm=LZMA -pother "$OUT/album-aes.zip" album/deep/er/est/note.txt > /dev/null

@@ -54,6 +54,16 @@ public final class ZipTest {
         return new String(SourceContract.read(s, path), StandardCharsets.UTF_8);
     }
 
+    /** Reads a file to its end without keeping it, whatever size it claims to have. Returns how much came. */
+    static long pass(FileSource s, String path) throws IOException {
+        long all = 0;
+        try (SeekableByteChannel in = s.open(path, Stop.NEVER)) {
+            ByteBuffer b = ByteBuffer.allocate(50_000);
+            for (int n; (n = in.read(b)) >= 0; b.clear()) all += n;
+        }
+        return all;
+    }
+
     static boolean notes(ArchiveSource s, String part) {
         for (String n : s.notes()) if (n.contains(part)) return true;
         return false;
@@ -107,15 +117,23 @@ public final class ZipTest {
                 .at(0xFFFFFFF0L).file("place", tiny).claims(0xFFFFFFFEL, 3).method(8).file("packed size", tiny).file("fine", tiny).bytes(), "a.zip");
         Check.same(0xFFFFFFFEL, s.stat("/size", Stop.NEVER).size, "what the list says");
         for (String p : new String[] {"/size", "/both", "/place", "/packed size"}) {
-            Check.fails(Kind.DAMAGED, () -> {
-                try (SeekableByteChannel in = s.open(p, Stop.NEVER)) {
-                    while (in.read(ByteBuffer.allocate(1000)) >= 0) Thread.yield();
-                }
-            });
+            Check.fails(Kind.DAMAGED, () -> pass(s, p));
         }
         Check.fails(Kind.DAMAGED, () -> SourceContract.read(s, "/less"));
         Check.that(Check.fails(Kind.UNSUPPORTED, () -> SourceContract.read(s, "/method")).getMessage().contains("77"), "the method is named");
         Check.same(tiny, SourceContract.read(s, "/fine"));
+    }
+
+    @Test
+    public void largeFields() throws Exception {
+        byte[] z = new MadeZip().large().file("a.txt", "one").file("b.txt", "two").claims(1L << 41, 3).file("c.txt", "abc").bytes();
+        for (byte[] all : new byte[][] {z, Mem.join(new byte[900], z)}) {
+            ArchiveSource s = MemorySource.archive(all, "a.zip");
+            Check.same(Arrays.asList("/a.txt", "/b.txt", "/c.txt"), paths(s));
+            Check.same("two", text(s, "/b.txt"));
+            Check.same(1L << 41, s.stat("/c.txt", Stop.NEVER).size);
+            Check.fails(Kind.DAMAGED, () -> pass(s, "/c.txt"));
+        }
     }
 
     @Test

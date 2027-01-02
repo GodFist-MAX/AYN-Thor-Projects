@@ -71,7 +71,8 @@ final class Opening implements Closeable {
         } catch (StoppedException e) {
             throw e;
         } catch (IOException e) {
-            fault = e;
+            String next = e instanceof Fail.Cut && parts != null ? parts.next : null;
+            fault = next == null ? e : Fail.damaged(e.getMessage() + " It goes on in “" + next + "”, and that part isn't here.");
         } finally {
             reading.unlock();
             if (unwanted) close();

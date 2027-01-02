@@ -222,7 +222,7 @@ final class SevenZip extends Reader {
         long offset = Feed.i64(b, 12), size = Feed.i64(b, 20), sum = Feed.u32(b, 28);
         if (size == 0) return;
         if (offset < 0 || size < 0 || offset + size < 0) throw Fail.damaged("The start of this archive is damaged.");
-        if (32 + offset + size > in.size()) throw Fail.damaged("This archive is cut off, and its list stood at the end. Nothing in it can be read.");
+        if (32 + offset + size > in.size()) throw Fail.cut("This archive is cut off, and its list stood at the end. Nothing in it can be read.");
         in.seek(32 + offset);
         byte[] list = in.bytes(size, most(), "its list");
         if (crc(list, 0, list.length) != sum) throw wrong();
@@ -346,6 +346,7 @@ final class SevenZip extends Reader {
         int kind = h.u8();
         if (kind == PACKED) {
             s.from = 32 + h.number();
+            if (s.from < 0) throw wrong();
             int n = h.count(h.b.length);
             s.packedFrom = new long[n + 1];
             while ((kind = h.u8()) != END) {

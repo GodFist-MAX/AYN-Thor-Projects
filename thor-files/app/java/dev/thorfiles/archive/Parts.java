@@ -23,8 +23,9 @@ import java.util.regex.Pattern;
 final class Parts implements Bytes {
     private static final Pattern NUMBER = Pattern.compile("(.+)\\.(\\d{2,5})");
     private static final Pattern PART = Pattern.compile("(.+?)([._-]?part[._-]?)(\\d{1,5})", Pattern.CASE_INSENSITIVE);
-    private static final Pattern LETTERS = Pattern.compile("(.+\\.(?:zip|7z|tar|gz|tgz|xz|txz|bz2|tbz2?|lzma|apk|xapk|apks|apkm)[._-]?(?:part)?[._-]?)([a-z]{2,4})",
-            Pattern.CASE_INSENSITIVE);
+    /** As "split" names them: from aa on. No more than the first hundred, because other endings are made of letters as well. */
+    private static final Pattern LETTERS = Pattern.compile("(.+\\.(?:zip|7z|tar|gz|tgz|xz|txz|bz2|tbz2?|lzma|apk|xapk|apks|apkm)[._-]?(?:part)?[._-]?)"
+            + "([a-d][a-z](?<!b[rz])|a[a-d][a-z]|aa[a-d][a-z])", Pattern.CASE_INSENSITIVE);
     private static final Pattern ZIP = Pattern.compile("(.+)\\.(?:z(\\d{2,5})|zipx?)", Pattern.CASE_INSENSITIVE);
 
     static final class Part {
@@ -48,13 +49,16 @@ final class Parts implements Bytes {
     final String name;
     /** Whether the parts are those of a .zip with .z01, where each place is given as a part and a place in it. */
     final boolean zip;
+    /** What a part behind the last one would be called. Null for a .zip with .z01, which knows its last part. */
+    final String next;
     private final long size;
 
-    private Parts(FileSource source, List<Part> all, String name, boolean zip) {
+    private Parts(FileSource source, List<Part> all, String name, String next) {
         this.source = source;
         this.all = all;
         this.name = name;
-        this.zip = zip;
+        this.next = next;
+        zip = next == null;
         long at = 0;
         for (Part p : all) {
             p.from = at;
@@ -112,7 +116,7 @@ final class Parts implements Bytes {
         int start = first == 0 ? 0 : 1;
         List<Part> all = new ArrayList<>();
         for (int i = start; i <= last; i++) all.add(part(found.get(i), base + pad(i, digits)));
-        return new Parts(source, sized(all), whole, false);
+        return new Parts(source, sized(all), whole, base + pad(last + 1, digits));
     }
 
     private static Parts lettered(FileSource source, String base, String letters, Map<String, FileItem> there) {
@@ -129,7 +133,8 @@ final class Parts implements Bytes {
             gap = 0;
         }
         if (last < 0) return null;
-        return new Parts(source, sized(new ArrayList<>(all.subList(0, last + 1))), bare(base), false);
+        String next = letters(last + 1, n);
+        return new Parts(source, sized(new ArrayList<>(all.subList(0, last + 1))), bare(base), base + (next == null ? "…" : next));
     }
 
     private static Parts zip(FileSource source, String base, Map<String, FileItem> there) {
@@ -147,7 +152,7 @@ final class Parts implements Bytes {
         if (end == null) end = there.get(low + ".zipx");
         all = new ArrayList<>(all.subList(0, last));
         all.add(part(end, base + ".zip"));
-        return new Parts(source, sized(all), base + ".zip", true);
+        return new Parts(source, sized(all), base + ".zip", null);
     }
 
     /** The same parts, if the archive says that there are more of them. Those at the end of the list are missing then. */
@@ -157,7 +162,7 @@ final class Parts implements Bytes {
         String base = name.substring(0, name.length() - 4);
         while (more.size() < count - 1) more.add(part(null, base + ".z" + pad(more.size() + 1, 2)));
         more.add(all.get(all.size() - 1));
-        return new Parts(source, sized(more), name, true);
+        return new Parts(source, sized(more), name, null);
     }
 
     private static Part part(FileItem f, String name) {

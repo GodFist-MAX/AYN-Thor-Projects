@@ -13,13 +13,17 @@ final class Fail {
 
     /** The data ends before it should. What came until then is all right. */
     static final class Cut extends SourceException {
-        private Cut() {
-            super(Kind.DAMAGED, "This file is cut off: its end is missing.");
+        private Cut(String what) {
+            super(Kind.DAMAGED, what);
         }
     }
 
     static SourceException cut() {
-        return new Cut();
+        return cut("This file is cut off: its end is missing.");
+    }
+
+    static SourceException cut(String what) {
+        return new Cut(what);
     }
 
     static SourceException unsupported(String what) {

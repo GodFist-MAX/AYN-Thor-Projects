@@ -65,6 +65,7 @@ public final class SamplesTest {
     @Test
     public void zip() throws Exception {
         whole(MemorySource.sample("album.zip"), false);
+        SourceContract.reading(MemorySource.sample("album-large.zip"), album("/album/story.txt", "/album/noise.bin"));
     }
 
     @Test
