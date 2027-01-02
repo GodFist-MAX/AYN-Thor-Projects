@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
@@ -240,6 +241,28 @@ public final class FileTableTest {
         Check.that(t.isFull() && t.rows() == 10, "it is full");
         Check.same(0, t.fill(t.child(top, "f1"), Collections.singletonList(file("/f1/x", 1))).size());
         Check.same(FileTable.NONE, t.move(1, 2, "x"));
+    }
+
+    /** Tables that are open at the same time don't use up the memory together. */
+    @Test
+    public void allTakeFromTheSame() {
+        AtomicInteger free = new AtomicInteger(3);
+        FileTable a = new FileTable(Integer.MAX_VALUE, free), b = new FileTable(Integer.MAX_VALUE, free);
+        List<FileItem> items = new ArrayList<>();
+        for (int i = 0; i < 10_000; i++) items.add(file("/f" + i, 1));
+        int inA = a.top(place.spot("/")), inB = b.top(place.spot("/"));
+        a.fill(inA, items);
+        Check.that(!a.isFull() && a.rows() == 10_001 && free.get() == 0, free + " left");
+        b.fill(inB, items);
+        Check.that(b.isFull() && b.rows() == 8192, b.rows() + " rows");
+        a.end();
+        a.end();
+        Check.same(2, free.get());
+        b.fill(inB, items);
+        Check.same(10_001, b.rows());
+        Check.same("f9999", a.name(a.find(inA, "/f9999")));
+        b.end();
+        Check.same(3, free.get());
     }
 
     /** One thread writes, and others read at the same time, without ever seeing half a row. */

@@ -19,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntConsumer;
 
 /**
@@ -54,6 +55,11 @@ public final class FileTable {
     /** How the letters of a name are kept: in two bytes each, with the folded form behind them, and that in two bytes. */
     private static final int WIDE = 1, FOLDED = 2, FOLDED_WIDE = 4;
     private static final Kind[] KINDS = Kind.values();
+    /**
+     * Blocks that can still be taken. All open tables share a quarter of the memory that an app gets. That is enough for
+     * millions of files, and leaves as much again for those who work with the rows, and for the rest of the app.
+     */
+    private static final AtomicInteger FREE = new AtomicInteger((int) (Math.min(1L << 30, Runtime.getRuntime().maxMemory() / 4) / 60 >> BITS));
 
     private static final class Block {
         final int[] parent = new int[ROWS], next = new int[ROWS], name = new int[ROWS];
@@ -65,22 +71,29 @@ public final class FileTable {
     }
 
     private final int most;
+    private final AtomicInteger free;
     private volatile Block[] blocks = {};
     private volatile byte[][] pages = {};
     private volatile int count, changes, gone, longest;
     private volatile boolean full;
+    private boolean over;
     /** Rows that are written, and how much of the last page is. */
     private int end, pageEnd;
     private final Map<Integer, FileSource> tops = new ConcurrentHashMap<>();
     private final Map<String, Kind> kinds = new HashMap<>();
 
-    /** With a third of the memory that an app gets, a table takes millions of files, and the app still has enough. */
     FileTable() {
-        this((int) Math.min(5_000_000, Runtime.getRuntime().maxMemory() / 3 / 60));
+        this(Integer.MAX_VALUE, FREE);
     }
 
     FileTable(int most) {
+        this(most, new AtomicInteger(most));
+    }
+
+    /** So many rows, and only for as long as there are free blocks. */
+    FileTable(int most, AtomicInteger free) {
         this.most = most;
+        this.free = free;
     }
 
     // Reading.
@@ -265,30 +278,36 @@ public final class FileTable {
         }
     }
 
-    /** The row of a path, or NONE. In big folders this takes a while, so it isn't for the main thread. */
+    /** The row of a path in one of the places, or NONE. In big folders this takes a while, so it isn't for the main thread. */
     int find(String source, String path) {
-        return find(source, path, false);
+        for (Map.Entry<Integer, FileSource> t : tops.entrySet()) {
+            int row = t.getValue().id().equals(source) ? find(t.getKey(), path) : NONE;
+            if (row != NONE) return row;
+        }
+        return NONE;
+    }
+
+    /** The row of a path in the place with this row, or NONE. */
+    int find(int top, String path) {
+        return find(top, path, false);
     }
 
     /** The same, or the deepest folder around it that is there. */
-    int near(String source, String path) {
-        return find(source, path, true);
+    int near(int top, String path) {
+        return find(top, path, true);
     }
 
-    private int find(String source, String path, boolean near) {
-        for (Map.Entry<Integer, FileSource> t : tops.entrySet()) {
-            int at = t.getKey();
-            String top = name(at);
-            if (is(at, GONE) || !t.getValue().id().equals(source) || !FilePath.isIn(top, path)) continue;
-            for (String n : path.substring(top.length()).split("/")) {
-                if (n.isEmpty()) continue;
-                int in = child(at, n);
-                if (in == NONE) return near ? at : NONE;
-                at = in;
-            }
-            return at;
+    private int find(int top, String path, boolean near) {
+        String from = name(top);
+        if (is(top, GONE) || !FilePath.isIn(from, path)) return NONE;
+        int at = top;
+        for (String n : path.substring(from.length()).split("/")) {
+            if (n.isEmpty()) continue;
+            int in = child(at, n);
+            if (in == NONE) return near ? at : NONE;
+            at = in;
         }
-        return NONE;
+        return at;
     }
 
     int child(int folder, String name) {
@@ -297,7 +316,20 @@ public final class FileTable {
         return NONE;
     }
 
-    private boolean isNamed(int row, String name) {
+    /** Whether both have exactly the same name. Makes no garbage. */
+    boolean isSame(int a, int b) {
+        int at = blocks[a >> BITS].name[a & MASK], bt = blocks[b >> BITS].name[b & MASK];
+        byte[] p = pages[at >>> 16], q = pages[bt >>> 16];
+        at &= 0xffff;
+        bt &= 0xffff;
+        int n = length(p, at + 1);
+        if (p[at] != q[bt] || n != length(q, bt + 1)) return false;
+        if ((p[at] & WIDE) != 0) n *= 2;
+        for (int i = 4; i < n + 4; i++) if (p[at + i] != q[bt + i]) return false;
+        return true;
+    }
+
+    boolean isNamed(int row, String name) {
         int at = blocks[row >> BITS].name[row & MASK];
         byte[] p = pages[at >>> 16];
         at &= 0xffff;
@@ -314,8 +346,19 @@ public final class FileTable {
 
     // Writing, with the lock.
 
+    private boolean isRoom() {
+        return end < most && (end < blocks.length << BITS || !over && free.get() > 0);
+    }
+
+    /** Nobody adds anything any more. What it took is there for other tables again, although it can still be read. */
+    synchronized void end() {
+        if (!over) free.addAndGet(blocks.length);
+        over = true;
+    }
+
     /** A place where a walk begins. */
     synchronized int top(Spot s) {
+        end = count;
         int row = append(NONE, s.path, Kind.FOLDER, FOLDER, NONE, -1);
         tops.put(row, s.source);
         count = end;
@@ -337,9 +380,11 @@ public final class FileTable {
         flag(folder, READ, CLOSED | WHOLE);
         List<Integer> unread = new ArrayList<>();
         if (first(folder) != NONE) items = merge(folder, items, unread);
+        // There are only rows behind those that count if the memory ended in the middle of another folder.
+        end = count;
         int down = flags(folder) & COMES_DOWN, first = end;
         for (FileItem i : items) {
-            if (end >= most) {
+            if (!isRoom()) {
                 full = true;
                 break;
             }
@@ -430,7 +475,8 @@ public final class FileTable {
      * in it stays. Returns that row, or NONE if it can't be.
      */
     synchronized int move(int from, int folder, String name) {
-        if (is(from, GONE) || is(folder, GONE) || !is(from, FOLDER) || isIn(folder, from) || parent(from) == NONE || count >= most) return NONE;
+        if (is(from, GONE) || is(folder, GONE) || !is(from, FOLDER) || isIn(folder, from) || parent(from) == NONE || !isRoom()) return NONE;
+        end = count;
         int there = child(folder, name);
         if (there == from) return from;
         if (there != NONE) drop(there);
@@ -475,6 +521,7 @@ public final class FileTable {
             all = Arrays.copyOf(all, all.length + 1);
             all[all.length - 1] = new Block();
             blocks = all;
+            if (!over) free.decrementAndGet();
         }
         Block b = all[row >> BITS];
         b.parent[at] = parent;

@@ -45,7 +45,10 @@ abstract class Crew<T> implements Closeable {
         most = threads;
     }
 
-    /** Where the job reads. All jobs with the same answer fail together once that is gone. */
+    /**
+     * Where the job reads. All jobs with the same answer fail together once that is gone. For a job that reads in two
+     * places, each of them has a line.
+     */
     protected abstract String place(T job);
 
     /** Does the job, and gives back those that come next. It gets its sources from what is held, and ends soon after the stop. */
@@ -129,7 +132,7 @@ abstract class Crew<T> implements Closeable {
 
     private void add(Collection<T> jobs) {
         List<T> all = new ArrayList<>(jobs);
-        for (int i = all.size() - 1; i >= 0; i--) if (gone.isEmpty() || !gone.contains(place(all.get(i)))) waiting.push(all.get(i));
+        for (int i = all.size() - 1; i >= 0; i--) if (!isLost(place(all.get(i)))) waiting.push(all.get(i));
         Held mine = held;
         while (!resting && threads < most && threads < working + waiting.size()) {
             threads++;
@@ -149,14 +152,23 @@ abstract class Crew<T> implements Closeable {
 
     /** Gives up everything in this place at once, for example because it is being taken out. */
     final void leave(String place) {
-        StopSwitch stop;
+        List<StopSwitch> all = new ArrayList<>();
         synchronized (this) {
             gone.add(place);
-            waiting.removeIf(t -> place(t).equals(place));
-            stop = stops.remove(place);
+            waiting.removeIf(t -> isLost(place(t)));
+            stops.forEach((p, stop) -> {
+                if (isLost(p)) all.add(stop);
+            });
+            stops.keySet().removeIf(this::isLost);
             notifyAll();
         }
-        if (stop != null) stop.stop();
+        for (StopSwitch s : all) s.stop();
+    }
+
+    private boolean isLost(String place) {
+        if (gone.isEmpty() || gone.contains(place)) return !gone.isEmpty();
+        for (String one : place.split("\n")) if (gone.contains(one)) return true;
+        return false;
     }
 
     /** Ends it for good, also in the middle of a job. Returns at once, and nothing more is handed over. */
@@ -182,7 +194,7 @@ abstract class Crew<T> implements Closeable {
                 next = work(job, mine, stop[0]);
             } catch (IOException e) {
                 bad = e;
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | OutOfMemoryError | StackOverflowError e) {
                 bad = new IOException(e.toString(), e); // One file that confuses its source isn't the end of the app.
             }
             if (bad != null && stop[0].stopped()) {
@@ -221,7 +233,7 @@ abstract class Crew<T> implements Closeable {
     }
 
     private boolean isMore() {
-        for (T job; waiting.isEmpty() && (job = next()) != null; ) if (!gone.contains(place(job))) waiting.push(job);
+        for (T job; waiting.isEmpty() && (job = next()) != null; ) if (!isLost(place(job))) waiting.push(job);
         return !waiting.isEmpty();
     }
 
@@ -234,7 +246,7 @@ abstract class Crew<T> implements Closeable {
     /** Somebody has stopped it in the middle. If that was only for a rest, it is done again. */
     private synchronized void halted(T job) {
         working--;
-        if (!closed && !gone.contains(place(job))) waiting.push(job);
+        if (!closed && !isLost(place(job))) waiting.push(job);
         notifyAll();
     }
 

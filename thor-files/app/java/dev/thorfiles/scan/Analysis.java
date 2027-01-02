@@ -10,6 +10,7 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -150,7 +151,7 @@ public final class Analysis implements Closeable {
 
     /** "changed" comes after each change of the results, on any thread, a few times a second at most. */
     public Analysis(Collection<Spot> places, Ops ops, Runnable changed) {
-        index = new Index(places, true, ops, this::news);
+        index = new Index(places, EnumSet.of(Index.With.LEFTOVERS, Index.With.WHOLES), ops, this::news);
         table = index.table;
         this.changed = changed;
         ByName names = new ByName(table);

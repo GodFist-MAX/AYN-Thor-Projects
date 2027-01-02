@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
@@ -28,10 +29,17 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class IndexTest {
+    private static final Set<Index.With> NOTHING = EnumSet.noneOf(Index.With.class), ALL = EnumSet.of(Index.With.LEFTOVERS, Index.With.WHOLES);
+
     private final AtomicInteger changes = new AtomicInteger();
 
     static void await(String what, Callable<Boolean> done) throws Exception {
-        long end = System.nanoTime() + 20_000_000_000L;
+        await(what, 20, done);
+    }
+
+    /** The queue takes its time with many files on Android's shared storage. */
+    static void await(String what, int seconds, Callable<Boolean> done) throws Exception {
+        long end = System.nanoTime() + seconds * 1_000_000_000L;
         while (!done.call()) {
             if (System.nanoTime() > end) throw new AssertionError("never: " + what);
             Thread.sleep(1);
@@ -39,7 +47,7 @@ public final class IndexTest {
     }
 
     private Index index(Spot... places) throws Exception {
-        Index x = new Index(Arrays.asList(places), false, null, changes::incrementAndGet);
+        Index x = new Index(Arrays.asList(places), NOTHING, null, changes::incrementAndGet);
         x.start();
         await("it ends", () -> !x.runs());
         return x;
@@ -48,12 +56,16 @@ public final class IndexTest {
     /** What the index knows of a place, in the same words as {@link Place#all}. */
     static Set<String> all(Index x, String source) {
         Set<String> all = new TreeSet<>();
+        for (int top : x.tops()) if (x.table.source(top).id().equals(source)) all.addAll(in(x, top));
+        return all;
+    }
+
+    private static Set<String> in(Index x, int top) {
+        Set<String> all = new TreeSet<>();
         synchronized (x.table) {
-            for (int top : x.tops()) {
-                if (x.table.source(top).id().equals(source) && !x.table.is(top, FileTable.GONE)) x.table.all(top, r -> {
-                    if (r != top) all.add(x.table.item(r).toString());
-                });
-            }
+            if (!x.table.is(top, FileTable.GONE)) x.table.all(top, r -> {
+                if (r != top) all.add(x.table.item(r).toString());
+            });
         }
         return all;
     }
@@ -86,11 +98,69 @@ public final class IndexTest {
         Check.same(1, a.looks.get("/folder 1/folder 2"));
         Check.that(changes.get() > 10, "it says that there is something new");
         x.close();
-        Index parts = new Index(Collections.singletonList(a.spot("/")), true, null, () -> { });
+        Index parts = new Index(Collections.singletonList(a.spot("/")), ALL, null, () -> { });
         parts.start();
         await("it ends", () -> !parts.runs());
         Check.that(parts.table.is(parts.table.find(a.id(), "/.1.thorfiles-part"), FileTable.PART), "unfinished files, if somebody wants them");
         parts.close();
+    }
+
+    /** Somebody compares a folder with one that lies in it. */
+    @Test
+    public void onePlaceInAnother() throws Exception {
+        Place p = new Place("index", Can.WATCH);
+        p.fill("/", 2, 3, 2, 5);
+        Index x = new Index(Arrays.asList(p.spot("/"), p.spot("/folder 1")), EnumSet.of(Index.With.TWICE), null, () -> { });
+        x.start();
+        twice(x, p);
+        p.file("/folder 1/folder 0/new", 7);
+        Events.changed(p.id(), "/folder 1/folder 0");
+        twice(x, p);
+        p.move("/folder 2", "/folder 1/two");
+        x.moved(p.id(), "/folder 2", p.id(), "/folder 1/two");
+        Events.changed(p.id(), "/folder 1");
+        twice(x, p);
+        p.move("/folder 1/folder 0", "/folder 1/two/zero");
+        x.moved(p.id(), "/folder 1/folder 0", p.id(), "/folder 1/two/zero");
+        twice(x, p);
+        p.remove("/folder 1/two");
+        x.gone(p.id(), "/folder 1/two");
+        twice(x, p);
+        Events.forget(p.id(), "/folder 1/folder 2");
+        p.remove("/folder 1/folder 2");
+        twice(x, p);
+        x.close();
+    }
+
+    private static void twice(Index x, Place p) throws Exception {
+        await("it has two places", () -> x.tops().size() == 2);
+        long end = System.nanoTime() + 10_000_000_000L;
+        for (int i = 0; i < 2; i++) {
+            Set<String> want = p.all(i == 0 ? "/" : "/folder 1");
+            while (!in(x, x.tops().get(i)).equals(want)) {
+                if (System.nanoTime() > end) Check.same(want.toString(), in(x, x.tops().get(i)).toString());
+                Thread.sleep(5);
+            }
+        }
+    }
+
+    @Test
+    public void onlyWhatIsRightThere() throws Exception {
+        Place p = new Place("index", Can.WATCH);
+        p.fill("/", 2, 3, 2, 5);
+        Index x = new Index(Collections.singletonList(p.spot("/")), EnumSet.of(Index.With.TOP, Index.With.WHOLES), null, () -> { });
+        x.start();
+        await("it ends", () -> !x.runs());
+        String top = "[/file 0.dat 5, /file 1.dat 5, /folder 0/, /folder 1/, /folder 2/]";
+        Check.same(top, all(x, p.id()).toString());
+        x.watch(Collections.singletonList(x.table.find(p.id(), "/folder 1")));
+        p.file("/folder 1/new", 7).file("/new", 7);
+        Events.changed(p.id(), "/folder 1");
+        Events.changed(p.id(), "/");
+        x.again();
+        await("it follows", () -> all(x, p.id()).toString().equals(top.replace("]", ", /new 7]")) && !x.runs());
+        Check.same("[/]", p.looks.keySet().toString());
+        x.close();
     }
 
     @Test
@@ -166,7 +236,7 @@ public final class IndexTest {
             Place p = new Place("index");
             p.fill("/", 3, 4, 2, 100);
             p.delay = random.nextInt(2);
-            Index x = new Index(Collections.singletonList(p.spot("/")), false, null, () -> { });
+            Index x = new Index(Collections.singletonList(p.spot("/")), NOTHING, null, () -> { });
             x.start();
             for (int step = 0; step < 120; step++) {
                 List<String> folders = p.folders("/");
@@ -220,7 +290,7 @@ public final class IndexTest {
     public void aVaultIsOneThing() throws Exception {
         Place p = new Place("index");
         p.file("/a/Safe/vault.key", 5).file("/a/Safe/d/e/1", 100).file("/a/b/2", 20).file("/c/3", 3);
-        Index x = new Index(Collections.singletonList(p.spot("/")), true, null, () -> { });
+        Index x = new Index(Collections.singletonList(p.spot("/")), ALL, null, () -> { });
         x.start();
         await("it ends", () -> !x.runs());
         right(x, p);
@@ -330,7 +400,7 @@ public final class IndexTest {
                 Events.changed(source, folder);
             }
         });
-        Index x = new Index(Collections.singletonList(new Spot(s, "/")), true, ops, changes::incrementAndGet);
+        Index x = new Index(Collections.singletonList(new Spot(s, "/")), ALL, ops, changes::incrementAndGet);
         x.start();
         await("it ends", () -> !x.runs());
         Check.same(500, count(x));
@@ -379,7 +449,7 @@ public final class IndexTest {
         Place p = new Place("index");
         p.fill("/", 3, 15, 2, 1);
         p.hangs.addAll(Arrays.asList("/folder 1", "/folder 2"));
-        Index x = new Index(Collections.singletonList(p.spot("/")), false, null, () -> { });
+        Index x = new Index(Collections.singletonList(p.spot("/")), NOTHING, null, () -> { });
         x.start();
         await("it hangs", () -> p.looks.containsKey("/folder 1") && p.looks.containsKey("/folder 2"));
         long began = System.nanoTime();

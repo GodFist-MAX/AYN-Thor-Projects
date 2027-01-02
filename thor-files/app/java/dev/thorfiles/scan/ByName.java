@@ -20,6 +20,11 @@ final class ByName implements Ranking.Tie {
         return c != 0 ? c : Integer.compare(a, b);
     }
 
+    /** Whether both have the same name, except for case and accents. */
+    boolean alike(int a, int b) {
+        return Natural.compare(one, folded(a, true), other, folded(b, false)) == 0;
+    }
+
     private int names(int a, int b) {
         int c = Natural.compare(one, folded(a, true), other, folded(b, false));
         return c != 0 ? c : table.name(a).compareTo(table.name(b));

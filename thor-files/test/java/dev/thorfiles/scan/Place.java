@@ -74,6 +74,8 @@ final class Place implements FileSource {
     /** How often each folder was looked at, and each file opened. */
     final Map<String, Integer> looks = new ConcurrentHashMap<>(), opened = new ConcurrentHashMap<>();
     final AtomicInteger busy = new AtomicInteger(), atOnce = new AtomicInteger(), most = new AtomicInteger(), bytesRead = new AtomicInteger();
+    /** How often somebody wanted something, whether he got it or not. */
+    final AtomicInteger asked = new AtomicInteger();
     /** Channels that are open. */
     final AtomicInteger channels = new AtomicInteger();
     volatile boolean shut;
@@ -292,6 +294,7 @@ final class Place implements FileSource {
     // The source itself.
 
     private void pass(String path, Stop stop) throws IOException {
+        asked.incrementAndGet();
         stop.check();
         if (closed != null) throw new SourceException(closed, closed + " at " + path);
     }
@@ -382,8 +385,9 @@ final class Place implements FileSource {
     public SeekableByteChannel open(String path, Stop stop) throws IOException {
         pass(path, stop);
         Node n = at(path);
+        for (int i = 0; i < 40 && n != null && n.link != null; i++) n = at(n.link);
         if (n == null) throw new SourceException(SourceException.Kind.NOT_FOUND, path + " isn't there");
-        if (denied.contains(path)) throw new SourceException(SourceException.Kind.DENIED, path + " can't be read");
+        if (denied.contains(path) || n.kids != null || n.link != null) throw new SourceException(SourceException.Kind.DENIED, path + " can't be read");
         if (madeDeep == 0) opened.merge(path, 1, Integer::sum);
         channels.incrementAndGet();
         return new Channel(path, n, stop);

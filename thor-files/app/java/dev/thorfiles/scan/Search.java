@@ -209,7 +209,7 @@ public final class Search implements Closeable {
 
     /** "changed" comes after each change of the results, on a thread of its own, a few times a second at most. */
     public Search(Collection<Spot> places, Ops ops, Runnable changed) {
-        index = new Index(places, false, ops, this::news);
+        index = new Index(places, EnumSet.noneOf(Index.With.class), ops, this::news);
         table = index.table;
         this.changed = changed;
         far = Walker.threads(places) == Walker.FAR;

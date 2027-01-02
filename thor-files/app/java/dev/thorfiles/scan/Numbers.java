@@ -25,6 +25,10 @@ final class Numbers {
         size = Math.min(size, most);
     }
 
+    long[] longs() {
+        return Arrays.copyOf(all, size);
+    }
+
     int[] ints() {
         int[] out = new int[size];
         for (int i = 0; i < size; i++) out[i] = (int) all[i];

@@ -34,6 +34,18 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * what changes: through the news of the app, through the queue, and by watching the folders whose files the user sees.
  */
 final class Index implements Events.Listener, Ops.Listener, Closeable {
+    /** What somebody wants beyond the files that everybody sees. */
+    enum With {
+        /** Files that were never finished, and what lies in the trash. */
+        LEFTOVERS,
+        /** How large the folders are that are one thing. */
+        WHOLES,
+        /** Only what is right in the places. Nobody looks into the folders there. */
+        TOP,
+        /** A place that lies in another one is there twice, so that somebody can compare them. */
+        TWICE
+    }
+
     private static final long SETTLE = 300;
     private static final int WATCHES = 300;
     private static final Closeable NOTHING = () -> { };
@@ -44,11 +56,11 @@ final class Index implements Events.Listener, Ops.Listener, Closeable {
     }
 
     final FileTable table;
-    /** How large the folders are that are one thing. Null if nobody has asked for all. */
+    /** How large the folders are that are one thing. Null if nobody has asked for that. */
     final Wholes wholes;
     private final List<Spot> places = new ArrayList<>();
     private final List<Integer> tops = new CopyOnWriteArrayList<>();
-    private final boolean all;
+    private final Set<With> with;
     private final Runnable changed;
     private final Held sources = new Held(false);
     private final Walk walk;
@@ -57,6 +69,8 @@ final class Index implements Events.Listener, Ops.Listener, Closeable {
     private final List<Closeable> ears = new ArrayList<>();
     private final List<Crew<?>> friends = new CopyOnWriteArrayList<>();
     private final Map<String, IOException> lost = new ConcurrentHashMap<>();
+    /** Why a place itself can't be read, by its row. The others in the same source can still be fine. */
+    private final Map<Integer, IOException> bad = new ConcurrentHashMap<>();
     private final boolean far;
     private volatile boolean starting = true, resting;
 
@@ -86,7 +100,7 @@ final class Index implements Events.Listener, Ops.Listener, Closeable {
 
         @Override
         protected boolean parts() {
-            return all;
+            return with.contains(With.LEFTOVERS);
         }
 
         @Override
@@ -115,16 +129,18 @@ final class Index implements Events.Listener, Ops.Listener, Closeable {
         }
 
         private List<Integer> read(int row, List<Integer> next) {
-            if (!all) next.removeIf(r -> table.is(r, FileTable.TRASH));
-            else if (table.is(row, FileTable.WHOLE)) wholes.count(row);
+            if (table.parent(row) == FileTable.NONE) bad.remove(row);
+            if (wholes != null && table.is(row, FileTable.WHOLE)) wholes.count(row);
             changed.run();
+            next.removeIf(r -> !isRead(r));
             return next;
         }
 
         @Override
         protected void failed(Integer row, IOException why) {
-            boolean gone = SourceException.kind(why) == SourceException.Kind.NOT_FOUND;
-            if (!gone || table.parent(row) == FileTable.NONE) shut(row);
+            boolean top = table.parent(row) == FileTable.NONE;
+            if (top) bad.put(row, why);
+            if (top || SourceException.kind(why) != SourceException.Kind.NOT_FOUND) shut(row);
             else send(() -> missed(row));
         }
 
@@ -141,29 +157,24 @@ final class Index implements Events.Listener, Ops.Listener, Closeable {
     }
 
     /**
-     * With "all", it has unfinished files and what lies in the trash as well, and it knows how large the folders are that
-     * are one thing. The queue can be null. "changed" runs after each change and at the end of the walk, on any thread and
-     * very often, so it only says to somebody that there is something new.
+     * The queue can be null. "changed" runs after each change and at the end of the walk, on any thread and very often, so
+     * it only says to somebody that there is something new.
      */
-    Index(Collection<Spot> places, boolean all, Ops ops, Runnable changed) {
-        this(new FileTable(), places, all, ops, changed);
-    }
-
-    Index(FileTable table, Collection<Spot> places, boolean all, Ops ops, Runnable changed) {
-        this.table = table;
-        this.all = all;
+    Index(Collection<Spot> places, Set<With> with, Ops ops, Runnable changed) {
+        this.table = new FileTable();
+        this.with = with;
         this.changed = changed;
         // What lies in another place is found from there.
         for (Spot p : places) {
             if (this.places.contains(p)) continue;
             boolean twice = false;
-            for (Spot q : places) twice |= !q.equals(p) && q.source.id().equals(p.source.id()) && FilePath.isIn(q.path, p.path);
+            if (!with.contains(With.TWICE)) for (Spot q : places) twice |= !q.equals(p) && q.source.id().equals(p.source.id()) && FilePath.isIn(q.path, p.path);
             if (!twice) this.places.add(p);
         }
         far = Walker.threads(places) == Walker.FAR;
         walk = new Walk(Walker.threads(places));
-        wholes = all ? new Wholes(this, changed) : null;
-        if (all) join(wholes);
+        wholes = with.contains(With.WHOLES) ? new Wholes(this, changed) : null;
+        if (wholes != null) join(wholes);
         ears.add(Events.listen(this));
         if (ops != null) ears.add(ops.listen(this));
     }
@@ -186,7 +197,13 @@ final class Index implements Events.Listener, Ops.Listener, Closeable {
 
     /** Whether there is more to come, without anything new happening. */
     boolean runs() {
-        return starting || walk.runs() || all && wholes.runs();
+        return starting || walk.runs() || wholes != null && wholes.runs();
+    }
+
+    /** Whether somebody wants to know what is in this folder. */
+    private boolean isRead(int folder) {
+        if (with.contains(With.TOP) && table.parent(folder) != FileTable.NONE) return false;
+        return with.contains(With.LEFTOVERS) || !table.is(folder, FileTable.TRASH);
     }
 
     List<Spot> places() {
@@ -203,13 +220,19 @@ final class Index implements Events.Listener, Ops.Listener, Closeable {
         return lost;
     }
 
+    /** Whether the folder of this place was deleted or never was there. */
+    boolean isMissing(int top) {
+        IOException why = bad.get(top);
+        return why != null && SourceException.kind(why) == SourceException.Kind.NOT_FOUND;
+    }
+
     /** Reads all folders once more. What is known stays until something else is found. */
     void again() {
         send(() -> {
             lost.keySet().retainAll(out);
             List<Integer> all = new ArrayList<>();
             for (int top : tops) if (!table.is(top, FileTable.GONE)) table.all(top, r -> {
-                if (table.is(r, FileTable.FOLDER)) all.add(r);
+                if (table.is(r, FileTable.FOLDER) && isRead(r)) all.add(r);
             });
             walk.go(all);
         });
@@ -287,11 +310,12 @@ final class Index implements Events.Listener, Ops.Listener, Closeable {
     @Override
     public void close() {
         walk.close();
-        if (all) wholes.close();
+        if (wholes != null) wholes.close();
         pulse.end(() -> {
             for (Watch w : watches.values()) shut(w);
             for (Closeable c : ears) end(c);
             sources.close();
+            table.end();
         });
     }
 
@@ -323,7 +347,7 @@ final class Index implements Events.Listener, Ops.Listener, Closeable {
                 next = Math.min(next, e.getValue());
                 continue;
             }
-            if (!table.is(e.getKey(), FileTable.GONE)) ready.add(e.getKey());
+            if (!table.is(e.getKey(), FileTable.GONE) && isRead(e.getKey())) ready.add(e.getKey());
             i.remove();
         }
         // First the watch and then the look, so that nothing is missed between them.
@@ -391,42 +415,57 @@ final class Index implements Events.Listener, Ops.Listener, Closeable {
 
     /** The folder itself, or the one that has to be read to hear of it. */
     private void look(String source, String folder) {
-        // What comes or goes above a place can make it a part of something, or a place of its own again.
-        for (int top : tops) if (table.source(top).id().equals(source) && FilePath.isIn(folder, table.name(top))) soon(top);
-        int row = table.near(source, folder);
-        if (row != FileTable.NONE && !table.is(row, FileTable.FOLDER)) row = table.parent(row);
-        if (row != FileTable.NONE && (all || !table.is(row, FileTable.TRASH))) soon(row);
+        for (int top : tops) {
+            if (!table.source(top).id().equals(source)) continue;
+            // What comes or goes above a place can make it a part of something, or a place of its own again.
+            if (FilePath.isIn(folder, table.name(top))) soon(top);
+            int row = table.near(top, folder);
+            if (row != FileTable.NONE) soon(table.is(row, FileTable.FOLDER) ? row : table.parent(row));
+        }
+    }
+
+    /** The rows with this path, one for each place that has it. */
+    private List<Integer> rows(String source, String path) {
+        List<Integer> rows = new ArrayList<>();
+        for (int top : tops) {
+            int row = table.source(top).id().equals(source) ? table.find(top, path) : FileTable.NONE;
+            if (row != FileTable.NONE) rows.add(row);
+        }
+        return rows;
     }
 
     @Override
     public void moved(String source, String from, String toSource, String to) {
         if (isMine(source, from)) send(() -> {
-            // A file is found again with its folder, of which there are news as well.
-            int row = table.find(source, from);
-            if (row == FileTable.NONE || !table.is(row, FileTable.FOLDER)) return;
-            int into = source.equals(toSource) ? table.find(source, FilePath.parent(to)) : FileTable.NONE;
-            synchronized (table) {
-                int now = into == FileTable.NONE || table.is(into, FileTable.WHOLE) ? FileTable.NONE : table.move(row, into, FilePath.name(to));
-                if (now == FileTable.NONE) {
-                    table.drop(row);
-                } else {
-                    if (all) wholes.moved(row, now);
-                    // Somebody may have been about to read it under its old number.
-                    due.put(now, 0L);
-                }
+            List<Integer> into = source.equals(toSource) ? rows(source, FilePath.parent(to)) : new ArrayList<>();
+            into.removeIf(r -> table.is(r, FileTable.WHOLE));
+            for (int row : rows(source, from)) {
+                // A file is found again with its folder, of which there are news as well.
+                if (table.is(row, FileTable.FOLDER)) move(row, into.isEmpty() ? FileTable.NONE : into.remove(0), FilePath.name(to));
             }
             changed.run();
         });
+    }
+
+    private void move(int row, int into, String name) {
+        synchronized (table) {
+            int now = into == FileTable.NONE ? FileTable.NONE : table.move(row, into, name);
+            if (now == FileTable.NONE) {
+                table.drop(row);
+                return;
+            }
+            if (wholes != null) wholes.moved(row, now);
+            // Somebody may have been about to read it under its old number.
+            due.put(now, 0L);
+        }
     }
 
     @Override
     public void gone(String source, String path) {
         if (isMine(source, path)) send(() -> {
             // Most likely it is in the trash now, and there are no news of that.
-            if (all) for (int top : tops) if (table.source(top).id().equals(source)) look(source, Trash.home(table.source(top).volume(path)));
-            int row = table.find(source, path);
-            if (row == FileTable.NONE || !table.is(row, FileTable.FOLDER)) return;
-            table.drop(row);
+            if (with.contains(With.LEFTOVERS)) for (int top : tops) if (table.source(top).id().equals(source)) look(source, Trash.home(table.source(top).volume(path)));
+            for (int row : rows(source, path)) if (table.is(row, FileTable.FOLDER)) table.drop(row);
             changed.run();
         });
     }
@@ -445,9 +484,7 @@ final class Index implements Events.Listener, Ops.Listener, Closeable {
         for (Spot p : places) if (isIn(p.source, source, path)) leave(p.source.id());
         if (!isMine(source, path)) return;
         send(() -> {
-            int row = table.find(source, path);
-            if (row == FileTable.NONE) return;
-            table.drop(row);
+            for (int row : rows(source, path)) table.drop(row);
             changed.run();
         });
         pulse.hurry();
