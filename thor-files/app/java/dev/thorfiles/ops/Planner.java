@@ -155,8 +155,9 @@ final class Planner {
     }
 
     /** For work that was prepared earlier: leaves alone what has changed since. */
-    private static void unchanged(Order.Item i, FileItem item) throws IOException {
-        if (i.size >= 0 && item.size != i.size || i.modified >= 0 && item.modified != i.modified) throw trouble(Problem.Why.CHANGED);
+    private void unchanged(Order.Item i, FileItem item) throws IOException {
+        boolean timed = i.modified < 0 || Desk.asListed(access.get(i.a), item.modified, i.modified);
+        if (i.size >= 0 && item.size != i.size || !timed) throw trouble(Problem.Why.CHANGED);
     }
 
     // Copy and move
@@ -171,7 +172,7 @@ final class Planner {
         String to = i.into ? FilePath.join(i.to, item.name) : i.to, parent = FilePath.parent(to);
         if (parent == null || move && FilePath.parent(i.from) == null) throw trouble(Problem.Why.UNSUPPORTED);
         boolean here = i.a == i.b;
-        if (here && move && i.from.equals(to)) return;
+        if (here && i.from.equals(to) && (move || job.order.fixed == Choice.SKIP)) return;
         if (here && item.folder && FilePath.isIn(i.from, to) && !to.equals(i.from)) throw trouble(Problem.Why.INTO_ITSELF);
         if (!Ground.writable(b) || move && !Ground.writable(a)) throw trouble(Problem.Why.DENIED);
         if (move && item.folder && Trash.around(i.from, a.volume(i.from))) throw trouble(Problem.Why.HOLDS_TRASH);

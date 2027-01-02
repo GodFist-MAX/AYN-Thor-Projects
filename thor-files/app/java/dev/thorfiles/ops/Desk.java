@@ -1,5 +1,6 @@
 package dev.thorfiles.ops;
 
+import dev.thorfiles.fs.Can;
 import dev.thorfiles.fs.FileItem;
 import dev.thorfiles.fs.FileSource;
 
@@ -8,6 +9,8 @@ import java.util.Locale;
 
 /** What everything that works on one job shares. {@link Repair}, {@link Steps} and {@link Runner} build on each other. */
 abstract class Desk {
+    static final long DAY = 24 * 60 * 60_000L;
+
     final Job job;
     final Access access;
     final Ground ground;
@@ -132,5 +135,17 @@ abstract class Desk {
     /** Cards keep times in steps of two seconds. */
     static boolean sameTime(long a, long b) {
         return a == b || a >= 0 && b >= 0 && Math.abs(a - b) <= 2000;
+    }
+
+    /**
+     * Whether a file still has the time that a list gave for it. Some FTP servers list only the minute, or only the day of
+     * an old file, and say the exact time of a single one. What was changed in the meantime has a time of today.
+     */
+    static boolean asListed(FileSource s, long now, long listed) {
+        if (now == listed) return true;
+        if (!s.can().contains(Can.FAR)) return false;
+        if (now < 0 || listed < 0) return true;
+        long apart = Math.abs(now - listed);
+        return listed % 60_000 == 0 && (apart < 60_000 || apart < 2 * DAY && System.currentTimeMillis() - listed > 30 * DAY);
     }
 }

@@ -95,6 +95,8 @@ public final class Job {
     long poked;
     /** Whether it did anything at all. */
     boolean worked;
+    /** How many things are in a trash now because they were to go, and how many copies it has deleted for good. */
+    volatile int binned, erased;
     /** The user wants it to go on as soon as it is cleaned up. */
     boolean wanted;
     /** Nobody may see it any more once it is over. */
@@ -405,8 +407,8 @@ public final class Job {
     }
 
     synchronized void problem(Problem p) {
-        if (p.why.note()) noteCount++;
-        else problemCount++;
+        if (!p.why.note()) problemCount++;
+        else if (p.why != Problem.Why.UNREAD) noteCount++;
         if (problems.size() < PROBLEMS) problems.add(p);
     }
 
@@ -459,6 +461,8 @@ public final class Job {
             out.writeBoolean(effects);
             out.writeBoolean(worked);
             out.writeBoolean(untidy);
+            out.writeInt(binned);
+            out.writeInt(erased);
             out.writeInt(p.items);
             out.writeInt(p.allItems);
             out.writeLong(p.bytes);
@@ -488,6 +492,8 @@ public final class Job {
             effects = in.readBoolean();
             worked = in.readBoolean();
             untidy = in.readBoolean();
+            binned = in.readInt();
+            erased = in.readInt();
             int items = in.readInt(), allItems = in.readInt();
             long bytes = in.readLong(), allBytes = in.readLong();
             progress.total(allItems, allBytes, 0);
