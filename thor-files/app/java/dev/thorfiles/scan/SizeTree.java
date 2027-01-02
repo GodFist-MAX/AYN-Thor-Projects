@@ -356,9 +356,12 @@ final class SizeTree {
         synchronized (lock) {
             long now = now();
             wake = Long.MAX_VALUE;
-            if (roots.isEmpty()) {
-                if (!ended && readings.isEmpty()) wake = lonely + all.pace.linger;
-            } else if (!ended) {
+            if (ended) {
+                // The last reading can be over since the round began.
+                if (readings.isEmpty()) wake = now;
+            } else if (roots.isEmpty()) {
+                if (readings.isEmpty()) wake = lonely + all.pace.linger;
+            } else {
                 if (news) wake = toldAt + all.pace.tell;
                 if (shape && held != null) wake = Math.min(wake, watchedAt + all.pace.rewatch);
                 if (passes()) wake = Math.min(wake, nextPass);

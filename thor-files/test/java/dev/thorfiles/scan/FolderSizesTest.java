@@ -366,6 +366,20 @@ public final class FolderSizesTest {
         right(p, "/");
     }
 
+    /** Whatever is going on at that moment, a source that is locked is given back. */
+    @Test
+    public void lockedAtAnyMoment() throws Exception {
+        Random random = new Random(3);
+        for (int i = 0; i < 1500; i++) {
+            Place p = new Place("sizes", Can.PRIVATE, Can.WATCH);
+            p.fill("/", 1, 2, 2, 100);
+            sizes().show(p, "/", x -> { });
+            for (long until = System.nanoTime() + random.nextInt(400_000); System.nanoTime() < until; ) Thread.onSpinWait();
+            Events.locked(p.id());
+            await("it is given back, round " + i, () -> p.busy.get() == 0 && p.watched().isEmpty());
+        }
+    }
+
     @Test
     public void lockedAndForgotten() throws Exception {
         Place vault = new Place("sizes", Can.PRIVATE, Can.WATCH), zip = new Place("sizeszip"), deep = new Place("sizeszip"), other = new Place("sizeszip");
